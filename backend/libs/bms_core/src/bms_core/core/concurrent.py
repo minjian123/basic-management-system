@@ -123,7 +123,9 @@ def hash_payload(value: object) -> object:
     if isinstance(value, Mapping):
         mapping = cast("Mapping[object, object]", value)
         return ("map", frozenset((hash_payload(key), hash_payload(item)) for key, item in mapping.items()))
-    if isinstance(value, (frozenset, set)):
+    if isinstance(value, (frozenset, set, Set)):
+        # 必须含 `collections.abc.Set`：基座集合类（`ConcurrentStableSet` / 冻结集合）不继承内置 `set`，
+        # 只判内置类型会让它们落到下方序列分支——哈希按序、`__eq__` 却序无关，破坏二者不变量。
         return ("set", frozenset(hash_payload(item) for item in cast("Iterable[object]", value)))
     if isinstance(value, (BaseCollection, list, tuple)):
         return ("seq", tuple(hash_payload(item) for item in cast("Iterable[object]", value)))
