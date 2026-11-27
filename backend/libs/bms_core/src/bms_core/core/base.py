@@ -101,16 +101,15 @@ class BaseObject:
         if callable(model_dump) and getattr(type(self), "model_fields", None) is not None:
             return ConcurrentStableDict(cast("Mapping[str, object]", model_dump()))
         if dataclasses.is_dataclass(self) and not isinstance(self, type) and "__dataclass_fields__" in vars(type(self)):
-            try:
-                return ConcurrentStableDict(
-                    {
-                        field.name: getattr(self, field.name)
-                        for field in dataclasses.fields(cast("Any", self))
-                        if not field.name.startswith("_")
-                    }
-                )
-            except TypeError:
-                pass
+            # `__dataclass_fields__` 在自身 `__dict__` 里即真 dataclass，`fields()` 不会再抛 TypeError
+            # （标准库只对「非 dataclass」抛）——故不再设防御分支。
+            return ConcurrentStableDict(
+                {
+                    field.name: getattr(self, field.name)
+                    for field in dataclasses.fields(cast("Any", self))
+                    if not field.name.startswith("_")
+                }
+            )
         return ConcurrentStableDict(
             {key: value for key, value in getattr(self, "__dict__", {}).items() if not key.startswith("_")}
         )
