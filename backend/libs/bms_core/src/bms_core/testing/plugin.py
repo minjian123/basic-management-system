@@ -18,6 +18,7 @@ import hashlib
 import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import AbstractAsyncContextManager, suppress
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -53,9 +54,9 @@ from bms_core.testing.fixtures import (
     test_db_dir,
 )
 from bms_core.testing.gates import PLATFORM_GATE, TENANT_GATE, close_gates, gate_scope
-from bms_core.testing.write_locks import platform_db_write, tenant_db_write
 
 __all__ = (
+    "case_lifecycle",
     "clear_shared_db_files",
     "clear_tenant_cache",
     "configure_project_root",
@@ -64,7 +65,6 @@ __all__ = (
     "isolated_topology",
     "ns",
     "platform_db",
-    "platform_db_write",
     "project_root",
     "reset_plugin_registry",
     "reset_request_context",
@@ -76,7 +76,6 @@ __all__ = (
     "shared_tenant_engine",
     "shared_tenant_writable_db_url",
     "tenant_db",
-    "tenant_db_write",
     "test_db_dir",
 )
 
@@ -265,7 +264,6 @@ def pytest_configure(config: pytest.Config) -> None:
     from bms_core.db.sqlite import set_sqlite_busy_timeout
 
     set_sqlite_busy_timeout(_busy_timeout_from_env())
-    _maybe_install_lock_probe()
     # 共享测试库基址钉在会话起始的工程根：用例 `chdir` 后解析夹具也不会把库落到临时目录
     # （否则表现为随机的「no such table」；见 `fixtures.configure_project_root`）。
     fixtures.configure_project_root(os.getcwd())
@@ -367,14 +365,6 @@ def _remember_run() -> None:
             marker.write_text(run_id, encoding="utf-8")
         else:
             marker.unlink(missing_ok=True)
-
-
-def _maybe_install_lock_probe() -> None:  # pragma: no cover - 仅诊断期按环境变量开启，默认关闭
-    """按 `BMS_TEST_LOCK_PROBE=1` 安装 SQLite 语句 / 门外写探针。"""
-    if os.environ.get("BMS_TEST_LOCK_PROBE", "").strip() == "1":
-        from bms_core.testing import lock_probe
-
-        lock_probe.install()
 
 
 def pytest_collection_modifyitems(
@@ -519,3 +509,43 @@ def pytest_unconfigure(config: pytest.Config) -> None:
     _restore_session_factory()
     _restore_sqlite_connections()
     close_gates()
+
+
+@pytest.fixture(autouse=True)
+async def case_lifecycle(  # pyright: ignore[reportUnusedFunction]
+    request: pytest.FixtureRequest,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[None]:
+    """测试基类唯一驱动入口：把 pytest 内建工具递进实例，并跑基类生命周期。
+
+    用例文件不得再写装配 / 库 / 身份 / 参数夹具——那些由 `bms_core.testing.case.Case` 持有
+    （《测试规范》14.4）。本夹具只做两件事：注入四个内建工具、按基类钩子跑前置与后置。
+
+    Args:
+        request: 夹具请求（取当前实例与 nodeid）。
+        tmp_path: pytest 临时目录。
+        capsys: pytest 输出捕获。
+        monkeypatch: pytest 补丁工具。
+
+    Yields:
+        None: 用例运行期。
+    """
+    from bms_core.testing.case import Case, drive_case
+
+    case = getattr(request, "instance", None)
+    if not isinstance(case, Case):
+        yield None
+        return
+    # 三段式：统一初始化（控制器一次，见 `pytest_collection_modifyitems`）→ 统一装配（每个 worker
+    # 进程一次，由 `assembled_system` 会话级夹具完成）→ 用例只取用。只有声明了 `service_key`
+    # 的用例才触发装配，纯单元 / 纯库用例不碰装配。
+    if case.service_key:
+        request.getfixturevalue("assembled_system")
+    nodeid = str(getattr(cast("Any", request).node, "nodeid", ""))
+    await drive_case(case, nodeid=nodeid, tmp_path=tmp_path, capsys=capsys, monkeypatch=monkeypatch)
+    try:
+        yield None
+    finally:
+        await case.asyncTearDown()

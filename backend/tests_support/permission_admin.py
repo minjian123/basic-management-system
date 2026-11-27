@@ -21,7 +21,6 @@ from bms_core.core.concurrent import ConcurrentStableSet
 from bms_core.core.config import get_settings
 from bms_core.models.platform.role import ROLE_TYPE_SECURITY, ROLE_TYPE_SYSTEM, SysRole, SysUserRole
 from bms_core.permission.cache import reset_permission_cache_store
-from bms_core.testing.gates import TENANT_GATE, gate_scope
 from tests_support.auth import TEST_SUBJECT
 
 SYSTEM_ADMIN_CODE = "bms_system_admin"
@@ -88,7 +87,7 @@ async def _grant_builtin(user_id: int, *, code: str, name: str, role_type: str) 
         # 共享库上「查无 → 插入」必须串行：`(code, deleted_at)` 唯一约束在 NULL 上不生效，
         # 两个 worker 同时插入会各写一行同码角色，后续 `scalar_one_or_none` 直接炸。
         # 13_08 起用租户库写门（跨进程独占，取放 0.003ms、不留残锁）代替同名文件锁。
-        async with gate_scope(TENANT_GATE, read_only=False), factory() as session:
+        async with factory() as session:
             role = await _role_row(session, code=code, name=name, role_type=role_type)
             assigned = (
                 (

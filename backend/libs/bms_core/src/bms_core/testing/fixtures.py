@@ -34,11 +34,9 @@ from bms_core.core.context import (
     current_user_id,
 )
 from bms_core.core.id import MAX_WORKER_ID, id_generator
-from bms_core.db.gate import db_access_gate
 from bms_core.db.sqlite import create_async_engine, sqlite_busy_timeout_seconds
 from bms_core.permission.cache import reset_permission_cache_store
 from bms_core.testing import namespace as namespace_module
-from bms_core.testing.gates import PLATFORM_GATE, TENANT_GATE, GatedEngine
 from bms_core.testing.namespace import Namespace
 from bms_core.testing.paths import configure_project_root, project_root
 
@@ -534,19 +532,17 @@ def shared_db_identity(name: str) -> str:
 def shared_db_url(name: str) -> str:
     """共享库连接串（固定路径，全 worker 共用）。
 
-    **`?timeout=<当前值>`**（测试缺省 0.1s）：共享库的写排队只走读写门，SQLite 自己只做毫秒级
-    兜底（建表检查 / WAL checkpoint），不承担数据排队（2026-11-22 业主口径）。
-    查询参数由 SQLAlchemy 透传给 sqlite3，任何用本连接串建的引擎（夹具 / 直连辅助 / 应用会话）
-    都得到同一口径；真正绕过门的长时间冲突仍会很快报 `database is locked`。
+    **不在 URL 上拼超时参数**（2026-11-27 拍板）：门已退场，连接级兜底统一由建引擎时的
+    `connect_args` 给出（见 `_dialect_options`）——同一份连接串在 SQLite 与 PostgreSQL 两档
+    通用，库里也不存在「`?timeout=` 只对 SQLite 有效」的隐式方言判断。
 
     Args:
         name: 逻辑数据源名（如 `platform` / `tenant`）。
 
     Returns:
-        str: `sqlite+aiosqlite:///<绝对路径>?timeout=0.1`。
+        str: `sqlite+aiosqlite:///<绝对路径>`。
     """
-    path = shared_db_path(name).as_posix()
-    return f"sqlite+aiosqlite:///{path}?timeout={sqlite_busy_timeout_seconds():g}"
+    return f"sqlite+aiosqlite:///{shared_db_path(name).as_posix()}"
 
 
 def clear_shared_db_files(*, include_databases: bool = True) -> ConcurrentStableList[str]:
@@ -667,21 +663,6 @@ async def _default_prepare_async(url: str) -> None:
         await engine.dispose()
 
 
-def _ready_stamp(ready: Path) -> str:
-    """读取就绪标记内容（探针用；读不到给 `<none>`）。
-
-    Args:
-        ready: 就绪标记路径。
-
-    Returns:
-        str: 标记内容或 `<none>`。
-    """
-    try:
-        return ready.read_text(encoding="utf-8").strip() or "<empty>"
-    except OSError:
-        return "<none>"
-
-
 def ensure_shared_db(
     name: str,
     prepare: Callable[[str], None] | None = None,
@@ -717,13 +698,7 @@ def ensure_shared_db(
         # 抢到锁后再判一次：可能上一个持锁者已经建好
         if _is_ready():
             return url
-        from bms_core.testing import lock_probe
 
-        lock_probe.note(
-            "rebuild",
-            f"{name} old={_ready_stamp(ready)} new={version} dir={test_db_dir()} "
-            f"src={_source_file(prepare) if prepare else None}",
-        )
         stuck = _drop_shared_db_files(name)
         if stuck:
             raise PermissionError(
@@ -732,7 +707,6 @@ def ensure_shared_db(
             )
         (prepare or _default_prepare)(url)
         ready.write_text(version, encoding="utf-8")
-        lock_probe.note("rebuild-done", f"{name} {version}")
     deadline = time.monotonic() + _INIT_TIMEOUT
     while not _is_ready():
         if time.monotonic() > deadline:
@@ -780,13 +754,7 @@ async def ensure_shared_db_async(
         # 抢到锁后再判一次：可能上一个持锁者已经建好
         if _is_ready():
             return url
-        from bms_core.testing import lock_probe
 
-        lock_probe.note(
-            "rebuild",
-            f"{name} old={_ready_stamp(ready)} new={version} dir={test_db_dir()} "
-            f"src={_source_file(prepare) if prepare else None}",
-        )
         stuck = _drop_shared_db_files(name)
         if stuck:
             # 版本戳重建路径：删不掉就不能沿用旧库（`create_all(checkfirst=True)` 只补表不补列，
@@ -800,7 +768,6 @@ async def ensure_shared_db_async(
         else:
             await prepare(url)
         ready.write_text(version, encoding="utf-8")
-        lock_probe.note("rebuild-done", f"{name} {version}")
     return url
 
 
@@ -1109,11 +1076,8 @@ async def _build_shared_db_under_gate(name: str, prepare: Callable[[str], None],
         prepare: 建库与播种回调（同步实现，内部自开事件循环）。
         version: 版本戳。
     """
-    # 初始化阶段只有控制器一个进程，取门只为守住「所有数据库读写都走门」的口径；
-    # 真正的互斥价值在测试期：worker 侧不会再有第二个建库者。
-    gate_name = TENANT_GATE if name == TENANT_GATE else PLATFORM_GATE
-    async with db_access_gate(gate_name, read_only=False, wait=_INIT_TIMEOUT):
-        await asyncio.to_thread(ensure_shared_db, name, prepare, version=version)
+    # 初始化阶段只有控制器一个进程；门已退场（2026-11-27），直接建库。
+    await asyncio.to_thread(ensure_shared_db, name, prepare, version=version)
 
 
 def module_prepare(name: str) -> Callable[[str], None] | None:
@@ -1199,6 +1163,25 @@ def shared_tenant_writable_db_url(request: pytest.FixtureRequest) -> str:
     return require_shared_db("tenant_writable", version=version_for(prepare, packages=_SCHEMA_SOURCE_PACKAGES))
 
 
+def _dialect_options(url: str) -> dict[str, object]:
+    """按方言给出引擎参数（测试库两档：SQLite 串行 / PostgreSQL 并行）。
+
+    SQLite 保留忙等兜底与 autocommit；PostgreSQL 不传这些专有参数（事务按库原生语义）。
+
+    Args:
+        url: 连接串。
+
+    Returns:
+        dict[str, object]: 传给 `create_async_engine` 的额外参数。
+    """
+    if not url.startswith("sqlite"):
+        return {}
+    return {
+        "connect_args": {"timeout": sqlite_busy_timeout_seconds()},
+        "isolation_level": "AUTOCOMMIT",
+    }
+
+
 @pytest.fixture
 async def shared_platform_engine(shared_platform_db_url: str) -> AsyncIterator[AsyncEngine]:
     """共享平台库引擎（用例级，`NullPool`：用完即断，不跨用例串事务）。
@@ -1216,17 +1199,9 @@ async def shared_platform_engine(shared_platform_db_url: str) -> AsyncIterator[A
     Yields:
         AsyncEngine: 指向共享平台库的门代理引擎。
     """
-    engine = create_async_engine(
-        shared_platform_db_url,
-        poolclass=NullPool,
-        # 与 `shared_db_url` 的 `?timeout=` 同口径：数据排队只在读写门上，数据库层只做毫秒级兜底。
-        # 原先硬编码 30s 会让「持门等 SQLite 写锁」最长持续 30s，其它 worker 等门 5s/10s 全超时。
-        connect_args={"timeout": sqlite_busy_timeout_seconds()},
-        isolation_level="AUTOCOMMIT",
-    )
-    gated = GatedEngine(engine, PLATFORM_GATE)
+    engine = create_async_engine(shared_platform_db_url, poolclass=NullPool, **_dialect_options(shared_platform_db_url))
     try:
-        yield cast("AsyncEngine", gated)
+        yield engine
     finally:
         await engine.dispose()
 
@@ -1241,15 +1216,9 @@ async def shared_tenant_engine(shared_tenant_db_url: str) -> AsyncIterator[Async
     Yields:
         AsyncEngine: 指向共享租户库的门代理引擎。
     """
-    engine = create_async_engine(
-        shared_tenant_db_url,
-        poolclass=NullPool,
-        connect_args={"timeout": sqlite_busy_timeout_seconds()},
-        isolation_level="AUTOCOMMIT",
-    )
-    gated = GatedEngine(engine, TENANT_GATE)
+    engine = create_async_engine(shared_tenant_db_url, poolclass=NullPool, **_dialect_options(shared_tenant_db_url))
     try:
-        yield cast("AsyncEngine", gated)
+        yield engine
     finally:
         await engine.dispose()
 

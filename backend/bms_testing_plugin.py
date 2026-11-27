@@ -87,6 +87,12 @@ def pytest_configure(config: Any) -> None:
         manager.register(base_plugin, "bms_testing_base_plugin")
         base_plugin.pytest_configure(config)
 
+    # 测试基类接线（《测试规范》14.4）：把库地址 / 身份 / 参数实现注册给基座根系。
+    # 产品仓负责接线、基座只管注册点——基座不依赖 `tests_support`。
+    from tests_support.case_providers import install_case_providers
+
+    install_case_providers()
+
 
 def pytest_sessionfinish(session: Any, exitstatus: int) -> None:
     """测试会话结束：转调 engkit 落盘本进程的采集数据（xdist worker 各自一份）。

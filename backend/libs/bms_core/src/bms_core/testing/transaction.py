@@ -109,9 +109,10 @@ def gate_for_engine(engine: AsyncEngine) -> str | None:
         engine: 目标库引擎。
 
     Returns:
-        str | None: 门名；临时库 / 非 SQLite 返回 None（不取门）。
+        None: 门已退场（2026-11-27），调用方一律不取门。
     """
-    return gate_for_database(engine.url.database)
+    del engine
+    return None
 
 
 class GatedSessionMaker:
