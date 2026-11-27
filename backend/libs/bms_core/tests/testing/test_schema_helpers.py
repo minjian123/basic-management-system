@@ -1,4 +1,4 @@
-"""`ensure_tables` 幂等建表口径（Kiwi 2400）。
+"""`ensure_tables` 幂等建表口径（Kiwi 2591）。
 
 被测对象是并发建表的**容错口径**：撞「已存在」视为成功，其它 `OperationalError` 必须照抛。
 重写口径：四条用例都用 `Table.create` 替身，**不真的写库**（连 DDL 都不发）——引擎只当
@@ -21,7 +21,7 @@ from bms_core.models.base import Base
 from bms_core.testing.case import UnitCase
 from bms_core.testing.schema import ensure_tables
 
-pytestmark = pytest.mark.kiwi_id(2400)
+pytestmark = pytest.mark.kiwi_id(2591)
 
 _TABLE = cast("Table", SysConfig.__table__)
 """任取一张已登记的表（建表动作由替身拦下，不落库）。"""

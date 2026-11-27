@@ -1,4 +1,4 @@
-"""跨进程测试锁（Kiwi 2508）：锁已退场，只验空区间的契约。
+"""跨进程测试锁（Kiwi 2585）：锁已退场，只验空区间的契约。
 
 重写口径：并发由档位承担（并行档 PostgreSQL / 串行档单 worker），`file_lock` 只保留签名。
 本文件钉住「不建文件、不等待、不抛超时」三条，防止锁逻辑被悄悄加回来。
@@ -11,7 +11,7 @@ import pytest
 from bms_core.testing.case import UnitCase
 from bms_core.testing.locks import DEFAULT_TIMEOUT, file_lock
 
-pytestmark = pytest.mark.kiwi_id(2508)
+pytestmark = pytest.mark.kiwi_id(2585)
 
 
 class TestFileLock(UnitCase):

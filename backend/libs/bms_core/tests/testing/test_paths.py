@@ -1,4 +1,4 @@
-"""测试产物落点基址（Kiwi 2359）：钉定 / 未钉定两条路径。
+"""测试产物落点基址（Kiwi 2589）：钉定 / 未钉定两条路径。
 
 重写口径：基址是**进程级路径状态**，属根系之外唯一的全局量——用例层用
 `setup_layer` 保存、`cleanup_layer` 还原（不写夹具、不依赖用例执行顺序）。
@@ -11,7 +11,7 @@ import pytest
 from bms_core.testing import paths
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2359)
+pytestmark = pytest.mark.kiwi_id(2589)
 
 
 class TestProjectRoot(UnitCase):

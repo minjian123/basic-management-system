@@ -1,4 +1,4 @@
-"""错误断言三形态（Kiwi 2317）。
+"""错误断言三形态（Kiwi 2578）。
 
 重写口径：属**纯单元**（异常 / 响应 / 字典三种 target 的替身），不碰共享库。
 重点覆盖「一次列出全部偏差」与「成功断言的反向」——这两条以前没测。
@@ -14,7 +14,7 @@ from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.testing import assert_error, assert_no_error
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2317)
+pytestmark = pytest.mark.kiwi_id(2578)
 
 
 class _FakeError(Exception):

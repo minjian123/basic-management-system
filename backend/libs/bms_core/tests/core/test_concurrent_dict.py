@@ -1,4 +1,4 @@
-"""插入序并发映射与不可变形态（Kiwi 2559）：原子复合操作、CAS、锁内读改写、内容哈希。
+"""插入序并发映射与不可变形态（Kiwi 2567）：原子复合操作、CAS、锁内读改写、内容哈希。
 
 为什么把 `get_locked` 单列：它是唯一允许「读 → 算 → 写」跨多条语句的入口，
 用错（在锁外改）不会报错、只会静默丢更新——用例必须钉住「holder 写回生效」。
@@ -20,7 +20,7 @@ from bms_core.core.concurrent import (
 from bms_core.core.locking import LockStrategy
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2559)
+pytestmark = pytest.mark.kiwi_id(2567)
 
 _STRATEGIES: ConcurrentStableList[LockStrategy] = ConcurrentStableList(
     [LockStrategy.SHARDED, LockStrategy.RW, LockStrategy.SNAPSHOT]

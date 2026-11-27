@@ -1,4 +1,4 @@
-"""测试结构护栏（Kiwi 2317）：继承链、夹具边界、唯一驱动——**静态**扫全仓测试树。
+"""测试结构护栏（Kiwi 2580）：继承链、夹具边界、唯一驱动——**静态**扫全仓测试树。
 
 为什么要有它：测试基类体系的价值在「结构可审计」，而结构一旦没人查，就会退回
 「裸函数 + 自造夹具」。本文件是《[测试基类治理台账](bms文档/设计/基类体系/测试基类治理台账.md)》
@@ -24,7 +24,7 @@ from bms_core.core.concurrent import (
 )
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2317)
+pytestmark = pytest.mark.kiwi_id(2580)
 
 _BACKEND = Path(__file__).resolve().parents[4]
 """`backend/` 目录（本文件位于 `backend/libs/bms_core/tests/testing/`）。"""

@@ -1,4 +1,4 @@
-"""输出捕获与 CLI 调用（Kiwi 2317）。
+"""输出捕获与 CLI 调用（Kiwi 2588）。
 
 重写口径：属**纯单元**（捕获输出 + 子进程），不碰共享库；失败信息必须能自证（带实际输出尾部）。
 """
@@ -13,7 +13,7 @@ import pytest
 from bms_core.testing import CliResult, assert_exit, assert_output, run_cli, stderr_text, stdout_text
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2317)
+pytestmark = pytest.mark.kiwi_id(2588)
 
 
 class TestCapturedOutput(UnitCase):

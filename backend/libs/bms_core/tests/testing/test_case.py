@@ -1,4 +1,4 @@
-"""测试基类体系（Kiwi 2317）：生命周期 / 分层记录 / 接线 / 能力层报错。
+"""测试基类体系（Kiwi 2579）：生命周期 / 分层记录 / 接线 / 能力层报错。
 
 重写口径：被测对象是 `Case` 的模板契约，属**纯单元**——`db_kind` / `service_key` 留空，
 不碰共享库、不装配应用；需要接线的路径用假 `CaseProviders` 注入，收尾把实现**放回**原值
@@ -30,7 +30,7 @@ from bms_core.testing.case import (
 from bms_core.testing.system import get_assembled_system
 
 pytestmark = [
-    pytest.mark.kiwi_id(2317),
+    pytest.mark.kiwi_id(2579),
     pytest.mark.own_db("被测对象即建库 / 会话助手；探针库自造且用完即删", scope="create"),
 ]
 

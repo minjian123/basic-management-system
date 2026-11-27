@@ -1,4 +1,4 @@
-"""原生 SQL 的 ID 参数助手（Kiwi 2399）：补零与还原两路，非法值显式报错。
+"""原生 SQL 的 ID 参数助手（Kiwi 2593）：补零与还原两路，非法值显式报错。
 
 重写口径：`sqlite_id` / `sqlite_int` 是「原生 SQL 绕过类型层」的唯一补丁点，
 用例钉住三件事——补零宽度来自模型常量、字符串与整数等价、非法值不静默兜底。
@@ -13,7 +13,7 @@ from bms_core.models.base import SQLITE_PADDED_WIDTH
 from bms_core.testing.case import UnitCase
 from bms_core.testing.sql_ids import sqlite_id, sqlite_int
 
-pytestmark = pytest.mark.kiwi_id(2399)
+pytestmark = pytest.mark.kiwi_id(2593)
 
 
 class TestSqliteId(UnitCase):

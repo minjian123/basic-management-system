@@ -1,4 +1,4 @@
-"""插入序并发集合——列表与集合（Kiwi 2559）：插入序、去重、原子复合操作、锁策略分支。
+"""插入序并发集合——列表与集合（Kiwi 2565）：插入序、去重、原子复合操作、锁策略分支。
 
 为什么按「策略矩阵」写：每个方法都有 `SHARDED`（分段锁）与「非分段」两条实现路径，
 只跑默认策略会让另一条整片未覆盖——而那正是 `RW` / `SNAPSHOT` 使用者走的路径。
@@ -20,7 +20,7 @@ from bms_core.core.concurrent import (
 from bms_core.core.locking import LockStrategy
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2559)
+pytestmark = pytest.mark.kiwi_id(2565)
 
 _STRATEGIES: ConcurrentStableList[LockStrategy] = ConcurrentStableList(
     [LockStrategy.SHARDED, LockStrategy.RW, LockStrategy.SNAPSHOT]

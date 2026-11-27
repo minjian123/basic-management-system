@@ -1,4 +1,4 @@
-"""全系统装配组件（Kiwi 2556）：装配一次、取用与复位。
+"""全系统装配组件（Kiwi 2594）：装配一次、取用与复位。
 
 重写口径：装配容器是「真实运行形态」的替身，用例只用**假应用**（FastAPI + 计数器 lifespan）
 验证六件事——按清单装配并进 lifespan、失败整体回滚、重复装配拒绝、客户端按服务路由、
@@ -33,7 +33,7 @@ from bms_core.testing.system import (
     set_assembled_system,
 )
 
-pytestmark = pytest.mark.kiwi_id(2556)
+pytestmark = pytest.mark.kiwi_id(2594)
 
 
 def _factory(events: ConcurrentStableList[str], key: str) -> Callable[[], FastAPI]:

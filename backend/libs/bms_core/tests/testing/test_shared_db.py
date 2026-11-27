@@ -1,4 +1,4 @@
-"""共享测试库准备集（Kiwi 2413）：建什么、播什么、幂等与回落。
+"""共享测试库准备集（Kiwi 2592）：建什么、播什么、幂等与回落。
 
 重写口径：准备集是「统一初始化」的唯一内容来源，用例在**临时库**（`tmp_path` 下的探针库）
 上验证五件事——建表集按数据源划分、种子主键对齐、重复执行行数不增、域布局不可用时回落全模型、
@@ -28,7 +28,7 @@ from bms_core.testing import shared_db
 from bms_core.testing.case import UnitCase
 
 pytestmark = [
-    pytest.mark.kiwi_id(2413),
+    pytest.mark.kiwi_id(2592),
     pytest.mark.own_db("被测对象即建库 / 会话助手；探针库自造且用完即删", scope="create"),
 ]
 

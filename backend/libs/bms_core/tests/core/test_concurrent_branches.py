@@ -1,4 +1,4 @@
-"""并发集合的分支补齐（Kiwi 2559）：非分段策略全公共面与内部助手未命中路径。
+"""并发集合的分支补齐（Kiwi 2566）：非分段策略全公共面与内部助手未命中路径。
 
 为什么单列一个文件：主文件按「对外契约」组织，本文件按**实现分支**组织——
 `RW` / `SNAPSHOT` 策略走的是另一条写路径（`_write_data`），私有助手也有「目标不存在」的返回，
@@ -22,7 +22,7 @@ from bms_core.core.concurrent import (
 from bms_core.core.locking import LockStrategy
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2559)
+pytestmark = pytest.mark.kiwi_id(2566)
 
 _NON_SHARDED: ConcurrentStableList[LockStrategy] = ConcurrentStableList([LockStrategy.RW, LockStrategy.SNAPSHOT])
 

@@ -1,4 +1,4 @@
-"""雪花 ID 位段常量（Kiwi 2558）：常量是单一事实源，用例守「自洽」。
+"""雪花 ID 位段常量（Kiwi 2570）：常量是单一事实源，用例守「自洽」。
 
 位段一旦改错（位数、掩码、移位数）不会当场报错，而是让 ID 撞车或溢出——故用关系断言
 把「48 + 40 + 38 = 126」「掩码 = 2^n - 1」「移位 = 右侧段位和」钉住，改常量必须同步改口径。
@@ -11,7 +11,7 @@ import pytest
 from bms_core.core import id_bits
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2558)
+pytestmark = pytest.mark.kiwi_id(2570)
 
 
 class TestIdBits(UnitCase):

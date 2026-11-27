@@ -1,4 +1,4 @@
-"""日志事件解析与断言（Kiwi 2317）。
+"""日志事件解析与断言（Kiwi 2586）。
 
 重写口径：属**纯单元**（字符串 / 捕获输出 / 记录列表），不碰共享库；断言落在解析出的
 事件序列与失败信息是否可诊断上。`caplog` 分支用「带 `records` 的替身」覆盖——
@@ -16,7 +16,7 @@ import pytest
 from bms_core.testing import assert_logged, log_events
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2317)
+pytestmark = pytest.mark.kiwi_id(2586)
 
 
 class TestLogEvents(UnitCase):

@@ -1,4 +1,4 @@
-"""后端工程根定位（Kiwi 2558）：环境变量优先、上溯找标记、两种异常都 fail-closed。
+"""后端工程根定位（Kiwi 2572）：环境变量优先、上溯找标记、两种异常都 fail-closed。
 
 为什么不能静默回落：定位错的后果是「配置读到别处的文件」——比报错难查得多。
 故两种失败（显式指定无效 / 向上找不到）都必须抛 `ConfigError`，且文案点明是哪种。
@@ -14,7 +14,7 @@ from bms_core.core.exceptions import ConfigError
 from bms_core.core.paths import BACKEND_ROOT_ENV, resolve_backend_root
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2558)
+pytestmark = pytest.mark.kiwi_id(2572)
 
 
 class TestResolveBackendRoot(UnitCase):

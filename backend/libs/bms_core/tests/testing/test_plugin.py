@@ -1,4 +1,4 @@
-"""测试基座插件（Kiwi 2556）：门名归一 / 会话入口 / 补丁与还原 / 唯一驱动。
+"""测试基座插件（Kiwi 2590）：门名归一 / 会话入口 / 补丁与还原 / 唯一驱动。
 
 重写口径：插件是全仓唯一的「会话入口 + 驱动」实现，用例直接调其函数验证契约——
 会话级准备（删库重建、运行标识）、补丁与还原（会话工厂 / SQLite 连接）、
@@ -24,7 +24,7 @@ from bms_core.testing.case import UnitCase
 from bms_core.testing.gates import PLATFORM_GATE, TENANT_GATE
 
 pytestmark = [
-    pytest.mark.kiwi_id(2556),
+    pytest.mark.kiwi_id(2590),
     pytest.mark.own_db("被测对象即建库 / 会话助手；探针库自造且用完即删", scope="create"),
 ]
 

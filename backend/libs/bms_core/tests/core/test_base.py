@@ -1,4 +1,4 @@
-"""根基类 `BaseObject`（Kiwi 2558）：序列化、ID 字符串化、相等与哈希、字段取用三路径。
+"""根基类 `BaseObject`（Kiwi 2562）：序列化、ID 字符串化、相等与哈希、字段取用三路径。
 
 为什么值得细测：它是**全仓所有可继承类的公共方法落点**——`to_dict` 少转一层嵌套、
 `__eq__` 少判一种形态，都会在业务侧以「偶发不等 / 缓存键错乱」的形式出现，很难回推到基类。
@@ -17,7 +17,7 @@ from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList,
 from bms_core.core.roots import BaseDataContract, BaseValueObject
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2558)
+pytestmark = pytest.mark.kiwi_id(2562)
 
 
 class _Item(BaseObject):

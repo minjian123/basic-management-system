@@ -1,4 +1,4 @@
-"""异步资源登记表 `ResourceManager`（Kiwi 2558）：**逆序**释放与幂等。
+"""异步资源登记表 `ResourceManager`（Kiwi 2573）：**逆序**释放与幂等。
 
 顺序不是口味问题：后建资源可能依赖先建资源（连接池 → 客户端 → 外层封装），
 按登记顺序释放会把「还被人用的底层」先关掉；故用记录型假资源把顺序钉住。
@@ -13,7 +13,7 @@ from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.resources import ResourceManager
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2558)
+pytestmark = pytest.mark.kiwi_id(2573)
 
 
 class _RecordingResource(BaseAsyncResource):

@@ -1,4 +1,4 @@
-"""能力域中间层（Kiwi 2558）：占位 / 空实现 / 未实现 / 能力域 / 异步资源。
+"""能力域中间层（Kiwi 2563）：占位 / 空实现 / 未实现 / 能力域 / 异步资源。
 
 这几类决定「没接真实实现时会不会静默通过」：占位必须可识别（`placeholder`），
 未实现必须抛错（不能返回 None 让调用方继续），异步资源必须能 `async with` 自动释放。
@@ -17,7 +17,7 @@ from bms_core.core.capability import (
 )
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2558)
+pytestmark = pytest.mark.kiwi_id(2563)
 
 
 class _NullProvider(BaseNullObject):

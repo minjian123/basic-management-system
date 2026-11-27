@@ -1,4 +1,4 @@
-"""测试期 DDL 串行化（Kiwi 2505）：门锁退场后只验「建表助手」的判定与幂等。
+"""测试期 DDL 串行化（Kiwi 2582）：门锁退场后只验「建表助手」的判定与幂等。
 
 重写口径：`file_lock` 已退场为空区间，本文件不再验「谁在等锁」，只钉四件事——
 库身份判定（文件 / 内存 / 非 SQLite）、存在性重判与幂等容错、非 SQLite 直通、
@@ -19,7 +19,7 @@ from bms_core.testing import ddl
 from bms_core.testing.case import UnitCase
 
 pytestmark = [
-    pytest.mark.kiwi_id(2505),
+    pytest.mark.kiwi_id(2582),
     pytest.mark.own_db("被测对象即建库 / 会话助手；探针库自造且用完即删", scope="ddl"),
 ]
 

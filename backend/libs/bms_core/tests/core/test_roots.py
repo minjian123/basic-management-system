@@ -1,4 +1,4 @@
-"""三个体系根（Kiwi 2558）：值对象 frozen、数据契约可变、框架对象标识与默认释放。
+"""三个体系根（Kiwi 2574）：值对象 frozen、数据契约可变、框架对象标识与默认释放。
 
 体系根的分工是硬约定（《后端基类清单》）：值对象必须不可变（否则哈希与缓存键失效），
 数据契约必须可变（ORM / Pydantic 要能赋值），框架对象不参与值语义但要有 `aclose` 钩子位。
@@ -18,7 +18,7 @@ from bms_core.core.roots import (
 )
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2558)
+pytestmark = pytest.mark.kiwi_id(2574)
 
 
 @dataclasses.dataclass(frozen=True)

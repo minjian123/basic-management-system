@@ -1,4 +1,4 @@
-"""用户扩展信息端点（Kiwi 2238）：读列表 / 新增 / 更新 / 冲突 / 不存在 / 参数校验 / 保序。
+"""用户扩展信息端点（Kiwi 2596）：读列表 / 新增 / 更新 / 冲突 / 不存在 / 参数校验 / 保序。
 
 基类体系（《测试规范》14.4）：继承 `PlatformCase` —— 应用、租户库、系统管理员身份、命名空间
 全部由基类持有；本文件只写业务意图与断言，没有任何装配 / 库 / 身份 / 参数夹具。
@@ -10,7 +10,7 @@ import pytest
 
 from tests_support.cases import PlatformCase
 
-pytestmark = pytest.mark.kiwi_id(2238)
+pytestmark = pytest.mark.kiwi_id(2596)
 
 _API = "/api/v1/user-extensions"
 

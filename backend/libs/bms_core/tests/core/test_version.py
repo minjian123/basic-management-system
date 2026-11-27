@@ -1,4 +1,4 @@
-"""契约版本解析（Kiwi 2558）：`X.Y.Z` 主版本提取与非法的 fail-closed。
+"""契约版本解析（Kiwi 2577）：`X.Y.Z` 主版本提取与非法的 fail-closed。
 
 被测对象是插件机制与服务目录共用的唯一实现——口径分叉会让「同主版本兼容」判定漂移，
 故重点覆盖「看起来像版本但不是」的输入（两段、四段、带尾随字符、非数字）。
@@ -11,7 +11,7 @@ import pytest
 from bms_core.core.version import CONTRACT_VERSION_RE, contract_major
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2558)
+pytestmark = pytest.mark.kiwi_id(2577)
 
 
 class TestContractMajor(UnitCase):

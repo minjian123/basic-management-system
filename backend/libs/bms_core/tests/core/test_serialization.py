@@ -1,4 +1,4 @@
-"""稳定序列化（Kiwi 2558）：ID 判定、同型重组与回退、递归转换、稳定 JSON。
+"""稳定序列化（Kiwi 2575）：ID 判定、同型重组与回退、递归转换、稳定 JSON。
 
 为什么逐函数测：这组函数是 `to_dict` / 契约快照 / 缓存序列化的共同底座——
 「tuple 变 tuple 还是 list」「set 要不要原样」这类细节一旦变，跨仓快照就会整片不匹配。
@@ -27,7 +27,7 @@ from bms_core.core.serialization import (
 )
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2558)
+pytestmark = pytest.mark.kiwi_id(2575)
 
 
 class _NoIterCtor:

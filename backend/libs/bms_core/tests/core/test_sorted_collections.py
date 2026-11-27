@@ -1,4 +1,4 @@
-"""有序集合（Kiwi 2560）：升序形态与并发升序形态。
+"""有序集合（Kiwi 2576）：升序形态与并发升序形态。
 
 为什么单列有序形态：它是「排序契约」的落点——业务不得直接声明，但排序结果、
 分页取前 N、按键求交都从这里出。用例钉三件事：**插入即有序**、**升序形态的 `reverse` 无效**
@@ -23,7 +23,7 @@ from bms_core.core.sorted_collections import (
 )
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2560)
+pytestmark = pytest.mark.kiwi_id(2576)
 
 
 def _neg(item: int) -> int:

@@ -1,4 +1,4 @@
-"""覆盖率入口守卫（Kiwi 2404）：允许 / 拒绝两路，以及配置缺失时的宽容口径。
+"""覆盖率入口守卫（Kiwi 2581）：允许 / 拒绝两路，以及配置缺失时的宽容口径。
 
 重写口径：守卫的价值是「违规立即终止、不跑任何用例」，因此拒绝路径必须断言
 `pytest.exit` 与退出码；而配置读不到时**不误伤**（跳过落点校验）也要钉住。
@@ -15,7 +15,7 @@ from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.testing import coverage_guard
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2404)
+pytestmark = pytest.mark.kiwi_id(2581)
 
 
 class _Params:

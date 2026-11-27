@@ -1,4 +1,4 @@
-"""值容器 `ValueHolder`（Kiwi 2558）：`get_locked` 类上下文内可替换的值持有点。
+"""值容器 `ValueHolder`（Kiwi 2568）：`get_locked` 类上下文内可替换的值持有点。
 
 为什么要有用例：它是「锁内读改写」的唯一载体——`value` 必须可读写、且走框架对象体系根，
 否则上下文收尾时拿不到值（表现为静默丢写）。
@@ -12,7 +12,7 @@ from bms_core.core.holder import ValueHolder
 from bms_core.core.roots import BaseFrameworkObject
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2558)
+pytestmark = pytest.mark.kiwi_id(2568)
 
 
 class TestValueHolder(UnitCase):

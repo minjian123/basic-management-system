@@ -1,4 +1,4 @@
-"""集合体系根与有序公共段（Kiwi 2559）：冻结机制、序列化、排序视图、分批、归并、展示。
+"""集合体系根与有序公共段（Kiwi 2564）：冻结机制、序列化、排序视图、分批、归并、展示。
 
 为什么先测这一层：全仓所有集合都落在这条链上——`freeze()` 少置一个标记，
 「只读快照」就只是口头约定；`chunk` 少判一次 `size<1`，就会在业务侧变成死循环或空批。
@@ -15,7 +15,7 @@ from bms_core.core.collections import MAX_INDEX, REPR_ITEM_LIMIT, BaseCollection
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2559)
+pytestmark = pytest.mark.kiwi_id(2564)
 
 
 class _Bare(BaseCollection[int]):

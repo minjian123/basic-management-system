@@ -1,4 +1,4 @@
-"""测试公共夹具（Kiwi 2399）：基址 / 共享库准备 / 版本戳 / 隔离环境。
+"""测试公共夹具（Kiwi 2583）：基址 / 共享库准备 / 版本戳 / 隔离环境。
 
 重写口径：夹具本身不「跑」，用例直接调其**裸函数**（`__wrapped__`）验证契约——
 共享库建库走 `tmp_path` 下的临时库，绝不触碰会话共享库；准备回调与锁等待用替身驱动，
@@ -29,7 +29,7 @@ from bms_core.testing.case import UnitCase
 from bms_core.testing.namespace import Namespace
 
 pytestmark = [
-    pytest.mark.kiwi_id(2399),
+    pytest.mark.kiwi_id(2583),
     pytest.mark.own_db("被测对象即建库 / 会话助手；探针库自造且用完即删", scope="create"),
 ]
 

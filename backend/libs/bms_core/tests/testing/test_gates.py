@@ -1,4 +1,4 @@
-"""测试库访问门（Kiwi 2400）：门已退场，只验常量与空区间的契约。
+"""测试库访问门（Kiwi 2584）：门已退场，只验常量与空区间的契约。
 
 重写口径：门是 SQLite 单写者时代的补丁，现由「并行档 PostgreSQL / 串行档单 worker」承担并发。
 本文件只钉住**空实现的形状**：进入不抛错、不阻塞、不建锁文件，避免有人把锁逻辑加回来。
@@ -11,7 +11,7 @@ import pytest
 from bms_core.testing import gates
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2400)
+pytestmark = pytest.mark.kiwi_id(2584)
 
 
 class TestGates(UnitCase):

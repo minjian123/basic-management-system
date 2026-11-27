@@ -1,4 +1,4 @@
-"""测试侧库会话（Kiwi 2400）：无门会话的提交 / 回滚 / 门判定恒 None。
+"""测试侧库会话（Kiwi 2595）：无门会话的提交 / 回滚 / 门判定恒 None。
 
 重写口径：门已退场，`write_session` 就是普通异步会话——本文件只钉三件事：
 提交落库、异常不吞、`gate_for_*` 恒 `None`。用 `tmp_path` 下的探针库，
@@ -17,7 +17,7 @@ from bms_core.testing.case import UnitCase
 from bms_core.testing.transaction import gate_for_database, gate_for_engine, rollback_session, write_session
 
 pytestmark = [
-    pytest.mark.kiwi_id(2400),
+    pytest.mark.kiwi_id(2595),
     pytest.mark.own_db("被测对象即建库 / 会话助手；探针库自造且用完即删", scope="ddl"),
 ]
 

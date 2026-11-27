@@ -1,4 +1,4 @@
-"""命名空间助手（Kiwi 2399）：前缀派生 / 编码与 LIKE / 断言限定 / 相对增量 / 映射登记。
+"""命名空间助手（Kiwi 2587）：前缀派生 / 编码与 LIKE / 断言限定 / 相对增量 / 映射登记。
 
 重写口径：被测对象是「单库叠加」的地基工具，属**纯单元**——不碰共享库、不装配应用，
 每个用例只依赖根系递进来的 `tmp_path` 与 `monkeypatch`。
@@ -16,7 +16,7 @@ from bms_core.testing import namespace as ns_module
 from bms_core.testing.case import UnitCase
 from bms_core.testing.namespace import Namespace, assert_delta, assert_scoped, prefix_for, scoped
 
-pytestmark = pytest.mark.kiwi_id(2399)
+pytestmark = pytest.mark.kiwi_id(2587)
 
 
 class TestPrefix(UnitCase):
