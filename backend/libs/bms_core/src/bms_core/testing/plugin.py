@@ -16,6 +16,7 @@
 
 import hashlib
 import os
+import sys
 from collections.abc import AsyncIterator, Iterator
 from contextlib import AbstractAsyncContextManager, suppress
 from pathlib import Path
@@ -27,7 +28,6 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.db.gate import set_gate_hook, set_gate_requirement
 from bms_core.db.registry import PLATFORM_DB_KEY
 from bms_core.testing import ddl, fixtures
@@ -230,6 +230,29 @@ def _reset_assembled_per_test() -> Iterator[None]:
     _reset()
 
 
+def _ensure_selector_event_loop() -> None:
+    """Windows 下把事件循环策略切成 Selector：psycopg 异步驱动不支持 ProactorEventLoop。
+
+    为什么不只在 `postgres` 档设置：串行档（aiosqlite）在 Selector 上同样正常，
+    统一设置可避免「换档才炸」的隐式差异；Linux/CI 无此分支。
+
+    `set_event_loop_policy` 在 3.14 起有弃用提示（3.16 移除），此处按官方过渡口径抑制——
+    迁移路径是改用 `asyncio.Runner(loop_factory=...)`，但 pytest-asyncio 自建循环不受其控，
+    故在当前版本仍以策略为准。
+    """
+    if sys.platform != "win32":
+        return
+    import asyncio
+    import warnings
+
+    # 3.16 前策略接口仍是唯一可行入口（pytest-asyncio 自建循环不受 `Runner(loop_factory=)` 控制），
+    # 故显式忽略弃用提示；迁移点在 pytest-asyncio 支持自定义循环工厂之后。
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        policy = asyncio.WindowsSelectorEventLoopPolicy()  # pyright: ignore[reportDeprecated]
+        asyncio.set_event_loop_policy(policy)  # pyright: ignore[reportDeprecated]
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """把 pytest basetemp 交给测试基座（并行执行按 worker 派生独立 SQLite 目录；13_02）。
 
@@ -250,6 +273,7 @@ def pytest_configure(config: pytest.Config) -> None:
     from bms_core.testing.coverage_guard import assert_entrypoint
 
     assert_entrypoint(config)
+    _ensure_selector_event_loop()
     # 13_08：把会话入口的数据库访问接到跨进程读写门（生产侧是直通钩子，只在测试会话注入）
     set_gate_hook(_gate_hook)
     set_gate_requirement(_gate_required)
@@ -282,8 +306,24 @@ def pytest_configure(config: pytest.Config) -> None:
     notice = fixtures.isolation_notice()
     if notice:
         print(notice)
-    if not os.environ.get("PYTEST_XDIST_WORKER"):
+    # 清库只由**控制器进程**做：xdist 的每个 worker 也会跑本钩子，worker 里再清一次会把别的
+    # worker 刚建好的库清空（PostgreSQL 档 `DROP SCHEMA` 必然成功，表现为成片「表不存在」；
+    # SQLite 档靠 Windows 文件句柄占用「删不掉」侥幸躲过）。判据用 xdist 官方的
+    # `config.workerinput`，环境变量 `PYTEST_XDIST_WORKER` 在 execnet 子进程里不保证可见。
+    if not _is_xdist_worker(config):
         _prepare_test_dir()
+
+
+def _is_xdist_worker(config: pytest.Config) -> bool:
+    """当前进程是否 xdist worker（`config.workerinput` 由 xdist 在 worker 侧注入）。
+
+    Args:
+        config: pytest 配置对象。
+
+    Returns:
+        bool: worker 返回 True（控制器与单进程返回 False）。
+    """
+    return hasattr(config, "workerinput") or bool(os.environ.get("PYTEST_XDIST_WORKER"))
 
 
 _BUSY_TIMEOUT_DEFAULT = 0.1
@@ -304,67 +344,24 @@ def _busy_timeout_from_env() -> float:
 
 
 def _prepare_test_dir() -> None:
-    """会话入口的测试目录准备：**一次测试运行只在开始时删库重建**，同运行内的会话叠加复用。
+    """会话入口的测试目录准备：只清**残留初始化锁**，**不删库、不清就绪标记**。
 
-    口径（2026-11-01 拍板原意）：「整个测试运行开始、数据初始化之前」可以删库重建；**同一次运行
-    的后续会话必须叠加运行**，不得再删。判定靠 `BMS_TEST_RUN_ID`：与 `.cache/test/run.id` 一致即
-    同一次运行（复用），否则视为新运行（删库重建并记下新 id）。未设该变量时（手工窄跑）每次
-    pytest 调用自成一次运行。
+    库的生命周期归初始化通道（`ops/test_db.py` 与准备集）：测试进程一旦能删库，xdist 的
+    任意 worker 都可能把别的 worker 正在用的库清空（PostgreSQL 档 `DROP SCHEMA` 必然成功，
+    实测成片「表不存在」）。本函数现在只处理「上一轮进程被强杀留下的锁文件」。
 
-    为什么必须在**所有 worker 起来之前**（控制器 / 单进程）做：否则删库会撞上正在跑用例的 worker。
-    残留 `.lock` 直接失败——带锁开跑会把「一行启动错误」拖成一堆假超时（bms#1659 续修实测：
-    8 worker × 300s）。
+    为什么必须在**所有 worker 起来之前**（控制器 / 单进程）做：否则清锁会撞上正在初始化的
+    worker。残留锁清不掉直接失败——带锁开跑会把「一行启动错误」拖成一堆假超时。
 
     Raises:
-        RuntimeError: 残留 `.lock` 清不掉（有进程占着）。
+        RuntimeError: 残留 `.init.lock` 清不掉（有进程占着）。
     """
-    failed: ConcurrentStableList[str] = ConcurrentStableList()
-    if not _same_run():
-        failed = fixtures.reset_shared_databases()
-        _remember_run()
-    failed.extend(fixtures.clear_shared_db_files(include_databases=False))
-    stuck_locks = [name for name in failed if name.endswith(".lock")]
-    if stuck_locks:
-        raise RuntimeError(
-            f"[bms_testing_plugin] 残留测试锁清理失败：{stuck_locks}；"
-            f"请结束占用进程或手工删除 {fixtures.test_db_dir()} 下的同名 .lock 后重跑"
-        )
+    failed = fixtures.clear_shared_db_files()
     if failed:
-        # 库文件删不掉只告警（《测试规范》：残留锁才阻断）：本轮会在新建库上继续跑。
-        print(f"[bms_testing_plugin] 共享测试库清理失败（Windows 句柄占用）：{failed}；本轮改用新建库继续")
-
-
-_RUN_ID_ENV = "BMS_TEST_RUN_ID"
-"""测试运行标识：同一次运行（如一次推送预检的多批）由入口脚本写入同一值。"""
-
-_RUN_MARKER = "run.id"
-"""运行标识落点（`<测试库目录>/run.id`）：与当前 `BMS_TEST_RUN_ID` 一致即同一次运行。"""
-
-
-def _same_run() -> bool:
-    """本次会话是否与上一次建库属于同一次测试运行。
-
-    Returns:
-        bool: 运行标识非空且与标记一致返回 True（复用共享库）。
-    """
-    run_id = os.environ.get(_RUN_ID_ENV, "").strip()
-    if not run_id:
-        return False
-    try:
-        return (fixtures.test_db_dir() / _RUN_MARKER).read_text(encoding="utf-8").strip() == run_id
-    except OSError:
-        return False
-
-
-def _remember_run() -> None:
-    """把本次运行的标识写入标记（未设 `BMS_TEST_RUN_ID` 时清掉旧标记）。"""
-    marker = fixtures.test_db_dir() / _RUN_MARKER
-    run_id = os.environ.get(_RUN_ID_ENV, "").strip()
-    with suppress(OSError):
-        if run_id:
-            marker.write_text(run_id, encoding="utf-8")
-        else:
-            marker.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"[bms_testing_plugin] 残留初始化锁清理失败：{list(failed)}；"
+            f"请结束占用进程或手工删除 {fixtures.test_db_dir()} 下的同名 .init.lock 后重跑"
+        )
 
 
 def pytest_collection_modifyitems(

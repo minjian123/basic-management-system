@@ -10,7 +10,6 @@ import hashlib
 import importlib
 import inspect
 import os
-import shutil
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Iterable, Iterator
 from contextlib import contextmanager, suppress
@@ -18,6 +17,7 @@ from pathlib import Path
 from typing import Any, Final, cast
 
 import pytest
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import NullPool
 
@@ -33,6 +33,7 @@ from bms_core.core.context import (
     current_trace_id,
     current_user_id,
 )
+from bms_core.core.exceptions import ConfigError
 from bms_core.core.id import MAX_WORKER_ID, id_generator
 from bms_core.db.sqlite import create_async_engine, sqlite_busy_timeout_seconds
 from bms_core.permission.cache import reset_permission_cache_store
@@ -41,6 +42,7 @@ from bms_core.testing.namespace import Namespace
 from bms_core.testing.paths import configure_project_root, project_root
 
 __all__ = (
+    "TEST_DB_DIALECT_ENV",
     "TEST_DB_DIRNAME",
     "apply_platform_db",
     "assembled_system",
@@ -54,6 +56,7 @@ __all__ = (
     "needed_shared_databases",
     "ns",
     "platform_db",
+    "postgres_db_url",
     "prepare_shared_databases",
     "project_root",
     "require_shared_db",
@@ -69,6 +72,7 @@ __all__ = (
     "shared_tenant_engine",
     "shared_tenant_writable_db_url",
     "tenant_db",
+    "test_db_dialect",
     "test_db_dir",
     "version_for",
     "worker_id_for_snowflake",
@@ -429,6 +433,80 @@ def service_settings(service: str) -> Settings:
 TEST_DB_DIRNAME = "test"
 """会话测试库子目录名（落 `<仓内>/.cache/test/`，与覆盖率产物 `.cache/coverage/` 同区）。"""
 
+TEST_DB_DIALECT_ENV = "BMS_TEST_DB_DIALECT"
+"""测试库方言开关（《测试规范》§2 第 12 条）：`sqlite`（串行档，缺省）/ `postgres`（并行档）。
+
+两档是**同一逻辑数据源的两套物理实例**（平台库 + 租户库），不是第三种库：
+串行档落本机 `.cache/test/*.db`，并行档连 mjbk 的 PostgreSQL（`bms_test_pg` / `bms_test_pg_t1`）。
+"""
+
+_SUPPORTED_DIALECTS: Final = ("sqlite", "postgres")
+"""支持的方言取值（写错即报错，不静默回落——回落会把并行档悄悄跑成串行）。"""
+
+_POSTGRES_URL_ENV: Final = ConcurrentStableDict(
+    {
+        "platform": "BMS_TEST_DB_URL",
+        "tenant": "BMS_TEST_TENANT_DB_URL",
+        "tenant_writable": "BMS_TEST_TENANT_WRITABLE_DB_URL",
+    }
+)
+"""PostgreSQL 档各数据源的连接串环境变量（与 `ops/test_db.py` 的 `TEST_URL_ENV` 同口径）。"""
+
+
+def test_db_dialect() -> str:
+    """当前测试库方言（`sqlite` / `postgres`）。
+
+    方言只由环境变量决定：**用例与助手不得自行判断方言**（《测试规范》§2 第 12 条），
+    取用方一律经本函数与 `shared_db_url` 等入口。
+
+    Returns:
+        str: `sqlite` 或 `postgres`。
+
+    Raises:
+        ConfigError: 取值不在支持清单内。
+    """
+    raw = os.environ.get(TEST_DB_DIALECT_ENV, "").strip().lower()
+    if not raw:
+        return "sqlite"
+    if raw not in _SUPPORTED_DIALECTS:
+        raise ConfigError(
+            f"{TEST_DB_DIALECT_ENV}={raw!r} 不支持：只接受 {' / '.join(_SUPPORTED_DIALECTS)}；"
+            "并行档请设 postgres 并同时提供 BMS_TEST_DB_URL / BMS_TEST_TENANT_DB_URL。"
+        )
+    return raw
+
+
+def postgres_db_url(name: str) -> str:
+    """取 PostgreSQL 档某数据源的连接串（环境变量注入，缺省报错不猜）。
+
+    `tenant_writable`（破坏性用例专用租户库）未单独配置时，按主租户库派生第三个库
+    （库名追加 `_t2`）——它是**租户数据源的第二个实例**，仍属「两个逻辑数据源」口径。
+
+    Args:
+        name: 逻辑数据源名（`platform` / `tenant` / `tenant_writable`）。
+
+    Returns:
+        str: 连接串。
+
+    Raises:
+        ConfigError: 未配置对应环境变量，或数据源名未知。
+    """
+    env_name = _POSTGRES_URL_ENV.get(name)
+    if env_name is None:
+        raise ConfigError(f"未知测试数据源 {name!r}：只接受 {sorted(_POSTGRES_URL_ENV)}")
+    value = os.environ.get(env_name, "").strip()
+    if value:
+        return value
+    if name == "tenant_writable":
+        tenant = os.environ.get(_POSTGRES_URL_ENV["tenant"], "").strip()
+        if tenant:
+            url = make_url(tenant)
+            return url.set(database=f"{url.database}_t2").render_as_string(hide_password=False)
+    raise ConfigError(
+        f"并行档缺少 {env_name}：请先按 ops/test_db.py 建库，再导出连接串（BMS_TEST_DB_URL / BMS_TEST_TENANT_DB_URL）。"
+    )
+
+
 ISOLATED_ENV = "BMS_TEST_ISOLATED_DB"
 """隔离调试开关（需求 04-6 第 3 条）：置 `1` 时共享库改落 basetemp 下的独立目录。"""
 
@@ -520,17 +598,21 @@ def db_file_identity(database: str) -> str:
 def shared_db_identity(name: str) -> str:
     """共享库的归一身份串（与 `db_file_identity` 同口径，供门名判定比对）。
 
+    PostgreSQL 档无法用文件路径表达身份，退化为「去密码的连接串」：同一库必得同一串。
+
     Args:
         name: 逻辑数据源名（`platform` / `tenant`）。
 
     Returns:
         str: 归一后的共享库身份串。
     """
+    if test_db_dialect() == "postgres":
+        return make_url(postgres_db_url(name)).render_as_string(hide_password=True)
     return db_file_identity(shared_db_path(name).as_posix())
 
 
 def shared_db_url(name: str) -> str:
-    """共享库连接串（固定路径，全 worker 共用）。
+    """共享库连接串（两档同源：串行档本机 SQLite，并行档 PostgreSQL）。
 
     **不在 URL 上拼超时参数**（2026-11-27 拍板）：门已退场，连接级兜底统一由建引擎时的
     `connect_args` 给出（见 `_dialect_options`）——同一份连接串在 SQLite 与 PostgreSQL 两档
@@ -540,48 +622,33 @@ def shared_db_url(name: str) -> str:
         name: 逻辑数据源名（如 `platform` / `tenant`）。
 
     Returns:
-        str: `sqlite+aiosqlite:///<绝对路径>`。
+        str: 并行档为环境变量给出的 PostgreSQL 串；串行档为 `sqlite+aiosqlite:///<绝对路径>`。
     """
+    if test_db_dialect() == "postgres":
+        return postgres_db_url(name)
     return f"sqlite+aiosqlite:///{shared_db_path(name).as_posix()}"
 
 
-def clear_shared_db_files(*, include_databases: bool = True) -> ConcurrentStableList[str]:
-    """清空会话测试库目录下的库文件、就绪标记与残留锁（会话开始调用）。
+def clear_shared_db_files() -> ConcurrentStableList[str]:
+    """清掉残留的初始化锁文件（会话入口调用），**不碰库数据、不清就绪标记**。
 
-    删除失败（Windows 句柄未释放）时跳过并返回失败清单，由调用方分级处置：
-    **残留锁删不掉必须阻断**（会把整轮拖成等锁超时），库文件删不掉只告警。
+    **测试进程永不删库**（2026-11-27 拍板）：库的建 / 删 / 改结构只由初始化通道
+    （`ops/test_db.py` 与准备集）负责。原因是一次实测——xdist 多个 worker 同时进入初始化，
+    任何一个 worker 执行清库都会把别的 worker 正在用的库清空（PostgreSQL 档 `DROP SCHEMA`
+    必然成功，表现为成片「表不存在」；SQLite 档靠句柄占用「删不掉」侥幸躲过）。
 
-    目录（如历史遗留的 `cov_dummy`）走 `rmtree`——旧实现用 `unlink` 删目录必然失败，
-    会被误报成「句柄占用」。
-
-    Args:
-        include_databases: 是否连库文件与就绪标记一起删（初始化阶段自己按数据源删，传 False）。
+    就绪标记 `.ready` 同样不清：它是「库按哪个版本戳建好」的凭据，清掉会让版本校验失效。
 
     Returns:
-        ConcurrentStableList[str]: 未能删除的文件名清单。
+        ConcurrentStableList[str]: 未能删除的文件名清单（仅残留锁）。
     """
     directory = test_db_dir()
     failed: ConcurrentStableList[str] = ConcurrentStableList()
-    for path in sorted(directory.glob("*")):
-        name = path.name
-        if name == "namespace-map.jsonl":
-            continue
-        if not include_databases and (path.suffix in (".db", ".ready") or name.endswith(("-wal", "-shm", "-journal"))):
-            continue
-        # 读写门锁文件是**常驻**的：互斥由内核字节锁保证（进程退出自动回收），文件本身无需清空。
-        # 上一轮进程被强杀时句柄尚未释放会让 `unlink` 失败，若按「残留锁」判死会误把整轮拒启
-        # （13_08 实测：全量进程被终止后下一次会话直接 `RuntimeError: 残留测试锁清理失败`）。
-        if name.startswith("db-gate-") and name.endswith(".lock"):
-            continue
-        if not (
-            path.suffix in (".db", ".ready", ".lock", "") or name.startswith(".init") or name.endswith(("-wal", "-shm"))
-        ):
-            continue
+    for path in sorted(directory.glob("*.init.lock")):
         try:
-            if path.is_dir():
-                shutil.rmtree(path)
-            else:
-                path.unlink()
+            path.unlink()
+        except FileNotFoundError:
+            continue
         except OSError:
             failed.append(path.name)
     return failed
@@ -614,8 +681,16 @@ def _init_lock(name: str) -> Generator[None]:
             except OSError:
                 stale = False
             if stale:
-                with suppress(OSError):
+                try:
                     lock.unlink()
+                except OSError:
+                    # 陈旧但删不掉（别的进程还开着 / Windows 删除挂起）：**不能无限 continue**，
+                    # 到点必须失败——曾经在这里空转把整轮会话挂死。
+                    if time.monotonic() > deadline:
+                        raise TimeoutError(
+                            f"共享库初始化锁陈旧但无法回收：{lock}（{_INIT_TIMEOUT:.0f}s 内重试失败）"
+                        ) from None
+                    time.sleep(_READY_POLL)
                 continue
             if time.monotonic() > deadline:
                 listing = sorted(p.name for p in test_db_dir().glob("*"))
@@ -689,8 +764,8 @@ def ensure_shared_db(
     ready = test_db_dir() / f"{name}.ready"
 
     def _is_ready() -> bool:
-        """就绪判据：标记存在且版本戳一致。"""
-        return ready.exists() and ready.read_text(encoding="utf-8").strip() == version
+        """就绪判据：标记与库侧都就绪（空库不算，避免残留标记把空库当已建好）。"""
+        return _shared_db_ready(name, version)
 
     if _is_ready():
         return url
@@ -699,16 +774,11 @@ def ensure_shared_db(
         if _is_ready():
             return url
 
-        stuck = _drop_shared_db_files(name)
-        if stuck:
-            raise PermissionError(
-                f"[bms_testing] 共享库重建失败：{list(stuck)} 被占用删不掉；"
-                f"请结束占用进程或删除 {test_db_dir()} 下的同名文件后重跑"
-            )
+        _require_rebuild_allowed(name, version)
         (prepare or _default_prepare)(url)
         ready.write_text(version, encoding="utf-8")
     deadline = time.monotonic() + _INIT_TIMEOUT
-    while not _is_ready():
+    while not _marker_ready(name, version):
         if time.monotonic() > deadline:
             listing = sorted(p.name for p in test_db_dir().glob("*"))
             raise TimeoutError(f"共享库就绪标记未出现：{ready}（目录内容 {listing}）") from None
@@ -745,8 +815,8 @@ async def ensure_shared_db_async(
     ready = test_db_dir() / f"{name}.ready"
 
     def _is_ready() -> bool:
-        """就绪判据：标记存在且版本戳一致。"""
-        return ready.exists() and ready.read_text(encoding="utf-8").strip() == version
+        """就绪判据：标记与库侧都就绪（空库不算，避免残留标记把空库当已建好）。"""
+        return _shared_db_ready(name, version)
 
     if _is_ready():
         return url
@@ -755,14 +825,7 @@ async def ensure_shared_db_async(
         if _is_ready():
             return url
 
-        stuck = _drop_shared_db_files(name)
-        if stuck:
-            # 版本戳重建路径：删不掉就不能沿用旧库（`create_all(checkfirst=True)` 只补表不补列，
-            # 沿用会得到「表在、列缺」的库），必须显式失败而不是告警。
-            raise PermissionError(
-                f"[bms_testing] 共享库重建失败：{list(stuck)} 被占用删不掉；"
-                f"请结束占用进程或删除 {test_db_dir()} 下的同名文件后重跑"
-            )
+        _require_rebuild_allowed(name, version)
         if prepare is None:
             await _default_prepare_async(url)
         else:
@@ -771,65 +834,68 @@ async def ensure_shared_db_async(
     return url
 
 
-def _drop_shared_db_files(name: str) -> ConcurrentStableList[str]:
-    """删掉共享库文件（含 WAL / 日志伴生文件），**返回删不掉的清单**。
-
-    为什么必须删：`prepare` 内部是 `create_all(checkfirst=True)`，**只补表不补列**；
-    模型加一列后仅重跑准备集会得到「表在、列缺」的库，报 `no such column` 且永远自愈不了
-    （2026-11-21 实测）。版本戳一变就删库，重建才是真正的「结构重建」。
-
-    为什么返回而不是抛：同一段清理在两种场景下要求不同——会话入口清场（`reset_shared_databases`）
-    遇到 Windows 句柄占用应**告警后继续**（《测试规范》「库文件清不掉只告警」）；版本戳重建
-    （`ensure_shared_db`）遇到占用则**必须失败**（无法重建就不能沿用旧库）。判定权留给调用方。
+def _shared_db_exists(name: str) -> bool:
+    """库侧是否已有结构（串行档判文件非空，并行档判 `public` 下有表）。
 
     Args:
-        name: 逻辑数据源名（`platform` / `tenant`）。
+        name: 逻辑数据源名。
 
     Returns:
-        ConcurrentStableList[str]: 删除失败的文件名（空表示全部删净）。
+        bool: 已有结构返回 True。
     """
-    failed: ConcurrentStableList[str] = ConcurrentStableList()
-    directory = test_db_dir()
-    for suffix in ("", "-wal", "-shm", "-journal"):
-        path = directory / f"{name}.db{suffix}"
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            continue
-        except PermissionError:
-            failed.add(path.name)
-    return failed
+    if test_db_dialect() == "postgres":
+        return _postgres_has_tables(postgres_db_url(name))
+    try:
+        return (test_db_dir() / f"{name}.db").stat().st_size > 0
+    except OSError:
+        return False
 
 
-_SHARED_DB_NAMES: Final = ("platform", "tenant")
-"""共享测试库的数据源名（会话入口清场的固定范围）。"""
+def _rebuild_hint(name: str) -> str:
+    """给出该数据源的显式重建命令（测试进程不代劳，只指路）。
 
-
-def reset_shared_databases() -> ConcurrentStableList[str]:
-    """会话入口清场：删掉上一轮遗留的共享库与就绪标记（控制器 / 单进程调用一次）。
-
-    为什么每轮重建：测试期连接是**真自动提交**（写入即落库、会话退出不回滚），同一用例在
-    新会话里重跑会读到上一轮自己的行——轻则断言漂移，重则撞唯一键（实测：24 路全量后紧接着
-    跑定向测试，8 条作业域用例因 `sys_job_monitor` / `sys_job_type` 残留失败）。
-
-    时序：本函数只在**所有 worker 起来之前**执行（`pytest_configure`，非 worker 进程）；
-    建库仍由初始化阶段（`pytest_collection_modifyitems`）负责——先删库、再建库、再跑用例。
-
-    并发前提：同一时刻只跑一个 pytest 会话（多会话共用 `.cache/test` 会互相删库）。
+    Args:
+        name: 逻辑数据源名。
 
     Returns:
-        ConcurrentStableList[str]: 删不掉的条目（库文件 / 就绪标记）；空表示清场完成。
-            由调用方分级处置：库文件删不掉只告警（本轮改用新建库），残留 `.lock` 删不掉才阻断。
+        str: 一行可执行提示。
     """
-    failed: ConcurrentStableList[str] = ConcurrentStableList()
-    for name in _SHARED_DB_NAMES:
-        failed.extend(_drop_shared_db_files(name))
-        marker = test_db_dir() / f"{name}.ready"
-        try:
-            marker.unlink(missing_ok=True)
-        except PermissionError:
-            failed.add(marker.name)
-    return failed
+    if test_db_dialect() == "postgres":
+        return (
+            "cd backend && python -m ops.test_db drop --engine postgres --scope all --execute && "
+            "python -m ops.test_db create --engine postgres --scope all --execute && "
+            "python -m ops.test_db migrate --engine postgres --scope all --execute"
+        )
+    return f"删除 {shared_db_path(name)}（含 -wal / -shm 伴生文件）后重跑"
+
+
+def _require_rebuild_allowed(name: str, version: str) -> None:
+    """库已有结构但版本戳不符时**拒绝自动重建**：报错并给出显式重建入口。
+
+    为什么不在测试进程里清库：库的生命周期归初始化通道（`ops/test_db.py` 与准备集）。
+    测试进程一旦能删库，xdist 的任意 worker 都可能把别的 worker 正在用的库清空
+    （实测：PostgreSQL 档 `DROP SCHEMA` 必然成功 → 成片「表不存在」）。
+
+    Args:
+        name: 逻辑数据源名。
+        version: 当前代码期望的版本戳。
+
+    Raises:
+        RuntimeError: 库已有结构且版本戳不一致。
+    """
+    if not _shared_db_exists(name):
+        # 空库 / 库不存在：就地初始化（建表 + 播种都是幂等写，不删除任何已有对象）。
+        return
+    stamp: str | None = None
+    with suppress(OSError):
+        stamp = (test_db_dir() / f"{name}.ready").read_text(encoding="utf-8").strip()
+    if stamp == version:
+        return
+    raise RuntimeError(
+        f"共享库 {name} 已有结构，但版本戳 {stamp or '未知'} 与当前代码期望的 {version} 不一致。"
+        "测试进程不会自动清库（严禁）：结构变更必须走初始化通道重建，请执行——"
+        f"{_rebuild_hint(name)}；重建后重跑即可。"
+    )
 
 
 def resolve_prepare(request: pytest.FixtureRequest, name: str) -> Callable[[str], None] | None:
@@ -956,11 +1022,17 @@ def require_shared_db(name: str, *, version: str) -> str:
     url = shared_db_url(name)
     directory = test_db_dir()
     ready = directory / f"{name}.ready"
-    database = directory / f"{name}.db"
-    if not database.exists():
+    if test_db_dialect() == "sqlite":
+        database = directory / f"{name}.db"
+        if not database.exists():
+            raise RuntimeError(
+                f"共享库文件缺失：{database}。初始化阶段没跑到（须先建库、后跑用例）；"
+                "请从工程根启动 pytest，或检查控制器是否加载了 bms_core.testing.plugin。"
+            )
+    elif not _postgres_reachable(url):
         raise RuntimeError(
-            f"共享库文件缺失：{database}。初始化阶段没跑到（须先建库、后跑用例）；"
-            "请从工程根启动 pytest，或检查控制器是否加载了 bms_core.testing.plugin。"
+            f"共享库不可达：{make_url(url).render_as_string(hide_password=True)}。"
+            "并行档须先按 ops/test_db.py 建库（create / migrate），并确认 BMS_TEST_DB_URL 系列变量正确。"
         )
     if not ready.exists():
         raise RuntimeError(
@@ -974,6 +1046,31 @@ def require_shared_db(name: str, *, version: str) -> str:
             "初始化阶段未能完成（或库是上一版代码建的）。重新跑一次即可：初始化阶段会删库重建。"
         )
     return url
+
+
+def _postgres_reachable(url: str) -> bool:
+    """并行档连通性探测（`SELECT 1`）：库被删或网络不可达时给明确报错，而不是等用例里超时。
+
+    Args:
+        url: PostgreSQL 连接串。
+
+    Returns:
+        bool: 能连上返回 True。
+    """
+    from sqlalchemy import text
+
+    try:
+        engine = _probe_engine(url)
+    except Exception:
+        return False
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception:
+        return False
+    finally:
+        engine.dispose()
+    return True
 
 
 def needed_shared_databases(items: Iterable[Any]) -> ConcurrentStableList[str]:
@@ -1035,9 +1132,9 @@ def prepare_shared_databases(names: Iterable[str]) -> ConcurrentStableList[str]:
         version = version_for(prepare, packages=_SCHEMA_SOURCE_PACKAGES)
         if _shared_db_ready(name, version):
             continue
-        # 就绪标记内容可能与当前版本戳相同、但库文件已被删空（上次进程崩溃 / 手工删库）：
-        # `ensure_shared_db` 以标记为「已建好」，必须先把标记清掉，让它走重建分支。
-        (test_db_dir() / f"{name}.ready").unlink(missing_ok=True)
+        # 不在这里预删标记：xdist 多个 worker 同时进本函数，预删会删掉别的 worker 刚写好的标记，
+        # 随后在锁内判「未就绪」而重建库（并行档 = 清 schema，会毁掉正在跑的用例）。
+        # 「标记与库内容不一致」由 `_shared_db_ready` 的库侧判据兜底，重建由 `ensure_shared_db` 锁内完成。
         print(f"[bms_testing_plugin] 初始化阶段：建共享库 {name}（先建库、后跑用例）", flush=True)
         asyncio.run(_build_shared_db_under_gate(name, prepare, version))
         built.add(name)
@@ -1045,7 +1142,10 @@ def prepare_shared_databases(names: Iterable[str]) -> ConcurrentStableList[str]:
 
 
 def _shared_db_ready(name: str, version: str) -> bool:
-    """就绪判据：标记内容等于版本戳，且库文件存在且非空（被删空的文件不算就绪）。
+    """就绪判据：标记内容等于版本戳，且**库侧真的建好了**（串行档判文件非空，并行档抽样判表）。
+
+    库侧判据不能省：标记可能残留（上次进程崩溃 / 手工清库 / 另一个 worker 误删），
+    只看标记会把空库当就绪，用例随后成片报「表不存在」。
 
     Args:
         name: 逻辑数据源名。
@@ -1055,13 +1155,86 @@ def _shared_db_ready(name: str, version: str) -> bool:
         bool: 就绪返回 True。
     """
     directory = test_db_dir()
-    database = directory / f"{name}.db"
     try:
-        if database.stat().st_size == 0:
+        if (directory / f"{name}.ready").read_text(encoding="utf-8").strip() != version:
             return False
-        return (directory / f"{name}.ready").read_text(encoding="utf-8").strip() == version
     except OSError:
         return False
+    if test_db_dialect() == "sqlite":
+        try:
+            return (directory / f"{name}.db").stat().st_size > 0
+        except OSError:
+            return False
+    return _postgres_has_tables(postgres_db_url(name))
+
+
+def _marker_ready(name: str, version: str) -> bool:
+    """轻量就绪判据：只读标记（供等待轮询用，避免每 0.2s 连一次库）。
+
+    Args:
+        name: 逻辑数据源名。
+        version: 期望版本戳。
+
+    Returns:
+        bool: 标记存在且版本一致返回 True。
+    """
+    try:
+        return (test_db_dir() / f"{name}.ready").read_text(encoding="utf-8").strip() == version
+    except OSError:
+        return False
+
+
+_POSTGRES_PROBE_TIMEOUT = 3
+"""探测连接上限（秒）：目标不可达时必须在数秒内失败，**绝不允许挂住整个测试会话**。
+
+没有这个超时曾经实测挂死：`create_engine` 对 `127.0.0.1:1` 这类地址的连接不设上限，
+一次探测就把整轮会话卡住 45s 以上（用户侧表现为「程序死循环」）。
+"""
+
+
+def _probe_engine(url: str) -> Any:
+    """建探测用同步引擎（仅 PostgreSQL，带连接超时）。**不开池**，用完即断。
+
+    Args:
+        url: 连接串。
+
+    Returns:
+        Any: 同步引擎。
+
+    Raises:
+        ValueError: 连接串不是 PostgreSQL（探测只服务并行档）。
+    """
+    from sqlalchemy import create_engine
+
+    parsed = make_url(url)
+    if parsed.get_backend_name() != "postgresql":
+        raise ValueError(f"探测只支持 PostgreSQL：{parsed.drivername}")
+    return create_engine(url, poolclass=NullPool, connect_args={"connect_timeout": _POSTGRES_PROBE_TIMEOUT})
+
+
+def _postgres_has_tables(url: str) -> bool:
+    """并行档库侧判据：`public` 模式下至少有一张表（空库视为未初始化）。
+
+    Args:
+        url: PostgreSQL 连接串。
+
+    Returns:
+        bool: 有表返回 True；连不上 / 无表返回 False。
+    """
+    from sqlalchemy import text
+
+    try:
+        engine = _probe_engine(url)
+    except Exception:  # 连接串非法 / 非 PostgreSQL 按未就绪处理
+        return False
+    try:
+        with engine.connect() as connection:
+            count = connection.execute(text("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")).scalar()
+    except Exception:  # 网络 / 认证 / 库不存在一律按未就绪处理
+        return False
+    finally:
+        engine.dispose()
+    return bool(count)
 
 
 async def _build_shared_db_under_gate(name: str, prepare: Callable[[str], None], version: str) -> None:

@@ -33,10 +33,11 @@ class _PinnedRootCase(UnitCase):
     """本文件用例层公共段：测试库目录钉到 `tmp_path`，收尾还原。"""
 
     async def setup_layer(self) -> None:
-        """钉住基址（插件会话入口会改它，本文件必须可控）。"""
+        """钉住基址与方言（插件会话入口会改基址；本文件按串行档文件语义断言，故钉 `sqlite`）。"""
         await super().setup_layer()
         self._saved_root = paths._project_root  # pyright: ignore[reportPrivateUsage]
         paths.configure_project_root(str(self.workdir))
+        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "sqlite")
 
     async def cleanup_layer(self) -> None:
         """还原基址。"""
@@ -122,98 +123,36 @@ class TestBusyTimeout(_PinnedRootCase):
         assert plugin._busy_timeout_from_env() == 0.1  # pyright: ignore[reportPrivateUsage]
 
 
-class TestRunMarker(_PinnedRootCase):
-    """运行标识：同一次运行的后续会话复用共享库，不重复删库。"""
-
-    async def test_remembers_and_matches(self) -> None:
-        """写入标识后即判同一次运行；换标识或清掉标记即视为新运行。"""
-        self.monkeypatch.setenv("BMS_TEST_RUN_ID", "run-1")
-        plugin._remember_run()  # pyright: ignore[reportPrivateUsage]
-        assert plugin._same_run() is True  # pyright: ignore[reportPrivateUsage]
-
-        self.monkeypatch.setenv("BMS_TEST_RUN_ID", "run-2")
-        assert plugin._same_run() is False  # pyright: ignore[reportPrivateUsage]
-
-        (fixtures.test_db_dir() / "run.id").unlink()
-        assert plugin._same_run() is False  # pyright: ignore[reportPrivateUsage]
-
-    async def test_missing_marker_is_new_run(self) -> None:
-        """标记缺失（首次运行 / 被删）：按新运行处理。"""
-        self.monkeypatch.setenv("BMS_TEST_RUN_ID", "run-3")
-
-        assert plugin._same_run() is False  # pyright: ignore[reportPrivateUsage]
-
-    async def test_unset_run_id_clears_marker(self) -> None:
-        """未设运行标识：清掉旧标记（手工窄跑每次自成一次运行）。"""
-        marker = fixtures.test_db_dir() / "run.id"
-        marker.write_text("stale", encoding="utf-8")
-        self.monkeypatch.delenv("BMS_TEST_RUN_ID", raising=False)
-
-        plugin._remember_run()  # pyright: ignore[reportPrivateUsage]
-
-        assert not marker.exists()
-
-
 class TestPrepareTestDir(_PinnedRootCase):
-    """会话入口准备：新运行删库重建、同运行叠加复用、残留锁阻断。"""
+    """会话入口准备：只清残留初始化锁，**不删库、不清就绪标记**（测试进程永不删库）。"""
 
-    async def test_new_run_resets_databases(self) -> None:
-        """新运行：删掉上一轮的共享库与就绪标记。"""
+    async def test_keeps_databases_and_markers(self) -> None:
+        """库文件与就绪标记必须原样保留：它们决定「复用还是重建」，清掉即失去版本校验依据。"""
         directory = fixtures.test_db_dir()
         (directory / "platform.db").write_text("x", encoding="utf-8")
-        (directory / "platform.ready").write_text("1", encoding="utf-8")
-        self.monkeypatch.setenv("BMS_TEST_RUN_ID", "new-run")
-
-        plugin._prepare_test_dir()  # pyright: ignore[reportPrivateUsage]
-
-        assert not (directory / "platform.db").exists()
-
-    async def test_same_run_keeps_databases(self) -> None:
-        """同一次运行：库文件保留（叠加复用），只清非库文件。"""
-        directory = fixtures.test_db_dir()
-        (directory / "platform.db").write_text("x", encoding="utf-8")
-        (directory / "stale.lock").write_text("x", encoding="utf-8")
-        self.monkeypatch.setenv("BMS_TEST_RUN_ID", "same-run")
-        (directory / "run.id").write_text("same-run", encoding="utf-8")
+        (directory / "platform.ready").write_text("v1", encoding="utf-8")
+        (directory / "tenant.init.lock").write_text("x", encoding="utf-8")
 
         plugin._prepare_test_dir()  # pyright: ignore[reportPrivateUsage]
 
         assert (directory / "platform.db").exists()
-        assert not (directory / "stale.lock").exists()
+        assert (directory / "platform.ready").read_text(encoding="utf-8") == "v1"
+        assert not (directory / "tenant.init.lock").exists()
 
     async def test_stuck_lock_blocks(self) -> None:
-        """残留 `.lock` 清不掉：直接失败（带锁开跑会拖成一堆假超时）。"""
-        (fixtures.test_db_dir() / "stuck.lock").write_text("x", encoding="utf-8")
+        """残留 `.init.lock` 清不掉：直接失败（带锁开跑会拖成一堆假超时）。"""
+        (fixtures.test_db_dir() / "stuck.init.lock").write_text("x", encoding="utf-8")
         real_unlink = Path.unlink
 
         def _unlink(self: Path, missing_ok: bool = False) -> None:
-            if self.name == "stuck.lock":
+            if self.name == "stuck.init.lock":
                 raise PermissionError("占用中")
             real_unlink(self, missing_ok=missing_ok)
 
         self.monkeypatch.setattr(Path, "unlink", _unlink)
-        self.monkeypatch.setenv("BMS_TEST_RUN_ID", "lock-run")
-        (fixtures.test_db_dir() / "run.id").write_text("lock-run", encoding="utf-8")
 
-        with pytest.raises(RuntimeError, match="残留测试锁清理失败"):
+        with pytest.raises(RuntimeError, match="残留初始化锁清理失败"):
             plugin._prepare_test_dir()  # pyright: ignore[reportPrivateUsage]
-
-    async def test_undeletable_database_only_warns(self) -> None:
-        """库文件删不掉只告警（本轮改用新建库继续），不阻断。"""
-        (fixtures.test_db_dir() / "platform.db").write_text("x", encoding="utf-8")
-        real_unlink = Path.unlink
-
-        def _unlink(self: Path, missing_ok: bool = False) -> None:
-            if self.name == "platform.db":
-                raise PermissionError("占用中")
-            real_unlink(self, missing_ok=missing_ok)
-
-        self.monkeypatch.setattr(Path, "unlink", _unlink)
-        self.monkeypatch.setenv("BMS_TEST_RUN_ID", "db-run")
-
-        plugin._prepare_test_dir()  # pyright: ignore[reportPrivateUsage]
-
-        assert "共享测试库清理失败" in self.capsys.readouterr().out
 
 
 class TestCollectionEntry(_PinnedRootCase):
@@ -340,3 +279,28 @@ class TestConfigureBranches(_PinnedRootCase):
 
         assert prepared == []
         assert fixtures.ISOLATED_ENV in self.capsys.readouterr().out
+
+    async def test_selector_loop_skipped_on_non_windows(self) -> None:
+        """非 Windows 平台直接返回：不碰事件循环策略（Linux / CI 无此差异）。"""
+        self.monkeypatch.setattr(plugin, "sys", SimpleNamespace(platform="linux"))
+
+        plugin._ensure_selector_event_loop()  # pyright: ignore[reportPrivateUsage]
+
+    async def test_autocommit_patch_only_for_sqlite(self) -> None:
+        """autocommit 包装只作用于 SQLite 引擎；PostgreSQL 保持原事务语义（并行档）。"""
+        from sqlalchemy.ext.asyncio import create_async_engine
+
+        from bms_core.db.session import SessionFactory
+
+        plugin._patch_session_factory_autocommit()  # pyright: ignore[reportPrivateUsage]
+        sqlite_engine = create_async_engine("sqlite+aiosqlite://")
+        pg_engine = create_async_engine("postgresql+psycopg://u:p@127.0.0.1:1/db")
+        try:
+            sqlite_factory = SessionFactory().create(sqlite_engine)
+            pg_factory = SessionFactory().create(pg_engine)
+
+            assert sqlite_factory.kw["bind"] is not sqlite_engine
+            assert pg_factory.kw["bind"] is pg_engine
+        finally:
+            await sqlite_engine.dispose()
+            await pg_engine.dispose()

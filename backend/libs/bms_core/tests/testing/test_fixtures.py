@@ -23,6 +23,7 @@ import pytest
 from bms_core.cache.memory import MemoryCacheRegion
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
 from bms_core.core.config import Settings, get_settings
+from bms_core.core.exceptions import ConfigError
 from bms_core.testing import fixtures, paths
 from bms_core.testing.case import UnitCase
 from bms_core.testing.namespace import Namespace
@@ -31,6 +32,13 @@ pytestmark = [
     pytest.mark.kiwi_id(2399),
     pytest.mark.own_db("被测对象即建库 / 会话助手；探针库自造且用完即删", scope="create"),
 ]
+
+
+def _mark_ready(name: str, version: str) -> None:
+    """造「已就绪」前置：库文件非空 + 标记一致（就绪判据要求库侧也建好，见 `_shared_db_ready`）。"""
+    directory = fixtures.test_db_dir()
+    (directory / f"{name}.db").write_text("ready", encoding="utf-8")
+    (directory / f"{name}.ready").write_text(version, encoding="utf-8")
 
 
 def _noop_prepare(url: str) -> None:
@@ -56,10 +64,15 @@ class _PinnedRootCase(UnitCase):
     """本文件用例层公共段：钉住测试产物基址，收尾还原。"""
 
     async def setup_layer(self) -> None:
-        """把基址钉到 `tmp_path`，并记下雪花 WorkerId（隔离夹具会改它）。"""
+        """把基址钉到 `tmp_path`，并记下雪花 WorkerId（隔离夹具会改它）。
+
+        方言钉住 `sqlite`：本文件测的是**串行档**的文件语义（库文件 / 就绪标记 / 锁），
+        在并行档会话里跑也必须按 SQLite 判据走，否则断言随环境变化。
+        """
         from bms_core.core.id import id_generator
 
         await super().setup_layer()
+        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "sqlite")
         self._saved_root = paths._project_root  # pyright: ignore[reportPrivateUsage]
         self._saved_worker = int(getattr(id_generator, "_worker_id", 0))
         paths.configure_project_root(str(self.workdir))
@@ -350,54 +363,42 @@ class TestPathsAndIsolationSwitch(_PinnedRootCase):
 
 
 class TestSharedDbFiles(_PinnedRootCase):
-    """会话测试库目录清场与初始化锁。"""
+    """会话测试库目录：只清残留初始化锁，**不碰库数据**（测试进程永不删库）。"""
 
-    async def test_clear_keeps_namespace_map_and_gate_locks(self) -> None:
-        """清场：库文件 / 就绪标记 / 锁 / 杂目录都删；命名空间台账与常驻门锁文件保留。"""
+    async def test_clear_only_removes_init_locks(self) -> None:
+        """清场只删 `*.init.lock`：库文件 / 就绪标记 / 命名空间台账 / 其它文件全部保留。"""
         directory = fixtures.test_db_dir()
         (directory / "platform.db").write_text("x", encoding="utf-8")
         (directory / "tenant.ready").write_text("1", encoding="utf-8")
-        (directory / "left.lock").write_text("x", encoding="utf-8")
-        (directory / "platform.db-wal").write_text("x", encoding="utf-8")
-        (directory / ".init-platform").write_text("x", encoding="utf-8")
+        (directory / "platform.init.lock").write_text("x", encoding="utf-8")
+        (directory / "tenant.init.lock").write_text("x", encoding="utf-8")
         (directory / "namespace-map.jsonl").write_text("{}\n", encoding="utf-8")
-        (directory / "db-gate-1.lock").write_text("x", encoding="utf-8")
         (directory / "notes.txt").write_text("x", encoding="utf-8")
-        (directory / "cov_dummy").mkdir()
-        (directory / "cov_dummy" / "x").write_text("x", encoding="utf-8")
 
         failed = fixtures.clear_shared_db_files()
 
         assert tuple(failed) == ()
-        assert {item.name for item in directory.iterdir()} == {"namespace-map.jsonl", "db-gate-1.lock", "notes.txt"}
-
-    async def test_clear_can_keep_databases(self) -> None:
-        """初始化阶段传 `include_databases=False`：库文件 / 就绪标记 / WAL 保留，其余照清。"""
-        directory = fixtures.test_db_dir()
-        (directory / "platform.db").write_text("x", encoding="utf-8")
-        (directory / "platform.ready").write_text("1", encoding="utf-8")
-        (directory / "platform.db-shm").write_text("x", encoding="utf-8")
-        (directory / "stale.lock").write_text("x", encoding="utf-8")
-
-        failed = fixtures.clear_shared_db_files(include_databases=False)
-
-        assert tuple(failed) == ()
-        assert {item.name for item in directory.iterdir()} == {"platform.db", "platform.ready", "platform.db-shm"}
+        assert {item.name for item in directory.iterdir()} == {
+            "platform.db",
+            "tenant.ready",
+            "namespace-map.jsonl",
+            "notes.txt",
+        }
 
     async def test_clear_reports_failures(self) -> None:
-        """删不掉的文件进失败清单（由调用方分级处置），不静默吞掉。"""
+        """删不掉的锁文件进失败清单（由调用方阻断本轮），不静默吞掉。"""
         directory = fixtures.test_db_dir()
-        (directory / "stuck.lock").write_text("x", encoding="utf-8")
+        (directory / "stuck.init.lock").write_text("x", encoding="utf-8")
         real_unlink = Path.unlink
 
         def _unlink(self: Path, missing_ok: bool = False) -> None:
-            if self.name == "stuck.lock":
+            if self.name == "stuck.init.lock":
                 raise OSError("占用中")
             real_unlink(self, missing_ok=missing_ok)
 
         self.monkeypatch.setattr(Path, "unlink", _unlink)
 
-        assert tuple(fixtures.clear_shared_db_files()) == ("stuck.lock",)
+        assert tuple(fixtures.clear_shared_db_files()) == ("stuck.init.lock",)
 
     async def test_init_lock_acquires_and_releases(self) -> None:
         """选主锁：进入即建锁文件、退出即删（无残留）。"""
@@ -474,7 +475,7 @@ class TestEnsureSharedDb(_PinnedRootCase):
 
     async def test_short_circuits_when_ready(self) -> None:
         """就绪标记命中即返回连接串（不重建、不取锁）。"""
-        (fixtures.test_db_dir() / "platform.ready").write_text("v1", encoding="utf-8")
+        _mark_ready("platform", "v1")
 
         assert fixtures.ensure_shared_db("platform", version="v1") == fixtures.shared_db_url("platform")
 
@@ -484,7 +485,7 @@ class TestEnsureSharedDb(_PinnedRootCase):
 
         @contextmanager
         def _fake_lock(name: str) -> Generator[None]:
-            (fixtures.test_db_dir() / f"{name}.ready").write_text("v10", encoding="utf-8")
+            _mark_ready(name, "v10")
             yield
 
         self.monkeypatch.setattr(fixtures, "_init_lock", _fake_lock)
@@ -523,16 +524,13 @@ class TestEnsureSharedDb(_PinnedRootCase):
         assert calls == [url]
         assert (fixtures.test_db_dir() / "platform.ready").read_text(encoding="utf-8") == "v2"
 
-    async def test_fails_when_rebuild_blocked(self) -> None:
-        """旧库删不掉（句柄占用）：显式失败，不沿用「表在、列缺」的旧库。"""
+    async def test_refuses_rebuild_when_version_differs(self) -> None:
+        """库已有结构但版本戳不符：拒绝自动重建并给出显式重建入口（测试进程不删库）。"""
+        directory = fixtures.test_db_dir()
+        (directory / "platform.db").write_text("x", encoding="utf-8")
+        (directory / "platform.ready").write_text("v-old", encoding="utf-8")
 
-        def _stuck(name: str) -> ConcurrentStableList[str]:
-            del name
-            return ConcurrentStableList(["platform.db"])
-
-        self.monkeypatch.setattr(fixtures, "_drop_shared_db_files", _stuck)
-
-        with pytest.raises(PermissionError, match="共享库重建失败"):
+        with pytest.raises(RuntimeError, match="不会自动清库"):
             fixtures.ensure_shared_db("platform", _noop_prepare, version="v3")
 
     async def test_times_out_waiting_for_ready(self) -> None:
@@ -576,7 +574,7 @@ class TestEnsureSharedDb(_PinnedRootCase):
 
         @contextmanager
         def _fake_lock(name: str) -> Generator[None]:
-            (fixtures.test_db_dir() / f"{name}.ready").write_text("v12", encoding="utf-8")
+            _mark_ready(name, "v12")
             yield
 
         self.monkeypatch.setattr(fixtures, "_init_lock", _fake_lock)
@@ -595,19 +593,16 @@ class TestEnsureSharedDb(_PinnedRootCase):
         assert url == fixtures.shared_db_url("platform")
         assert (fixtures.test_db_dir() / "platform.db").stat().st_size > 0
 
-    async def test_async_fails_when_rebuild_blocked(self) -> None:
-        """异步版同样「删不掉就失败」。"""
-
-        def _stuck(name: str) -> ConcurrentStableList[str]:
-            del name
-            return ConcurrentStableList(["x.db"])
-
-        self.monkeypatch.setattr(fixtures, "_drop_shared_db_files", _stuck)
+    async def test_async_refuses_rebuild_when_version_differs(self) -> None:
+        """异步版同样：版本戳不符即拒绝重建，不执行准备回调。"""
+        directory = fixtures.test_db_dir()
+        (directory / "platform.db").write_text("x", encoding="utf-8")
+        (directory / "platform.ready").write_text("v-old", encoding="utf-8")
 
         async def _prepare(url: str) -> None:
             pytest.fail(f"不应执行准备回调：{url}")
 
-        with pytest.raises(PermissionError, match="共享库重建失败"):
+        with pytest.raises(RuntimeError, match="不会自动清库"):
             await fixtures.ensure_shared_db_async("platform", _prepare, version="v8")
 
     async def test_default_prepare_creates_tables(self) -> None:
@@ -618,52 +613,6 @@ class TestEnsureSharedDb(_PinnedRootCase):
         await fixtures._default_prepare_async(url)  # pyright: ignore[reportPrivateUsage]
 
         assert (self.workdir / "default.db").stat().st_size > 0
-
-    async def test_drop_removes_database_and_siblings(self) -> None:
-        """删库连同 `-wal` / `-shm` / `-journal` 伴生文件；不存在的文件不算失败。"""
-        directory = fixtures.test_db_dir()
-        for suffix in ("", "-wal", "-shm", "-journal"):
-            (directory / f"tenant.db{suffix}").write_text("x", encoding="utf-8")
-
-        assert tuple(fixtures._drop_shared_db_files("tenant")) == ()  # pyright: ignore[reportPrivateUsage]
-        assert not (directory / "tenant.db").exists()
-        assert tuple(fixtures._drop_shared_db_files("tenant")) == ()  # pyright: ignore[reportPrivateUsage]
-
-        (directory / "tenant.db").write_text("x", encoding="utf-8")
-        real_unlink = Path.unlink
-
-        def _unlink(self: Path, missing_ok: bool = False) -> None:
-            if self.name == "tenant.db":
-                raise PermissionError("占用中")
-            real_unlink(self, missing_ok=missing_ok)
-
-        self.monkeypatch.setattr(Path, "unlink", _unlink)
-
-        assert tuple(fixtures._drop_shared_db_files("tenant")) == ("tenant.db",)  # pyright: ignore[reportPrivateUsage]
-
-    async def test_reset_removes_files_and_markers(self) -> None:
-        """会话入口清场：库文件（含伴生）与就绪标记一并删除。"""
-        directory = fixtures.test_db_dir()
-        for name in ("platform", "tenant"):
-            (directory / f"{name}.db").write_text("x", encoding="utf-8")
-            (directory / f"{name}.ready").write_text("1", encoding="utf-8")
-
-        assert tuple(fixtures.reset_shared_databases()) == ()
-        assert [item.name for item in directory.glob("*")] == []
-
-    async def test_reset_reports_stuck_marker(self) -> None:
-        """就绪标记删不掉时进失败清单（库文件删不掉由调用方告警）。"""
-        (fixtures.test_db_dir() / "platform.ready").write_text("1", encoding="utf-8")
-        real_unlink = Path.unlink
-
-        def _unlink(self: Path, missing_ok: bool = False) -> None:
-            if self.name == "platform.ready":
-                raise PermissionError("占用中")
-            real_unlink(self, missing_ok=missing_ok)
-
-        self.monkeypatch.setattr(Path, "unlink", _unlink)
-
-        assert tuple(fixtures.reset_shared_databases()) == ("platform.ready",)
 
 
 class TestVersionStamp(_PinnedRootCase):
@@ -942,7 +891,7 @@ class TestPrepareWiring(_PinnedRootCase):
 
     async def test_async_short_circuits_when_ready(self) -> None:
         """异步入口：标记命中即返回连接串（不取锁、不跑准备回调）。"""
-        (fixtures.test_db_dir() / "platform.ready").write_text("v13", encoding="utf-8")
+        _mark_ready("platform", "v13")
 
         async def _prepare(url: str) -> None:
             pytest.fail(f"不应执行准备回调：{url}")
@@ -962,3 +911,248 @@ class TestPrepareWiring(_PinnedRootCase):
 def _prepare_probe(url: str) -> None:
     """准备回调替身（有源码文件，可被摘要）。"""
     del url
+
+
+class TestDialectSwitch(_PinnedRootCase):
+    """方言开关与并行档判定：只验判定 / 派生 / 报错，**不连真库**。"""
+
+    async def test_defaults_to_sqlite_and_reads_env(self) -> None:
+        """缺省串行档；取值大小写不敏感（`POSTGRES` 等同 `postgres`）。"""
+        self.monkeypatch.delenv(fixtures.TEST_DB_DIALECT_ENV, raising=False)
+        assert fixtures.test_db_dialect() == "sqlite"
+
+        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "POSTGRES")
+        assert fixtures.test_db_dialect() == "postgres"
+
+    async def test_rejects_unknown_dialect(self) -> None:
+        """非法方言直接报错：静默回落会把并行档悄悄跑成串行。"""
+        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "mysql")
+
+        with pytest.raises(ConfigError, match="不支持"):
+            fixtures.test_db_dialect()
+
+    async def test_postgres_url_reads_env(self) -> None:
+        """并行档连接串来自环境变量（不猜、不拼默认主机）。"""
+        self.monkeypatch.setenv("BMS_TEST_DB_URL", "postgresql+psycopg://u:p@h/db")
+
+        assert fixtures.postgres_db_url("platform") == "postgresql+psycopg://u:p@h/db"
+
+    async def test_postgres_url_derives_tenant_writable(self) -> None:
+        """`tenant_writable` 未单独配置时按主租户库派生第三个库（库名追加 `_t2`）。"""
+        self.monkeypatch.delenv("BMS_TEST_TENANT_WRITABLE_DB_URL", raising=False)
+        self.monkeypatch.setenv("BMS_TEST_TENANT_DB_URL", "postgresql+psycopg://u:p@h/bms_test_pg_t1")
+
+        assert fixtures.postgres_db_url("tenant_writable").endswith("/bms_test_pg_t1_t2")
+
+    async def test_postgres_url_requires_env(self) -> None:
+        """缺环境变量即报错并点名变量（并行档不静默降级）。"""
+        self.monkeypatch.delenv("BMS_TEST_DB_URL", raising=False)
+
+        with pytest.raises(ConfigError, match="BMS_TEST_DB_URL"):
+            fixtures.postgres_db_url("platform")
+
+    async def test_postgres_url_rejects_unknown_name(self) -> None:
+        """未知数据源立即报错（只有 platform / tenant / tenant_writable）。"""
+        with pytest.raises(ConfigError, match="未知测试数据源"):
+            fixtures.postgres_db_url("archive")
+
+    async def test_postgres_identity_hides_password(self) -> None:
+        """并行档身份串 = 去密码连接串：同库同串，且不泄密码。"""
+        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "postgres")
+        self.monkeypatch.setenv("BMS_TEST_DB_URL", "postgresql+psycopg://u:secret@h/db")
+
+        identity = fixtures.shared_db_identity("platform")
+
+        assert "secret" not in identity
+        assert "h/db" in identity
+
+    async def test_shared_db_exists_postgres_delegates_to_probe(self) -> None:
+        """并行档「库已有结构」由 `public` 表探测决定。"""
+        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "postgres")
+        self.monkeypatch.setenv("BMS_TEST_DB_URL", "postgresql+psycopg://u:p@h/db")
+
+        def _has_tables(url: str) -> bool:
+            return url.endswith("/db")
+
+        self.monkeypatch.setattr(fixtures, "_postgres_has_tables", _has_tables)
+
+        assert fixtures._shared_db_exists("platform") is True  # pyright: ignore[reportPrivateUsage]
+
+    async def test_rebuild_hint_postgres_points_to_ops(self) -> None:
+        """并行档的重建提示给 `ops.test_db` 三步命令（测试进程不代劳）。"""
+        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "postgres")
+        self.monkeypatch.setenv("BMS_TEST_DB_URL", "postgresql+psycopg://u:p@h/db")
+
+        hint = fixtures._rebuild_hint("platform")  # pyright: ignore[reportPrivateUsage]
+
+        assert "ops.test_db" in hint
+        assert "--execute" in hint
+
+    async def test_rebuild_guard_passes_when_stamp_matches(self) -> None:
+        """库侧有结构且版本戳一致：守卫放行（外层就绪判定的兜底路径）。"""
+        directory = fixtures.test_db_dir()
+        (directory / "platform.db").write_text("x", encoding="utf-8")
+        (directory / "platform.ready").write_text("v1", encoding="utf-8")
+
+        fixtures._require_rebuild_allowed("platform", "v1")  # pyright: ignore[reportPrivateUsage]
+
+    async def test_rebuild_guard_reports_unknown_stamp(self) -> None:
+        """有结构但标记缺失（版本未知）：同样拒绝，报错里点明「未知」。"""
+        (fixtures.test_db_dir() / "platform.db").write_text("x", encoding="utf-8")
+
+        with pytest.raises(RuntimeError, match="未知"):
+            fixtures._require_rebuild_allowed("platform", "v2")  # pyright: ignore[reportPrivateUsage]
+
+    async def test_probes_return_false_on_bad_targets(self) -> None:
+        """探测函数对非法连接串 / 不可达目标一律返回 False，不抛错。"""
+        assert fixtures._postgres_reachable("not a url") is False  # pyright: ignore[reportPrivateUsage]
+        assert fixtures._postgres_reachable("postgresql+psycopg://u:p@127.0.0.1:1/db") is False  # pyright: ignore[reportPrivateUsage]
+        assert fixtures._postgres_has_tables("not a url") is False  # pyright: ignore[reportPrivateUsage]
+        assert fixtures._postgres_has_tables("postgresql+psycopg://u:p@127.0.0.1:1/db") is False  # pyright: ignore[reportPrivateUsage]
+
+    async def test_require_shared_db_reports_unreachable_postgres(self) -> None:
+        """并行档连不上库：明确报「不可达」并要求先建库，不等用例超时。"""
+        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "postgres")
+        self.monkeypatch.setenv("BMS_TEST_DB_URL", "postgresql+psycopg://u:p@127.0.0.1:1/db")
+
+        def _unreachable(url: str) -> bool:
+            del url
+            return False
+
+        self.monkeypatch.setattr(fixtures, "_postgres_reachable", _unreachable)
+
+        with pytest.raises(RuntimeError, match="共享库不可达"):
+            fixtures.require_shared_db("platform", version="v1")
+
+    async def test_clear_tolerates_already_gone(self) -> None:
+        """glob 到但已被别的进程删掉（竞态）：跳过，不记失败。"""
+        directory = fixtures.test_db_dir()
+        (directory / "gone.init.lock").write_text("x", encoding="utf-8")
+        real_unlink = Path.unlink
+
+        def _unlink(self: Path, missing_ok: bool = False) -> None:
+            if self.name == "gone.init.lock":
+                raise FileNotFoundError
+            real_unlink(self, missing_ok=missing_ok)
+
+        self.monkeypatch.setattr(Path, "unlink", _unlink)
+
+        assert tuple(fixtures.clear_shared_db_files()) == ()
+
+    async def test_init_lock_stale_unremovable_times_out(self) -> None:
+        """陈旧锁删不掉（别的进程还开着）：到点失败，绝不在这里空转。"""
+        lock = fixtures.test_db_dir() / "platform.init.lock"
+        lock.write_text("pid=1", encoding="utf-8")
+        old = time.time() - 3600
+        os.utime(lock, (old, old))
+        self.monkeypatch.setattr(fixtures, "_LOCK_STALE", 0.0)
+        self.monkeypatch.setattr(fixtures, "_INIT_TIMEOUT", 0.0)
+        real_unlink = Path.unlink
+
+        def _unlink(self: Path, missing_ok: bool = False) -> None:
+            if self.name == "platform.init.lock":
+                raise PermissionError("占用中")
+            real_unlink(self, missing_ok=missing_ok)
+
+        self.monkeypatch.setattr(Path, "unlink", _unlink)
+
+        with (
+            pytest.raises(TimeoutError, match="陈旧但无法回收"),
+            fixtures._init_lock("platform"),  # pyright: ignore[reportPrivateUsage]
+        ):
+            pytest.fail("不应拿到锁")
+
+    async def test_postgres_url_requires_tenant_for_writable(self) -> None:
+        """`tenant_writable` 且主租户库也没配：报错（不硬编码主机）。"""
+        self.monkeypatch.delenv("BMS_TEST_TENANT_WRITABLE_DB_URL", raising=False)
+        self.monkeypatch.delenv("BMS_TEST_TENANT_DB_URL", raising=False)
+
+        with pytest.raises(ConfigError, match="BMS_TEST_TENANT_WRITABLE_DB_URL"):
+            fixtures.postgres_db_url("tenant_writable")
+
+    async def test_probe_engine_rejects_non_postgres(self) -> None:
+        """探测只服务 PostgreSQL：其它方言直接拒绝（不做隐式方言判断）。"""
+        with pytest.raises(ValueError, match="探测只支持 PostgreSQL"):
+            fixtures._probe_engine("sqlite+aiosqlite://")  # pyright: ignore[reportPrivateUsage]
+
+    async def test_init_lock_recovers_after_stale_retry(self) -> None:
+        """陈旧锁先删不掉、重试后删掉：睡一档后接管（不误判超时）。"""
+        lock = fixtures.test_db_dir() / "platform.init.lock"
+        lock.write_text("pid=1", encoding="utf-8")
+        old = time.time() - 3600
+        os.utime(lock, (old, old))
+        self.monkeypatch.setattr(fixtures, "_LOCK_STALE", 0.0)
+        self.monkeypatch.setattr(fixtures, "_READY_POLL", 0.0)
+        self.monkeypatch.setattr(fixtures, "_INIT_TIMEOUT", 5.0)
+        real_unlink = Path.unlink
+        blocked: ConcurrentStableList[str] = ConcurrentStableList()
+
+        def _unlink(self: Path, missing_ok: bool = False) -> None:
+            if self.name == "platform.init.lock" and not blocked:
+                blocked.append("first")
+                raise PermissionError("占用中")
+            real_unlink(self, missing_ok=missing_ok)
+
+        self.monkeypatch.setattr(Path, "unlink", _unlink)
+
+        with fixtures._init_lock("platform"):  # pyright: ignore[reportPrivateUsage]
+            assert lock.exists()
+
+        assert blocked == ["first"]
+
+    async def test_probes_succeed_with_reachable_target(self) -> None:
+        """可达目标：探测返回 True / 有表（`_probe_engine` 打桩，不依赖真库）。"""
+
+        class _FakeConnection:
+            def __enter__(self) -> _FakeConnection:
+                return self
+
+            def __exit__(self, *exc: object) -> bool:
+                return False
+
+            def execute(self, statement: object) -> Any:
+                del statement
+                return SimpleNamespace(scalar=lambda: 3)
+
+        class _FakeEngine:
+            def connect(self) -> _FakeConnection:
+                return _FakeConnection()
+
+            def dispose(self) -> None:
+                return None
+
+        def _fake_engine(url: str) -> _FakeEngine:
+            del url
+            return _FakeEngine()
+
+        self.monkeypatch.setattr(fixtures, "_probe_engine", _fake_engine)
+
+        assert fixtures._postgres_reachable("postgresql+psycopg://u:p@h/db") is True  # pyright: ignore[reportPrivateUsage]
+        assert fixtures._postgres_has_tables("postgresql+psycopg://u:p@h/db") is True  # pyright: ignore[reportPrivateUsage]
+
+    async def test_shared_db_ready_postgres_uses_table_probe(self) -> None:
+        """并行档就绪判据：标记一致后再看 `public` 是否有表（SQLite 判文件非空）。"""
+        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "postgres")
+        self.monkeypatch.setenv("BMS_TEST_DB_URL", "postgresql+psycopg://u:p@h/db")
+        (fixtures.test_db_dir() / "platform.ready").write_text("v1", encoding="utf-8")
+
+        def _has_tables(url: str) -> bool:
+            return url.endswith("/db")
+
+        self.monkeypatch.setattr(fixtures, "_postgres_has_tables", _has_tables)
+
+        assert fixtures._shared_db_ready("platform", "v1") is True  # pyright: ignore[reportPrivateUsage]
+
+    async def test_require_shared_db_postgres_missing_marker(self) -> None:
+        """并行档可达但未初始化：报「未初始化」（不是「不可达」）。"""
+        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "postgres")
+        self.monkeypatch.setenv("BMS_TEST_DB_URL", "postgresql+psycopg://u:p@h/db")
+
+        def _reachable(url: str) -> bool:
+            del url
+            return True
+
+        self.monkeypatch.setattr(fixtures, "_postgres_reachable", _reachable)
+
+        with pytest.raises(RuntimeError, match="共享库未初始化"):
+            fixtures.require_shared_db("platform", version="v1")

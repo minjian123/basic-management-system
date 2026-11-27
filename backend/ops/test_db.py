@@ -34,6 +34,7 @@ uv run python -m ops.test_db drop    --engine mysql --execute
 import argparse
 import asyncio
 import os
+import sys
 
 from sqlalchemy.engine import make_url
 
@@ -503,6 +504,10 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
         int: 退出码（成功 0；执行失败 1；参数非法由 argparse 以 2 退出）。
     """
     args = build_parser().parse_args(argv)
+    # Windows 默认 ProactorEventLoop，psycopg 异步模式不支持（报 InterfaceError）；
+    # 建库 / 建表 / 删库要连 PostgreSQL，故显式指定 Selector 循环（仅 Windows，Linux 无此差异）。
+    if sys.platform == "win32":
+        return asyncio.run(_run(args), loop_factory=asyncio.SelectorEventLoop)
     return asyncio.run(_run(args))
 
 

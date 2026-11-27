@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from sqlalchemy import select, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from bms_core.core.concurrent import ConcurrentStableList
@@ -225,3 +227,9 @@ class TestSqliteConcurrency(UnitCase):
         await shared_db.create_tables(url, Base.metadata)
 
         assert await _count(url, "sys_tenant") == 0
+
+    async def test_enable_concurrency_skips_non_sqlite(self) -> None:
+        """PostgreSQL 引擎不发 SQLite 的 PRAGMA（并发由真库承担），直接返回不报错。"""
+        engine = SimpleNamespace(url=make_url("postgresql+psycopg://u:p@h/db"))
+
+        await shared_db.enable_concurrency(engine)  # type: ignore[arg-type]

@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.testing import assert_error, assert_no_error
 from bms_core.testing.case import UnitCase
 
@@ -78,6 +79,21 @@ class TestAssertError(UnitCase):
         """无法识别的 target：抛 `TypeError`（防误用成「什么都没断言」）。"""
         with pytest.raises(TypeError):
             assert_error(object())
+
+    async def test_bool_status_is_not_compared(self) -> None:
+        """布尔值不是整数：归 None 后不参与比较（避免 `True == 1` 的误判）。"""
+        assert_error({"code": 10001, "status": True}, code=10001)
+
+    async def test_non_dict_payload_keeps_status_only(self) -> None:
+        """`json()` 返回非字典：业务码无从取，只按 HTTP 状态断言。"""
+
+        class _ListBody:
+            status_code = 500
+
+            def json(self) -> ConcurrentStableList[int]:
+                return ConcurrentStableList()
+
+        assert_error(_ListBody(), status=500)
 
 
 class TestAssertNoError(UnitCase):

@@ -201,6 +201,10 @@ async def enable_concurrency(engine: AsyncEngine) -> None:
     Args:
         engine: 共享库引擎。
     """
+    if engine.url.get_backend_name() != "sqlite":
+        # 并行档（PostgreSQL）不需要也不支持这些 SQLite 专有口径：并发由真库的事务隔离
+        # 与行锁承担（《测试规范》§2 第 12 条）；在这里发 PRAGMA 会直接语法报错。
+        return
     autocommit = engine.execution_options(isolation_level="AUTOCOMMIT")
     timeout_ms = int(sqlite_busy_timeout_seconds() * 1000)
     try:
