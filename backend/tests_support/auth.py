@@ -20,6 +20,8 @@ from joserfc import jwt
 from joserfc.jwk import RSAKey
 from pytest import MonkeyPatch
 
+from bms_core.core.concurrent import ConcurrentStableFrozenDict
+
 TEST_KID = "usr-test"
 """测试用户令牌密钥 kid（须带 `usr-` 前缀）。"""
 
@@ -119,7 +121,7 @@ def auth_headers(
     session_id: str = TEST_SESSION_ID,
     tenant: str | None = TEST_TENANT_ID,
     scopes: tuple[str, ...] = (),
-) -> dict[str, str]:
+) -> ConcurrentStableFrozenDict[str, str]:
     """默认鉴权头（`Authorization: Bearer <测试 access>`）。
 
     Args:
@@ -129,6 +131,8 @@ def auth_headers(
         scopes: 授权范围。
 
     Returns:
-        dict[str, str]: 请求头映射。
+        ConcurrentStableFrozenDict[str, str]: 请求头映射（不可变值对象）。
     """
-    return {"Authorization": f"Bearer {issue_access_token(subject, session_id, tenant, scopes)}"}
+    return ConcurrentStableFrozenDict(
+        {"Authorization": f"Bearer {issue_access_token(subject, session_id, tenant, scopes)}"}
+    )

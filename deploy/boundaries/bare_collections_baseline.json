@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": "2026-11-07",
+  "generated_at": "2026-11-27",
   "entries": [
     {
       "file": "backend/libs/bms_core/src/bms_core/jobs/client.py",
@@ -241,139 +241,6 @@
       "count": 1
     },
     {
-      "file": "backend/libs/bms_core/tests/jobs/test_job_worker.py",
-      "line": "specs: dict[str, JobTypeSpec] = {",
-      "container": "dict",
-      "position": "local",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/protocol/test_vectors.py",
-      "line": "def _assert_frame(frame: Frame, expected: dict[str, Any]) -> None:",
-      "container": "dict",
-      "position": "signature_param",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/protocol/test_vectors.py",
-      "line": "def _assert_limit_vector(case: dict[str, Any]) -> None:",
-      "container": "dict",
-      "position": "signature_param",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/protocol/test_vectors.py",
-      "line": "def _load(path: Path) -> dict[str, Any]:",
-      "container": "dict",
-      "position": "signature_return",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/protocol/test_vectors.py",
-      "line": "def _pad_header(header: dict[str, Any], target: int) -> str:",
-      "container": "dict",
-      "position": "signature_param",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/test_rpc_retry_policy.py",
-      "line": "def test_parse_retry_after(headers: tuple[tuple[str, str], ...], expected: int | None) -> None:",
-      "container": "tuple",
-      "position": "signature_param",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/test_rpc_retry_policy.py",
-      "line": "options: dict[str, object] = {",
-      "container": "dict",
-      "position": "local",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/test_rpc_stream.py",
-      "line": "def _events(logs: Sequence[Any], name: str) -> list[Any]:",
-      "container": "Sequence",
-      "position": "signature_param",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/test_rpc_stream.py",
-      "line": "def _events(logs: Sequence[Any], name: str) -> list[Any]:",
-      "container": "list",
-      "position": "signature_return",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/test_rpc_stream.py",
-      "line": "def _split(request_id: str) -> tuple[bytes, ...]:",
-      "container": "tuple",
-      "position": "signature_return",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/test_rpc_stream.py",
-      "line": "headers: dict[str, str] | None = None,",
-      "container": "dict",
-      "position": "signature_param",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/transport/test_transport_cancel.py",
-      "line": "HEADERS: tuple[tuple[str, str], ...] = ((\"content-type\", \"application/x-msg-frame\"),)",
-      "container": "tuple",
-      "position": "local",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/transport/test_transport_cancel.py",
-      "line": "def _cancel_event(events: Sequence[Mapping[str, object]]) -> Mapping[str, object]:",
-      "container": "Mapping",
-      "position": "signature_return",
-      "count": 2
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/transport/test_transport_cancel.py",
-      "line": "def _cancel_event(events: Sequence[Mapping[str, object]]) -> Mapping[str, object]:",
-      "container": "Sequence",
-      "position": "signature_param",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/transport/test_transport_cancel.py",
-      "line": "self.aborted: list[int] = []",
-      "container": "list",
-      "position": "local",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/transport/test_transport_errors.py",
-      "line": "HEADERS: tuple[tuple[str, str], ...] = ((\"content-type\", \"application/x-msg-frame\"),)",
-      "container": "tuple",
-      "position": "local",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/transport/test_transport_pool.py",
-      "line": "HEADERS: tuple[tuple[str, str], ...] = ((\"content-type\", \"application/x-msg-frame\"),)",
-      "container": "tuple",
-      "position": "local",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/transport/test_transport_stream.py",
-      "line": "HEADERS: tuple[tuple[str, str], ...] = ((\"content-type\", \"application/x-msg-frame\"),)",
-      "container": "tuple",
-      "position": "local",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/msgclient/transport/test_transport_stream_read.py",
-      "line": "HEADERS: tuple[tuple[str, str], ...] = ((\"content-type\", \"application/x-msg-frame\"),)",
-      "container": "tuple",
-      "position": "local",
-      "count": 1
-    },
-    {
       "file": "backend/libs/bms_core/tests/msgclient_support/h2_server.py",
       "line": "self.bodies: dict[int, bytearray] = {}",
       "container": "dict",
@@ -525,48 +392,6 @@
       "line": "stream_chunks: Sequence[bytes] | Callable[[RpcHttpRequest], Sequence[bytes]] = (),",
       "container": "Sequence",
       "position": "signature_param",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/ops/test_compose_worker_ids.py",
-      "line": "def _services() -> dict[str, dict[str, object]]:",
-      "container": "dict",
-      "position": "signature_return",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/ops/test_compose_worker_ids.py",
-      "line": "values: list[str] = []",
-      "container": "list",
-      "position": "local",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/tasks/test_builtin_cleanup.py",
-      "line": "self.calls: list[dict[str, object]] = []",
-      "container": "dict",
-      "position": "local",
-      "count": 1
-    },
-    {
-      "file": "backend/libs/bms_core/tests/tasks/test_builtin_cleanup.py",
-      "line": "self.calls: list[dict[str, object]] = []",
-      "container": "list",
-      "position": "local",
-      "count": 1
-    },
-    {
-      "file": "backend/services/file/tests/jobs/test_file_cleanup_job.py",
-      "line": "def _context(progress: list[tuple[int, int | None]]) -> JobContext:",
-      "container": "list",
-      "position": "signature_param",
-      "count": 1
-    },
-    {
-      "file": "backend/services/file/tests/jobs/test_file_cleanup_job.py",
-      "line": "progress: list[tuple[int, int | None]] = []",
-      "container": "list",
-      "position": "local",
       "count": 1
     }
   ]

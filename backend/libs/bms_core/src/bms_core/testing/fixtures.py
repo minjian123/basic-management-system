@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import NullPool
 
 from bms_core.cache.memory import MemoryCacheRegion
-from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
 from bms_core.core.config import Settings, get_settings
 from bms_core.core.context import (
     current_client_ip,
@@ -1163,7 +1163,7 @@ def shared_tenant_writable_db_url(request: pytest.FixtureRequest) -> str:
     return require_shared_db("tenant_writable", version=version_for(prepare, packages=_SCHEMA_SOURCE_PACKAGES))
 
 
-def _dialect_options(url: str) -> dict[str, object]:
+def _dialect_options(url: str) -> ConcurrentStableDict[str, object]:
     """按方言给出引擎参数（测试库两档：SQLite 串行 / PostgreSQL 并行）。
 
     SQLite 保留忙等兜底与 autocommit；PostgreSQL 不传这些专有参数（事务按库原生语义）。
@@ -1175,11 +1175,13 @@ def _dialect_options(url: str) -> dict[str, object]:
         dict[str, object]: 传给 `create_async_engine` 的额外参数。
     """
     if not url.startswith("sqlite"):
-        return {}
-    return {
-        "connect_args": {"timeout": sqlite_busy_timeout_seconds()},
-        "isolation_level": "AUTOCOMMIT",
-    }
+        return ConcurrentStableDict()
+    return ConcurrentStableDict(
+        {
+            "connect_args": {"timeout": sqlite_busy_timeout_seconds()},
+            "isolation_level": "AUTOCOMMIT",
+        }
+    )
 
 
 @pytest.fixture

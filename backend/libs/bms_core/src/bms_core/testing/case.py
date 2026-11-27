@@ -19,7 +19,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -69,10 +69,10 @@ class CaseProviders:
     identity: Callable[[str], Awaitable[None]]
     """身份名 → 授权协程（含权限快照失效）。"""
 
-    config: Callable[[Mapping[str, object]], Any]
+    config: Callable[[ConcurrentStableFrozenDict[str, object]], Any]
     """参数字典 → 上下文管理器（`async with`）。"""
 
-    headers: Callable[[], Mapping[str, str]]
+    headers: Callable[[], ConcurrentStableFrozenDict[str, str]]
     """认证头（客户端建好后统一注入；身份由 `identity` 决定）。"""
 
 
@@ -187,6 +187,23 @@ class Case:
 
     async def cleanup_layer(self) -> None:
         """子类可覆写的清理（在释放资源之前执行）。"""
+
+    @property
+    def workdir(self) -> Path:
+        """用例临时目录（驱动夹具已注入；未注入属装配错误，不静默回落当前目录）。
+
+        为什么单独给访问器：`tmp_path` 在驱动前是 `None`（未装配态），用例层却总要一个确定的
+        `Path`——直接读可空字段会让每条用例都写一次判空或强转；这里把「未装配」变成显式报错。
+
+        Returns:
+            Path: 本用例的临时目录。
+
+        Raises:
+            RuntimeError: 未经驱动夹具装配（`tmp_path` 未注入）。
+        """
+        if self.tmp_path is None:
+            raise RuntimeError("用例未装配：tmp_path 未注入（应由 case_lifecycle 驱动）")
+        return self.tmp_path
 
     def assert_error(
         self,

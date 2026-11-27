@@ -117,6 +117,8 @@ RUNNABLE_STEPS: ConcurrentStableFrozenSet[str] = ConcurrentStableFrozenSet(
         "check_ci_config.py",
         "check_test_db_isolation.py",
         "check_test_premises.py",
+        "check_test_structure.py",
+        "check_test_structure.py",
         "check_bare_collections.py",
         "check_snowflake_ids.py",
         "check_pragma_reason.py",
@@ -759,7 +761,7 @@ def _mapped_test(relative: str) -> str | None:
     """
     if "/src/" not in relative:
         return None
-    backend_relative = relative[len("backend/") :] if relative.startswith("backend/") else relative
+    backend_relative = relative.removeprefix("backend/")
     if "/src/" not in backend_relative:
         return None
     head, tail = backend_relative.split("/src/", 1)

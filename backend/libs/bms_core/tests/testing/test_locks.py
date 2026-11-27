@@ -6,37 +6,37 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
+from bms_core.testing.case import UnitCase
 from bms_core.testing.locks import DEFAULT_TIMEOUT, file_lock
 
 pytestmark = pytest.mark.kiwi_id(2508)
 
 
-def test_default_timeout_constant_is_kept() -> None:
-    """常量保留给调用点；值本身不参与任何等待。"""
-    assert DEFAULT_TIMEOUT == 10.0
+class TestFileLock(UnitCase):
+    """`file_lock` 的空实现契约。"""
 
+    async def test_default_timeout_constant_is_kept(self) -> None:
+        """常量保留给调用点；值本身不参与任何等待。"""
+        assert DEFAULT_TIMEOUT == 10.0
 
-def test_file_lock_enters_without_creating_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """空区间：进入退出都成功，且不在测试目录留下 `.lock`。"""
-    monkeypatch.chdir(tmp_path)
+    async def test_enters_without_creating_file(self) -> None:
+        """空区间：进入退出都成功，且不在测试目录留下 `.lock`。"""
+        self.monkeypatch.chdir(self.workdir)
 
-    with file_lock("probe-lock"):
-        pass
-    with file_lock("probe-lock", timeout=0.01):
-        pass
+        with file_lock("probe-lock"):
+            pass
+        with file_lock("probe-lock", timeout=0.01):
+            pass
 
-    assert list(tmp_path.rglob("*.lock")) == []
+        assert list(self.workdir.rglob("*.lock")) == []
 
+    async def test_is_reentrant_across_nesting(self) -> None:
+        """同一锁名嵌套进入不再有互斥语义（空实现天然可重入）——直接验证不会自锁。"""
+        self.monkeypatch.chdir(self.workdir)
 
-def test_file_lock_is_reentrant_across_nesting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """同一锁名嵌套进入不再有互斥语义（空实现天然可重入）——直接验证不会自锁。"""
-    monkeypatch.chdir(tmp_path)
+        with file_lock("nested"), file_lock("nested"):
+            entered = True
 
-    with file_lock("nested"), file_lock("nested"):
-        entered = True
-
-    assert entered is True
+        assert entered is True

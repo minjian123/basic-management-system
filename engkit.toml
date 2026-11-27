@@ -210,6 +210,11 @@ label = "护栏：测试状态前提（全量）"
 cmd = ["{python}", "scripts/tools/base_check/check_test_premises.py", "{root}"]
 
 [[preflight.steps]]
+label = "护栏：测试结构（全量；继承链 / 夹具边界 / 生命周期与驱动唯一）"
+# 15：结构没人查就会退回「裸函数 + 自造夹具」——这类违规跑得通、覆盖率也够，只有结构判定能拦。
+cmd = ["{python}", "scripts/tools/base_check/check_test_structure.py", "{root}"]
+
+[[preflight.steps]]
 label = "护栏：pragma 理由（全量；存量基线只减不增）"
 # 覆盖率豁免必须写明不可达原因；无理由的分支缺口会永远补不上（口径见《AI开发规范》「覆盖率要求」）
 cmd = ["{python}", "scripts/tools/preflight/check_pragma_reason.py", "{root}"]
@@ -703,6 +708,17 @@ settings_names = ["settings"]
 baseline = "deploy/boundaries/test_premises_baseline.json"
 baseline_version = 1
 exclude_parts = ["__pycache__", ".venv", "node_modules", ".git"]
+
+[rules.test_structure]
+# 测试结构静态护栏（任务 15，2026-11-27 拍板）：测试基类体系的结构判据——
+# 用例必须是基类方法（禁裸函数）、用例文件禁自带夹具（业务资源只在基类）、
+# 生命周期与驱动各一份、用例类必须接入继承链、服务用例不得直连能力层。
+# 口径见《测试规范》14.4、《测试基类体系说明》《测试基类治理台账》；实现见 engkit `base test-structure`。
+scan_targets = ["backend"]
+case_module = "backend/libs/bms_core/src/bms_core/testing/case.py"
+driver_file = "backend/libs/bms_core/src/bms_core/testing/plugin.py"
+middle_layer = "backend/tests_support/cases.py"
+service_roots = ["backend/services"]
 
 [rules.system_fields]
 table_dir = "bms文档/设计/数据库设计/数据表设计"
