@@ -35,10 +35,38 @@
 ## 四、批次与验收
 
 - 一批 10~15 个文件；**删除重写**，不在旧实现上补丁。
-- 每批必须过三关：`-n 6` 混跑、`-n 1` 串行、覆盖率门限（模块级 100%）。
+- 每批过两关：**并行档**（`-n auto` 连 PostgreSQL）+ 覆盖率门限（模块级 100%）。
+- **串行档不逐批跑**：`-n 1` 连 SQLite 在全部用例重建完成后统一跑一次（与并行档结果一致即通过）；
+  逐批串行只证明「无并发时通过」，不能替代并行档判定，且重复占用整轮时间。
 - 提交信息写清「删了哪些用例、合并到哪条、失效的 kiwi_id」。
 
-## 五、助手清单
+## 五、并行档（PostgreSQL）怎么跑
+
+```bash
+# 1) 建库与建表（只在初始化通道做；pytest 进程永不删库）
+cd backend
+export POSTGRES_TEST_PASSWORD='<测试账号密码>'
+export BMS_TEST_DB_URL="postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@<host>:5432/bms_test_pg"
+export BMS_TEST_TENANT_DB_URL="postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@<host>:5432/bms_test_pg_t1"
+python -m ops.test_db create  --engine postgres --scope all --execute
+python -m ops.test_db migrate --engine postgres --scope all --execute
+
+# 2) 跑并行档（方言由环境变量选定，用例与助手不自行判断）
+export BMS_TEST_DB_DIALECT=postgres
+python -m pytest <测试路径> -q -n auto -p no:cacheprovider
+```
+
+环境注意：
+
+- **`max_connections` 按 worker 数配足**：全系统装配下每个 worker 都要连平台库与租户库，24 worker 实测需 ≥ 400；
+  连接数不足属环境容量问题，不得靠加等待或退回串行掩盖。
+- **Windows 的 psycopg 异步驱动不支持默认 Proactor 循环**：测试基座在会话入口统一切 Selector，无需各仓处理；
+  `ops/test_db.py` 入口同口径。
+- **库的生命周期归初始化通道**：库为空就地初始化（建表 + 播种，幂等）；已存在但版本戳不符时
+  **报错并给出重建命令**（`ops.test_db drop/create/migrate` 或删除 `.cache/test/<name>.db`），
+  测试进程绝不自动清库。
+
+## 六、助手清单
 
 | 助手 | 用途 |
 |---|---|
