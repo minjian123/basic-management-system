@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import pytest
 
@@ -128,6 +129,43 @@ async def test_api_case_without_service_key_reports_config_error() -> None:
             _ = case.http
     finally:
         await case.asyncTearDown()
+
+
+async def test_db_kind_opens_session_and_records_layer(tmp_path: Path) -> None:
+    """声明 `db_kind` 时基类开好会话：会话可用，`layers` 记下库类型。"""
+    url = f"sqlite+aiosqlite:///{(tmp_path / 'probe.db').as_posix()}"
+    saved = get_case_providers()
+
+    async def _identity(name: str) -> None:
+        raise AssertionError(f"本用例不该授权：{name}")
+
+    @asynccontextmanager
+    async def _config(values: Mapping[str, object]) -> AsyncGenerator[None]:
+        raise AssertionError(f"本用例不该改参数：{values}")
+        yield  # pragma: no cover - 上句必抛，仅为生成器形状
+
+    register_case_providers(
+        CaseProviders(db_url=lambda kind: url, identity=_identity, config=_config, headers=lambda: {})
+    )
+    try:
+
+        class _Db(DbCase):
+            pass
+
+        case = _Db()
+        case.nodeid = "t.py::db"
+        await case.asyncSetUp()
+        try:
+            from sqlalchemy import text
+
+            result = await case.db.execute(text("SELECT 1"))
+            assert result.scalar_one() == 1
+            assert f"db={DbCase.db_kind}" in case.layers
+        finally:
+            await case.asyncTearDown()
+    finally:
+        if saved is not None:
+            register_case_providers(saved)
 
 
 def test_capability_layer_defaults() -> None:
