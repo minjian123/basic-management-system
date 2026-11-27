@@ -13,7 +13,7 @@ from typing import cast
 
 from fastapi import FastAPI
 from sqlalchemy import Table
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bms_core.api.deps import get_platform_read_db, get_platform_write_db, get_service_client
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
@@ -23,7 +23,6 @@ from bms_core.models.tenant.tenant import SysTenant
 from bms_core.models.tenant.tenant_database import SysTenantDatabase
 from bms_core.models.tenant.tenant_module import SysTenantModule
 from bms_core.models.tenant.tenant_quota import SysTenantQuota
-from bms_core.testing.transaction import GatedSessionMaker, gated_sessionmaker
 from tests_support.shared_access import shared_engine, shared_session, shared_window
 
 __all__ = ("TENANT_CATALOG", "TENANT_TABLES", "Resp", "StubClient", "override_platform", "seed_tenant")
@@ -152,7 +151,7 @@ async def override_platform(app: FastAPI, url: str) -> StubClient:
             await connection.run_sync(Base.metadata.create_all, tables=list(TENANT_TABLES), checkfirst=True)
     finally:
         await engine.dispose()
-    factory: GatedSessionMaker = gated_sessionmaker(shared_engine(url), read_only=False)
+    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(shared_engine(url), expire_on_commit=False)
 
     async def _session() -> AsyncIterator[AsyncSession]:
         async with factory() as session:

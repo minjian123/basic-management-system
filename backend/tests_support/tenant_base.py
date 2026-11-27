@@ -25,7 +25,7 @@ from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.models.tenant.tenant import SysTenant
 from bms_core.models.tenant.tenant_database import SysTenantDatabase
 from bms_core.models.tenant.tenant_module import SysTenantModule
-from bms_core.testing.transaction import gated_session
+from bms_core.testing.transaction import write_session
 
 __all__ = ("BASE_TENANTS", "TenantBase", "tenant_base")
 
@@ -208,7 +208,7 @@ async def tenant_base(shared_platform_db_url: str) -> AsyncIterator[TenantBase]:
     # 一次写门），所以既不会把整轮串行化，也不会有「事务开着、门已放」的门外写者。
     engine = create_async_engine(shared_platform_db_url)  # own_db: 会话级夹具，门由 gated_session 逐操作取
     try:
-        async with gated_session(engine, read_only=False) as session:
+        async with write_session(engine) as session:
             base = TenantBase(shared_platform_db_url, session)
             await base.ensure_base()
             yield base
