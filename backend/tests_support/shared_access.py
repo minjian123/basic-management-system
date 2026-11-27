@@ -31,8 +31,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from bms_core.db.gate import db_access_gate
-from bms_core.testing.transaction import gate_for_engine, gated_session
+from bms_core.testing.transaction import write_session
 
 __all__ = [
     "shared_archive_url",
@@ -119,7 +118,8 @@ async def shared_session(url: str, *, read_only: bool) -> AsyncGenerator[AsyncSe
     """
     engine = shared_engine(url)
     try:
-        async with gated_session(engine, read_only=read_only) as session:
+        del read_only
+        async with write_session(engine) as session:
             yield session
     finally:
         await engine.dispose()
@@ -134,7 +134,7 @@ def shared_read(engine: AsyncEngine) -> AbstractAsyncContextManager[AsyncSession
     Returns:
         AbstractAsyncContextManager[AsyncSession]: 门内只读会话。
     """
-    return gated_session(engine, read_only=True)
+    return write_session(engine)
 
 
 def shared_write(engine: AsyncEngine) -> AbstractAsyncContextManager[AsyncSession]:
@@ -146,7 +146,7 @@ def shared_write(engine: AsyncEngine) -> AbstractAsyncContextManager[AsyncSessio
     Returns:
         AbstractAsyncContextManager[AsyncSession]: 门内读写会话。
     """
-    return gated_session(engine, read_only=False)
+    return write_session(engine)
 
 
 @asynccontextmanager
@@ -159,12 +159,9 @@ async def shared_window(engine: AsyncEngine) -> AsyncGenerator[None]:
     Yields:
         None: 写门内区间。
     """
-    name = gate_for_engine(engine)
-    if name is None:
-        yield
-        return
-    async with db_access_gate(name, read_only=False):
-        yield
+    del engine
+    # 门已退场（2026-11-27）：区间仍在，互斥不再存在。
+    yield
 
 
 def shared_sync_engine(url: str, **kwargs: object) -> Engine:
