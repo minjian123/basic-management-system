@@ -54,9 +54,15 @@ RUN_IMAGE = "*"
 """本脚本只依赖 `bms_core` 与 `ops`（不导入任何服务包），任意服务镜像均可运行。"""
 TEST_DATABASES: ConcurrentStableDict[str, ConcurrentStableDict[str, str]] = ConcurrentStableDict(
     {
-        "mysql": ConcurrentStableDict({"platform": "bms_test_mysql", "tenant": "bms_test_mysql_t1"}),
-        "postgres": ConcurrentStableDict({"platform": "bms_test_pg", "tenant": "bms_test_pg_t1"}),
-        "dm8": ConcurrentStableDict({"platform": "BMS_TEST_DM", "tenant": "BMS_TEST_DM_T1"}),
+        "mysql": ConcurrentStableDict(
+            {"platform": "bms_test_mysql", "tenant": "bms_test_mysql_t1", "archive": "bms_test_mysql_archive"}
+        ),
+        "postgres": ConcurrentStableDict(
+            {"platform": "bms_test_pg", "tenant": "bms_test_pg_t1", "archive": "bms_test_pg_archive"}
+        ),
+        "dm8": ConcurrentStableDict(
+            {"platform": "BMS_TEST_DM", "tenant": "BMS_TEST_DM_T1", "archive": "BMS_TEST_DM_ARCHIVE"}
+        ),
     }
 )
 """测试对象清单（唯一事实源；与 `.gitlab-ci.yml` 的 `BMS_TEST_DB_URL` 系列变量逐字一致）。"""
@@ -65,6 +71,7 @@ TEST_URL_ENV: ConcurrentStableDict[str, str] = ConcurrentStableDict(
     {
         "platform": "BMS_TEST_DB_URL",
         "tenant": "BMS_TEST_TENANT_DB_URL",
+        "archive": "BMS_TEST_ARCHIVE_DB_URL",
     }
 )
 """对象连接串环境变量名（平台 / 租户）。"""
@@ -106,7 +113,9 @@ ADMIN_DATABASE: ConcurrentStableDict[str, str | None] = ConcurrentStableDict(
 )
 """管理连接默认库（MySQL 不带库名、PostgreSQL 用 `postgres` 库、达梦回落目标连接串）。"""
 
-UNIT_BY_SCOPE: ConcurrentStableDict[str, str] = ConcurrentStableDict({"platform": "platform", "tenant": "platform"})
+UNIT_BY_SCOPE: ConcurrentStableDict[str, str] = ConcurrentStableDict(
+    {"platform": "platform", "tenant": "platform", "archive": "platform"}
+)
 """测试库作用域 → 承载它的部署单元（`platform` 单元承载平台侧全部业务域；作用域名即数据源段）。"""
 """对象 → 建表链（06_02 分链：平台对象建 `platform` 服务的平台服务库链表集、租户对象建其租户库链表集）。"""
 
@@ -114,8 +123,8 @@ FLOW_STEPS: ConcurrentStableList[str] = ConcurrentStableList(("建库", "建表"
 """流程步骤（建库 → 建表 → 集成用例 → 删库清理；job 内独立、互不污染）。"""
 
 ENGINE_CHOICES: ConcurrentStableList[str] = ConcurrentStableList(("mysql", "postgres", "dm8"))
-SCOPE_CHOICES: ConcurrentStableList[str] = ConcurrentStableList(("all", "platform", "tenant"))
-"""`--scope` 取值（缺省 all = 平台 + 租户两对象）。"""
+SCOPE_CHOICES: ConcurrentStableList[str] = ConcurrentStableList(("all", "platform", "tenant", "archive"))
+"""`--scope` 取值（缺省 all = 平台 + 租户 + 归档三对象；归档库为独立库、不服务化）。"""
 
 
 def resolve_test_database(engine: str, scope: str = "platform") -> str:
@@ -123,7 +132,7 @@ def resolve_test_database(engine: str, scope: str = "platform") -> str:
 
     Args:
         engine: 方言（`mysql` / `postgres` / `dm8`）。
-        scope: 对象（`platform` / `tenant`）。
+        scope: 对象（`platform` / `tenant` / `archive`）。
 
     Returns:
         str: 测试库名（达梦为模式名）。
@@ -362,6 +371,7 @@ def build_parser() -> argparse.ArgumentParser:
         sub.add_argument("--execute", action="store_true", help="真实执行（缺省为计划模式，不建连）")
         sub.add_argument("--url", default="", help="平台对象连接串（缺省取 BMS_TEST_DB_URL）")
         sub.add_argument("--tenant-url", default="", help="租户对象连接串（缺省取 BMS_TEST_TENANT_DB_URL）")
+        sub.add_argument("--archive-url", default="", help="归档对象连接串（缺省取 BMS_TEST_ARCHIVE_DB_URL）")
         sub.add_argument("--admin-url", default="", help="管理连接串（缺省按方言推导；含密码，禁止写入日志）")
         sub.add_argument("--password", default="", help="测试账号密码（缺省取该方言测试密码变量）")
         sub.add_argument("--admin-password", default="", help="管理员密码（缺省取该方言管理员变量）")
@@ -370,12 +380,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _scopes(scope: str) -> ConcurrentStableList[str]:
     """`--scope` → 对象清单（插入序）。"""
-    return ConcurrentStableList(["platform", "tenant"] if scope == "all" else [scope])
+    return ConcurrentStableList(["platform", "tenant", "archive"] if scope == "all" else [scope])
 
 
 def _url_of(args: argparse.Namespace, scope: str) -> str:
     """取该对象连接串（覆盖参数 > 环境变量）。"""
-    override = args.url if scope == "platform" else args.tenant_url
+    override = {"platform": args.url, "tenant": args.tenant_url, "archive": args.archive_url}[scope]
     return resolve_test_url(args.engine, scope, override=override)
 
 
@@ -439,7 +449,7 @@ async def _run(args: argparse.Namespace) -> int:
     failures: ConcurrentStableList[str] = ConcurrentStableList()
 
     if args.command == "plan":
-        for scope in ("platform", "tenant"):
+        for scope in ("platform", "tenant", "archive"):
             print(f"[test-db] {engine} {scope} → {resolve_test_database(engine, scope)}")
         for step in FLOW_STEPS:
             print(f"[test-db] {step}（plan）")
@@ -450,7 +460,10 @@ async def _run(args: argparse.Namespace) -> int:
     for scope in scopes:
         url = _url_of(args, scope)
         if not url:
-            print(f"[test-db] {engine} {scope} → 跳过（未配置 {TEST_URL_ENV[scope]}，可用 --url / --tenant-url 指定）")
+            print(
+                f"[test-db] {engine} {scope} → 跳过"
+                f"（未配置 {TEST_URL_ENV[scope]}，可用 --url / --tenant-url / --archive-url 指定）"
+            )
             failures.add(f"{scope}:未配置连接串")
             continue
         print(f"[test-db] {engine} {scope} {resolve_test_database(engine, scope)} | {_masked(url)}")

@@ -952,9 +952,9 @@ class TestDialectSwitch(_PinnedRootCase):
             fixtures.postgres_db_url("platform")
 
     async def test_postgres_url_rejects_unknown_name(self) -> None:
-        """未知数据源立即报错（只有 platform / tenant / tenant_writable）。"""
+        """未知数据源立即报错（只接受 platform / tenant / tenant_writable / archive）。"""
         with pytest.raises(ConfigError, match="未知测试数据源"):
-            fixtures.postgres_db_url("archive")
+            fixtures.postgres_db_url("unknown_source")
 
     async def test_postgres_identity_hides_password(self) -> None:
         """并行档身份串 = 去密码连接串：同库同串，且不泄密码。"""

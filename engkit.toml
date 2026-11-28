@@ -652,6 +652,9 @@ scan_targets = ["backend/libs/bms_core/tests", "backend/services", "backend/test
 # 2026-11-28 业主口径「严禁自建库」：白名单关闭——改动文件里出现建库 / 建表 / sqlite 字面量即违规，
 # 不再接受 `own_db` 标记放行；存量按「文件 + 规则码」进基线、只减不增。
 allow_marker = ""
+# 「仅豁免连接串字面量」的窄标记（2026-11-28 业主拍板）：方言能力用例只断言 URL 归一 / 方言识别，
+# 不建引擎、不建连，用该标记放行字面量；同作用域里若出现建引擎 / 建表 / 删除，护栏照常报错。
+literal_marker = "dialect_literal"
 # 测试只用 PostgreSQL（2026-11-28 业主：不用 sqlite 了）：任何 sqlite 连接串写法一律违规，
 # 异步 / 同步两个驱动都覆盖（前缀匹配，`sqlite+aiosqlite://` 已含三斜杠写法）。
 db_literal_prefixes = ["sqlite+aiosqlite://", "sqlite+pysqlite://", "sqlite://"]

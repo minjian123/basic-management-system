@@ -48,42 +48,46 @@ __all__ = [
 
 
 def shared_platform_url() -> str:
-    """共享平台库连接串（会话测试库目录下的 `platform.db`）。
+    """共享平台库连接串（两档同源：并行档 PostgreSQL，串行档本机 SQLite）。
 
-    用例与辅助函数一律经本函数取共享库地址，不自行拼连接串（否则命中 `G1 自建 SQLite`）。
+    为什么不再自己拼 SQLite 路径：基类用例（`DbCase`）与各辅助模块都经本函数取库地址，
+    若这里写死 SQLite，`BMS_TEST_DB_DIALECT=postgres` 的并行档会悄悄跑成「本机文件库」，
+    与「并行档连 PostgreSQL、库结构只由初始化通道建」的口径冲突。方言选择只由
+    `bms_core.testing.fixtures.shared_db_url` 一处决定（《测试规范》§2 第 12 条）。
 
     Returns:
-        str: 平台库异步连接串。
+        str: 平台库连接串（并行档为环境变量给出的 PostgreSQL 串）。
     """
-    from bms_core.testing.fixtures import test_db_dir
+    from bms_core.testing.fixtures import shared_db_url
 
-    return f"sqlite+aiosqlite:///{(test_db_dir() / 'platform.db').resolve().as_posix()}"
+    return shared_db_url("platform")
 
 
 def shared_tenant_url() -> str:
-    """共享租户库连接串（会话测试库目录下的 `tenant.db`）。
+    """共享租户库连接串（与平台库同源判定：并行档 PostgreSQL，串行档本机 SQLite）。
 
     Returns:
-        str: 租户库异步连接串。
+        str: 租户库连接串。
     """
-    from bms_core.testing.fixtures import test_db_dir
+    from bms_core.testing.fixtures import shared_db_url
 
-    return f"sqlite+aiosqlite:///{(test_db_dir() / 'tenant.db').resolve().as_posix()}"
+    return shared_db_url("tenant")
 
 
 def shared_archive_url() -> str:
-    """共享归档库连接串（会话测试库目录下的 `archive.db`）。
+    """共享归档库连接串（与平台库同源判定：并行档 PostgreSQL，串行档本机 SQLite）。
 
     归档库 `bms_archive` 是**独立库**（不服务化）：`sys_archive_record` 在它里，而
     `sys_archive_policy` / `sys_archive_log` / `sys_archive_chain_tail` 在平台库——
-    这是设计口径的跨库，不是内存库模拟。
+    这是设计口径的跨库，不是内存库模拟。故它是**第三个物理测试库**
+    （并行档 `bms_test_pg_archive` / 串行档 `.cache/test/archive.db`），由初始化通道建好。
 
     Returns:
-        str: 归档库异步连接串。
+        str: 归档库连接串。
     """
-    from bms_core.testing.fixtures import test_db_dir
+    from bms_core.testing.fixtures import shared_db_url
 
-    return f"sqlite+aiosqlite:///{(test_db_dir() / 'archive.db').resolve().as_posix()}"
+    return shared_db_url("archive")
 
 
 def shared_engine(url: str, **kwargs: object) -> AsyncEngine:

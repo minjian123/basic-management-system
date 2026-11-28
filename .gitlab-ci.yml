@@ -1254,6 +1254,7 @@ integration-mysql:
     DB_DIALECT: mysql
     BMS_TEST_DB_URL: mysql+aiomysql://bms_test:$MYSQL_TEST_PASSWORD@192.168.0.107:3306/bms_test_mysql
     BMS_TEST_TENANT_DB_URL: mysql+aiomysql://bms_test:$MYSQL_TEST_PASSWORD@192.168.0.107:3306/bms_test_mysql_t1
+    BMS_TEST_ARCHIVE_DB_URL: mysql+aiomysql://bms_test:$MYSQL_TEST_PASSWORD@192.168.0.107:3306/bms_test_mysql_archive
     TEST_DB_NAME: bms_test_mysql
     DUMP_PORT: "3306"
     DUMP_USER: root
@@ -1265,6 +1266,7 @@ integration-postgres:
     DB_DIALECT: postgres
     BMS_TEST_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg
     BMS_TEST_TENANT_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_t1
+    BMS_TEST_ARCHIVE_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_archive
     TEST_DB_NAME: bms_test_pg
     DUMP_PORT: "5432"
     DUMP_USER: bms_test
@@ -1284,6 +1286,7 @@ integration-dm8:
     DB_DIALECT: dm8
     BMS_TEST_DB_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_DM
     BMS_TEST_TENANT_DB_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_DM_T1
+    BMS_TEST_ARCHIVE_DB_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_DM_ARCHIVE
     BMS_TEST_DM_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_DM
     TEST_DB_NAME: BMS_TEST_DM
     DUMP_PORT: "5236"

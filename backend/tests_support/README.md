@@ -48,6 +48,7 @@ cd backend
 export POSTGRES_TEST_PASSWORD='<测试账号密码>'
 export BMS_TEST_DB_URL="postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@<host>:5432/bms_test_pg"
 export BMS_TEST_TENANT_DB_URL="postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@<host>:5432/bms_test_pg_t1"
+export BMS_TEST_ARCHIVE_DB_URL="postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@<host>:5432/bms_test_pg_archive"
 python -m ops.test_db create  --engine postgres --scope all --execute
 python -m ops.test_db migrate --engine postgres --scope all --execute
 

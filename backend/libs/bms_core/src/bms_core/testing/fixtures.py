@@ -448,6 +448,7 @@ _POSTGRES_URL_ENV: Final = ConcurrentStableDict(
         "platform": "BMS_TEST_DB_URL",
         "tenant": "BMS_TEST_TENANT_DB_URL",
         "tenant_writable": "BMS_TEST_TENANT_WRITABLE_DB_URL",
+        "archive": "BMS_TEST_ARCHIVE_DB_URL",
     }
 )
 """PostgreSQL 档各数据源的连接串环境变量（与 `ops/test_db.py` 的 `TEST_URL_ENV` 同口径）。"""
@@ -483,7 +484,7 @@ def postgres_db_url(name: str) -> str:
     （库名追加 `_t2`）——它是**租户数据源的第二个实例**，仍属「两个逻辑数据源」口径。
 
     Args:
-        name: 逻辑数据源名（`platform` / `tenant` / `tenant_writable`）。
+        name: 逻辑数据源名（`platform` / `tenant` / `tenant_writable` / `archive`）。
 
     Returns:
         str: 连接串。
@@ -503,7 +504,8 @@ def postgres_db_url(name: str) -> str:
             url = make_url(tenant)
             return url.set(database=f"{url.database}_t2").render_as_string(hide_password=False)
     raise ConfigError(
-        f"并行档缺少 {env_name}：请先按 ops/test_db.py 建库，再导出连接串（BMS_TEST_DB_URL / BMS_TEST_TENANT_DB_URL）。"
+        f"并行档缺少 {env_name}：请先按 ops/test_db.py 建库，再导出连接串"
+        "（BMS_TEST_DB_URL / BMS_TEST_TENANT_DB_URL / BMS_TEST_ARCHIVE_DB_URL）。"
     )
 
 
