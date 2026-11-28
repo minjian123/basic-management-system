@@ -54,7 +54,7 @@ from bms_core.db.tenant_registry import (
 )
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2615)
+pytestmark = pytest.mark.kiwi_id(2616)
 
 DEMO_ID = 9000000000000000001
 """演示用租户主键（雪花 id 形态）。"""

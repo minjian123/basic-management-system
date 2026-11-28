@@ -38,7 +38,7 @@ from bms_core.db.tenant_remote import (
 from bms_core.servicecall.base import ServiceRequest, ServiceResponse
 from bms_core.testing.case import FlowCase, UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2616)
+pytestmark = pytest.mark.kiwi_id(2617)
 
 TENANT_ID = 9000000000000000001
 """演示用租户主键（雪花 id 形态）。"""

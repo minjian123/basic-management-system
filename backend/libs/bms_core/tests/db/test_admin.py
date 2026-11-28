@@ -30,7 +30,7 @@ from bms_core.db.admin import (
 )
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2619)
+pytestmark = pytest.mark.kiwi_id(2620)
 
 
 @pytest.mark.own_db("被测物即建删库管理：目标库 / 文件全部落在 tmp_path", scope="create")

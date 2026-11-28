@@ -27,7 +27,7 @@ from bms_core.db.sync import (
 )
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2618)
+pytestmark = pytest.mark.kiwi_id(2619)
 
 MEMORY_URL = "sqlite+pysqlite:///:memory:"
 """内存 SQLite 同步引擎（建引擎不建连）。"""

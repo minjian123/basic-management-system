@@ -33,7 +33,7 @@ from bms_core.db.gate import (
 )
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2617)
+pytestmark = pytest.mark.kiwi_id(2618)
 
 
 @asynccontextmanager

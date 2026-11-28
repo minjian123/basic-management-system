@@ -31,7 +31,7 @@ from bms_core.db.migration_guard import (
 )
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2621)
+pytestmark = pytest.mark.kiwi_id(2622)
 
 SCRIPT_WITH_TABLES = """
 revision = "0001"

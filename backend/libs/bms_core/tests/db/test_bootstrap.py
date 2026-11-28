@@ -35,7 +35,7 @@ from bms_core.db.bootstrap import (
 )
 from bms_core.testing.case import UnitCase
 
-pytestmark = pytest.mark.kiwi_id(2620)
+pytestmark = pytest.mark.kiwi_id(2621)
 
 
 def _metadata(names: ConcurrentStableList[str]) -> MetaData:
