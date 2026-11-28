@@ -2,6 +2,161 @@
   "version": 1,
   "entries": [
     {
+      "file": "backend/libs/bms_core/tests/core/test_config.py",
+      "code": "G1",
+      "count": 6
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_admin.py",
+      "code": "G1",
+      "count": 11
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_bootstrap.py",
+      "code": "G1",
+      "count": 17
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_engine.py",
+      "code": "G1",
+      "count": 3
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_gate.py",
+      "code": "G1",
+      "count": 2
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_migration.py",
+      "code": "G1",
+      "count": 14
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_migration.py",
+      "code": "G3",
+      "count": 2
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_migration.py",
+      "code": "G6",
+      "count": 2
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_migration_guard.py",
+      "code": "G1",
+      "count": 1
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_sqlite.py",
+      "code": "G1",
+      "count": 5
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_sqlite.py",
+      "code": "G6",
+      "count": 3
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_sync.py",
+      "code": "G1",
+      "count": 3
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_topology_migration.py",
+      "code": "G1",
+      "count": 16
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_topology_migration.py",
+      "code": "G3",
+      "count": 2
+    },
+    {
+      "file": "backend/libs/bms_core/tests/db/test_topology_migration.py",
+      "code": "G6",
+      "count": 5
+    },
+    {
+      "file": "backend/libs/bms_core/tests/models/test_models.py",
+      "code": "G1",
+      "count": 3
+    },
+    {
+      "file": "backend/libs/bms_core/tests/models/test_models.py",
+      "code": "G6",
+      "count": 1
+    },
+    {
+      "file": "backend/libs/bms_core/tests/tenant/test_membership.py",
+      "code": "G1",
+      "count": 5
+    },
+    {
+      "file": "backend/libs/bms_core/tests/tenant/test_membership.py",
+      "code": "G3",
+      "count": 1
+    },
+    {
+      "file": "backend/libs/bms_core/tests/tenant/test_membership.py",
+      "code": "G6",
+      "count": 1
+    },
+    {
+      "file": "backend/libs/bms_core/tests/tenant/test_tenant_db_provisioning.py",
+      "code": "G1",
+      "count": 2
+    },
+    {
+      "file": "backend/libs/bms_core/tests/testing/test_case.py",
+      "code": "G1",
+      "count": 2
+    },
+    {
+      "file": "backend/libs/bms_core/tests/testing/test_ddl.py",
+      "code": "G1",
+      "count": 21
+    },
+    {
+      "file": "backend/libs/bms_core/tests/testing/test_ddl.py",
+      "code": "G3",
+      "count": 8
+    },
+    {
+      "file": "backend/libs/bms_core/tests/testing/test_ddl.py",
+      "code": "G6",
+      "count": 1
+    },
+    {
+      "file": "backend/libs/bms_core/tests/testing/test_fixtures.py",
+      "code": "G1",
+      "count": 28
+    },
+    {
+      "file": "backend/libs/bms_core/tests/testing/test_plugin.py",
+      "code": "G1",
+      "count": 11
+    },
+    {
+      "file": "backend/libs/bms_core/tests/testing/test_shared_db.py",
+      "code": "G1",
+      "count": 4
+    },
+    {
+      "file": "backend/libs/bms_core/tests/testing/test_shared_db.py",
+      "code": "G6",
+      "count": 2
+    },
+    {
+      "file": "backend/libs/bms_core/tests/testing/test_transaction.py",
+      "code": "G1",
+      "count": 5
+    },
+    {
+      "file": "backend/libs/bms_core/tests/testing/test_transaction.py",
+      "code": "G3",
+      "count": 3
+    },
+    {
       "file": "backend/tests_support/permission_admin.py",
       "code": "G5",
       "count": 1

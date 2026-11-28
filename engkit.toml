@@ -649,16 +649,23 @@ whitelist = [
 [rules.test_db_isolation]
 # 测试库隔离静态护栏（任务 04-6-1）：单库叠加口径下禁止为图省事自建 SQLite / 裸 int ID / 清理他人数据
 scan_targets = ["backend/libs/bms_core/tests", "backend/services", "backend/tests_support"]
-allow_marker = "own_db"
-db_literal_prefixes = ["sqlite+aiosqlite:///", "sqlite:///"]
+# 2026-11-28 业主口径「严禁自建库」：白名单关闭——改动文件里出现建库 / 建表 / sqlite 字面量即违规，
+# 不再接受 `own_db` 标记放行；存量按「文件 + 规则码」进基线、只减不增。
+allow_marker = ""
+# 测试只用 PostgreSQL（2026-11-28 业主：不用 sqlite 了）：任何 sqlite 连接串写法一律违规，
+# 异步 / 同步两个驱动都覆盖（前缀匹配，`sqlite+aiosqlite://` 已含三斜杠写法）。
+db_literal_prefixes = ["sqlite+aiosqlite://", "sqlite+pysqlite://", "sqlite://"]
 engine_factories = ["create_async_engine", "create_engine"]
 db_file_suffixes = [".db"]
 id_columns = ["id"]
 cleanup_calls = ["drop_all"]
-# 建表 DDL（13_08 扩围）：单库叠加下自建表集等同「自建库」
-ddl_calls = ["create_all"]
-# 原生 SQL 的 DDL 片段（小写比对）
-ddl_sql_patterns = ["truncate", "drop table"]
+# 结构变更（2026-11-28 业主：任何改数据结构立即报错）：建 / 删 / 改表与索引全部命中
+ddl_calls = ["create_all", "drop_all", "create_table", "drop_table", "alter_table", "create_index", "drop_index"]
+# 原生 SQL 的结构与删除片段（小写比对；"delete from" 属删他人数据，一并立即报错）
+ddl_sql_patterns = [
+    "create table", "alter table", "drop table", "create index", "drop index",
+    "truncate", "add column", "drop column", "rename table", "delete from",
+]
 # 假等待（13_08 扩围）：用例内 sleep 取代确定性断言
 wait_calls = ["sleep"]
 # 存量基线（只减不增）：按「文件 + 规则码」计数，治理后跑 --update-baseline 递减
