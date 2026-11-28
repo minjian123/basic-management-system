@@ -4,12 +4,12 @@
     {
       "file": "backend/libs/bms_core/tests/core/test_config.py",
       "code": "G1",
-      "count": 6
+      "count": 8
     },
     {
       "file": "backend/libs/bms_core/tests/db/test_admin.py",
       "code": "G1",
-      "count": 11
+      "count": 12
     },
     {
       "file": "backend/libs/bms_core/tests/db/test_bootstrap.py",
@@ -19,7 +19,7 @@
     {
       "file": "backend/libs/bms_core/tests/db/test_engine.py",
       "code": "G1",
-      "count": 3
+      "count": 5
     },
     {
       "file": "backend/libs/bms_core/tests/db/test_gate.py",
@@ -49,7 +49,7 @@
     {
       "file": "backend/libs/bms_core/tests/db/test_sqlite.py",
       "code": "G1",
-      "count": 5
+      "count": 6
     },
     {
       "file": "backend/libs/bms_core/tests/db/test_sqlite.py",
@@ -59,7 +59,7 @@
     {
       "file": "backend/libs/bms_core/tests/db/test_sync.py",
       "code": "G1",
-      "count": 3
+      "count": 4
     },
     {
       "file": "backend/libs/bms_core/tests/db/test_topology_migration.py",
@@ -114,7 +114,7 @@
     {
       "file": "backend/libs/bms_core/tests/testing/test_ddl.py",
       "code": "G1",
-      "count": 21
+      "count": 26
     },
     {
       "file": "backend/libs/bms_core/tests/testing/test_ddl.py",
@@ -129,12 +129,17 @@
     {
       "file": "backend/libs/bms_core/tests/testing/test_fixtures.py",
       "code": "G1",
-      "count": 28
+      "count": 29
     },
     {
       "file": "backend/libs/bms_core/tests/testing/test_plugin.py",
       "code": "G1",
-      "count": 11
+      "count": 14
+    },
+    {
+      "file": "backend/libs/bms_core/tests/testing/test_schema_helpers.py",
+      "code": "G1",
+      "count": 2
     },
     {
       "file": "backend/libs/bms_core/tests/testing/test_shared_db.py",
@@ -155,6 +160,16 @@
       "file": "backend/libs/bms_core/tests/testing/test_transaction.py",
       "code": "G3",
       "count": 3
+    },
+    {
+      "file": "backend/tests_support/dashboard.py",
+      "code": "G1",
+      "count": 1
+    },
+    {
+      "file": "backend/tests_support/help.py",
+      "code": "G1",
+      "count": 2
     },
     {
       "file": "backend/tests_support/permission_admin.py",
