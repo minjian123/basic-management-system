@@ -52,6 +52,11 @@
       "module": "bms_core.testing.ddl",
       "reason": "仅保留「安装幂等 / 逐表重判」假 MetaData 断言；真建表路径归初始化通道",
       "since": "2026-11-28"
+    },
+    {
+      "module": "bms_core.transaction.xa",
+      "reason": "两阶段执行链（XA_START → 业务写 → XA_PREPARE → 提交 / 回滚 / 悬挂列举）只能连真引擎验证：用例侧禁自建引擎、禁写 app.state 取装配期引擎注册表（P5 零基线），且 B6 收尾的 SQLite 串行档无 2PC 而用例不得自行判方言；2026-11-29 业主拍板登记，仅覆盖管理器门面 / 响应解析 / 工厂代理 / 未登记操作否决 / 方言比对，待真库两阶段集成用例立项补齐",
+      "since": "2026-11-29"
     }
   ]
 }
