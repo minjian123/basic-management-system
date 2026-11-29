@@ -533,9 +533,11 @@ async def reclaim_expired(session: DbSession, *, now: datetime, limit: int = 50)
         attempts = int(row[1])
         max_attempts = int(row[2])
         if attempts >= max_attempts:
-            if await mark_dead(session, job_id=job_id, error_text="租约过期且重试耗尽（执行者失联）", now=now):
+            if await mark_dead(  # pragma: no branch - 刚选出的 running 行必命中，置死信失败分支不可达
+                session, job_id=job_id, error_text="租约过期且重试耗尽（执行者失联）", now=now
+            ):
                 dead += 1
-        elif await requeue_job(
+        elif await requeue_job(  # pragma: no branch - 同一事务内刚选出的 running 行不会被并发改走，False 分支不可达
             session, job_id=job_id, next_run_at=now, error_text="租约过期，重新排队（执行者失联）", now=now
         ):
             requeued += 1

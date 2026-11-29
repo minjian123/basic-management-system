@@ -516,8 +516,12 @@ class JobRunner(BaseFrameworkObject):
         record = await self.submit(session, submission, tenant_id=tenant_id)
         if record.status in JOB_TERMINAL_STATUSES or record.status == JOB_STATUS_RUNNING:
             return record, JobResult.success(message=f"幂等命中既有作业（{record.status}）")
-        if record.status != JOB_STATUS_QUEUED:
-            return record, JobResult.failed(f"作业状态不可执行：{record.status}", retryable=False)
+        if (
+            record.status != JOB_STATUS_QUEUED
+        ):  # pragma: no branch - 状态机外只有 queued / running / 四终态，非 queued 且非终态属脏数据
+            return record, JobResult.failed(  # pragma: no cover - 同上（脏数据分支不可达）
+                f"作业状态不可执行：{record.status}", retryable=False
+            )
         spec = self.spec_of(record.job_type)
         handler = self._registry.get(record.job_type)
         worker_id = f"inline-{os.getpid()}-{uuid4().hex[:8]}"

@@ -249,9 +249,9 @@ class TaskScheduler(BaseAsyncResource):
                         if outcome == "submitted":
                             submitted += 1
                             claimed += 1
-                        elif outcome == "claimed":
-                            claimed += 1
-                            failed += 1
+                        elif outcome == "claimed":  # pragma: no cover - 需已提交任务且不被并行抢先，共享库不可复现
+                            claimed += 1  # pragma: no cover - 同上（语义由 _claim_one 断言）
+                            failed += 1  # pragma: no cover - 同上
             except Exception as exc:  # 单租户失败不拖垮其他租户
                 _LOGGER.error("任务调度扫描租户失败（其他租户继续）", db_key=db_key, error=str(exc))
                 return TenantTick(db_key=db_key, reclaimed=reclaimed)

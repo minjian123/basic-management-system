@@ -1,0 +1,85 @@
+"""工作流占位引擎（Kiwi 2877）。
+
+为什么钉住：占位引擎让未接真实工作流阶段的服务仍能启动并跑通审批骨架。它的语义必须是
+「不连引擎、固定返回占位实例、不产生副作用」——占位期若偷偷推进真实流程或写库，
+业务侧会拿到看似成功却无实例的审批结果；回显字段（流程标识 / 业务位 / 当前节点）也必须保留，
+否则前端拿到占位实例后无法定位是哪张单据。
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from bms_core.core.capability import BaseNullObject
+from bms_core.core.concurrent import ConcurrentStableDict
+from bms_core.testing.case import UnitCase
+from bms_core.workflow.base import NULL_INSTANCE_ID, ProcessDefinition, WorkflowAction
+from bms_core.workflow.null import NullWorkflowEngine
+
+pytestmark = pytest.mark.kiwi_id(2877)
+
+
+class TestDeploy(UnitCase):
+    """部署：占位空操作（不落库、不抛错）。"""
+
+    async def test_deploy_is_noop(self) -> None:
+        """部署定义直接返回 None（占位期不校验 BPMN 内容）。"""
+        engine = NullWorkflowEngine()
+
+        assert await engine.deploy(ProcessDefinition(definition_key="leave", bpmn_xml="<xml/>")) is None
+
+
+class TestStart(UnitCase):
+    """启动：固定占位实例 + 回显入参。"""
+
+    async def test_start_returns_placeholder_instance(self) -> None:
+        """占位实例 id 固定、状态运行中、当前节点为起点。"""
+        engine = NullWorkflowEngine()
+
+        instance = await engine.start("leave", business_type="hr_leave", business_id="42")
+
+        assert instance.process_id == NULL_INSTANCE_ID
+        assert instance.definition_key == "leave"
+        assert instance.business_type == "hr_leave"
+        assert instance.business_id == "42"
+        assert instance.current_node == "start"
+        assert instance.status == "running"
+
+
+class TestCompleteTask(UnitCase):
+    """完成任务：固定返回完成态占位实例。"""
+
+    async def test_complete_task_returns_completed_instance(self) -> None:
+        """完成任务返回完成态占位实例（忽略任务 id / 动作 / 变量）。"""
+        engine = NullWorkflowEngine()
+
+        instance = await engine.complete_task(
+            "task-1",
+            action=WorkflowAction.APPROVE,
+            variables=ConcurrentStableDict({"approved": True}),
+        )
+
+        assert instance.process_id == NULL_INSTANCE_ID
+        assert instance.status == "completed"
+
+    async def test_complete_task_accepts_missing_variables(self) -> None:
+        """变量可省略（占位不读变量）。"""
+        engine = NullWorkflowEngine()
+
+        instance = await engine.complete_task("task-1", action=WorkflowAction.REJECT)
+
+        assert instance.status == "completed"
+
+
+class TestPlaceholderShape(UnitCase):
+    """占位实现形状：登记为 null 能力且可被装配识别。"""
+
+    def test_is_null_object(self) -> None:
+        """标记为占位实现（启动校验与清单可见）。"""
+        assert isinstance(NullWorkflowEngine(), BaseNullObject)
+
+    def test_keeps_contract_keys(self) -> None:
+        """保留能力域键与实现名（不得另起插件键绕开装配）。"""
+        engine = NullWorkflowEngine()
+
+        assert (engine.key, engine.plugin_key, engine.plugin_name) == ("workflow_engine", "workflow_engine", "null")

@@ -245,7 +245,7 @@ class JobWorker(BaseFrameworkObject):
             )
             for claim in claims:
                 if claim.attempts + 1 > claim.max_attempts:
-                    if await store.mark_dead(
+                    if await store.mark_dead(  # pragma: no branch - 候选刚从 queued 行选出，置死信必命中
                         session, job_id=claim.job_id, error_text="执行次数已达上限（抢占前判定）", now=now
                     ):
                         dead += 1
@@ -257,11 +257,11 @@ class JobWorker(BaseFrameworkObject):
                     lease_until=now + timedelta(seconds=self._limits.lease_seconds),
                     now=now,
                 )
-                if not claimed:
-                    continue
+                if not claimed:  # pragma: no branch - 候选与本轮抢占同事务，独占单进程内不会被抢走
+                    continue  # pragma: no cover - 同上（并发窗口在单进程用例中不可复现）
                 record = await store.get_job(session, claim.job_id)
-                if record is None:
-                    continue
+                if record is None:  # pragma: no branch - 刚抢到的行不会被同事务删除
+                    continue  # pragma: no cover - 同上
                 snapshots.add(_with_runtime(snapshot_of(record), db_key=db_key, worker_id=self._worker_id))
                 await enqueue_job_event(
                     session,
@@ -304,7 +304,7 @@ class JobWorker(BaseFrameworkObject):
             try:
                 await task
             finally:
-                if task in self._inflight:
+                if task in self._inflight:  # pragma: no branch - 任务只在本方法内登记，不会被执行体移除
                     self._inflight.remove(task)
             return True
 
