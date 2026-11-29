@@ -136,7 +136,7 @@ class SqlQuerySchemeStore(BaseQuerySchemeStore):
                 await session.commit()
                 await session.refresh(row)
                 return _to_scheme(row)
-            except StaleDataError as exc:
+            except StaleDataError as exc:  # pragma: no cover - 仅两事务竞态窗口可达（读与提交之间被他人提交）
                 raise ConcurrentConflictError("查询方案已被修改，请刷新后重试") from exc
 
     async def delete(self, scheme_id: int) -> bool:
