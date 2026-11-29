@@ -14,17 +14,15 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import datetime
 from typing import Any
 
 import pytest
 
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenDict, ConcurrentStableList
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.exceptions import RedisUnavailableError
-from bms_core.events import dead_letter as dead_letter_module
 from bms_core.events.base import EventEnvelope
 from bms_core.events.consumer_records import EventConsumerRecord
-from bms_core.events.dead_letter import EventDeadLetterEntry, EventDeadLetterRecorder
+from bms_core.events.dead_letter import EventDeadLetterEntry
 from bms_core.events.dedup import (
     DEFAULT_DEDUP_TTL_SECONDS,
     EVENT_DEDUP_KEY_TEMPLATE,
@@ -37,7 +35,6 @@ from bms_core.events.null import (
     NullEventConsumerGroup,
     NullEventPublisher,
 )
-from bms_core.outbox.base import DEAD_LETTER_SOURCE_CONSUMER, ERROR_MSG_MAX_LENGTH
 from bms_core.testing.case import UnitCase
 
 pytestmark = pytest.mark.kiwi_id(2658)
@@ -250,26 +247,6 @@ def _raiser(error: Exception):
     return _factory
 
 
-class _FakeSession:
-    """会话替身：记录 add / flush，可注入 flush 失败。"""
-
-    def __init__(self) -> None:
-        self.added: ConcurrentStableList[Any] = ConcurrentStableList()
-        self.flushed = 0
-        self.failure: Exception | None = None
-
-    def begin(self) -> Any:
-        return _null_context()
-
-    def add(self, row: object) -> None:
-        self.added.add(row)
-
-    async def flush(self) -> None:
-        self.flushed += 1
-        if self.failure is not None:
-            raise self.failure
-
-
 @asynccontextmanager
 async def _null_context() -> AsyncGenerator[None]:
     yield None
@@ -277,17 +254,6 @@ async def _null_context() -> AsyncGenerator[None]:
 
 class TestDeadLetter(UnitCase):
     """消费死信落库：字段映射、截断、租户转换、失败上抛。"""
-
-    def _patch_session(self, monkeypatch: pytest.MonkeyPatch, session: _FakeSession) -> ConcurrentStableList[str]:
-        opened: ConcurrentStableList[str] = ConcurrentStableList()
-
-        @asynccontextmanager
-        async def _scope(*args: object, **kwargs: object) -> AsyncGenerator[_FakeSession]:
-            opened.add(str(kwargs.get("db_key")))
-            yield session
-
-        monkeypatch.setattr(dead_letter_module, "session_scope", _scope)
-        return opened
 
     def _entry(self, **fields: object) -> EventDeadLetterEntry:
         base: ConcurrentStableDict[str, object] = ConcurrentStableDict(
@@ -309,97 +275,6 @@ class TestDeadLetter(UnitCase):
         assert entry.tenant_id is None
         assert entry.retry_count == 0
         assert entry.occurred_at is None
-
-    async def test_record_maps_fields(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        session = _FakeSession()
-        opened = self._patch_session(monkeypatch, session)
-        recorder = EventDeadLetterRecorder(engine_registry=object())
-        occurred = datetime(2026, 1, 1, 0, 0, 0)
-
-        await recorder.record(
-            self._entry(
-                payload=ConcurrentStableFrozenDict({"user_id": "u-1"}),
-                aggregate_key="u-1",
-                tenant_id="12345",
-                retry_count=2,
-                occurred_at=occurred,
-                error_msg="x" * (ERROR_MSG_MAX_LENGTH + 50),
-            )
-        )
-
-        row: Any = session.added[0]
-        assert row.source == DEAD_LETTER_SOURCE_CONSUMER
-        assert row.consumer == "bms-audit-chain"
-        assert row.event_id == "e-1"
-        assert row.tenant_id == 12345
-        assert row.payload.to_list() == [("user_id", "u-1")]
-        assert len(row.error_msg) == ERROR_MSG_MAX_LENGTH
-        assert row.retry_count == 2
-        assert row.occurred_at == occurred
-        assert session.flushed == 1
-        assert opened.to_list() == ["platform"]
-
-    async def test_record_fills_occurred_at(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        session = _FakeSession()
-        self._patch_session(monkeypatch, session)
-        recorder = EventDeadLetterRecorder(engine_registry=object())
-
-        await recorder.record(self._entry())
-
-        row: Any = session.added[0]
-        assert isinstance(row.occurred_at, datetime)
-
-    async def test_record_bad_tenant_becomes_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        session = _FakeSession()
-        self._patch_session(monkeypatch, session)
-        recorder = EventDeadLetterRecorder(engine_registry=object())
-
-        await recorder.record(self._entry(tenant_id="not-a-number"))
-
-        assert session.added[0].tenant_id is None
-
-    async def test_record_propagates_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        session = _FakeSession()
-        session.failure = RuntimeError("库不可用")
-        self._patch_session(monkeypatch, session)
-        recorder = EventDeadLetterRecorder(engine_registry=object())
-
-        with pytest.raises(RuntimeError) as caught:
-            await recorder.record(self._entry())
-
-        assert "库不可用" in str(caught.value)
-
-    async def test_record_many_empty_short_circuits(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        session = _FakeSession()
-        opened = self._patch_session(monkeypatch, session)
-        recorder = EventDeadLetterRecorder(engine_registry=object())
-
-        await recorder.record_many(ConcurrentStableList())
-
-        assert opened.to_list() == []
-        assert session.added.to_list() == []
-
-    async def test_record_many_writes_all(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        session = _FakeSession()
-        self._patch_session(monkeypatch, session)
-        recorder = EventDeadLetterRecorder(engine_registry=object())
-        entries: ConcurrentStableList[EventDeadLetterEntry] = ConcurrentStableList(
-            [self._entry(event_id="e-1"), self._entry(event_id="e-2")]
-        )
-
-        await recorder.record_many(entries)
-
-        assert [row.event_id for row in session.added] == ["e-1", "e-2"]
-        assert session.flushed == 1
-
-    async def test_record_many_propagates_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        session = _FakeSession()
-        session.failure = RuntimeError("写失败")
-        self._patch_session(monkeypatch, session)
-        recorder = EventDeadLetterRecorder(engine_registry=object())
-
-        with pytest.raises(RuntimeError):
-            await recorder.record_many(ConcurrentStableList([self._entry()]))
 
 
 class TestNullImplementations(UnitCase):

@@ -13,13 +13,10 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections.abc import AsyncGenerator, Callable, Iterable
-from contextlib import asynccontextmanager
+from collections.abc import Callable, Iterable
 from typing import Any, cast
 
 from sqlalchemy import Table, delete, select, text, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
 
 from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
 from bms_core.models.base import Base
@@ -41,7 +38,6 @@ __all__ = [
     "ensure_card",
     "ensure_dashboard_tables",
     "find_platform_template",
-    "memory_dashboard_session",
     "read_pref",
     "role_id_by_code",
     "seed_card",
@@ -89,29 +85,6 @@ def tenant_url() -> str:
         str: 租户库连接串。
     """
     return os.environ["BMS_DATABASE__TENANTS__URL"]
-
-
-@asynccontextmanager
-async def memory_dashboard_session() -> AsyncGenerator[AsyncSession]:
-    """进程内内存库会话（工作台三表已建；种子类用例专用，避免污染共享测试库）。
-
-    Yields:
-        AsyncSession: 会话（退出时释放引擎）。
-    """
-    engine = create_async_engine(  # own_db: 共享基座模块内建引擎（测试库隔离护栏放行点）
-        "sqlite+aiosqlite:///:memory:",
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
-    try:
-        tables = [cast("Table", model.__table__) for model in DASHBOARD_MODELS]
-        async with engine.begin() as connection:
-            await connection.run_sync(lambda conn: Base.metadata.create_all(conn, tables=tables))
-        factory = async_sessionmaker(engine, expire_on_commit=False)
-        async with factory() as session:
-            yield session
-    finally:
-        await engine.dispose()
 
 
 _ENSURED_URLS: ConcurrentStableSet[str] = ConcurrentStableSet()

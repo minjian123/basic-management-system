@@ -16,7 +16,6 @@ from bms_core.audit.hashchain import BaseHashChain
 from bms_core.audit.sha256 import Sha256HashChain
 from bms_core.audit.shards import build_shard_table, canonical_record
 from bms_core.core.concurrent import ConcurrentStableDict
-from bms_core.db.gate import LazyGatedSession, db_access_gate
 from bms_core.models.job import SysJob
 from bms_core.models.outbox import SysOutbox
 from bms_core.models.ownership import SysTableOwnership
@@ -28,7 +27,6 @@ from bms_core.models.platform.archive import (
 )
 from bms_core.models.platform.log import SysAuditShard
 from bms_core.storage.base import BaseObjectStorage, PresignedUrl, StoredObject
-from bms_core.testing.transaction import _sqlite_autocommit, gate_for_engine  # pyright: ignore[reportPrivateUsage]
 from tests_support.shared_access import shared_archive_url, shared_engine, shared_platform_url
 from tests_support.shared_db import prepare_archive_async
 
@@ -110,12 +108,8 @@ def _gated(engine: AsyncEngine) -> AsyncSession:
     Returns:
         AsyncSession: 门代理会话。
     """
-    gate_name = gate_for_engine(engine)
-    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(_sqlite_autocommit(engine), expire_on_commit=False)
-    raw = factory()
-    if gate_name is None:  # pragma: no cover - 共享库必然命中门名
-        return raw
-    return cast("AsyncSession", LazyGatedSession(lambda: db_access_gate(gate_name, read_only=False), raw, bind=engine))
+    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
+    return factory()
 
 
 async def new_shared_pair() -> tuple[AsyncSession, AsyncSession, AsyncEngine, AsyncEngine]:

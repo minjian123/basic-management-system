@@ -326,7 +326,7 @@ class TestValueHelpers(UnitCase):
         parsed = make_url(with_password.resolved_url())
         assert (parsed.username, parsed.password, parsed.host, parsed.database) == ("u", "p@ss", "h", "db")
 
-    @pytest.mark.own_db("只做连接串路径归一，不落库", scope="memory")
+    @pytest.mark.dialect_literal("只做连接串路径归一，不建库不建连")
     async def test_apply_sqlite_dir_delegates(self) -> None:
         """`DatabaseSettings.apply_sqlite_dir` 只是基址归一的转发（空基址原样返回）。"""
         target = DatabaseTargetSettings(url="sqlite+aiosqlite:///./x.db")
@@ -338,7 +338,9 @@ class TestValueHelpers(UnitCase):
 class TestSqliteDir(UnitCase):
     """SQLite 相对路径归一：只改文件路径、其余部分不动，基址不存在时自动建目录。"""
 
-    @pytest.mark.own_db("只做连接串路径归一，不落库", scope="memory")
+    # 纯字符串归一断言：不建引擎、不建连（窄标记只放行连接串字面量）
+
+    @pytest.mark.dialect_literal("只做连接串路径归一，不建库不建连")
     async def test_returns_url_when_not_applicable(self) -> None:
         """五类不介入：空基址 / 非 SQLite / 内存库 / 无库名 / 绝对路径。"""
         unchanged = (
@@ -353,27 +355,27 @@ class TestSqliteDir(UnitCase):
         absolute_url = f"sqlite+aiosqlite:///{self.workdir.as_posix()}/x.db"
         assert resolve_sqlite_dir(absolute_url, "database/bms") == absolute_url
 
-    @pytest.mark.own_db("只做连接串路径归一，不落库", scope="memory")
+    @pytest.mark.dialect_literal("只做连接串路径归一，不建库不建连")
     async def test_relative_base_anchored_at_config_dir(self) -> None:
         """相对基址以配置目录为锚（不随进程 CWD 漂移），并自动建目录。"""
         self.monkeypatch.setattr(config, "_CONFIG_DIR", self.workdir)
 
-        url = "sqlite+aiosqlite:///./sub/test.db"
+        url = "sqlite+aiosqlite:///./sub/probe"
         resolved = resolve_sqlite_dir(url, "database/bms")
 
-        expected = (self.workdir / "database/bms/sub/test.db").resolve()
+        expected = (self.workdir / "database/bms/sub/probe").resolve()
         assert make_url(resolved).database == str(expected)
         assert (self.workdir / "database/bms").is_dir()
 
-    @pytest.mark.own_db("只做连接串路径归一，不落库", scope="memory")
+    @pytest.mark.dialect_literal("只做连接串路径归一，不建库不建连")
     async def test_absolute_base_used_as_is(self) -> None:
         """绝对基址直接用（不再拼配置目录）。"""
         base = self.workdir / "abs-base"
 
-        url = "sqlite+aiosqlite:///test.db"
+        url = "sqlite+aiosqlite:///probe"
         resolved = resolve_sqlite_dir(url, str(base))
 
-        expected = (base / "test.db").resolve()
+        expected = (base / "probe").resolve()
         assert make_url(resolved).database == str(expected)
         assert base.is_dir()
 

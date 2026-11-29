@@ -5,8 +5,8 @@
 - 会话是**普通异步会话**：不取门、不 patch 会话工厂、不整条用例回滚；
 - SQLite 引擎由夹具按方言配 `AUTOCOMMIT`（写入即落库）；PostgreSQL 按原生事务，退出提交；
 - 用例隔离靠命名空间与「只删自己造的行」（《测试规范》§4）；
-- `gate_for_engine` / `gate_for_database` 保留名字但**恒 `None`**——调用方据此不再取门，
-  新增代码也不得在这两个函数里恢复任何锁逻辑。
+- **不提供门判定入口**（`gate_for_engine` / `gate_for_database` 已随门一并退场，2026-11-28）：
+  调用方直接开会话，不得再恢复任何取门 / 锁逻辑。
 """
 
 from __future__ import annotations
@@ -16,33 +16,7 @@ from contextlib import asynccontextmanager
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-__all__ = ("gate_for_database", "gate_for_engine", "rollback_session", "write_session")
-
-
-def gate_for_database(database: str | None) -> str | None:
-    """库标识 → 门名（门已退场）。
-
-    Args:
-        database: 库文件 / 库名（未使用）。
-
-    Returns:
-        None: 不再有门名。
-    """
-    del database
-    return None
-
-
-def gate_for_engine(engine: AsyncEngine) -> str | None:
-    """引擎 → 门名（门已退场）。
-
-    Args:
-        engine: 目标引擎（未使用）。
-
-    Returns:
-        None: 不再有门名。
-    """
-    del engine
-    return None
+__all__ = ("rollback_session", "write_session")
 
 
 @asynccontextmanager

@@ -28,6 +28,7 @@ from bms_core.testing.case import (
     reset_case_providers,
 )
 from bms_core.testing.system import get_assembled_system
+from tests_support.shared_access import shared_platform_url
 
 pytestmark = [
     pytest.mark.kiwi_id(2579),
@@ -165,8 +166,8 @@ class TestCapabilityLayers(UnitCase):
             await case.asyncTearDown()
 
     async def test_db_kind_opens_session_and_records_layer(self) -> None:
-        """声明 `db_kind` 时基类开好会话：会话可用，`layers` 记下库类型。"""
-        url = f"sqlite+aiosqlite:///{(self.workdir / 'probe.db').as_posix()}"
+        """声明 `db_kind` 时基类开好会话：会话可用，`layers` 记下库类型（库地址取共享库）。"""
+        url = shared_platform_url()
         saved = get_case_providers()
 
         async def _identity(name: str) -> None:

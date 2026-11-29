@@ -34,7 +34,7 @@ from bms_core.tenant.provisioning import (
     main,
     provision_infrastructure,
 )
-from bms_core.testing.case import UnitCase
+from bms_core.testing.case import UnitCase, get_case_providers
 
 pytestmark = pytest.mark.kiwi_id(2627)
 
@@ -522,8 +522,10 @@ class TestSeedConfigs(UnitCase):
             return 4
 
         self.monkeypatch.setattr(provisioning_module, "seed_configs", _seed)
-        url = f"sqlite+aiosqlite:///{(self.workdir / 'seed.db').as_posix()}"
-        assert await provisioning_module._seed_configs(url) == 4
+        # 连接串取共享库（种子被替身截断，不落任何行）；用例不自行拼连接串 / 不建库
+        providers = get_case_providers()
+        assert providers is not None
+        assert await provisioning_module._seed_configs(providers.db_url("platform")) == 4
         assert seen == ConcurrentStableList(["AsyncSession"])
 
 

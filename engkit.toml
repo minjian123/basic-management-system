@@ -140,6 +140,10 @@ exact = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base
 prefixes = ["scripts/"]
 
 [coverage]
+# 待补用例的覆盖率豁免登记（2026-11-28 业主口径 a）：清单见
+# `deploy/boundaries/coverage_pending_modules.json`——结构变更类用例按口径删除后，
+# 对应模块的覆盖随 16_初始化数据与装载 立项补齐，补齐一条删一条（只减不增）。
+# 该清单由 16 立项的用例补齐时逐条划掉；门禁工具暂不读它（登记先行）。
 data_env = "BMS_COVERAGE_DATA"
 source_env = "BMS_COVERAGE_SOURCE"
 fail_under = 100
@@ -671,8 +675,9 @@ ddl_sql_patterns = [
 ]
 # 假等待（13_08 扩围）：用例内 sleep 取代确定性断言
 wait_calls = ["sleep"]
-# 存量基线（只减不增）：按「文件 + 规则码」计数，治理后跑 --update-baseline 递减
-baseline = "deploy/boundaries/test_db_isolation_baseline.json"
+# 存量已清零（2026-11-28 业主口径：严禁自建库 + 禁止引擎/会话替身，G7 零基线）：
+# 基线关闭——命中即报错，不再豁免；历史基线文件仅存档。
+baseline = ""
 baseline_version = 1
 exclude_parts = ["__pycache__", ".venv", "node_modules", ".git"]
 # 共享测试基座：职责就是建库（04-6-2 单源准备集），不参与「用例自建库」判定

@@ -10,19 +10,16 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.pool import NullPool
+from sqlalchemy import delete, select
 
-from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.config import Settings
 from bms_core.core.exceptions import ConfigError, ServiceUnavailableError
 from bms_core.db.tenant_source import TENANT_SERVICE_KEY
-from bms_core.models.base import Base
 from bms_core.models.tenant.tenant import SysTenant
 from bms_core.models.tenant.tenant_database import SysTenantDatabase
 from bms_core.servicecall.base import ServiceResponse
@@ -46,7 +43,7 @@ from bms_core.tenant.membership_remote import (
     register_remote_tenant_membership_store,
 )
 from bms_core.tenant.registry import TenantRef, tenant_refs, tenant_refs_sync
-from bms_core.testing.case import UnitCase
+from bms_core.testing.case import DbCase, UnitCase, get_case_providers
 
 pytestmark = pytest.mark.kiwi_id(2626)
 
@@ -371,60 +368,88 @@ class TestTenantRefValue(UnitCase):
         assert registry_module._ref("7", "alpha", "b").tenant_id == 0
 
 
-@pytest.mark.own_db(
-    "租户引用读取：只在 workdir 下的一次性 SQLite 文件建 sys_tenant / sys_tenant_database 两张表", scope="create"
-)
-class TestTenantRefs(UnitCase):
-    """租户引用读取：软删过滤、缺对照行回落、达梦同步分支。"""
+class TestTenantRefs(DbCase):
+    """租户引用读取：软删过滤、缺对照行回落、同步实现同口径。
 
-    async def _prepare(self) -> Path:
-        """建库并灌入三类租户（有对照 / 无对照 / 软删）。
+    为什么连共享平台库：`tenant_refs` 直接读 `sys_tenant` / `sys_tenant_database` 两张表，
+    表由初始化阶段建好；用例按命名空间自造行、只断言自己的行，收尾删自己造的行。
+    """
+
+    db_kind = "platform"
+
+    async def cleanup_layer(self) -> None:
+        """删除本用例自造的租户与对照行（不清理他人数据）。"""
+        own = select(SysTenant.id).where(SysTenant.code.like(self.ns.like()))
+        await self.db.execute(delete(SysTenantDatabase).where(SysTenantDatabase.tenant_id.in_(own)))
+        await self.db.execute(delete(SysTenant).where(SysTenant.code.like(self.ns.like())))
+        await self.db.commit()
+        await super().cleanup_layer()
+
+    async def _seed(self) -> ConcurrentStableDict[str, int]:
+        """灌入三类租户（有对照 / 无对照 / 软删）。
 
         Returns:
-            Path: 库文件路径。
+            ConcurrentStableDict[str, int]: 场景名 → 租户主键。
         """
-        path = self.workdir / "registry.db"
-        engine = create_async_engine(f"sqlite+aiosqlite:///{path.as_posix()}", poolclass=NullPool)
-        tables = [SysTenant.__table__, SysTenantDatabase.__table__]
-        try:
-            async with engine.begin() as connection:
-                await connection.run_sync(lambda conn: Base.metadata.create_all(conn, tables=tables))
-            async with AsyncSession(engine, expire_on_commit=False) as session:
-                alive = SysTenant(id=1, code="alpha", name="甲")
-                no_basis = SysTenant(id=2, code="beta", name="乙")
-                removed = SysTenant(id=3, code="gone", name="丙")
-                dropped = SysTenant(id=4, code="gamma", name="丁")
-                session.add_all([alive, no_basis, removed, dropped])
-                await session.flush()
-                session.add_all(
-                    [
-                        SysTenantDatabase(tenant_id=1, db_basis="alpha_base"),
-                        SysTenantDatabase(tenant_id=4, db_basis="gamma_base", deleted_at=removed.created_at),
-                        SysTenantDatabase(tenant_id=3, db_basis="gone_base"),
-                    ]
-                )
-                removed.soft_delete()
-                await session.commit()
-        finally:
-            await engine.dispose()
-        return path
+        alive = SysTenant(code=self.ns.code("alpha"), name="甲")
+        no_basis = SysTenant(code=self.ns.code("beta"), name="乙")
+        removed = SysTenant(code=self.ns.code("gone"), name="丙")
+        dropped = SysTenant(code=self.ns.code("gamma"), name="丁")
+        self.db.add_all([alive, no_basis, removed, dropped])
+        await self.db.flush()
+        self.db.add_all(
+            [
+                SysTenantDatabase(tenant_id=int(alive.id), db_basis=self.ns.code("alpha_base")),
+                SysTenantDatabase(
+                    tenant_id=int(dropped.id), db_basis=self.ns.code("gamma_base"), deleted_at=removed.created_at
+                ),
+                SysTenantDatabase(tenant_id=int(removed.id), db_basis=self.ns.code("gone_base")),
+            ]
+        )
+        removed.soft_delete()
+        await self.db.commit()
+        return ConcurrentStableDict(
+            {
+                "alive": int(alive.id),
+                "no_basis": int(no_basis.id),
+                "removed": int(removed.id),
+                "dropped": int(dropped.id),
+            }
+        )
+
+    def _url(self) -> str:
+        """共享平台库连接串（与被测模块读的是同一套库）。
+
+        Returns:
+            str: 连接串。
+        """
+        providers = get_case_providers()
+        assert providers is not None
+        return providers.db_url("platform")
 
     async def test_reads_live_refs_with_basis_fallback(self) -> None:
         """软删租户被过滤；对照行缺失或已软删时回落编码。"""
-        path = await self._prepare()
-        refs = await tenant_refs(f"sqlite+aiosqlite:///{path.as_posix()}")
-        assert [(item.code, item.db_basis, item.tenant_id) for item in refs] == [
-            ("alpha", "alpha_base", 1),
-            ("beta", "beta", 2),
-            ("gamma", "gamma", 4),
-        ]
+        ids = await self._seed()
+
+        refs = await tenant_refs(self._url())
+
+        mine = {item.code: (item.db_basis, item.tenant_id) for item in refs if self.ns.owns(item.code)}
+        assert mine == {
+            self.ns.code("alpha"): (self.ns.code("alpha_base"), ids["alive"]),
+            self.ns.code("beta"): (self.ns.code("beta"), ids["no_basis"]),
+            self.ns.code("gamma"): (self.ns.code("gamma"), ids["dropped"]),
+        }
 
     async def test_sync_reader_matches_async(self) -> None:
-        """同步实现（达梦直连路径）给出相同结果。"""
-        path = await self._prepare()
-        refs = tenant_refs_sync(f"sqlite:///{path.as_posix()}")
-        assert [item.code for item in refs] == ["alpha", "beta", "gamma"]
+        """同步实现（达梦直连路径）给出相同结果（同步驱动由异步连接串去前缀取得）。"""
+        await self._seed()
 
+        refs = tenant_refs_sync(self._url().replace("+aiosqlite", ""))
+
+        mine = sorted(item.code for item in refs if self.ns.owns(item.code))
+        assert mine == sorted(self.ns.code(name) for name in ("alpha", "beta", "gamma"))
+
+    @pytest.mark.dialect_literal("达梦连接串只做分支判定（同步实现被替身接管），不建库不建连")
     async def test_dialect_branch_delegates_to_thread(self) -> None:
         """达梦方言走线程池复用同步实现（不建异步引擎）。"""
         expected = ConcurrentStableList([TenantRef(code="alpha", db_basis="alpha_base", tenant_id=1)])

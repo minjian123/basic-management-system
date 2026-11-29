@@ -19,13 +19,14 @@ from dataclasses import dataclass
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.models.tenant.tenant import SysTenant
 from bms_core.models.tenant.tenant_database import SysTenantDatabase
 from bms_core.models.tenant.tenant_module import SysTenantModule
 from bms_core.testing.transaction import write_session
+from tests_support.shared_access import shared_engine
 
 __all__ = ("BASE_TENANTS", "TenantBase", "tenant_base")
 
@@ -206,7 +207,7 @@ async def tenant_base(shared_platform_db_url: str) -> AsyncIterator[TenantBase]:
     """
     # 会话级夹具：会话跨整轮存活，但**门按操作取放**（`gated_session` = autocommit + 每个数据库方法
     # 一次写门），所以既不会把整轮串行化，也不会有「事务开着、门已放」的门外写者。
-    engine = create_async_engine(shared_platform_db_url)  # own_db: 会话级夹具，门由 gated_session 逐操作取
+    engine = shared_engine(shared_platform_db_url)
     try:
         async with write_session(engine) as session:
             base = TenantBase(shared_platform_db_url, session)

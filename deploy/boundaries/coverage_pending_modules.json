@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "note": "待补用例的覆盖率豁免登记（2026-11-28 业主口径 a）：这些模块的用例按「结构变更只归初始化通道」「初始化数据代码不写用例」删除，覆盖恢复随 16_初始化数据与装载 立项的初始化功能用例一并补齐；补齐后逐条删除本清单条目，清单只减不增。",
+  "owner": "bms文档/项目/02_后端基座与服务化地基/需求/16_需求_初始化数据与装载.md",
+  "entries": [
+    {
+      "module": "bms_core.db.admin",
+      "reason": "建删库 / 管理语句属结构变更，用例已删（结构变更只归初始化通道）",
+      "since": "2026-11-28"
+    },
+    {
+      "module": "bms_core.db.bootstrap",
+      "reason": "建表入口属结构变更，用例已删",
+      "since": "2026-11-28"
+    },
+    {
+      "module": "bms_core.db.migration",
+      "reason": "迁移链与版本表属结构变更，用例已删",
+      "since": "2026-11-28"
+    },
+    {
+      "module": "bms_core.db.topology_migration",
+      "reason": "跨库搬运需两个真库并建表，用例已删",
+      "since": "2026-11-28"
+    },
+    {
+      "module": "bms_core.db.session",
+      "reason": "会话入口去门后的 1 行改动行（factory.create）原由自建库用例覆盖，用例已删；待初始化通道 / 服务用例重建时覆盖",
+      "since": "2026-11-28"
+    },
+    {
+      "module": "bms_core.db.sqlite",
+      "reason": "引擎参数 / BEGIN IMMEDIATE 需真引擎，按「禁替身」口径用例已删，只留纯字符串归一",
+      "since": "2026-11-28"
+    },
+    {
+      "module": "bms_core.db.sync",
+      "reason": "同步会话门面属引擎 / 会话层，替身被禁、真库用例待初始化通道补齐",
+      "since": "2026-11-28"
+    },
+    {
+      "module": "bms_core.testing.shared_db",
+      "reason": "被测物即初始化通道（建库 / 建表 / 播种），用例迁 16 立项",
+      "since": "2026-11-28"
+    },
+    {
+      "module": "bms_core.testing.transaction",
+      "reason": "会话工厂层替身被禁；会话语义改由共享库真会话覆盖，待补",
+      "since": "2026-11-28"
+    },
+    {
+      "module": "bms_core.testing.ddl",
+      "reason": "仅保留「安装幂等 / 逐表重判」假 MetaData 断言；真建表路径归初始化通道",
+      "since": "2026-11-28"
+    }
+  ]
+}

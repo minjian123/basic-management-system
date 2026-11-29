@@ -25,7 +25,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from bms_core.core.context import is_read_only
 from bms_core.core.exceptions import DatabaseUnavailableError
 from bms_core.core.factory import BaseDbFactory
-from bms_core.db.gate import LazyGatedSession, ReadOperationGatedSession, current_gate_hook, db_access_gate
 from bms_core.db.health import PrimaryHealth
 from bms_core.db.keys import ARCHIVE_DB_KEY
 from bms_core.db.registry import PLATFORM_DB_KEY, EngineRegistry
@@ -143,38 +142,16 @@ async def _open_session(
     registry = cast(EngineRegistry, request.app.state.engine_registry)
     resolved = db_key or _resolve_db_key(request)
     if registry.is_sync_only(resolved):  # pragma: no cover - 同步方言仅达梦等外部库使用，SQLite 用例走异步分支
-        async with db_access_gate(resolved, read_only=read_only):
-            await _guard_degraded(request, resolved, read_only=read_only)
-            engine = await registry.get_sync(resolved, read_only=read_only)
-            async with sync_session_scope(engine) as sync_session:
-                yield sync_session
+        await _guard_degraded(request, resolved, read_only=read_only)
+        engine = await registry.get_sync(resolved, read_only=read_only)
+        async with sync_session_scope(engine) as sync_session:
+            yield sync_session
         return
     engine = await _resolve_engine(request, registry, read_only=read_only, db_key=resolved)
     factory = cast("SessionFactory | None", getattr(request.app.state, "session_factory", None)) or SessionFactory()
     maker = factory.create(engine)
-    # 门按**实际库**排队（不是按数据源段）：同一数据源段在用例里可能指向共享测试库，也可能指向
-    # `own_db` / `tmp_path` 的一次性库，两者没有互相排队的理由（2026-11-22 业主口径）。
-    engine_url = str(engine.url)
-    if current_gate_hook() is not None and read_only:
-        # 读按操作：每次 execute / get 新开短会话，读完即关（读锁随会话关闭释放）。
-        yield cast(
-            "DbSession",
-            ReadOperationGatedSession(
-                lambda: db_access_gate(resolved, read_only=True, url=engine_url), maker, bind=engine
-            ),
-        )
-        return
     async with maker() as session:
-        if current_gate_hook() is None:  # pragma: no cover - 生产路径（测试会话必注门钩子）
-            async with db_access_gate(resolved, read_only=read_only, url=engine_url):
-                yield session
-            return
-        # 写按操作：每次数据库方法调用取写锁、写完立即放。
-        lazy = LazyGatedSession(lambda: db_access_gate(resolved, read_only=False, url=engine_url), session, bind=engine)
-        try:
-            yield cast("DbSession", lazy)
-        finally:
-            await lazy.aclose()
+        yield session
 
 
 async def get_db(request: Request) -> AsyncIterator[DbSession]:
@@ -329,37 +306,12 @@ async def session_scope(
     """
     resolved = db_key if db_key is not None else current_tenant_context().db_key
     if registry.is_sync_only(resolved):  # pragma: no cover - 同步方言仅达梦等外部库使用，SQLite 用例走异步分支
-        async with db_access_gate(resolved, read_only=read_only, wait=gate_wait):
-            sync_engine = await registry.get_sync(resolved, read_only=read_only)
-            async with sync_session_scope(sync_engine) as sync_session:
-                yield sync_session
+        sync_engine = await registry.get_sync(resolved, read_only=read_only)
+        async with sync_session_scope(sync_engine) as sync_session:
+            yield sync_session
         return
     engine = await registry.get(resolved, read_only=read_only)
     session_factory = factory if factory is not None else SessionFactory()
     maker = session_factory.create(engine)
-    # 门按**实际库**排队（同 `_open_session`）：私有库（`own_db` / `tmp_path`）有自己的门。
-    engine_url = str(engine.url)
-    if current_gate_hook() is not None and read_only:
-        # 读按操作：每次 execute / get 新开短会话，取完结果即关（读锁与读门同生共死）。
-        yield cast(
-            "DbSession",
-            ReadOperationGatedSession(
-                lambda: db_access_gate(resolved, read_only=True, wait=gate_wait, url=engine_url),
-                maker,
-                bind=engine,
-            ),
-        )
-        return
     async with maker() as session:
-        if current_gate_hook() is None:  # pragma: no cover - 生产路径（测试会话必注门钩子）
-            async with db_access_gate(resolved, read_only=read_only, wait=gate_wait, url=engine_url):
-                yield session
-            return
-        # 写按操作：每次数据库方法调用取写锁、写完立即放。
-        lazy = LazyGatedSession(
-            lambda: db_access_gate(resolved, read_only=False, wait=gate_wait, url=engine_url), session, bind=engine
-        )
-        try:
-            yield cast("DbSession", lazy)
-        finally:
-            await lazy.aclose()
+        yield session

@@ -14,8 +14,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from sqlalchemy import Table, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
 from bms_core.help.values import (
@@ -34,7 +33,6 @@ from bms_core.models.platform.help import (
     SysHelpFeedback,
     SysHelpPackage,
 )
-from bms_core.models.platform.i18n import SysI18nLocale
 from bms_core.models.platform.permission_meta import SysAction
 from tests_support.shared_access import shared_engine, shared_session, shared_window
 
@@ -49,8 +47,6 @@ __all__ = [
     "delete_platform_action",
     "ensure_help_tables",
     "help_session",
-    "memory_help_session",
-    "memory_locale_session",
     "platform_url",
     "seed_article",
     "seed_category",
@@ -122,52 +118,6 @@ async def ensure_help_tables(url: str) -> None:
     except BaseException:
         _ENSURED_URLS.discard(url)
         raise
-
-
-@asynccontextmanager
-async def memory_help_session() -> AsyncGenerator[AsyncSession]:
-    """进程内内存库会话（帮助六表已建；种子类用例专用，避免污染共享测试库）。
-
-    Yields:
-        AsyncSession: 会话（退出时释放引擎）。
-    """
-    engine = create_async_engine(  # own_db: 共享基座模块内建引擎（测试库隔离护栏放行点）
-        "sqlite+aiosqlite:///:memory:",
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
-    try:
-        tables = [cast("Table", model.__table__) for model in HELP_MODELS]
-        async with engine.begin() as connection:
-            await connection.run_sync(lambda conn: Base.metadata.create_all(conn, tables=tables))
-        factory = async_sessionmaker(engine, expire_on_commit=False)
-        async with factory() as session:
-            yield session
-    finally:
-        await engine.dispose()
-
-
-@asynccontextmanager
-async def memory_locale_session() -> AsyncGenerator[AsyncSession]:
-    """进程内内存库会话（仅语言清单表；语言校验用例专用）。
-
-    Yields:
-        AsyncSession: 会话（退出时释放引擎）。
-    """
-    engine = create_async_engine(  # own_db: 共享基座模块内建引擎（测试库隔离护栏放行点）
-        "sqlite+aiosqlite:///:memory:",
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
-    try:
-        tables = [cast("Table", SysI18nLocale.__table__)]
-        async with engine.begin() as connection:
-            await connection.run_sync(lambda conn: Base.metadata.create_all(conn, tables=tables))
-        factory = async_sessionmaker(engine, expire_on_commit=False)
-        async with factory() as session:
-            yield session
-    finally:
-        await engine.dispose()
 
 
 async def seed_category(

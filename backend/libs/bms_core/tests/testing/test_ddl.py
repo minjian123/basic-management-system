@@ -1,204 +1,163 @@
-"""测试期 DDL 串行化（Kiwi 2582）：门锁退场后只验「建表助手」的判定与幂等。
+"""测试期建表容错（Kiwi 2582）：存在性重判、`already exists` 幂等、其它错误照抛、安装幂等。
 
-重写口径：`file_lock` 已退场为空区间，本文件不再验「谁在等锁」，只钉四件事——
-库身份判定（文件 / 内存 / 非 SQLite）、存在性重判与幂等容错、非 SQLite 直通、
-安装幂等且不落锁文件（防止有人把锁逻辑加回来）。探针库一律落 `tmp_path`。
+重写口径（2026-11-28 业主拍板）：跨进程测试锁（`file_lock`）**已退场**，本文件不再验「谁在等锁」，
+也不再真建库 / 建表——建表目标用假 `inspect` 与记录的 `create_all` 替身，断言的是「按存在性逐表
+重判 + 只吞并发同名建表」这一条真实职责。
 """
+
+# pyright: reportPrivateUsage=false
 
 from __future__ import annotations
 
 from typing import Any, cast
 
 import pytest
-from sqlalchemy import Column, Integer, MetaData, Table, create_engine, inspect
-from sqlalchemy.engine import make_url
+from sqlalchemy import Column, Integer, MetaData, Table
 from sqlalchemy.exc import OperationalError
 
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.testing import ddl
 from bms_core.testing.case import UnitCase
 
-pytestmark = [
-    pytest.mark.kiwi_id(2582),
-    pytest.mark.own_db("被测对象即建库 / 会话助手；探针库自造且用完即删", scope="ddl"),
-]
+pytestmark = pytest.mark.kiwi_id(2582)
 
 
-def _metadata(name: str) -> MetaData:
-    """构造单表元数据（表名带用例前缀，避免与其它元数据串味）。"""
+class _StubInspector:
+    """`inspect(bind)` 替身：按预置集合报「表是否存在」。"""
+
+    def __init__(self, present: ConcurrentStableList[str]) -> None:
+        """初始化。
+
+        Args:
+            present: 已存在的表名。
+        """
+        self._present = present
+
+    def has_table(self, name: str) -> bool:
+        """判断表是否存在。
+
+        Args:
+            name: 表名。
+
+        Returns:
+            bool: 在预置集合内为 True。
+        """
+        return name in self._present
+
+
+def _metadata(*names: str) -> MetaData:
+    """构造只含主键列的多表元数据（纯对象，不建库）。
+
+    Args:
+        *names: 表名。
+
+    Returns:
+        MetaData: 元数据。
+    """
     metadata = MetaData()
-    Table(name, metadata, Column("id", Integer, primary_key=True))
+    for name in names:
+        Table(name, metadata, Column("id", Integer, primary_key=True))
     return metadata
 
 
-class _FakeBind:
-    """只有 `url` 的假绑定（非 SQLite / 无 URL 两种情形用）。"""
+class TestSerializeDdl(UnitCase):
+    """建表容错包装：安装幂等与逐表重判。"""
 
-    def __init__(self, url: Any) -> None:
-        """保存 URL 或 `None`。"""
-        self.url = url
+    async def setup_layer(self) -> None:
+        """记录原始 `create_all`（用例会整体替换，收尾还原）。"""
+        await super().setup_layer()
+        self._saved_create_all = MetaData.create_all
 
+    async def cleanup_layer(self) -> None:
+        """还原 `MetaData.create_all` 与记录器。"""
+        MetaData.create_all = self._saved_create_all  # type: ignore[method-assign]
+        await super().cleanup_layer()
 
-class _MissingInspector:
-    """「表不存在」的检查器替身（用来强制走建表分支）。"""
+    def _record(self) -> ConcurrentStableList[ConcurrentStableList[str]]:
+        """把 `_ORIGINAL_CREATE_ALL` 换成记录器。
 
-    def has_table(self, name: str) -> bool:
-        """一律报不存在。"""
-        del name
-        return False
+        Returns:
+            ConcurrentStableList[ConcurrentStableList[str]]: 每次调用建了哪些表。
+        """
+        calls: ConcurrentStableList[ConcurrentStableList[str]] = ConcurrentStableList()
 
+        def _fake(self: MetaData, bind: object, tables: Any = None, checkfirst: bool = True) -> None:
+            del self, bind, checkfirst
+            calls.add(ConcurrentStableList(str(table.name) for table in tables or ()))
 
-def _fake_inspect(bind: Any) -> _MissingInspector:
-    """替换 `ddl.inspect`：不碰真实库，让存在性判定恒为假。"""
-    del bind
-    return _MissingInspector()
+        self.monkeypatch.setattr(ddl, "_ORIGINAL_CREATE_ALL", _fake)
+        return calls
 
+    def _patch_inspect(self, present: ConcurrentStableList[str]) -> None:
+        """替换 `ddl.inspect`（不碰真实库）。
 
-class TestSqliteDatabase(UnitCase):
-    """`_sqlite_database`：哪些绑定需要排队。"""
+        Args:
+            present: 视为已存在的表名。
+        """
+        inspector = _StubInspector(present)
 
-    async def test_recognises_file_engine(self) -> None:
-        """文件型 SQLite 引擎 → 返回库文件路径；内存库 / 无 URL → None。"""
-        database = self.workdir / "probe.db"
-        engine = create_engine(f"sqlite:///{database.as_posix()}")
-        try:
-            assert ddl._sqlite_database(engine) == database.as_posix()  # pyright: ignore[reportPrivateUsage]
-        finally:
-            engine.dispose()
+        def _stub_inspect(bind: object) -> _StubInspector:
+            """返回假检查器（不碰真实库）。
 
-        memory = create_engine("sqlite://")
-        try:
-            assert ddl._sqlite_database(memory) is None  # pyright: ignore[reportPrivateUsage]
-        finally:
-            memory.dispose()
+            Args:
+                bind: 绑定对象（未使用）。
 
-        assert ddl._sqlite_database(_FakeBind(None)) is None  # pyright: ignore[reportPrivateUsage]
-        # 无库名（`sqlite://`）同样不取锁
-        assert ddl._sqlite_database(_FakeBind(make_url("sqlite://"))) is None  # pyright: ignore[reportPrivateUsage]
+            Returns:
+                _StubInspector: 假检查器。
+            """
+            del bind
+            return inspector
 
-    async def test_accepts_connection_bind(self) -> None:
-        """`Connection` 绑定走 `.engine.url` 分支，与引擎同口径。"""
-        database = self.workdir / "conn.db"
-        engine = create_engine(f"sqlite:///{database.as_posix()}")
-        try:
-            with engine.connect() as connection:
-                assert ddl._sqlite_database(connection) == database.as_posix()  # pyright: ignore[reportPrivateUsage]
-        finally:
-            engine.dispose()
+        self.monkeypatch.setattr(ddl, "inspect", _stub_inspect)
 
-    async def test_ignores_other_dialects(self) -> None:
-        """非 SQLite 方言不取锁：并行档 PostgreSQL 的建表由数据库自身承担。"""
-        bind = _FakeBind(make_url("postgresql+psycopg://u:p@h/db"))
+    async def test_install_is_idempotent(self) -> None:
+        """安装幂等：已装即返回，未装则装上（不再产生任何锁文件）。"""
+        ddl.serialize_ddl()
+        assert MetaData.create_all is ddl._locked_create_all
+        ddl.serialize_ddl()
+        assert MetaData.create_all is ddl._locked_create_all
 
-        assert ddl._sqlite_database(bind) is None  # pyright: ignore[reportPrivateUsage]
+    async def test_skips_existing_tables(self) -> None:
+        """已存在的表跳过，只建缺失表（不依赖方言 `checkfirst`）。"""
+        calls = self._record()
+        self._patch_inspect(ConcurrentStableList(["probe_a"]))
+        metadata = _metadata("probe_a", "probe_b")
 
+        ddl._locked_create_all(metadata, object(), checkfirst=False)
 
-class TestLockedCreateAll(UnitCase):
-    """`_locked_create_all`：存在性重判、幂等容错、直通。"""
+        assert calls == ConcurrentStableList([ConcurrentStableList(["probe_b"])])
 
-    async def test_builds_missing_table_and_skips_existing(self) -> None:
-        """同一库上第二次建表按存在性重判：不重复发 `CREATE`，也不抛错。"""
-        database = self.workdir / "build.db"
-        engine = create_engine(f"sqlite:///{database.as_posix()}")
-        metadata = _metadata("ddl_probe_build")
-        try:
-            metadata.create_all(engine)
-            assert inspect(engine).has_table("ddl_probe_build")
+    async def test_defaults_to_sorted_tables(self) -> None:
+        """`tables=None` 时按依赖序取全量表（不传清单的调用方同样受容错保护）。"""
+        calls = self._record()
+        self._patch_inspect(ConcurrentStableList())
+        metadata = _metadata("probe_a", "probe_b")
 
-            # 第二次（`tables=None` 走 sorted_tables；`checkfirst=True` 仍按存在性重判）
-            metadata.create_all(engine)
-            assert inspect(engine).has_table("ddl_probe_build")
-        finally:
-            engine.dispose()
+        ddl._locked_create_all(metadata, object())
 
-    async def test_accepts_explicit_table_subset(self) -> None:
-        """显式 `tables` 子集只建该表（不进 `sorted_tables` 全量）。"""
-        database = self.workdir / "subset.db"
-        engine = create_engine(f"sqlite:///{database.as_posix()}")
-        metadata = MetaData()
-        wanted = Table("ddl_probe_wanted", metadata, Column("id", Integer, primary_key=True))
-        Table("ddl_probe_unwanted", metadata, Column("id", Integer, primary_key=True))
-        try:
-            metadata.create_all(engine, tables=[wanted])
-            inspector = inspect(engine)
-            assert inspector.has_table("ddl_probe_wanted")
-            assert not inspector.has_table("ddl_probe_unwanted")
-        finally:
-            engine.dispose()
-
-    async def test_passes_through_for_memory_database(self) -> None:
-        """内存库不取锁（无库文件可排队），直接交给原实现——真建表成功。"""
-        engine = create_engine("sqlite://")
-        metadata = _metadata("ddl_probe_memory")
-        try:
-            metadata.create_all(engine)
-            assert inspect(engine).has_table("ddl_probe_memory")
-        finally:
-            engine.dispose()
-
-    async def test_passes_through_for_other_dialects(self) -> None:
-        """非 SQLite 绑定直通原实现（不建锁、不查存在性）。"""
-        calls: ConcurrentStableList[tuple[Any, Any, Any]] = ConcurrentStableList()
-
-        def _record(self: MetaData, bind: Any, tables: Any = None, checkfirst: bool = True) -> None:
-            calls.append((self, bind, (tables, checkfirst)))
-
-        self.monkeypatch.setattr(ddl, "_ORIGINAL_CREATE_ALL", _record)
-        metadata = _metadata("ddl_probe_other")
-        bind = _FakeBind(make_url("postgresql+psycopg://u:p@h/db"))
-
-        # 假绑定只用于判定「非 SQLite 直通」，不进原实现的真实建表
-        metadata.create_all(cast("Any", bind), checkfirst=False)
-
-        assert calls == [(metadata, bind, (None, False))]
+        assert calls == ConcurrentStableList([ConcurrentStableList(["probe_a"]), ConcurrentStableList(["probe_b"])])
 
     async def test_tolerates_concurrent_already_exists(self) -> None:
         """并发下同名建表撞 `already exists`：视为幂等成功，不向上抛。"""
-        engine = create_engine(f"sqlite:///{(self.workdir / 'race.db').as_posix()}")
-        metadata = _metadata("ddl_probe_race")
+        self._patch_inspect(ConcurrentStableList())
 
-        def _boom(self: MetaData, bind: Any, tables: Any = None, checkfirst: bool = True) -> None:
-            raise OperationalError("CREATE TABLE ddl_probe_race", {}, Exception("table ddl_probe_race already exists"))
+        def _boom(self: MetaData, bind: object, tables: Any = None, checkfirst: bool = True) -> None:
+            del self, bind, checkfirst, tables
+            raise OperationalError("CREATE TABLE probe_a", {}, Exception("table probe_a already exists"))
 
-        self.monkeypatch.setattr(ddl, "inspect", _fake_inspect)
         self.monkeypatch.setattr(ddl, "_ORIGINAL_CREATE_ALL", _boom)
-        try:
-            metadata.create_all(engine)
-        finally:
-            engine.dispose()
 
-    async def test_propagates_other_operational_error(self) -> None:
-        """非 `already exists` 的库错误照抛：不能把真实故障吞成「建好了」。"""
-        engine = create_engine(f"sqlite:///{(self.workdir / 'err.db').as_posix()}")
-        metadata = _metadata("ddl_probe_err")
+        ddl._locked_create_all(_metadata("probe_a"), object())
 
-        def _boom(self: MetaData, bind: Any, tables: Any = None, checkfirst: bool = True) -> None:
-            raise OperationalError("CREATE TABLE ddl_probe_err", {}, Exception("disk I/O error"))
+    async def test_reraises_other_operational_error(self) -> None:
+        """非 `already exists` 的库错误照抛（不能把真实故障吞成「建好了」）。"""
+        self._patch_inspect(ConcurrentStableList())
 
-        self.monkeypatch.setattr(ddl, "inspect", _fake_inspect)
+        def _boom(self: MetaData, bind: object, tables: Any = None, checkfirst: bool = True) -> None:
+            del self, bind, checkfirst, tables
+            raise OperationalError("CREATE TABLE probe_a", {}, Exception("disk I/O error"))
+
         self.monkeypatch.setattr(ddl, "_ORIGINAL_CREATE_ALL", _boom)
-        try:
-            with pytest.raises(OperationalError, match="disk I/O error"):
-                metadata.create_all(engine)
-        finally:
-            engine.dispose()
 
-    async def test_serialize_is_idempotent_and_leaves_no_lock_file(self) -> None:
-        """安装幂等：已装即返回；未装则安装；全过程不落锁文件（锁已退场）。"""
-        self.monkeypatch.chdir(self.workdir)
-        self.monkeypatch.setattr(MetaData, "create_all", ddl._ORIGINAL_CREATE_ALL)  # pyright: ignore[reportPrivateUsage]
-
-        ddl.serialize_ddl()
-        assert MetaData.create_all is ddl._locked_create_all  # pyright: ignore[reportPrivateUsage]
-
-        ddl.serialize_ddl()
-        assert MetaData.create_all is ddl._locked_create_all  # pyright: ignore[reportPrivateUsage]
-
-        metadata = _metadata("ddl_probe_lockless")
-        engine = create_engine(f"sqlite:///{(self.workdir / 'lockless.db').as_posix()}")
-        try:
-            metadata.create_all(engine)
-        finally:
-            engine.dispose()
-
-        assert list(self.workdir.rglob("*.lock")) == []
+        with pytest.raises(OperationalError, match="disk I/O error"):
+            ddl._locked_create_all(_metadata("probe_a"), cast("Any", object()))

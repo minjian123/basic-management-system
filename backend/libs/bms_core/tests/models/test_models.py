@@ -5,8 +5,8 @@
 ② 取值规整（超范围 / 非整数必须拒，不能静默截断成错误的 ID）；③ 审计四字段由 ORM 事件填，
 业务代码不许手写；④ 乐观锁 `version` 冲突要能让上层捕获 `StaleDataError`。
 
-审计与乐观锁必须跑真 ORM（事件挂在 mapper 上），用一次性 SQLite 文件库建 `sys_table_ownership`
-这一张表；类型与声明部分纯对象断言。
+审计与乐观锁必须跑真 ORM（事件挂在 mapper 上），用共享平台库上的 `sys_tenant`（生产表，
+初始化阶段必建）按命名空间自造行；类型与声明部分纯对象断言。
 """
 
 # pyright: reportPrivateUsage=false, reportUnknownMemberType=false, reportUnknownArgumentType=false, reportUnknownVariableType=false, reportUnknownLambdaType=false, reportAttributeAccessIssue=false, reportArgumentType=false
@@ -18,10 +18,8 @@ from decimal import Decimal
 from typing import Any, cast
 
 import pytest
-from sqlalchemy import Text
+from sqlalchemy import Text, delete
 from sqlalchemy.dialects import postgresql, sqlite
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.pool import NullPool
 
 from bms_core.core.concurrent import (
     ConcurrentStableDict,
@@ -49,22 +47,10 @@ from bms_core.models.job import (
 )
 from bms_core.models.outbox import SysEventConsumed, SysEventDeadLetter, SysOutbox
 from bms_core.models.ownership import SysTableOwnership
-from bms_core.testing.case import UnitCase
+from bms_core.models.tenant.tenant import SysTenant
+from bms_core.testing.case import DbCase, UnitCase
 
 pytestmark = pytest.mark.kiwi_id(2624)
-
-
-@pytest.mark.own_db("连接串构造：只拼 workdir 下的一次性 SQLite 路径，不建库不建连", scope="memory")
-def _async_url(path: Any) -> str:
-    """一次性 SQLite 文件库连接串。
-
-    Args:
-        path: 库文件路径。
-
-    Returns:
-        str: 连接串。
-    """
-    return f"sqlite+aiosqlite:///{path.as_posix()}"
 
 
 class TestStableValue(UnitCase):
@@ -189,92 +175,77 @@ class TestBaseMetadata(UnitCase):
         assert "idx_sys_table_ownership_deleted_at" in names
 
 
-@pytest.mark.own_db(
-    "被测物即 ORM 审计与乐观锁：只在本用例 workdir 下的一次性 SQLite 文件建 sys_table_ownership 一张表", scope="create"
-)
-class TestBaseModelAudit(UnitCase):
-    """模型基类的审计自动填充、乐观锁与软删除（真 ORM 事件）。"""
+class TestBaseModelAudit(DbCase):
+    """模型基类的审计自动填充、乐观锁与软删除（真 ORM 事件）。
 
-    async def _session(self) -> AsyncSession:
-        """建表并返回会话（调用方负责关闭引擎）。
+    为什么连共享库：ORM 事件只在**真正落库**时触发，替身替代不了；表由初始化阶段建好
+    （`sys_tenant` 属生产表），用例只按命名空间自造行，收尾删自己的行（不碰他人数据）。
+    """
+
+    db_kind = "platform"
+
+    async def cleanup_layer(self) -> None:
+        """删除本用例自造的行（不清理他人数据）。"""
+        await self.db.execute(delete(SysTenant).where(SysTenant.code.like(self.ns.like())))
+        await self.db.commit()
+        await super().cleanup_layer()
+
+    async def _insert(self, suffix: str) -> SysTenant:
+        """插入一行（名称按命名空间派生，避免跨用例撞唯一约束）。
+
+        Args:
+            suffix: 命名空间后缀。
 
         Returns:
-            AsyncSession: 绑定一次性 SQLite 文件库的会话。
+            SysTenant: 已提交的行。
         """
-        engine = create_async_engine(_async_url(self.workdir / "orm.db"), poolclass=NullPool)
-        self._engine = engine
-        async with engine.begin() as connection:
-            await connection.run_sync(SysTableOwnership.__table__.create)
-        return AsyncSession(engine, expire_on_commit=False)
+        row = SysTenant(code=self.ns.code(suffix), name=self.ns.code(suffix))
+        self.db.add(row)
+        await self.db.commit()
+        return row
 
     async def test_insert_fills_audit_fields(self) -> None:
         """插入自动填四个审计字段，创建人与更新人取当前用户。"""
         token = set_current_user_id(2026)
         try:
-            session = await self._session()
-            async with session:
-                row = SysTableOwnership(table_name="demo_a", owner="platform", domain="sys", datasource="platform")
-                session.add(row)
-                await session.commit()
-                assert row.created_at.tzinfo is None
-                assert row.created_at == row.updated_at
-                assert (row.created_by, row.updated_by) == (2026, 2026)
-                assert (row.version, row.deleted_at) == (1, None)
+            row = await self._insert("a")
         finally:
             reset_current_user_id(token)
-            await cast("Any", self._engine).dispose()
+        assert row.created_at.tzinfo is None
+        assert row.created_at == row.updated_at
+        assert (row.created_by, row.updated_by) == (2026, 2026)
+        assert (row.version, row.deleted_at) == (1, None)
 
     async def test_update_bumps_version_and_refreshes_audit(self) -> None:
         """更新刷新更新时间与更新人，乐观锁版本自增。"""
-        session = await self._session()
+        row = await self._insert("b")
+        created_at = row.created_at
+        assert row.version == 1
+        token = set_current_user_id(3030)
         try:
-            async with session:
-                row = SysTableOwnership(table_name="demo_b", owner="platform")
-                session.add(row)
-                await session.commit()
-                created_at = row.created_at
-                assert row.version == 1
-                token = set_current_user_id(3030)
-                try:
-                    row.owner = "demo-service"
-                    await session.commit()
-                finally:
-                    reset_current_user_id(token)
-                assert row.version == 2
-                assert row.updated_by == 3030
-                assert row.updated_at >= created_at
+            row.name = self.ns.code("b2")
+            await self.db.commit()
         finally:
-            await cast("Any", self._engine).dispose()
+            reset_current_user_id(token)
+        assert row.version == 2
+        assert row.updated_by == 3030
+        assert row.updated_at >= created_at
 
     async def test_soft_delete_and_restore(self) -> None:
         """软删只置 `deleted_at`，恢复清空；两者都经 ORM 事件刷新审计。"""
-        session = await self._session()
-        try:
-            async with session:
-                row = SysTableOwnership(table_name="demo_c", owner="platform")
-                session.add(row)
-                await session.commit()
-                row.soft_delete()
-                assert row.deleted_at is not None
-                await session.commit()
-                assert row.deleted_at is not None
-                row.restore()
-                await session.commit()
-                assert row.deleted_at is None
-        finally:
-            await cast("Any", self._engine).dispose()
+        row = await self._insert("c")
+        row.soft_delete()
+        assert row.deleted_at is not None
+        await self.db.commit()
+        assert row.deleted_at is not None
+        row.restore()
+        await self.db.commit()
+        assert row.deleted_at is None
 
     async def test_audit_user_is_null_without_context(self) -> None:
         """没有用户上下文时审计人留空（系统任务写入的常态）。"""
-        session = await self._session()
-        try:
-            async with session:
-                row = SysTableOwnership(table_name="demo_d", owner="platform")
-                session.add(row)
-                await session.commit()
-                assert (row.created_by, row.updated_by) == (None, None)
-        finally:
-            await cast("Any", self._engine).dispose()
+        row = await self._insert("d")
+        assert (row.created_by, row.updated_by) == (None, None)
 
 
 class TestModelDeclarations(UnitCase):

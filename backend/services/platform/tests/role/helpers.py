@@ -14,10 +14,8 @@ from bms_core.cache.memory import MemoryCacheRegion
 from bms_core.config.null import NullConfigSource
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.config import Settings
-from bms_core.db.gate import LazyGatedSession, db_access_gate
 from bms_core.db.unit_of_work import DbUnitOfWork
 from bms_core.schemas.pagination import BasePageQuery
-from bms_core.testing.transaction import _sqlite_autocommit, gate_for_engine  # pyright: ignore[reportPrivateUsage]
 from bms_platform.domains.menu_form.repositories.menu import FieldRepository, FormRepository, MenuRepository
 from bms_platform.domains.permission_meta.repositories.business import (
     ActionRepository,
@@ -59,12 +57,8 @@ def _gated(engine: AsyncEngine) -> AsyncSession:
     Returns:
         AsyncSession: 门代理会话。
     """
-    gate_name = gate_for_engine(engine)
-    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(_sqlite_autocommit(engine), expire_on_commit=False)
-    raw = factory()
-    if gate_name is None:  # pragma: no cover - 共享库必然命中门名
-        return raw
-    return cast("AsyncSession", LazyGatedSession(lambda: db_access_gate(gate_name, read_only=False), raw, bind=engine))
+    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
+    return factory()
 
 
 async def session() -> tuple[AsyncSession, AsyncEngine]:

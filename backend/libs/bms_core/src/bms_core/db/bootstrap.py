@@ -33,7 +33,6 @@ from bms_core.core.exceptions import ConfigError
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseValueObject
 from bms_core.db.engine import PLATFORM_DB_KEY, EngineFactory
-from bms_core.db.gate import GATE_CRITICAL_WAIT, db_access_gate
 from bms_core.db.keys import ARCHIVE_DB_KEY, build_tenant_db_key
 from bms_core.db.migration import (
     DATASOURCE_ARCHIVE,
@@ -71,22 +70,6 @@ def db_keys_for(datasource: str, settings: Settings) -> ConcurrentStableList[str
     if datasource == DATASOURCE_ARCHIVE:
         return ConcurrentStableList([ARCHIVE_DB_KEY])
     return ConcurrentStableList()
-
-
-def _gate_key_for(datasource: str) -> str:
-    """取「建表写门」的数据源键（按库类别；与数据读写共用同一个门）。
-
-    Args:
-        datasource: 数据源段（`platform` / `tenant` / `archive`）。
-
-    Returns:
-        str: 数据源键（测试基座的钩子据此映射到平台 / 租户门；生产侧直通）。
-    """
-    if datasource == DATASOURCE_PLATFORM:
-        return PLATFORM_DB_KEY
-    if datasource == DATASOURCE_ARCHIVE:
-        return ARCHIVE_DB_KEY
-    return DATASOURCE_TENANT
 
 
 @dataclass(frozen=True)
@@ -285,14 +268,11 @@ async def apply_domains_schema(
     metadata = domains_metadata(resolved, datasource)
     if not metadata.tables:
         return SchemaOutcome(target=label, total=0, created=0, existing=0)
-    # 建表也是数据库写：与数据读写**共用同一条门路**（业主口径：所有数据库读写统一走门）。
-    # 门按**实际库**排队：共享测试库用共享门，`own_db` / `tmp_path` 的一次性库用自己的门——
-    # 否则私库建全套表（实测 >5s）会把 24 路其它 worker 全挡在写门 5s 上限外（2026-11-22）。
-    async with db_access_gate(_gate_key_for(datasource), read_only=False, wait=GATE_CRITICAL_WAIT, url=url):
-        if _is_async_url(url):
-            created, existing = await _apply_async(url, metadata)
-        else:
-            created, existing = await asyncio.to_thread(_apply_sync, url, metadata, schema or default_schema_of(url))
+    # 门已退场（2026-11-27）：建表直接执行，并发由数据库自身承担。
+    if _is_async_url(url):
+        created, existing = await _apply_async(url, metadata)
+    else:
+        created, existing = await asyncio.to_thread(_apply_sync, url, metadata, schema or default_schema_of(url))
     logger.info(
         "schema_auto_create",
         target=label,
@@ -361,8 +341,7 @@ async def ensure_unit_schema(settings: Settings, *, factory: EngineFactory | Non
             if url in seen_urls:
                 continue
             seen_urls.add(url)
-            # 建表走 `apply_unit_schema`，由它统一取**写门**（`db_access_gate`）——结构初始化与
-            # 数据读写共用同一条排队路径；门内仍由 `testing.ddl` 的 DDL 文件锁兜底同步 API 的并发建表。
+            # 建表走 `apply_unit_schema`：结构初始化与数据读写都不再取门（并发由数据库承担）。
             outcome = await apply_unit_schema(unit, datasource, url, target=db_key)
             if outcome.total:
                 handled.add(db_key)
