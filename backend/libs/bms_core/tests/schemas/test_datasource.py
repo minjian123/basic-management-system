@@ -64,6 +64,16 @@ class TestRecord(UnitCase):
         assert record.cascade is False
         assert record.product_key is None
 
+    async def test_defaults_are_isolated_collection_instances(self) -> None:
+        """缺省值即集合类实例且逐条独立（工厂而非共享缺省）：改一条不污染另一条。"""
+        first = _record()
+        second = _record()
+
+        assert isinstance(first.allowlist, ConcurrentStableList)
+        assert isinstance(first.strategies, ConcurrentStableList)
+        first.allowlist.add("dept_id")
+        assert len(second.allowlist) == 0
+
     async def test_explicit_values_become_collections(self) -> None:
         """显式给的列表 / 策略落插入序集合类（契约集合口径对传入值生效）。"""
         record = _record(
