@@ -31,7 +31,7 @@
 | `provider_template_id` | VARCHAR(64) | 是 | — | 厂商已审核模板 ID（真实发送必填） |
 | `provider_param_keys` | TEXT | 是 | — | 厂商参数名顺序（JSON 数组；仅应用侧读写，理由同 `sys_user_preference.pref_value`） |
 | `status` | VARCHAR(16) | 否 | 默认 `enabled` | 状态：`enabled` 启用 / `disabled` 停用 |
-| `remark` | VARCHAR(255) | 是 | — | 备注 |
+| `remark` | VARCHAR(4000) | 是 | — | 备注 |
 | `created_at` / `created_by` / `updated_at` / `updated_by` / `deleted_at` / `version` | — | — | 公共字段 | 审计 / 软删除 / 乐观锁（语义见《数据规范》） |
 
 - **渠道维度**：同一 `code` 可为阿里云 / 腾讯云各存一行（厂商模板 ID 不同）；全局配置 `[sms].channel` 决定当前生效渠道。
@@ -62,3 +62,4 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-11-16 | v1 | 新建（07_03 邮件与短信通知）：短信模板，支撑场景分类、渠道切换与厂商模板发送 | minjian |
+| 2026-11-29 | v2 | 备注字段长度按《数据库开发规范》统一为 `VARCHAR(4000)` | minjian |

@@ -39,7 +39,7 @@
 | `part_size` | INT | 是 | — | 本次会话分片大小（字节；断点续传续会话用） |
 | `expires_at` | DATETIME | 是 | — | 会话过期时刻（UTC）；`uploading` 的**孤儿判定权威字段** |
 | `completed_at` | DATETIME | 是 | — | 完成时刻（UTC） |
-| `remark` | VARCHAR(256) | 是 | — | 失败原因 / 备注 |
+| `remark` | VARCHAR(4000) | 是 | — | 失败原因 / 备注 |
 | `created_at` | DATETIME | 否 | 审计 | 创建时间（UTC） |
 | `created_by` | DECIMAL(38,0) | 是 | 审计 | 创建人 |
 | `updated_at` | DATETIME | 否 | 审计 | 更新时间（UTC） |
@@ -73,4 +73,6 @@
 | --- | --- | --- | --- |
 | 2026-10-31 | v1 | 新建（03_01 文件管理）：元数据 + 上传会话 + 四态状态机；秒传共享 `object_key` 语义 | minjian |
 | 2026-11-01 | v2 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-11-29 | v3 | 备注字段长度按《数据库开发规范》统一为 `VARCHAR(4000)` | minjian |
+
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套

@@ -41,7 +41,7 @@
 | `last_heartbeat_at` | DATETIME | 是 | — | 最近心跳时刻（排障 / 指标） |
 | `cancel_requested` | BOOLEAN | 否 | 默认 false | 是否请求取消（协作式取消信号） |
 | `error` | VARCHAR(512) | 是 | — | 失败 / 死信摘要（按 `[jobs].error_max_chars` 截断） |
-| `remark` | VARCHAR(256) | 是 | — | 备注（取消原因 / 运维说明） |
+| `remark` | VARCHAR(4000) | 是 | — | 备注（取消原因 / 运维说明） |
 | `idempotency_key` | VARCHAR(128) | 是 | `uq_sys_job_idempotency` | 提交幂等键（业务方提供；同类型内唯一） |
 | `started_at` | DATETIME | 是 | — | 首次开始时刻（UTC） |
 | `finished_at` | DATETIME | 是 | — | 终态时刻（UTC） |
@@ -75,3 +75,4 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-11-01 | v1 | 新建表结构（异步作业中心 01_03；`owner=*`、双链，随作业消费者基建落库） | minjian |
+| 2026-11-29 | v2 | 备注字段长度按《数据库开发规范》统一为 `VARCHAR(4000)` | minjian |
