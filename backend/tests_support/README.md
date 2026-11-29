@@ -54,11 +54,18 @@ python -m ops.test_db migrate --engine postgres --scope all --execute
 
 # 2) 跑并行档（方言由环境变量选定，用例与助手不自行判断）
 export BMS_TEST_DB_DIALECT=postgres
+# 覆盖率采集必须显式打开：不设这两个变量时 `-p engkit.coverage_plugin` 直接不启动，
+# `.coverage` 只剩导入期行（实测同一批用例 100% 报成 46%），后续查缺口全是假缺口
+export BMS_COVERAGE_DATA="$(git rev-parse --show-toplevel)/.cache/coverage/.coverage"
+export BMS_COVERAGE_SOURCE=bms_core
 python -m pytest <测试路径> -q -n auto -p no:cacheprovider
 ```
 
 环境注意：
 
+- **覆盖率采集靠环境变量开关**：`[coverage].data_env` / `source_env`（`engkit.toml`，缺省 `BMS_COVERAGE_DATA` /
+  `BMS_COVERAGE_SOURCE`）任一为空即不采集，**不报错也不告警**。跑完只查缺口不重跑：
+  `backend/.venv/Scripts/python.exe scripts/tools/preflight/coverage_report.py --module <点分模块>`（Linux 换 `bin/python`）。
 - **`max_connections` 按 worker 数配足**：全系统装配下每个 worker 都要连平台库与租户库，24 worker 实测需 ≥ 400；
   连接数不足属环境容量问题，不得靠加等待或退回串行掩盖。
 - **Windows 的 psycopg 异步驱动不支持默认 Proactor 循环**：测试基座在会话入口统一切 Selector，无需各仓处理；
