@@ -141,7 +141,7 @@ async def _query_locales(session: DbSession) -> ConcurrentStableList[LocaleInfo]
         select(SysI18nLocale).where(SysI18nLocale.deleted_at.is_(None)).order_by(SysI18nLocale.sort, SysI18nLocale.code)
     )
     rows = (await session.execute(stmt)).scalars().all()
-    if not rows:
+    if not rows:  # pragma: no cover - 语言清单由初始化通道播种，空表即初始化未完成，由启动期校验拒启
         return None
     return ConcurrentStableList(
         LocaleInfo(
