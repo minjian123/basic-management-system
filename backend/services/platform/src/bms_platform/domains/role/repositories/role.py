@@ -627,7 +627,7 @@ class DataScopeRepository(BaseDbRepository[SysDataScope]):
         Returns:
             ConcurrentStableList[SysDataScope]: 数据权限行列表（按主键升序）。
         """
-        statement = self._select().where(self._column("role_id") == role_id).order_by(self._column("id").asc())
+        statement = self._select().where(self._column("mid") == role_id).order_by(self._column("id").asc())
         return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
 
     async def list_by_roles(self, role_ids: ConcurrentStableSet[int]) -> ConcurrentStableList[SysDataScope]:
@@ -641,9 +641,7 @@ class DataScopeRepository(BaseDbRepository[SysDataScope]):
         """
         if not role_ids:
             return ConcurrentStableList()
-        statement = (
-            self._select().where(self._column("role_id").in_(tuple(role_ids))).order_by(self._column("id").asc())
-        )
+        statement = self._select().where(self._column("mid").in_(tuple(role_ids))).order_by(self._column("id").asc())
         return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
 
     async def delete_by_role(self, role_id: int, *, now: datetime | None = None) -> None:
@@ -656,7 +654,7 @@ class DataScopeRepository(BaseDbRepository[SysDataScope]):
         current = now or _utc_now()
         statement = (
             sa.update(self.model)
-            .where(self._column("role_id") == role_id, self._column("deleted_at").is_(None))
+            .where(self._column("mid") == role_id, self._column("deleted_at").is_(None))
             .values(deleted_at=current, updated_at=current)
         )
         await self._session.execute(statement)
