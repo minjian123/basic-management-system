@@ -209,4 +209,4 @@ def _instrument_httpx() -> None:
 def _instrument_celery() -> None:
     """Celery 埋点（当前无运行时；待任务调度阶段引入 Celery 后生效）。"""
     module = cast("Any", import_module("opentelemetry.instrumentation.celery"))
-    module.CeleryInstrumentor().instrument()
+    module.CeleryInstrumentor().instrument()  # pragma: no cover - 未装 celery 运行时（缺 billiard），导入即在上一行失败
