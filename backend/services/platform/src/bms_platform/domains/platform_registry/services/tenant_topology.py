@@ -173,7 +173,7 @@ class TenantTopologyService(BaseFrameworkObject):
         target_version = version or current + 1
         orm_rows = ConcurrentStableList(
             SysTenantTopology(
-                tenant_id=tenant_id,
+                mid=tenant_id,
                 domain_key=entry.domain_key,
                 unit_key=entry.unit_key,
                 topology_version=target_version,
@@ -281,10 +281,10 @@ class TenantTopologyService(BaseFrameworkObject):
         grouped: ConcurrentStableDict[int, ConcurrentStableDict[str, TopologyEntry]] = ConcurrentStableDict()
         versions: ConcurrentStableDict[int, int] = ConcurrentStableDict()
         for row in rows:
-            entries: ConcurrentStableDict[str, TopologyEntry] | None = grouped.get(row.tenant_id)
+            entries: ConcurrentStableDict[str, TopologyEntry] | None = grouped.get(row.mid)
             if entries is None:
                 entries = ConcurrentStableDict()
-                grouped.set(row.tenant_id, entries)
+                grouped.set(row.mid, entries)
             entries.set(
                 row.domain_key,
                 TopologyEntry(
@@ -292,7 +292,7 @@ class TenantTopologyService(BaseFrameworkObject):
                     status=TOPOLOGY_ENTRY_ENABLED if row.status == TOPOLOGY_STATUS_ENABLED else TOPOLOGY_ENTRY_DISABLED,
                 ),
             )
-            versions.set(row.tenant_id, row.topology_version)
+            versions.set(row.mid, row.topology_version)
         return ConcurrentStableList(
             TopologySnapshot(
                 tenant_id=tenant_id,

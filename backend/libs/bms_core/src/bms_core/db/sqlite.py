@@ -4,7 +4,7 @@
 升级失败会报 `database is locked`；共享测试库全 worker 叠加时尤甚。本模块统一两件事：
 
 1. 所有 SQLite 连接带 `timeout=SQLITE_BUSY_TIMEOUT_SECONDS`（缺省 10s；**测试基座置 0.1s**，
-   写排队只走读写门，见 `set_sqlite_busy_timeout`）——0.1s 只吸收 SQLite 自身的瞬时独占；
+   见 `set_sqlite_busy_timeout`）——0.1s 只吸收 SQLite 自身的瞬时独占；
 2. `immediate=True` 可额外在事务起点发 `BEGIN IMMEDIATE`（写锁先排队），但当前测试的
    「外层回滚事务 + 应用连接」模型会互相等锁，故缺省关闭，待事务模型重做后启用。
 
@@ -37,11 +37,10 @@ _busy_timeout_seconds: float = float(SQLITE_BUSY_TIMEOUT_SECONDS)
 def set_sqlite_busy_timeout(seconds: float) -> float:
     """设置 SQLite 忙等上限（测试基座置 0.1s：数据库层不再是排队主路径）。
 
-    为什么测试要收到 0.1s：README / 《测试规范》的口径是「所有读写只在读写门上排队」，数据库层
-    再长时间忙等就成了第二条排队路径——既看不到持有者，也会把门外的旁路悄悄吞掉。但收到 0
-    会把 SQLite **自身的瞬时独占**（建表检查 / WAL checkpoint）也当成失败：24 路实测连
-    `SELECT` 都会偶发 `database is locked`。0.1s 只吸收这类毫秒级独占，门仍是唯一的数据排队
-    路径；绕过门的访问若真正冲突会立刻报错，旁路仍然暴露。
+    为什么收回 0.1s：SQLite 测试档已于 2026-11-30 废止（测试库唯一连 PostgreSQL，并发由真库
+    事务隔离承担）；该参数只保留给 SQLite 方言实现（建表兜底 / 历史档）。收到 0 会把 SQLite
+    **自身的瞬时独占**（建表检查 / WAL checkpoint）也当成失败：24 路实测连 `SELECT` 都会偶发
+    `database is locked`。0.1s 只吸收这类毫秒级独占，更长的冲突立刻报错。
 
     作用域只到本进程后续创建的引擎；已建引擎保持原参数。生产进程不调用本函数。
 

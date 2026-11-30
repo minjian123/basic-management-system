@@ -314,7 +314,7 @@ async def _button(session: AsyncSession, *, form_id: int, permission_id: int, na
         await session.execute(
             select(SysButton.id)
             .where(
-                SysButton.form_id == form_id,
+                SysButton.mid == form_id,
                 SysButton.permission_id == permission_id,
                 SysButton.deleted_at.is_(None),
             )
@@ -324,7 +324,7 @@ async def _button(session: AsyncSession, *, form_id: int, permission_id: int, na
     ).scalar_one_or_none()
     if existing is not None:
         return int(existing)
-    row = SysButton(form_id=form_id, permission_id=permission_id, name=name, type="toolbar", status="enabled")
+    row = SysButton(mid=form_id, permission_id=permission_id, name=name, type="toolbar", status="enabled")
     session.add(row)
     await session.flush()
     return int(row.id)

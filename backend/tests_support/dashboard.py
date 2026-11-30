@@ -27,7 +27,7 @@ from bms_core.models.platform.dashboard import (
     SysDashboardTemplate,
 )
 from bms_core.models.platform.role import SysRole, SysUserRole
-from tests_support.shared_access import shared_engine, shared_session, shared_window
+from tests_support.shared_access import shared_engine, shared_session
 
 __all__ = [
     "DASHBOARD_MODELS",
@@ -110,7 +110,7 @@ async def ensure_dashboard_tables(url: str) -> None:
         engine = shared_engine(url)
         try:
             tables = [cast("Table", model.__table__) for model in DASHBOARD_MODELS]
-            async with shared_window(engine), engine.begin() as connection:
+            async with engine.begin() as connection:
                 await connection.run_sync(lambda conn: Base.metadata.create_all(conn, tables=tables, checkfirst=True))
         finally:
             await engine.dispose()
@@ -250,7 +250,7 @@ async def set_card_status(url: str, code: str, status: str) -> None:
     """
     engine = shared_engine(url)
     try:
-        async with shared_window(engine), engine.begin() as connection:
+        async with engine.begin() as connection:
             await connection.execute(
                 update(SysDashboardCard).where(SysDashboardCard.code == code).values(status=status)
             )
@@ -267,7 +267,7 @@ async def clear_dashboard_pref(url: str, user_id: int = 1001) -> None:
     """
     engine = shared_engine(url)
     try:
-        async with shared_window(engine), engine.begin() as connection:
+        async with engine.begin() as connection:
             await connection.execute(
                 text("DELETE FROM sys_user_preference WHERE CAST(user_id AS INTEGER) = :user_id AND pref_key = :key"),
                 {"user_id": user_id, "key": PREF_KEY},
@@ -374,7 +374,7 @@ async def delete_role(url: str, code: str) -> None:
     """
     engine = shared_engine(url)
     try:
-        async with shared_window(engine), engine.begin() as connection:
+        async with engine.begin() as connection:
             row = (await connection.execute(select(SysRole.id).where(SysRole.code == code))).first()
             if row is None:
                 return

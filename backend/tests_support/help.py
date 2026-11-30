@@ -34,7 +34,7 @@ from bms_core.models.platform.help import (
     SysHelpPackage,
 )
 from bms_core.models.platform.permission_meta import SysAction
-from tests_support.shared_access import shared_engine, shared_session, shared_window
+from tests_support.shared_access import shared_engine, shared_session
 
 _ENSURED_URLS: ConcurrentStableSet[str] = ConcurrentStableSet()
 """已建过帮助六表的连接串（进程级）：13_08 T7 起每进程只建一次。"""
@@ -111,7 +111,7 @@ async def ensure_help_tables(url: str) -> None:
         engine = shared_engine(url, pool_pre_ping=True)
         try:
             tables = [cast("Table", model.__table__) for model in HELP_MODELS]
-            async with shared_window(engine), engine.begin() as connection:
+            async with engine.begin() as connection:
                 await connection.run_sync(lambda conn: Base.metadata.create_all(conn, tables=tables, checkfirst=True))
         finally:
             await engine.dispose()
@@ -195,7 +195,7 @@ async def seed_article(
         session.add(row)
         await session.flush()
         article_id = int(row.id)
-        session.add(SysHelpArticleI18n(article_id=article_id, locale=locale, title=title, content=content))
+        session.add(SysHelpArticleI18n(mid=article_id, locale=locale, title=title, content=content))
         if help_key is not None:
             session.add(
                 SysHelpArticleTarget(

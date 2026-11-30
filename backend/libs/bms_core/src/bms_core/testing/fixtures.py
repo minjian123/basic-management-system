@@ -15,6 +15,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, 
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Final, cast
+from urllib.parse import quote
 
 import pytest
 from sqlalchemy.engine import make_url
@@ -434,13 +435,14 @@ TEST_DB_DIRNAME = "test"
 """会话测试库子目录名（落 `<仓内>/.cache/test/`，与覆盖率产物 `.cache/coverage/` 同区）。"""
 
 TEST_DB_DIALECT_ENV = "BMS_TEST_DB_DIALECT"
-"""测试库方言开关（《测试规范》§2 第 12 条）：`sqlite`（串行档，缺省）/ `postgres`（并行档）。
+"""测试库方言开关（《测试规范》§2 第 12 条）：只接受 `postgres`（缺省即它）。
 
-两档是**同一逻辑数据源的两套物理实例**（平台库 + 租户库），不是第三种库：
-串行档落本机 `.cache/test/*.db`，并行档连 mjbk 的 PostgreSQL（`bms_test_pg` / `bms_test_pg_t1`）。
+SQLite 档已于 2026-11-30 废止（拍板）：测试库唯一连 mjbk 的 PostgreSQL
+（`bms_test_pg` / `bms_test_pg_t1` / `bms_test_pg_archive`），并发由真库事务隔离承担；
+显式设 `sqlite` 一律 `ConfigError`，不再提供「串行档跑 SQLite」的回退路径。
 """
 
-_SUPPORTED_DIALECTS: Final = ("sqlite", "postgres")
+_SUPPORTED_DIALECTS: Final = ("postgres",)
 """支持的方言取值（写错即报错，不静默回落——回落会把并行档悄悄跑成串行）。"""
 
 _POSTGRES_URL_ENV: Final = ConcurrentStableDict(
@@ -453,28 +455,96 @@ _POSTGRES_URL_ENV: Final = ConcurrentStableDict(
 )
 """PostgreSQL 档各数据源的连接串环境变量（与 `ops/test_db.py` 的 `TEST_URL_ENV` 同口径）。"""
 
+_TEST_PG_ACCOUNT: Final = "bms_test"
+"""PostgreSQL 测试账号（与 `ops/test_db.py::TEST_ACCOUNT` 同口径）。"""
+
+_TEST_PG_DATABASES: Final = ConcurrentStableDict(
+    {
+        "platform": "bms_test_pg",
+        "tenant": "bms_test_pg_t1",
+        "tenant_writable": "bms_test_pg_t2",
+        "archive": "bms_test_pg_archive",
+    }
+)
+"""PostgreSQL 测试库名（`ops/test_db.py` 建库清单同口径；破坏性用例专用租户库派生 `_t2`）。"""
+
+_DEV_ENV_RELATIVE: Final = Path("deploy") / ".env"
+"""开发机凭据文件（相对仓根，已 gitignore）：仅在本机兜底拼连接串，CI 一律走真环境变量。"""
+
+_DEFAULT_PG_PORT: Final = "5432"
+"""PostgreSQL 缺省端口（`deploy/.env` 可用 `POSTGRES_TEST_PORT` 覆盖）。"""
+
+_INITIAL_CWD: Final = Path.cwd()
+"""进程启动时的工作目录（用例 `chdir` 到临时目录后仍能定位仓根 `deploy/.env`）。"""
+
+
+def _dev_env_values() -> ConcurrentStableDict[str, str]:
+    """读开发机 `deploy/.env` 的键值（缺失或不可读返回空表，不抛错）。
+
+    Returns:
+        ConcurrentStableDict[str, str]: 键 → 值（去首尾空白与成对引号）。
+    """
+    values: ConcurrentStableDict[str, str] = ConcurrentStableDict()
+    candidates = (project_root(), project_root().parent, _INITIAL_CWD, _INITIAL_CWD.parent)
+    for base in candidates:
+        path = base / _DEV_ENV_RELATIVE
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            key, _, value = stripped.partition("=")
+            values.set(key.strip(), value.strip().strip('"').strip("'"))
+        break
+    return values
+
+
+def _dev_env_postgres_url(name: str) -> str:
+    """按开发机 `deploy/.env` 兜底拼 PostgreSQL 连接串（`MJBK_IP` + `POSTGRES_TEST_PASSWORD`）。
+
+    Args:
+        name: 逻辑数据源名（`platform` / `tenant` / `tenant_writable` / `archive`）。
+
+    Returns:
+        str: 连接串；`deploy/.env` 缺键或数据源名未知时返回空串（由调用方报错）。
+    """
+    database = _TEST_PG_DATABASES.get(name)
+    if database is None:
+        return ""
+    values = _dev_env_values()
+    host = values.get("MJBK_IP", "")
+    password = values.get("POSTGRES_TEST_PASSWORD", "")
+    if not host or not password:
+        return ""
+    port = values.get("POSTGRES_TEST_PORT", "") or _DEFAULT_PG_PORT
+    return f"postgresql+psycopg://{_TEST_PG_ACCOUNT}:{quote(password, safe='')}@{host}:{port}/{database}"
+
 
 def test_db_dialect() -> str:
-    """当前测试库方言（`sqlite` / `postgres`）。
+    """当前测试库方言（只可能 `postgres`；SQLite 档已废止）。
 
     方言只由环境变量决定：**用例与助手不得自行判断方言**（《测试规范》§2 第 12 条），
     取用方一律经本函数与 `shared_db_url` 等入口。
 
     Returns:
-        str: `sqlite` 或 `postgres`。
+        str: `postgres`（唯一支持值）。
 
     Raises:
         ConfigError: 取值不在支持清单内。
     """
     raw = os.environ.get(TEST_DB_DIALECT_ENV, "").strip().lower()
-    if not raw:
-        return "sqlite"
-    if raw not in _SUPPORTED_DIALECTS:
+    if raw == "sqlite":
         raise ConfigError(
-            f"{TEST_DB_DIALECT_ENV}={raw!r} 不支持：只接受 {' / '.join(_SUPPORTED_DIALECTS)}；"
-            "并行档请设 postgres 并同时提供 BMS_TEST_DB_URL / BMS_TEST_TENANT_DB_URL。"
+            f"{TEST_DB_DIALECT_ENV}=sqlite 已废止（2026-11-30 拍板）：测试库唯一连 PostgreSQL，"
+            "SQLite 档不再提供；请改设 postgres（缺省即 postgres，连接串可由 deploy/.env 兜底）。"
         )
-    return raw
+    if raw and raw != "postgres":
+        raise ConfigError(
+            f"{TEST_DB_DIALECT_ENV}={raw!r} 不支持：只接受 postgres（SQLite 档已废止）；"
+            "连接串由 BMS_TEST_DB_URL / BMS_TEST_TENANT_DB_URL 注入，本机可由 deploy/.env 兜底。"
+        )
+    return "postgres"
 
 
 def postgres_db_url(name: str) -> str:
@@ -503,9 +573,13 @@ def postgres_db_url(name: str) -> str:
         if tenant:
             url = make_url(tenant)
             return url.set(database=f"{url.database}_t2").render_as_string(hide_password=False)
+    fallback = _dev_env_postgres_url(name)
+    if fallback:
+        return fallback
     raise ConfigError(
         f"并行档缺少 {env_name}：请先按 ops/test_db.py 建库，再导出连接串"
-        "（BMS_TEST_DB_URL / BMS_TEST_TENANT_DB_URL / BMS_TEST_ARCHIVE_DB_URL）。"
+        "（BMS_TEST_DB_URL / BMS_TEST_TENANT_DB_URL / BMS_TEST_ARCHIVE_DB_URL）；"
+        "本机可在 deploy/.env 配 MJBK_IP / POSTGRES_TEST_PASSWORD 走兜底。"
     )
 
 
@@ -1366,9 +1440,9 @@ async def shared_platform_engine(shared_platform_db_url: str) -> AsyncIterator[A
     为什么放在基座：单库叠加口径下，用例**不得**自己 `create_async_engine`（护栏 G1 拦），
     需要直连共享库时一律经本夹具；`NullPool` 保证用例结束后连接不残留未提交事务。
 
-    返回的是 `GatedEngine` 代理：`connect()` 的每次执行走读门、`begin()` 的每次执行走写门，
-    读完 / 写完立即放。直连读事务若不入门，24 路并行下会长期持有 SQLite 读锁，写者在写门里
-    等库锁满 10 秒（2026-11-21 实测）。
+    用例**不得**自己 `create_async_engine`（护栏 G1 拦），需要直连共享库时一律经本夹具；
+    `NullPool` 保证用例结束后连接不残留未提交事务。并发由 PostgreSQL 的事务隔离与行锁承担
+    （跨进程读写门已于 2026-11-27 退场，此处不再有门代理）。
 
     Args:
         shared_platform_db_url: 共享平台库连接串（会话级）。

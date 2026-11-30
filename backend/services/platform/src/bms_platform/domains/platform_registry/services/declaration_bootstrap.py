@@ -18,7 +18,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStableList
 from bms_core.core.exceptions import CatalogError
 from bms_core.core.logging import get_logger
-from bms_core.db.gate import GATE_CRITICAL_WAIT
 from bms_core.db.keys import PLATFORM_DB_KEY
 from bms_core.db.session import session_scope
 from bms_core.registry.declarations import DeclarationPayload, from_manifest
@@ -96,7 +95,6 @@ async def bootstrap_platform_declarations(app: FastAPI) -> None:
             db_key=PLATFORM_DB_KEY,
             # 首次全量注册是「整段临界区」：库刚建好时要写八类声明全量，合法地要跑若干秒，
             # 用单次写的短上限会把正常首启打死（实测首次 5s+ 直接超时拒启）。
-            gate_wait=GATE_CRITICAL_WAIT,
             factory=session_factory,
         ) as session:
             service = DeclarationRegistryService(session)

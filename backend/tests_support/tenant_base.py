@@ -108,7 +108,7 @@ class TenantBase:
                 await self.session.rollback()
                 continue
             if spec.db_basis is not None:
-                self.session.add(SysTenantDatabase(tenant_id=int(row.id), db_basis=spec.db_basis))
+                self.session.add(SysTenantDatabase(mid=int(row.id), db_basis=spec.db_basis))
             if spec.db_basis is not None or spec.soft_deleted:
                 await self.session.flush()
 
@@ -151,9 +151,9 @@ class TenantBase:
         await self.session.flush()
         tenant_id = int(row.id)
         if db_basis is not None:
-            self.session.add(SysTenantDatabase(tenant_id=tenant_id, db_basis=db_basis))
+            self.session.add(SysTenantDatabase(mid=tenant_id, db_basis=db_basis))
         for module_key, module_status in modules or ConcurrentStableList[tuple[str, str]]():
-            self.session.add(SysTenantModule(tenant_id=tenant_id, module_key=module_key, status=module_status))
+            self.session.add(SysTenantModule(mid=tenant_id, module_key=module_key, status=module_status))
         await self.session.flush()
         return tenant_id
 

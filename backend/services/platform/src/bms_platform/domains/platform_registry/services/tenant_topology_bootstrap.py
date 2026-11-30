@@ -28,7 +28,6 @@ from bms_core.core.config import Settings
 from bms_core.core.exceptions import CatalogError, ConflictError
 from bms_core.core.logging import get_logger
 from bms_core.core.plugin import resolve_plugin
-from bms_core.db.gate import GATE_CRITICAL_WAIT
 from bms_core.db.keys import PLATFORM_DB_KEY
 from bms_core.db.session import session_scope
 from bms_core.db.unit_of_work import DbUnitOfWork
@@ -68,7 +67,6 @@ async def bootstrap_tenant_topologies(app: FastAPI) -> None:
                 registry,
                 db_key=PLATFORM_DB_KEY,
                 # 首启 / 补齐新域才写：整段写事务
-                gate_wait=GATE_CRITICAL_WAIT,
                 factory=factory,
             ) as session:
                 service = TenantTopologyService(session, audit=audit)

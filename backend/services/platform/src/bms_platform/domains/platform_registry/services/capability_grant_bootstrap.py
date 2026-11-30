@@ -27,7 +27,6 @@ from bms_core.core.exceptions import CatalogError
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseFrameworkObject
 from bms_core.core.plugin import resolve_plugin
-from bms_core.db.gate import GATE_CRITICAL_WAIT
 from bms_core.db.keys import PLATFORM_DB_KEY
 from bms_core.db.session import session_scope
 from bms_core.db.unit_of_work import DbUnitOfWork
@@ -69,7 +68,6 @@ class PlatformCapabilityGrantSource(BaseFrameworkObject):
             db_key=PLATFORM_DB_KEY,
             # 启动期整段作业（预热是启动链路的一步）：读写门是一套锁，读也占同一把锁；
             # 排队靠缩短临界区解决，不靠「读门」另开通道。
-            gate_wait=GATE_CRITICAL_WAIT,
             factory=self._app.state.session_factory,
         ) as session:
             return await CapabilityGrantService(session).view(provider=provider, consumer=consumer)
@@ -93,7 +91,6 @@ class PlatformCapabilityGrantSource(BaseFrameworkObject):
             db_key=PLATFORM_DB_KEY,
             # 启动期整段作业（预热是启动链路的一步）：读写门是一套锁，读也占同一把锁；
             # 排队靠缩短临界区解决，不靠「读门」另开通道。
-            gate_wait=GATE_CRITICAL_WAIT,
             factory=self._app.state.session_factory,
         ) as session:
             return await CapabilityGrantService(session).views_all(providers=providers, consumer=consumer)
@@ -125,7 +122,6 @@ async def bootstrap_capability_grants(app: FastAPI) -> None:
                 app.state.engine_registry,
                 db_key=PLATFORM_DB_KEY,
                 # 确有差异才写：整段写事务
-                gate_wait=GATE_CRITICAL_WAIT,
                 factory=app.state.session_factory,
             ) as session:
                 service = CapabilityGrantService(

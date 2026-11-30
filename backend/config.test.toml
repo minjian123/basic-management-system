@@ -3,8 +3,10 @@
 [database]
 # 测试不启动建表：共享库结构由初始化独立阶段一次建好（测试基座 `[app].skip_db_init=true`）
 auto_create = false
-# CI 测试库统一落工作区根 database/bms/test（相对 backend/ 上两级；仅改此处即可切库）
-sqlite_dir = "../../database/bms/test"
+# 测试库唯一连 PostgreSQL（mjbk 的 bms_test_pg / bms_test_pg_t1 / bms_test_pg_archive）：
+# 连接串由 BMS_TEST_DB_URL / BMS_TEST_TENANT_DB_URL / BMS_TEST_ARCHIVE_DB_URL 注入，
+# 本机缺省由测试基座从 deploy/.env（MJBK_IP + POSTGRES_TEST_PASSWORD）兜底；
+# SQLite 测试档已于 2026-11-30 废止（《测试规范》§2 第 12 条），不再配置 sqlite_dir。
 
 [log]
 level = "INFO"

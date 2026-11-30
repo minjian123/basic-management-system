@@ -1,16 +1,13 @@
-"""测试库访问门（已退场，2026-11-27 拍板）。
+"""测试库访问门——**历史空壳**（门已整体删除，2026-11-30）。
 
 为什么退场：门是 SQLite 单写者时代的补丁——用跨进程读写锁把「库级读写独占」变成操作级排队。
-现在并发由**档位**承担：并行档 PostgreSQL 用行锁与事务隔离，串行档单 worker 无竞争。
+现在并发由**真库**承担：测试库唯一连 PostgreSQL，行锁与事务隔离取代排队。
 
-本模块只保留调用点仍在引用的名字，全部是常量或空实现：
+门实现（`bms_core.db.gate` 钩子层、`GATE_CRITICAL_WAIT`、`shared_window` 等）已全部删除；
+本模块只剩常量与空实现，**唯一残留引用方是性能微基准** `scripts/tools/perf/perf_micro.py`
+（指标 `gate_cycle` / `write_gate`），该脚本待缩编后本文件一并删除。
 
-- `PLATFORM_GATE` / `TENANT_GATE`：库身份（诊断文案与归一化仍在用）；
-- `gate_scope` / `write_window`：空区间（保持 `async with` 形状，调用点不用改）；
-- `close_gates` / `reset_gates`：空实现（会话收尾钩子仍在调）。
-
-**新增代码不得再往这里加锁或等待**；生产侧门钩子在 `bms_core.db.gate`（未注入钩子时直通），
-与测试侧无关。
+**新增代码不得引用本模块**，更不得再往这里加锁或等待。
 """
 
 from __future__ import annotations

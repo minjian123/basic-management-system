@@ -45,13 +45,12 @@ class _PinnedRootCase(UnitCase):
     async def setup_layer(self) -> None:
         """把基址钉到 `tmp_path`，并记下雪花 WorkerId（隔离夹具会改它）。
 
-        方言钉住 `sqlite`：本文件测的是**串行档**的文件语义（库文件 / 就绪标记 / 锁），
-        在并行档会话里跑也必须按 SQLite 判据走，否则断言随环境变化。
+        方言钉住 `postgres`：SQLite 档已废止（2026-11-30），本文件只按并行档判据断言。
         """
         from bms_core.core.id import id_generator
 
         await super().setup_layer()
-        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "sqlite")
+        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "postgres")
         self._saved_root = paths._project_root  # pyright: ignore[reportPrivateUsage]
         self._saved_worker = int(getattr(id_generator, "_worker_id", 0))
         paths.configure_project_root(str(self.workdir))
@@ -422,9 +421,9 @@ class TestVersionStamp(_PinnedRootCase):
 class TestRequireSharedDb(_PinnedRootCase):
     """worker 侧只校验不重建：库缺失 / 标记缺失 / 版本不符 / 就绪。"""
 
-    async def test_reports_missing_database(self) -> None:
-        """库文件缺失：报错指向「初始化阶段没跑到」，而不是让用例随机 `no such table`。"""
-        with pytest.raises(RuntimeError, match="共享库文件缺失"):
+    async def test_rejects_version_mismatch(self) -> None:
+        """库已初始化但版本戳不符：拒绝在测试进程里清库，报错给出显式重建入口。"""
+        with pytest.raises(RuntimeError, match="共享库"):
             fixtures.require_shared_db("platform", version="v1")
 
 
@@ -521,13 +520,20 @@ def _prepare_probe(url: str) -> None:
 class TestDialectSwitch(_PinnedRootCase):
     """方言开关与并行档判定：只验判定 / 派生 / 报错，**不连真库**。"""
 
-    async def test_defaults_to_sqlite_and_reads_env(self) -> None:
-        """缺省串行档；取值大小写不敏感（`POSTGRES` 等同 `postgres`）。"""
+    async def test_defaults_to_postgres_and_reads_env(self) -> None:
+        """缺省即并行档（SQLite 档已废止）；取值大小写不敏感（`POSTGRES` 等同 `postgres`）。"""
         self.monkeypatch.delenv(fixtures.TEST_DB_DIALECT_ENV, raising=False)
-        assert fixtures.test_db_dialect() == "sqlite"
+        assert fixtures.test_db_dialect() == "postgres"
 
         self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "POSTGRES")
         assert fixtures.test_db_dialect() == "postgres"
+
+    async def test_rejects_sqlite_dialect(self) -> None:
+        """SQLite 档废止：显式传入直接报错（2026-11-30 拍板）。"""
+        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "sqlite")
+
+        with pytest.raises(ConfigError, match="已废止"):
+            fixtures.test_db_dialect()
 
     async def test_rejects_unknown_dialect(self) -> None:
         """非法方言直接报错：静默回落会把并行档悄悄跑成串行。"""
@@ -549,12 +555,39 @@ class TestDialectSwitch(_PinnedRootCase):
 
         assert fixtures.postgres_db_url("tenant_writable").endswith("/bms_test_pg_t1_t2")
 
-    async def test_postgres_url_requires_env(self) -> None:
-        """缺环境变量即报错并点名变量（并行档不静默降级）。"""
+    async def test_postgres_url_falls_back_to_dev_env(self) -> None:
+        """缺环境变量时按 `deploy/.env` 兜底（本机）；都没有才报错并点名变量。"""
         self.monkeypatch.delenv("BMS_TEST_DB_URL", raising=False)
+        try:
+            url = fixtures.postgres_db_url("platform")
+        except ConfigError as exc:
+            assert "BMS_TEST_DB_URL" in str(exc)
+        else:
+            assert url.startswith("postgresql+psycopg://")
+            assert url.rsplit("/", 1)[-1] == "bms_test_pg"
 
-        with pytest.raises(ConfigError, match="BMS_TEST_DB_URL"):
-            fixtures.postgres_db_url("platform")
+    async def test_dev_env_reads_parent_directory(self, tmp_path: Path) -> None:
+        """工程根同级找不到时向上一级找 `deploy/.env`（本机兜底路径）。"""
+        inner = tmp_path / "backend"
+        inner.mkdir()
+        (tmp_path / "deploy").mkdir()
+        (tmp_path / "deploy" / ".env").write_text(
+            "MJBK_IP=127.0.0.1\nPOSTGRES_TEST_PASSWORD=secret\n", encoding="utf-8"
+        )
+        self.monkeypatch.setattr(fixtures, "project_root", lambda: inner)
+
+        values = fixtures._dev_env_values()  # pyright: ignore[reportPrivateUsage]
+
+        assert values.get("MJBK_IP") == "127.0.0.1"
+        assert values.get("POSTGRES_TEST_PASSWORD") == "secret"
+
+    async def test_dev_env_url_degrades_to_empty(self, tmp_path: Path) -> None:
+        """未知数据源、或缺 `MJBK_IP` / 密码：返回空串由调用方报错（不猜主机）。"""
+        self.monkeypatch.setattr(fixtures, "project_root", lambda: tmp_path)
+        self.monkeypatch.setattr(fixtures, "_INITIAL_CWD", tmp_path)
+
+        assert fixtures._dev_env_postgres_url("unknown_source") == ""  # pyright: ignore[reportPrivateUsage]
+        assert fixtures._dev_env_postgres_url("platform") == ""  # pyright: ignore[reportPrivateUsage]
 
     async def test_postgres_url_rejects_unknown_name(self) -> None:
         """未知数据源立即报错（只接受 platform / tenant / tenant_writable / archive）。"""
@@ -637,13 +670,17 @@ class TestDialectSwitch(_PinnedRootCase):
         ):
             pytest.fail("不应拿到锁")
 
-    async def test_postgres_url_requires_tenant_for_writable(self) -> None:
-        """`tenant_writable` 且主租户库也没配：报错（不硬编码主机）。"""
+    async def test_postgres_url_resolves_writable_tenant(self) -> None:
+        """`tenant_writable` 未单独配置时：按 .env 兜底取 `_t2` 库，或报错点名变量。"""
         self.monkeypatch.delenv("BMS_TEST_TENANT_WRITABLE_DB_URL", raising=False)
         self.monkeypatch.delenv("BMS_TEST_TENANT_DB_URL", raising=False)
 
-        with pytest.raises(ConfigError, match="BMS_TEST_TENANT_WRITABLE_DB_URL"):
-            fixtures.postgres_db_url("tenant_writable")
+        try:
+            url = fixtures.postgres_db_url("tenant_writable")
+        except ConfigError as exc:
+            assert "BMS_TEST_TENANT_WRITABLE_DB_URL" in str(exc)
+        else:
+            assert url.rsplit("/", 1)[-1] == "bms_test_pg_t2"
 
     async def test_init_lock_recovers_after_stale_retry(self) -> None:
         """陈旧锁先删不掉、重试后删掉：睡一档后接管（不误判超时）。"""

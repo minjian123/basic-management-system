@@ -774,7 +774,7 @@ class ReleaseService(BaseFrameworkObject):
         """
         rows = ConcurrentStableList(
             SysReleaseManifestDomain(
-                manifest_id=manifest_id,
+                mid=manifest_id,
                 domain_key=entry.domain_key,
                 schema_revision=entry.schema_revision,
                 service_version=entry.service_version,

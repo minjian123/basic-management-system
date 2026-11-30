@@ -184,13 +184,11 @@ def pytest_configure(config: pytest.Config) -> None:
 
     assert_entrypoint(config)
     _ensure_selector_event_loop()
-    # 2026-11-21 业主拍板：**测试里的读写全部按操作、autocommit**。应用请求会话的生产工厂是
-    # 「一个请求一个事务」，事务未提交前会一直持有 SQLite 写锁，24 路并行下别的写者只能排队；
-    # 测试会话统一换成 autocommit，每条 SQL 立即落库、立即释放数据库锁。
+    # 2026-11-21 业主拍板：**测试里的读写全部按操作、autocommit**，每条 SQL 立即落库并释放锁。
     _patch_session_factory_autocommit()
     _patch_sqlite_connections()
-    # 2026-11-22 业主口径：**数据库层不再是排队主路径**。测试库忙等缺省 0.1s：只吸收 SQLite
-    # 自身的瞬时独占（建表检查 / WAL checkpoint）；数据读写的排队仍只在读写门上发生。
+    # 2026-11-30 口径：SQLite 测试档已废止，测试库唯一连 PostgreSQL（并发由真库事务隔离承担）；
+    # 下面的忙等参数只保留给 SQLite 方言实现（建表兜底 / 历史档），测试路径不再使用。
     # `BMS_TEST_SQLITE_BUSY_TIMEOUT` 仅用于定位期调整（秒），缺省 0.1。
     from bms_core.db.sqlite import set_sqlite_busy_timeout
 
@@ -234,7 +232,11 @@ def _is_xdist_worker(config: pytest.Config) -> bool:
 
 
 _BUSY_TIMEOUT_DEFAULT = 0.1
-"""测试库忙等上限缺省值（秒）：只吸收 SQLite 自身的瞬时独占，排队走读写门。"""
+"""SQLite 方言忙等上限缺省值（秒）：只吸收 SQLite 自身的瞬时独占。
+
+SQLite 测试档已于 2026-11-30 废止（测试库唯一 POSTGRES），该值只保留给 SQLite 方言实现
+（建表兜底 / 历史档），测试路径不再使用——并行档的并发由 PG 事务隔离与行锁承担。
+"""
 
 
 def _busy_timeout_from_env() -> float:

@@ -69,7 +69,6 @@ from bms_core.core.service_endpoints import register_service_endpoints, reset_se
 from bms_core.datasource.registry import DATA_SOURCE_CATALOG, DataSourceOrigin, DataSourceRegistry
 from bms_core.db.bootstrap import ensure_unit_schema
 from bms_core.db.engine import EngineFactory
-from bms_core.db.gate import GATE_CRITICAL_WAIT
 from bms_core.db.health import PrimaryHealth
 from bms_core.db.keys import PLATFORM_DB_KEY, PLATFORM_SERVICE_KEY
 from bms_core.db.registry import EngineRegistry, pool_budget_warnings, tenant_pool_budget_warnings
@@ -315,7 +314,6 @@ async def _bootstrap_table_ownership(settings: Settings, app: FastAPI) -> None:
                     registry,
                     db_key=PLATFORM_DB_KEY,
                     # 首启播种是唯一的写事务：门内复核后一次写完
-                    gate_wait=GATE_CRITICAL_WAIT,
                     factory=factory,
                 ) as session:
                     if not await _table_ownership_seeded(session):

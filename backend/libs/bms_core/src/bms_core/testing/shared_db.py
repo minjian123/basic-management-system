@@ -182,15 +182,14 @@ async def create_tables(url: str, metadata: MetaData) -> None:
 
 
 async def enable_concurrency(engine: AsyncEngine) -> None:
-    """设置 SQLite 并发口径（WAL + 忙等上限 + 关闭 WAL 自动检查点）。
+    """设置 SQLite 方言并发口径（WAL + 忙等上限 + 关闭 WAL 自动检查点）。
 
-    单库叠加下多 worker 并发写同一份 SQLite 库，「写-写」由读写门排成一条队，数据库层不再是
-    排队主路径：测试基座把忙等设为 **0.1s**（`sqlite_busy_timeout_seconds()`），只吸收 SQLite
-    自身的瞬时独占（建表检查 / WAL checkpoint）；真正绕过门的冲突仍会很快报 `database is locked`
-    （2026-11-22 业主口径；0ms 实测连 SELECT 都会被瞬时独占打挂）。
+    **测试档已不使用**：SQLite 测试档于 2026-11-30 废止（测试库唯一连 PostgreSQL，并发由真库
+    事务隔离与行锁承担）。本函数只保留给 SQLite 方言实现（建表兜底 / 历史档）：忙等设为
+    **0.1s**（`sqlite_busy_timeout_seconds()`），只吸收 SQLite 自身的瞬时独占（建表检查 /
+    WAL checkpoint），更长的冲突仍会快速报 `database is locked`。
 
-    为什么不用回滚日志：回滚日志模式下**任何**未结束的读事务都会挡住写者；WAL 下读写不互斥，
-    读事务不再挡写，门的独占语义与之一致。
+    为什么不用回滚日志：回滚日志模式下**任何**未结束的读事务都会挡住写者；WAL 下读写不互斥。
 
     **为什么关掉 WAL 自动检查点**（`wal_autocheckpoint=0`）：默认阈值（约 1000 页）一到，最后一个
     提交的连接会顺手做检查点，把 WAL 合并回主库并重置 WAL——这一段**不需要任何写者**就会让别的
@@ -264,7 +263,7 @@ async def align_seed_tenant_ids(url: str, seed_tenant_ids: Iterable[tuple[str, i
                 if current is None:
                     continue
                 await session.execute(
-                    update(SysTenantDatabase).where(SysTenantDatabase.tenant_id == current).values(tenant_id=tenant_id)
+                    update(SysTenantDatabase).where(SysTenantDatabase.mid == current).values(mid=tenant_id)
                 )
                 await session.execute(update(SysTenant).where(SysTenant.code == code).values(id=tenant_id))
             await session.commit()

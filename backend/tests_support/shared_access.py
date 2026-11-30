@@ -1,30 +1,25 @@
 """测试辅助模块的统一数据库访问入口（13_08 T7）。
 
-背景：`tests_support/` 下的辅助函数原先各自 `create_async_engine(...)` 直连共享库，**不取读写门**。
-直连的长读事务会在 SQLite 层挡住走门的写者（表现为「有人持写门很久」），24 路并行时整体卡顿。
-本模块把「按引擎所在库取门 → 开会话」收成一条路：新增辅助函数只调这里，不再自己建引擎。
+背景：`tests_support/` 下的辅助函数原先各自 `create_async_engine(...)` 直连共享库，口径分散。
+本模块把「开会话 / 开写事务」收成一条路：新增辅助函数只调这里，不再自己建引擎。
 
 用法::
 
-    async with shared_read(engine) as session:
+    async with shared_session(url) as session:
         ...
-    async with shared_write(engine) as session:
-        ...
-        await session.commit()
-    async with shared_window(engine), engine.begin() as connection:
+    async with engine.begin() as connection:
         ...
 
-口径：
+口径（2026-11-27 跨进程读写门退场后）：
 
-- 只对共享平台库 / 租户库取门（按引擎库文件名推断，见 `gate_for_engine`）；临时库与内存库直通；
-- 读会话持读门，写会话走 `gate_scope` 的「让读 → 取写 → 放写 → 补读」升级路径；
+- 不再取门、不做读写升级；共享库并发由 PostgreSQL 事务隔离与行锁承担（《测试规范》§2 第 12 条）；
 - 写会话退出**不自动提交**：辅助函数按需 `await session.commit()`（与原 `async_sessionmaker` 口径一致）。
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import asynccontextmanager
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
@@ -37,13 +32,10 @@ __all__ = [
     "shared_archive_url",
     "shared_engine",
     "shared_platform_url",
-    "shared_read",
     "shared_session",
     "shared_sync_engine",
     "shared_tenant_url",
     "shared_transaction_session",
-    "shared_window",
-    "shared_write",
 ]
 
 
@@ -129,45 +121,6 @@ async def shared_session(url: str, *, read_only: bool) -> AsyncGenerator[AsyncSe
         await engine.dispose()
 
 
-def shared_read(engine: AsyncEngine) -> AbstractAsyncContextManager[AsyncSession]:
-    """共享库只读会话（持读门；作用域＝会话生命周期）。
-
-    Args:
-        engine: 共享平台库 / 租户库引擎（临时库直通）。
-
-    Returns:
-        AbstractAsyncContextManager[AsyncSession]: 门内只读会话。
-    """
-    return write_session(engine)
-
-
-def shared_write(engine: AsyncEngine) -> AbstractAsyncContextManager[AsyncSession]:
-    """共享库写会话（升级写门；退出不自动提交）。
-
-    Args:
-        engine: 共享平台库 / 租户库引擎（临时库直通）。
-
-    Returns:
-        AbstractAsyncContextManager[AsyncSession]: 门内读写会话。
-    """
-    return write_session(engine)
-
-
-@asynccontextmanager
-async def shared_window(engine: AsyncEngine) -> AsyncGenerator[None]:
-    """共享库写门区间（给必须自己 `engine.begin()` 的 DDL / 批量写法用）。
-
-    Args:
-        engine: 共享平台库 / 租户库引擎（临时库直通）。
-
-    Yields:
-        None: 写门内区间。
-    """
-    del engine
-    # 门已退场（2026-11-27）：区间仍在，互斥不再存在。
-    yield
-
-
 def shared_sync_engine(url: str, **kwargs: object) -> Engine:
     """按共享库连接串建**同步**引擎（异步驱动名归一为同步驱动）。
 
@@ -199,12 +152,11 @@ async def shared_transaction_session(url: str) -> AsyncGenerator[AsyncSession]:
     """
     engine = shared_engine(url, connect_args={"isolation_level": "DEFERRED"})
     try:
-        async with shared_window(engine):
-            maker = async_sessionmaker(engine, expire_on_commit=False)
-            async with maker() as session:
-                try:
-                    yield session
-                finally:
-                    await session.rollback()
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        async with maker() as session:
+            try:
+                yield session
+            finally:
+                await session.rollback()
     finally:
         await engine.dispose()
