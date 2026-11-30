@@ -1,4 +1,4 @@
-# sys_button（表单按钮）
+﻿# sys_button（表单按钮）
 
 > BMS · 数据库设计 · 数据表设计
 
@@ -22,7 +22,7 @@
 | 字段 | 类型 | 可空 | 约束 / 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | DECIMAL(38,0) | 否 | 主键，雪花 ID | 主键 · **系统字段**：ID |
-| `form_id` | DECIMAL(38,0) | 否 | `(form_id, permission_id, deleted_at)` 复合唯一；建索引 | 所属表单 ID（逻辑外键 → `sys_form.id`） · **系统字段**：主表 ID（明细归属） |
+| `mid` | DECIMAL(38,0) | 否 | `(mid, permission_id, deleted_at)` 复合唯一；建索引 | 所属表单 ID（逻辑外键 → `sys_form.id`） · **系统字段**：主表 ID（明细归属） |
 | `permission_id` | DECIMAL(38,0) | 否 | 同上；建索引 | 挂接权限码 ID（逻辑外键 → `sys_permission.id`，**1:1**） |
 | `name` | VARCHAR(128) | 否 | — | 按钮名（界面可见文本；不入 i18n 附表） |
 | `type` | VARCHAR(16) | 否 | 默认 `toolbar` | 按钮形态：`toolbar`（工具栏）/ `interface`（表单界面内） |
@@ -41,11 +41,11 @@
 
 | 名称 | 类型 | 列 | 说明 |
 | --- | --- | --- | --- |
-| `uq_sys_button_form_permission_deleted_at` | 唯一 | `(form_id, permission_id, deleted_at)` | 同表单同权限码唯一定义（软删除后可复用） |
-| `idx_sys_button_form_id` | 普通 | `form_id` | 按表单列示按钮 |
+| `uq_sys_button_mid_permission_deleted_at` | 唯一 | `(mid, permission_id, deleted_at)` | 同表单同权限码唯一定义（软删除后可复用） |
+| `idx_sys_button_mid` | 普通 | `mid` | 按表单列示按钮 |
 | `idx_sys_button_permission_id` | 普通 | `permission_id` | 按权限码反查按钮 |
 
-- 无物理外键；`form_id` / `permission_id` 为逻辑外键，同库。
+- 无物理外键；`mid` / `permission_id` 为逻辑外键，同库。
 - **默认无任何按钮权限**：按钮不授予即不显隐（前端按权限码 `{业务码}:{动作码}` 过滤）。
 - **三词分治（2026-10-10）**：按钮挂接对象由动作码改为**权限码**（`permission_id`）；权限码业务须与按钮所属表单业务一致（服务层校验）。
 
@@ -65,5 +65,6 @@
 | 2026-10-22 | v4 | ORM 模型落点迁基座共享 `bms_core/models/platform/menu.py`（14_01 整包下沉；表名 / 字段 / 索引 / 归属不变） | minjian |
 | 2026-11-01 | v5 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
 | 2026-11-17 | v6 | 增 `help_key`（VARCHAR(255)，可空）：按钮级（动作级）帮助锚点（08_01）；格式与跨表唯一性由应用校验 | minjian |
+| 2026-11-30 | v7 | 明细归属列 `form_id` → `mid`（02_15 明细归属列 mid 收口；口径见《数据库开发规范》「系统字段」节） | minjian |
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套
 

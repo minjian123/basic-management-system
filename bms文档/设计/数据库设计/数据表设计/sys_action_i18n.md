@@ -1,4 +1,4 @@
-# sys_action_i18n（动作码名称多语言表）
+﻿# sys_action_i18n（动作码名称多语言表）
 
 > BMS · 数据库设计 · 数据表设计
 
@@ -22,7 +22,7 @@
 | 字段 | 类型 | 可空 | 约束 / 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | DECIMAL(38,0) | 否 | 主键，雪花 ID | 主键 |
-| `action_id` | DECIMAL(38,0) | 否 | `(action_id, locale, deleted_at)` 复合唯一 | 动作码 ID（逻辑外键 → `sys_action.id`） |
+| `mid` | DECIMAL(38,0) | 否 | `(mid, locale, deleted_at)` 复合唯一 | 动作码 ID（明细归属，逻辑外键 → `sys_action.id`） |
 | `locale` | VARCHAR(16) | 否 | 同上 | 语言标识（如 `zh-CN`、`en-US`） |
 | `name` | VARCHAR(128) | 否 | — | 动作名的该语言文案 |
 | `parent_id` | DECIMAL(38,0) | 是 | — | 上级明细 ID（自引用同表 `id`；本表无层级，按明细系统字段口径保留） · **系统字段**：上级明细 ID |
@@ -37,9 +37,9 @@
 
 | 名称 | 类型 | 列 | 说明 |
 | --- | --- | --- | --- |
-| `uq_sys_action_i18n_action_locale_deleted_at` | 唯一 | `(action_id, locale, deleted_at)` | 同动作同语言唯一（软删除后可复用） |
+| `uq_sys_action_i18n_mid_locale_deleted_at` | 唯一 | `(mid, locale, deleted_at)` | 同动作同语言唯一（软删除后可复用） |
 
-- 无物理外键；`action_id` 为逻辑外键（`sys_action.id`），同库。
+- 无物理外键；`mid` 为逻辑外键（`sys_action.id`），同库。
 - 查询按 locale 关联，未命中回退主表默认文案。
 
 ## 4. 分片 / 归档 / 建表 <a id="storage"></a>
@@ -56,4 +56,5 @@
 | 2026-10-11 | v2 | 系统字段对齐（02_11）：增 `parent_id`（上级明细 ID）；随 `platform:platform` 链 `0010_system_fields_form_key` | minjian |
 | 2026-10-22 | v3 | ORM 模型落点迁基座共享 `bms_core/models/platform/menu.py`（14_01 整包下沉；表名 / 字段 / 索引 / 归属不变） | minjian |
 | 2026-11-01 | v4 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-11-30 | v5 | 明细归属列 `action_id` → `mid`（02_15 明细归属列 mid 收口；口径见《数据库开发规范》「系统字段」节） | minjian |
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套

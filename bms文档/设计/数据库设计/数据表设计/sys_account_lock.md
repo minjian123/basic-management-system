@@ -1,4 +1,4 @@
-# sys_account_lock（账号锁定记录）
+﻿# sys_account_lock（账号锁定记录）
 
 > BMS · 数据库设计 · 数据表设计
 
@@ -22,7 +22,7 @@
 | 字段 | 类型 | 可空 | 约束 / 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | DECIMAL(38,0) | 否 | 主键，雪花 ID | 主键 |
-| `user_id` | DECIMAL(38,0) | 否 | — | 用户主键（逻辑外键 `sys_user.id`；**同库**、只持值、不建物理外键） |
+| `mid` | DECIMAL(38,0) | 否 | — | 用户主键（明细归属，逻辑外键 `sys_user.id`；**同库**、只持值、不建物理外键） |
 | `lock_type` | VARCHAR(16) | 否 | — | 锁定类型（`fail_limit` / `inactive` / `manual`） |
 | `reason` | VARCHAR(255) | 是 | — | 锁定原因 |
 | `locked_at` | DATETIME | 否 | — | 锁定时间（UTC） |
@@ -43,11 +43,11 @@
 
 | 名称 | 类型 | 列 | 说明 |
 | --- | --- | --- | --- |
-| `idx_sys_account_lock_user_locked` | 普通 | `(user_id, locked_at)` | 按用户查锁定历史 / 锁定时间排序 |
-| `idx_sys_account_lock_user_unlock` | 普通 | `(user_id, unlock_at)` | 按用户查活跃锁（`unlock_at IS NULL`） |
+| `idx_sys_account_lock_mid_locked` | 普通 | `(mid, locked_at)` | 按用户查锁定历史 / 锁定时间排序 |
+| `idx_sys_account_lock_mid_unlock` | 普通 | `(mid, unlock_at)` | 按用户查活跃锁（`unlock_at IS NULL`） |
 | `idx_sys_account_lock_unlock_by` | 普通 | `(unlock_by)` | 解锁记录按操作人查询（概要 14 §5） |
 
-- 无物理外键；`user_id` 为逻辑外键指向同库 `sys_user.id`。
+- 无物理外键；`mid` 为逻辑外键指向同库 `sys_user.id`。
 - 无唯一约束：同一用户可有多条历史锁定记录（活跃性以 `unlock_at IS NULL` 与 `expire_at` 判定）；并发 / 幂等由服务层保证。
 - 活跃锁判定：`unlock_at IS NULL AND (expire_at IS NULL OR expire_at > now)`——`fail_limit` 到期即视为非生效，`inactive` / `manual`（`expire_at=NULL`）须手动解锁。
 - 公共软删除索引 `idx_sys_account_lock_deleted_at` 由 `BaseModel` 元数据命名约定生成，不在本表重复列出。
@@ -68,4 +68,5 @@
 | 2026-10-11 | v4 | 系统字段对齐（02_11）：增 `parent_id`（上级明细 ID）；随 `platform:tenant` 链 `0015_system_fields_form_key` | minjian |
 | 2026-10-22 | v5 | ORM 模型落点迁基座共享 `bms_core/models/platform/user.py`（14_01 整包下沉；表名 / 字段 / 索引 / 归属不变） | minjian |
 | 2026-11-01 | v6 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-11-30 | v7 | 明细归属列 `user_id` → `mid`（02_15 明细归属列 mid 收口；口径见《数据库开发规范》「系统字段」节） | minjian |
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套

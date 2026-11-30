@@ -1,4 +1,4 @@
-# sys_release_manifest_domain（发布清单·域明细）
+﻿# sys_release_manifest_domain（发布清单·域明细）
 
 > BMS · 数据库设计 · 数据表设计
 
@@ -28,7 +28,7 @@
 | 字段 | 类型 | 可空 | 约束 / 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | DECIMAL(38,0) | 否 | 主键，雪花 ID | 主键 · **系统字段**：ID |
-| `manifest_id` | DECIMAL(38,0) | 否 | 与 `domain_key`、`deleted_at` 复合唯一 | 发布清单主键（同库逻辑外键 → `sys_release_manifest.id`，只持值） |
+| `mid` | DECIMAL(38,0) | 否 | 与 `domain_key`、`deleted_at` 复合唯一 | 发布清单主键（同库逻辑外键 → `sys_release_manifest.id`，只持值） |
 | `domain_key` | VARCHAR(64) | 否 | 同上 | 业务域标识（跨库逻辑外键 → 业务域清单，只持值） |
 | `schema_revision` | VARCHAR(64) | 是 | — | 本次发布后该域「表结构变更记录表」的 revision（无表结构的域为空） |
 | `service_version` | VARCHAR(32) | 否 | — | 承载该域的服务版本 |
@@ -43,13 +43,13 @@
 | `version` | INT | 否 | 默认 1 | 乐观锁版本 |
 
 - 关联表口径：**不落 `form_key` / `parent_id`**。
-- **不做物理外键**：`manifest_id` 为同库逻辑外键只持值（与项目"禁物理外键"口径一致）。
+- **不做物理外键**：`mid` 为同库逻辑外键只持值（与项目"禁物理外键"口径一致）。
 
 ## 3. 索引与约束 <a id="index"></a>
 
 | 名称 | 类型 | 列 | 说明 |
 | --- | --- | --- | --- |
-| `uq_sys_release_manifest_domain_manifest_domain_deleted_at` | 唯一 | `(manifest_id, domain_key, deleted_at)` | 一次发布内一域一行 |
+| `uq_sys_release_manifest_domain_mid_domain_deleted_at` | 唯一 | `(mid, domain_key, deleted_at)` | 一次发布内一域一行 |
 | `idx_sys_release_manifest_domain_domain_created` | 普通 | `(domain_key, created_at)` | 查某域的发布历史（回滚目标定位） |
 
 ## 4. 分片 / 归档 / 建表 <a id="storage"></a>
@@ -60,3 +60,5 @@
 - **写入方式**：与主表同事务写入；回滚时新增一行（`status=rolled_back`）而非修改原行，保留历史。
 
 > 本文档依《[文档生成规范](../../../规范/文档生成规范.md)》与《[数据库开发规范](../../../规范/数据库开发规范.md)》编写
+
+| 2026-11-30 | v1 | 明细归属列 `manifest_id` → `mid`（02_15 明细归属列 mid 收口；口径见《数据库开发规范》「系统字段」节） | minjian |

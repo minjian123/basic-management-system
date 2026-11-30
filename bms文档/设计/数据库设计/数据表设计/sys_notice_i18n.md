@@ -1,4 +1,4 @@
-# sys_notice_i18n（公告多语言附表）
+﻿# sys_notice_i18n（公告多语言附表）
 
 > BMS · 数据库设计 · 数据表设计
 
@@ -23,7 +23,7 @@
 | 字段 | 类型 | 可空 | 约束 / 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | DECIMAL(38,0) | 否 | 主键，雪花 ID | 附表行标识 |
-| `notice_id` | DECIMAL(38,0) | 否 | 逻辑外键 → `sys_notice.id`；与 `locale`、`deleted_at` 复合唯一 | 公告标识 |
+| `mid` | DECIMAL(38,0) | 否 | 逻辑外键 → `sys_notice.id`；与 `locale`、`deleted_at` 复合唯一 | 公告标识 |
 | `locale` | VARCHAR(16) | 否 | — | 语言标识（IETF 形态，如 `zh-CN` / `en-US`；比较大小写不敏感） |
 | `title` | VARCHAR(256) | 否 | — | 该语言标题 |
 | `content` | TEXT | 否 | 默认空串 | 该语言正文（HTML，已净化） |
@@ -38,10 +38,10 @@
 
 | 名称 | 类型 | 列 | 说明 |
 | --- | --- | --- | --- |
-| `uq_sys_notice_i18n_notice_locale_deleted_at` | 唯一 | `(notice_id, locale, deleted_at)` | 同一公告同一语言一条活文案（软删后可重建） |
+| `uq_sys_notice_i18n_mid_locale_deleted_at` | 唯一 | `(mid, locale, deleted_at)` | 同一公告同一语言一条活文案（软删后可重建） |
 
 - 公共 `deleted_at` 索引由元数据命名约定生成；唯一索引 1 个 + 公共 1 个 = 2 个（≤5）。
-- 无物理外键；`notice_id` 为同库逻辑外键。
+- 无物理外键；`mid` 为同库逻辑外键。
 
 ## 4. 分片 / 归档 / 建表 <a id="storage"></a>
 
@@ -54,3 +54,5 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-11-16 | v1 | 新建（07_02 公告管理）：公告标题 / 正文多语言附表，关闭 05_02 台账「待落地」 | minjian |
+
+| 2026-11-30 | v2 | 明细归属列 `notice_id` → `mid`（02_15 明细归属列 mid 收口；口径见《数据库开发规范》「系统字段」节） | minjian |

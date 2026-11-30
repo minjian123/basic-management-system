@@ -1,4 +1,4 @@
-# sys_data_scope（角色数据权限）
+﻿# sys_data_scope（角色数据权限）
 
 > BMS · 数据库设计 · 数据表设计
 
@@ -22,7 +22,7 @@
 | 字段 | 类型 | 可空 | 约束 / 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | DECIMAL(38,0) | 否 | 主键，雪花 ID | 主键 |
-| `role_id` | DECIMAL(38,0) | 否 | 建索引 | 角色 ID（逻辑外键 → `sys_role.id`，同库） |
+| `mid` | DECIMAL(38,0) | 否 | 建索引 | 角色 ID（明细归属，逻辑外键 → `sys_role.id`，同库） |
 | `data_source_key` | VARCHAR(64) | 否 | — | **数据源标识**（业务码字符串，如 `role` / `mdm_dept` / `wms_bin`；登记于**统一数据源登记**；2026-10-11 由 `dict_type_id` 改 `dict_key`（02_09）、再由 `dict_key` 改 `data_source_key`（02_10）） |
 | `policy_type` | VARCHAR(16) | 否 | — | 策略类型（`select` / `region` / `match` / `extension`） |
 | `config` | JSON | 否 | 默认 `[]` | 结构化策略配置（**只选不编**，按 `policy_type` 分结构，写入时后端 schema 强校验） |
@@ -38,10 +38,10 @@
 
 | 名称 | 类型 | 列 | 说明 |
 | --- | --- | --- | --- |
-| `uq_sys_data_scope_role_data_source_policy_deleted_at` | 唯一 | `(role_id, data_source_key, policy_type, deleted_at)` | 一角色对一数据源一策略一条 |
-| `idx_sys_data_scope_role_id` | 普通 | `role_id` | 按角色取数据权限 |
+| `uq_sys_data_scope_mid_data_source_policy_deleted_at` | 唯一 | `(mid, data_source_key, policy_type, deleted_at)` | 一角色对一数据源一策略一条 |
+| `idx_sys_data_scope_mid` | 普通 | `mid` | 按角色取数据权限 |
 
-- 无物理外键；`role_id` 同库逻辑引用，`data_source_key` 为**数据源标识**（登记于统一数据源登记，不落实体表）。
+- 无物理外键；`mid` 同库逻辑引用，`data_source_key` 为**数据源标识**（登记于统一数据源登记，不落实体表）。
 - **`config` 结构（按 `policy_type`，只选不编）**：
   - `select`：`[{"item_code": "enabled"}, ...]` —— 直接勾选该字典的数据（分页勾选，选中即授权）；`item_code` 承载**字典项 `value`**（条目标识，业务列实际存的值；读入兼容前端历史键 `itemCode`）
   - `region`：`[{"start": "a", "end": "m"}, ...]` —— 开始值 / 结束值（用动态字典组件选择字典数据）
@@ -66,8 +66,9 @@
 | 2026-10-07 | v2 | 归属改 **platform 服务租户库**（`platform:tenant` 链 `0007_role_tables` 建表，随 02_03 落点改定）；`config` 列 JSON 语义不变，ORM 侧改 `StableJson`（写前集合类规整 / 读回转插入序集合类）——集合类直接落裸 `JSON` 会报「非 JSON 序列化」 | minjian |
 | 2026-10-11 | v3 | 02_09 口径返工：归属列 `dict_type_id`（BIGINT → 字典类型主键）改 **`dict_key` VARCHAR(64)**（字典标识业务码字符串）；唯一约束列同步、**存量清空不回填**（迁移 `0012_data_scope_dict_key`）；校验改由**字典数据源登记**提供存在性与字段白名单（不再查 `sys_dict_type` / `sys_dict_attr`） | minjian |
 | 2026-10-11 | v4 | 系统字段对齐（02_11）：增 `parent_id`（上级明细 ID）；随 `platform:tenant` 链 `0015_system_fields_form_key` | minjian |
-| 2026-10-11 | v5 | 02_10 泛化：归属列 `dict_key` → **`data_source_key`**（数据源标识；迁移 `0016_data_source_key`，纯改名）；唯一约束更名 `uq_sys_data_scope_role_data_source_policy_deleted_at` | minjian |
+| 2026-10-11 | v5 | 02_10 泛化：归属列 `dict_key` → **`data_source_key`**（数据源标识；迁移 `0016_data_source_key`，纯改名）；唯一约束更名 `uq_sys_data_scope_mid_data_source_policy_deleted_at` | minjian |
 | 2026-10-20 | v6 | `04-4` 口径收口（**无列变更**）：§3 补四策略求值口径（`select` / `region` 按数据源维度产出条件、不含字段名；`match` 带白名单字段；`extension` 直接返回条件集合）、`item_code` 取值语义（字典项 `value`，读入兼容 `itemCode`）与配置期勾选超阈引导（`30047`） | minjian |
 | 2026-10-22 | v7 | ORM 模型落点迁基座共享 `bms_core/models/platform/role.py`（14_01 整包下沉；表名 / 字段 / 索引 / 归属不变） | minjian |
 | 2026-11-01 | v8 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-11-30 | v9 | 明细归属列 `role_id` → `mid`（02_15 明细归属列 mid 收口；口径见《数据库开发规范》「系统字段」节） | minjian |
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套

@@ -1,4 +1,4 @@
-# sys_tenant_quota（租户配额）
+﻿# sys_tenant_quota（租户配额）
 
 > BMS · 数据库设计 · 数据表设计
 
@@ -27,7 +27,7 @@
 | 字段 | 类型 | 可空 | 约束 / 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | DECIMAL(38,0) | 否 | 主键，雪花 ID | 主键 · **系统字段**：ID |
-| `tenant_id` | DECIMAL(38,0) | 否 | 与 `deleted_at` 复合唯一（`uq_sys_tenant_quota_tenant_quota_key_deleted_at`） | 租户主键（同库逻辑外键 → `sys_tenant.id`，只持值） |
+| `mid` | DECIMAL(38,0) | 否 | 与 `deleted_at` 复合唯一（`uq_sys_tenant_quota_mid_quota_key_deleted_at`） | 租户主键（同库逻辑外键 → `sys_tenant.id`，只持值） |
 | `quota_key` | VARCHAR(32) | 否 | 同上 | 配额维度：`user_count` / `storage_bytes` / `open_calls` |
 | `limit_value` | BIGINT | 否 | — | 限额（`open_calls` 为日限额；`storage_bytes` 单位字节） |
 | `used_value` | BIGINT | 否 | 默认 0 | 已用量（原子增量维护；释放时下限为 0） |
@@ -39,15 +39,15 @@
 | `deleted_at` | DATETIME | 是 | 软删除（NULL=未删） | 软删除时间（NULL=未删） |
 | `version` | INT | 否 | 默认 1 | 乐观锁版本 |
 
-- 明细表口径：带 `tenant_id`（主表 ID）→ 落 `parent_id` 系统字段、不落 `form_key`。
+- 明细表口径：带 `mid`（主表 ID）→ 落 `parent_id` 系统字段、不落 `form_key`。
 
 ## 3. 索引与约束 <a id="index"></a>
 
 | 名称 | 类型 | 列 | 说明 |
 | --- | --- | --- | --- |
-| `uq_sys_tenant_quota_tenant_quota_key_deleted_at` | 唯一 | `(tenant_id, quota_key, deleted_at)` | 一租户一维度一行（软删除后可重挂）；左前缀覆盖按租户取配额 |
+| `uq_sys_tenant_quota_mid_quota_key_deleted_at` | 唯一 | `(mid, quota_key, deleted_at)` | 一租户一维度一行（软删除后可重挂）；左前缀覆盖按租户取配额 |
 
-- 无物理外键；`tenant_id` 指向同库 `sys_tenant.id`（同库逻辑外键，只持值）。
+- 无物理外键；`mid` 指向同库 `sys_tenant.id`（同库逻辑外键，只持值）。
 - 不另建普通索引（行数 = 租户数 × 3，按租户整取）。
 
 ## 4. 分片 / 归档 / 建表 <a id="storage"></a>
@@ -62,5 +62,6 @@
 | --- | --- | --- | --- |
 | 2026-10-20 | v1 | 新建表结构（任务 `04_01`：用户数 / 存储 / 开放接口调用量三配额；PLANNED → ENABLED） | minjian |
 | 2026-10-22 | v2 | ORM 模型落点迁基座共享 `bms_core/models/tenant/tenant_quota.py`（14_01 整包下沉；表名 / 字段 / 索引 / 归属不变） | minjian |
-| 2026-11-01 | v3 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-11-01 | v3 | 雪花 ID 列（主键 / 逻辑外键 / `mid` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-11-30 | v4 | 明细归属列 `tenant_id` → `mid`（02_15 明细归属列 mid 收口；口径见《数据库开发规范》「系统字段」节） | minjian |
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套

@@ -1,4 +1,4 @@
-# sys_field（表单字段）
+﻿# sys_field（表单字段）
 
 > BMS · 数据库设计 · 数据表设计
 
@@ -22,7 +22,7 @@
 | 字段 | 类型 | 可空 | 约束 / 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | DECIMAL(38,0) | 否 | 主键，雪花 ID | 主键 · **系统字段**：ID |
-| `form_id` | DECIMAL(38,0) | 否 | `(form_id, field_key, deleted_at)` 复合唯一；建索引 | 所属表单 ID（逻辑外键 → `sys_form.id`） · **系统字段**：主表 ID（明细归属） |
+| `mid` | DECIMAL(38,0) | 否 | `(mid, field_key, deleted_at)` 复合唯一；建索引 | 所属表单 ID（逻辑外键 → `sys_form.id`） · **系统字段**：主表 ID（明细归属） |
 | `field_key` | VARCHAR(64) | 否 | 同上 | 字段键（表单内唯一，如 `username`、`status`） |
 | `name` | VARCHAR(128) | 否 | — | 字段名（**按优先级兜底派生的快照**：系统默认语言 → 必填语言 → 首个有值语言；写侧只提交「locale → 文案」映射，多语言见 `sys_field_i18n`） |
 | `type` | VARCHAR(32) | 否 | — | 字段类型（组件语义键，如 `text` / `option` / `option_multi` / `dict` / `dict_multi` / `datetime` / `switch`；枚举旧名 `select` / `multi_select` 已于 2026-10-21 更名并迁移） |
@@ -41,11 +41,11 @@
 
 | 名称 | 类型 | 列 | 说明 |
 | --- | --- | --- | --- |
-| `uq_sys_field_form_key_deleted_at` | 唯一 | `(form_id, field_key, deleted_at)` | 同表单内字段键唯一（软删除后可复用） |
-| `idx_sys_field_form_id` | 普通 | `form_id` | 按表单列示字段 |
+| `uq_sys_field_mid_key_deleted_at` | 唯一 | `(mid, field_key, deleted_at)` | 同表单内字段键唯一（软删除后可复用） |
+| `idx_sys_field_mid` | 普通 | `mid` | 按表单列示字段 |
 
-- 无物理外键；`form_id` 为逻辑外键（`sys_form.id`），同库。
-- 字段权限：授予存 `sys_role_field`（role_id + form_id + field_id + visible + editable，归角色管理），**默认全部可见可编辑、授予后收窄**；读时过滤 / 写时校验在权限计算侧落地。
+- 无物理外键；`mid` 为逻辑外键（`sys_form.id`），同库。
+- 字段权限：授予存 `sys_role_field`（role_id + mid + field_id + visible + editable，归角色管理），**默认全部可见可编辑、授予后收窄**；读时过滤 / 写时校验在权限计算侧落地。
 
 ## 4. 分片 / 归档 / 建表 <a id="storage"></a>
 
@@ -62,4 +62,5 @@
 | 2026-10-22 | v3 | ORM 模型落点迁基座共享 `bms_core/models/platform/menu.py`（14_01 整包下沉；表名 / 字段 / 索引 / 归属不变） | minjian |
 | 2026-11-01 | v4 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
 | 2026-11-17 | v5 | 增 `help_key`（VARCHAR(255)，可空）：字段级帮助锚点（08_01）；格式与跨表唯一性由应用校验 | minjian |
+| 2026-11-30 | v6 | 明细归属列 `form_id` → `mid`（02_15 明细归属列 mid 收口；口径见《数据库开发规范》「系统字段」节） | minjian |
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套

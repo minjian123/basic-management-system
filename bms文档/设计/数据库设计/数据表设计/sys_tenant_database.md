@@ -1,4 +1,4 @@
-# sys_tenant_database（租户库名对照）
+﻿# sys_tenant_database（租户库名对照）
 
 > BMS · 数据库设计 · 数据表设计
 
@@ -25,7 +25,7 @@
 | 字段 | 类型 | 可空 | 约束 / 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | DECIMAL(38,0) | 否 | 主键，雪花 ID | 主键 |
-| `tenant_id` | DECIMAL(38,0) | 否 | 与 `deleted_at` 复合唯一（`uq_sys_tenant_database_tenant_deleted_at`） | 租户主键（同库逻辑外键 → `sys_tenant.id`，只持值） |
+| `mid` | DECIMAL(38,0) | 否 | 与 `deleted_at` 复合唯一（`uq_sys_tenant_database_mid_deleted_at`） | 租户主键（同库逻辑外键 → `sys_tenant.id`，只持值） |
 | `db_basis` | VARCHAR(64) | 否 | — | 库名基（创建时冻结的租户编码，稳定不可变） |
 | `parent_id` | DECIMAL(38,0) | 是 | — | 上级明细 ID（自引用同表 `id`；本表无层级，按明细系统字段口径保留） · **系统字段**：上级明细 ID |
 | `created_at` | DATETIME | 否 | 审计 | 创建时间（UTC） |
@@ -35,16 +35,16 @@
 | `deleted_at` | DATETIME | 是 | 软删除（NULL=未删） | 软删除时间（NULL=未删） |
 | `version` | INT | 否 | 默认 1 | 乐观锁版本 |
 
-- `(tenant_id, deleted_at)` 复合唯一是「一租户一对照行」的事实源（软删除后可重挂）；`db_basis` 与 `sys_tenant.code` 可不一致（code 变更后），由本表解释库归属。
+- `(mid, deleted_at)` 复合唯一是「一租户一对照行」的事实源（软删除后可重挂）；`db_basis` 与 `sys_tenant.code` 可不一致（code 变更后），由本表解释库归属。
 
 ## 3. 索引与约束 <a id="index"></a>
 
 | 名称 | 类型 | 列 | 说明 |
 | --- | --- | --- | --- |
-| `uq_sys_tenant_database_tenant_deleted_at` | 唯一 | `(tenant_id, deleted_at)` | 一租户一对照行（软删除后可重挂） |
+| `uq_sys_tenant_database_mid_deleted_at` | 唯一 | `(mid, deleted_at)` | 一租户一对照行（软删除后可重挂） |
 
-- 无物理外键；`tenant_id` 指向同库 `sys_tenant.id`（同库逻辑外键，只持值）。
-- 不按 `db_basis` 建索引（解析链按 `tenant_id` / `code` 命中 `sys_tenant` 后取本表，无按 `db_basis` 反查需求）。
+- 无物理外键；`mid` 指向同库 `sys_tenant.id`（同库逻辑外键，只持值）。
+- 不按 `db_basis` 建索引（解析链按 `mid` / `code` 命中 `sys_tenant` 后取本表，无按 `db_basis` 反查需求）。
 
 ## 4. 分片 / 归档 / 建表 <a id="storage"></a>
 
@@ -56,8 +56,9 @@
 
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
-| 2026-09-29 | v1 | 新建表结构（平台库 `bms_tenant`；`tenant_id` + `db_basis` 对照，随 10_04 迁移 `0004_sys_tenant_database` 落地并回填存量） | minjian |
+| 2026-09-29 | v1 | 新建表结构（平台库 `bms_tenant`；`mid` + `db_basis` 对照，随 10_04 迁移 `0004_sys_tenant_database` 落地并回填存量） | minjian |
 | 2026-10-11 | v2 | 系统字段对齐（02_11）：增 `parent_id`（上级明细 ID）；随 `tenant:platform` 链 `0007_system_fields_form_key` | minjian |
 | 2026-10-22 | v3 | ORM 模型落点迁基座共享 `bms_core/models/tenant/tenant_database.py`（14_01 整包下沉；表名 / 字段 / 索引 / 归属不变） | minjian |
-| 2026-11-01 | v4 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-11-01 | v4 | 雪花 ID 列（主键 / 逻辑外键 / `mid` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-11-30 | v5 | 明细归属列 `tenant_id` → `mid`（02_15 明细归属列 mid 收口；口径见《数据库开发规范》「系统字段」节） | minjian |
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套

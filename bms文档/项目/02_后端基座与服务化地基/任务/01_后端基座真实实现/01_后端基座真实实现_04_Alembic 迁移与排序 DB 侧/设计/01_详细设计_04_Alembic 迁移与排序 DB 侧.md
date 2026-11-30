@@ -1,4 +1,4 @@
-# Alembic 迁移与排序 DB 侧详细设计
+﻿# Alembic 迁移与排序 DB 侧详细设计
 
 > 后端基座与服务化地基 · 01 后端基座真实实现 · 04 Alembic 迁移与排序 DB 侧 · 详细设计
 
@@ -177,7 +177,7 @@ flowchart LR
 | --- | --- |
 | `sys_tenant` | 公共字段（`BaseModel` 口径）+ `code`(64) / `name`(128) / `domain`(255, 可空) / `db_key`(64) / `status`(16) / `expire_at`(可空)；唯一 `uq_sys_tenant_code_deleted_at`；索引 `idx_sys_tenant_domain`、`idx_sys_tenant_deleted_at` |
 | `sys_module` | 公共字段 + `module_key`(32) / `name`(128) / `table_prefix`(32) / `errcode_segment`(8) / `event_domain`(64) / `status`(16)；四个复合唯一（键 / 前缀 / 码段 / 事件域 × `deleted_at`）；索引 `idx_sys_module_deleted_at` |
-| `sys_module_i18n` | 公共字段 + `module_id`(BIGINT) / `locale`(16) / `name`(128)；唯一 `uq_sys_module_i18n_module_locale_deleted_at`；索引 `idx_sys_module_i18n_deleted_at` |
+| `sys_module_i18n` | 公共字段 + `mid`(雪花) / `locale`(16) / `name`(128)；唯一 `uq_sys_module_i18n_mid_locale_deleted_at`；索引 `idx_sys_module_i18n_deleted_at` |
 
 - 公共字段块与租户链 `0001` 的 `_base_columns()` 同源（`version` 用 `server_default=1`），业务列不加服务端默认值（与模型声明一致）；
 - 方言无关（`JSON` / `Boolean` 走 SQLAlchemy 跨方言类型；达梦差异实测归 01_05）；

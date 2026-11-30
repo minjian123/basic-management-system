@@ -1,4 +1,4 @@
-# sys_user_extension（用户扩展信息）
+﻿# sys_user_extension（用户扩展信息）
 
 > BMS · 数据库设计 · 数据表设计
 
@@ -23,7 +23,7 @@
 | 字段 | 类型 | 可空 | 约束 / 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | DECIMAL(38,0) | 否 | 主键，雪花 ID | 主键 |
-| `user_id` | DECIMAL(38,0) | 否 | — | 用户主键（逻辑外键 `sys_user.id`；**同库**（platform 服务租户库）只持值、不建物理外键） |
+| `mid` | DECIMAL(38,0) | 否 | — | 用户主键（明细归属，逻辑外键 `sys_user.id`；**同库**（platform 服务租户库）只持值、不建物理外键） |
 | `label` | VARCHAR(64) | 否 | — | 扩展标签（用户维度内唯一） |
 | `remark` | VARCHAR(4000) | 是 | — | 备注 |
 | `parent_id` | DECIMAL(38,0) | 是 | — | 上级明细 ID（自引用同表 `id`；本表无层级，按明细系统字段口径保留） · **系统字段**：上级明细 ID |
@@ -38,10 +38,10 @@
 
 | 名称 | 类型 | 列 | 说明 |
 | --- | --- | --- | --- |
-| `uq_sys_user_extension_user_label_deleted_at` | 唯一 | `(user_id, label, deleted_at)` | 同用户同标签唯一（软删除后可重建）；冲突经服务层抛 10003 |
-| `idx_sys_user_extension_user_id` | 普通 | `(user_id)` | 按用户列扩展信息（样例插件读路径） |
+| `uq_sys_user_extension_mid_label_deleted_at` | 唯一 | `(mid, label, deleted_at)` | 同用户同标签唯一（软删除后可重建）；冲突经服务层抛 10003 |
+| `idx_sys_user_extension_mid` | 普通 | `(mid)` | 按用户列扩展信息（样例插件读路径） |
 
-- 无物理外键；`user_id` 为逻辑外键指向 `sys_user.id`。
+- 无物理外键；`mid` 为逻辑外键指向 `sys_user.id`。
 - 公共软删除索引 `idx_sys_user_extension_deleted_at` 由 `BaseModel` 元数据命名约定生成，不在本表重复列出。
 
 ## 4. 分片 / 归档 / 建表 <a id="storage"></a>
@@ -60,4 +60,5 @@
 | 2026-11-01 | v4 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
 | 2026-11-29 | v5 | 备注字段长度按《数据库开发规范》统一为 `VARCHAR(4000)` | minjian |
 
+| 2026-11-30 | v6 | 明细归属列 `user_id` → `mid`（02_15 明细归属列 mid 收口；口径见《数据库开发规范》「系统字段」节） | minjian |
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套
