@@ -205,7 +205,7 @@ class LocalTenantSource(BaseFrameworkObject):
             select(SysTenant, SysTenantDatabase.db_basis)
             .outerjoin(
                 SysTenantDatabase,
-                (SysTenantDatabase.tenant_id == SysTenant.id) & (SysTenantDatabase.deleted_at.is_(None)),
+                (SysTenantDatabase.mid == SysTenant.id) & (SysTenantDatabase.deleted_at.is_(None)),
             )
             .where(column == bound, SysTenant.deleted_at.is_(None))
             .limit(1)

@@ -37,7 +37,7 @@ class TenantQuotaRepository(BaseFrameworkObject):
         """
         statement = (
             select(SysTenantQuota)
-            .where(SysTenantQuota.tenant_id == tenant_id, SysTenantQuota.deleted_at.is_(None))
+            .where(SysTenantQuota.mid == tenant_id, SysTenantQuota.deleted_at.is_(None))
             .order_by(SysTenantQuota.quota_key)
         )
         return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
@@ -55,7 +55,7 @@ class TenantQuotaRepository(BaseFrameworkObject):
         statement = (
             select(SysTenantQuota)
             .where(
-                SysTenantQuota.tenant_id == tenant_id,
+                SysTenantQuota.mid == tenant_id,
                 SysTenantQuota.quota_key == quota_key,
                 SysTenantQuota.deleted_at.is_(None),
             )
@@ -76,7 +76,7 @@ class TenantQuotaRepository(BaseFrameworkObject):
         """
         row = await self.get(tenant_id, quota_key)
         if row is None:
-            row = SysTenantQuota(tenant_id=tenant_id, quota_key=quota_key, limit_value=limit_value, used_value=0)
+            row = SysTenantQuota(mid=tenant_id, quota_key=quota_key, limit_value=limit_value, used_value=0)
             self._session.add(row)
             await self._session.flush()
         return row

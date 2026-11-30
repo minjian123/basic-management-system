@@ -38,7 +38,6 @@ class FieldExtI18nRepository(BaseDbRepository[SysFieldExtI18n]):
         buckets = await load_i18n_texts(
             self._session,
             SysFieldExtI18n,
-            "field_id",
             field_ids,
             locales=locales,
         )
@@ -59,4 +58,4 @@ class FieldExtI18nRepository(BaseDbRepository[SysFieldExtI18n]):
         texts: ConcurrentStableDict[str, ConcurrentStableDict[str, str]] = ConcurrentStableDict()
         for locale, name in names.items():
             texts.set(locale, ConcurrentStableDict({"name": name}))
-        await replace_i18n_texts(self._session, SysFieldExtI18n, "field_id", field_id, texts)
+        await replace_i18n_texts(self._session, SysFieldExtI18n, field_id, texts)

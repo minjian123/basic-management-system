@@ -140,7 +140,7 @@ class MenuMetadataChecker(BaseFrameworkObject):
         """
         if not form_ids:
             return ConcurrentStableSet()
-        statement = select(SysField.form_id, SysField.id).where(SysField.form_id.in_(tuple(form_ids)))
+        statement = select(SysField.mid, SysField.id).where(SysField.mid.in_(tuple(form_ids)))
         rows = (await self._session.execute(statement)).all()
         return ConcurrentStableSet((int(row[0]), int(row[1])) for row in rows)
 

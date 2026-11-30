@@ -83,11 +83,11 @@ class SysFilePart(BaseModel):
 
     __tablename__ = "sys_file_part"
     __table_args__ = (
-        UniqueConstraint("file_id", "part_no", name="uq_sys_file_part_file_id_part_no"),
-        Index("idx_sys_file_part_file_id", "file_id"),
+        UniqueConstraint("mid", "part_no", name="uq_sys_file_part_mid_part_no"),
+        Index("idx_sys_file_part_mid", "mid"),
     )
 
-    file_id: Mapped[int] = mapped_column(SnowflakeId, comment="所属文件（逻辑指向 sys_file.id）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑指向 sys_file.id）")
     part_no: Mapped[int] = mapped_column(Integer, comment="分片序号（从 1 起）")
     size: Mapped[int] = mapped_column(Integer, comment="分片字节数")
     sha256: Mapped[str] = mapped_column(String(64), comment="分片 SHA256（服务端复算通过后落库）")

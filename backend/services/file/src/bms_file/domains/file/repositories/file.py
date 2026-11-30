@@ -192,7 +192,7 @@ class FilePartRepository(BaseDbRepository[SysFilePart]):
         Returns:
             ConcurrentStableList[SysFilePart]: 分片记录。
         """
-        statement = self._select().where(self._column("file_id") == file_id).order_by(self._column("part_no").asc())
+        statement = self._select().where(self._column("mid") == file_id).order_by(self._column("part_no").asc())
         return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
 
     async def get_part(self, *, file_id: int, part_no: int) -> SysFilePart | None:
@@ -205,7 +205,7 @@ class FilePartRepository(BaseDbRepository[SysFilePart]):
         Returns:
             SysFilePart | None: 记录；不存在 None。
         """
-        statement = self._select().where(self._column("file_id") == file_id, self._column("part_no") == part_no)
+        statement = self._select().where(self._column("mid") == file_id, self._column("part_no") == part_no)
         return (await self._session.execute(statement)).scalars().first()
 
     async def upsert_part(self, *, file_id: int, part_no: int, size: int, sha256: str, etag: str) -> SysFilePart:
@@ -223,7 +223,7 @@ class FilePartRepository(BaseDbRepository[SysFilePart]):
         """
         existing = await self.get_part(file_id=file_id, part_no=part_no)
         if existing is None:
-            return await self.create(file_id=file_id, part_no=part_no, size=size, sha256=sha256, etag=etag)
+            return await self.create(mid=file_id, part_no=part_no, size=size, sha256=sha256, etag=etag)
         return await self.update(existing.id, size=size, sha256=sha256, etag=etag) or existing
 
     async def count_by_file(self, file_id: int) -> int:
@@ -235,7 +235,7 @@ class FilePartRepository(BaseDbRepository[SysFilePart]):
         Returns:
             int: 分片数。
         """
-        statement = select(func.count()).select_from(SysFilePart).where(SysFilePart.file_id == file_id)
+        statement = select(func.count()).select_from(SysFilePart).where(SysFilePart.mid == file_id)
         return int((await self._session.execute(statement)).scalar_one())
 
     async def delete_by_file(self, file_id: int) -> int:
@@ -247,6 +247,6 @@ class FilePartRepository(BaseDbRepository[SysFilePart]):
         Returns:
             int: 删除行数。
         """
-        statement = delete(SysFilePart).where(SysFilePart.file_id == file_id)
+        statement = delete(SysFilePart).where(SysFilePart.mid == file_id)
         result = await self._session.execute(statement)
         return int(getattr(result, "rowcount", 0) or 0)

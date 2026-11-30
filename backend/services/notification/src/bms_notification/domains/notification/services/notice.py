@@ -145,9 +145,7 @@ class NoticeService(BaseFrameworkObject):
         )
         self._session.add(row)
         await self._session.flush()
-        await replace_i18n_texts(
-            self._session, SysNoticeI18n, "notice_id", int(row.id), texts, text_columns=_TEXT_COLUMNS
-        )
+        await replace_i18n_texts(self._session, SysNoticeI18n, int(row.id), texts, text_columns=_TEXT_COLUMNS)
         if publishing:
             await self._emit(row, NOTICE_ACTION_PUBLISHED, tenant_id)
         return await self._detail_contract(row, locale=request_locale, now=now, can_manage=True)
@@ -204,9 +202,7 @@ class NoticeService(BaseFrameworkObject):
             title, content = self._derive_main(texts, required_locale=request_locale)
             row.title = title
             row.content = content
-            await replace_i18n_texts(
-                self._session, SysNoticeI18n, "notice_id", int(row.id), texts, text_columns=_TEXT_COLUMNS
-            )
+            await replace_i18n_texts(self._session, SysNoticeI18n, int(row.id), texts, text_columns=_TEXT_COLUMNS)
         publishing = bool(req.publish) or row.status == NOTICE_STATUS_PUBLISHED
         self._validate_time(row.publish_at, row.expire_at, publishing=publishing, now=now)
         if publishing:
@@ -236,7 +232,7 @@ class NoticeService(BaseFrameworkObject):
         """
         row = await self._require_notice(notice_id)
         row.soft_delete()
-        await soft_delete_i18n(self._session, SysNoticeI18n, "notice_id", int(row.id))
+        await soft_delete_i18n(self._session, SysNoticeI18n, int(row.id))
         await self._session.flush()
         return True
 
@@ -604,7 +600,6 @@ class NoticeService(BaseFrameworkObject):
         return await load_i18n_texts(
             self._session,
             SysNoticeI18n,
-            "notice_id",
             owner_ids,
             locales=self._locale_priority(locale),
             text_columns=_TEXT_COLUMNS,
@@ -657,7 +652,6 @@ class NoticeService(BaseFrameworkObject):
         all_texts = await load_i18n_all_texts(
             self._session,
             SysNoticeI18n,
-            "notice_id",
             ConcurrentStableList((notice_id,)),
             text_columns=_TEXT_COLUMNS,
         )

@@ -148,11 +148,9 @@ async def seed_tenants_entry(session: AsyncSession, args: ConcurrentStableDict[s
             row = SysTenant(code=seed.code, name=seed.name, domain=seed.domain, status=seed.status)
             session.add(row)
             await session.flush()
-        basis = select(SysTenantDatabase).where(
-            SysTenantDatabase.tenant_id == row.id, SysTenantDatabase.deleted_at.is_(None)
-        )
+        basis = select(SysTenantDatabase).where(SysTenantDatabase.mid == row.id, SysTenantDatabase.deleted_at.is_(None))
         if (await session.execute(basis)).scalar_one_or_none() is None:
-            session.add(SysTenantDatabase(tenant_id=row.id, db_basis=row.code))
+            session.add(SysTenantDatabase(mid=row.id, db_basis=row.code))
 
 
 async def seed_tenants(url: str) -> int:
@@ -191,10 +189,10 @@ async def seed_tenants(url: str) -> int:
                     await session.flush()
                     created += 1
                 basis = select(SysTenantDatabase).where(
-                    SysTenantDatabase.tenant_id == row.id, SysTenantDatabase.deleted_at.is_(None)
+                    SysTenantDatabase.mid == row.id, SysTenantDatabase.deleted_at.is_(None)
                 )
                 if (await session.execute(basis)).scalar_one_or_none() is None:
-                    session.add(SysTenantDatabase(tenant_id=row.id, db_basis=row.code))
+                    session.add(SysTenantDatabase(mid=row.id, db_basis=row.code))
                     created += 1
             await session.commit()
     finally:

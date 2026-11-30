@@ -82,7 +82,7 @@ PLATFORM_DICT_SPECS: ConcurrentStableDict[str, DictSourceSpec] = ConcurrentStabl
                 data_source_key=DataSourceKey.MODULE.value,
                 table=cast("Table", SysModule.__table__),
                 db_scope=DictTableScope.PLATFORM.value,
-                i18n=DictI18nSpec(table=cast("Table", SysModuleI18n.__table__), relation_column="module_id"),
+                i18n=DictI18nSpec(table=cast("Table", SysModuleI18n.__table__)),
             ),
         ),
         (
@@ -99,7 +99,7 @@ PLATFORM_DICT_SPECS: ConcurrentStableDict[str, DictSourceSpec] = ConcurrentStabl
                 data_source_key=DataSourceKey.BUSINESS.value,
                 table=cast("Table", SysBusiness.__table__),
                 db_scope=DictTableScope.PLATFORM.value,
-                i18n=DictI18nSpec(table=cast("Table", SysBusinessI18n.__table__), relation_column="business_id"),
+                i18n=DictI18nSpec(table=cast("Table", SysBusinessI18n.__table__)),
             ),
         ),
         (
@@ -108,7 +108,7 @@ PLATFORM_DICT_SPECS: ConcurrentStableDict[str, DictSourceSpec] = ConcurrentStabl
                 data_source_key=DataSourceKey.ACTION.value,
                 table=cast("Table", SysAction.__table__),
                 db_scope=DictTableScope.PLATFORM.value,
-                i18n=DictI18nSpec(table=cast("Table", SysActionI18n.__table__), relation_column="action_id"),
+                i18n=DictI18nSpec(table=cast("Table", SysActionI18n.__table__)),
             ),
         ),
         (
@@ -155,7 +155,7 @@ PLATFORM_DICT_SPECS: ConcurrentStableDict[str, DictSourceSpec] = ConcurrentStabl
             DictSourceSpec(
                 data_source_key=DataSourceKey.ICON.value,
                 table=cast("Table", SysIcon.__table__),
-                i18n=DictI18nSpec(table=cast("Table", SysIconI18n.__table__), relation_column="icon_id"),
+                i18n=DictI18nSpec(table=cast("Table", SysIconI18n.__table__)),
             ),
         ),
         (

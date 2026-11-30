@@ -23,7 +23,7 @@ class TenantTopologyRepository(BaseDbRepository[SysTenantTopology]):
     """租户部署拓扑仓储（读写；事务边界归服务层）。"""
 
     model = SysTenantTopology
-    sortable_fields = ConcurrentStableSet({"id", "tenant_id", "domain_key", "unit_key", "topology_version", "status"})
+    sortable_fields = ConcurrentStableSet({"id", "mid", "domain_key", "unit_key", "topology_version", "status"})
 
     def _conditions(
         self,
@@ -44,7 +44,7 @@ class TenantTopologyRepository(BaseDbRepository[SysTenantTopology]):
         """
         conditions: ConcurrentStableList[ColumnElement[bool]] = ConcurrentStableList()
         if tenant_id is not None:
-            conditions.add(self._column("tenant_id") == tenant_id)
+            conditions.add(self._column("mid") == tenant_id)
         if domain_key is not None:
             conditions.add(self._column("domain_key") == domain_key)
         if unit_key is not None:
@@ -91,7 +91,7 @@ class TenantTopologyRepository(BaseDbRepository[SysTenantTopology]):
         """
         statement = select(func.max(self._column("topology_version"))).where(
             *self._scope_where(include_soft_delete=True),
-            self._column("tenant_id") == tenant_id,
+            self._column("mid") == tenant_id,
         )
         return int((await self._session.execute(statement)).scalar_one() or 0)
 
@@ -110,7 +110,7 @@ class TenantTopologyRepository(BaseDbRepository[SysTenantTopology]):
         statement = (
             self._select(include_soft_delete=True)
             .where(
-                self._column("tenant_id") == tenant_id,
+                self._column("mid") == tenant_id,
                 self._column("topology_version") == version,
             )
             .order_by(self._column("domain_key").asc())
@@ -127,15 +127,15 @@ class TenantTopologyRepository(BaseDbRepository[SysTenantTopology]):
         """
         statement = (
             self._select(include_soft_delete=True)
-            .order_by(self._column("tenant_id").asc(), self._column("domain_key").asc())
+            .order_by(self._column("mid").asc(), self._column("domain_key").asc())
             .execution_options(populate_existing=True)
         )
         rows = ConcurrentStableList((await self._session.execute(statement)).scalars().all())
         latest: ConcurrentStableDict[int, int] = ConcurrentStableDict()
         for row in rows:
-            if row.topology_version > latest.get(row.tenant_id, 0):
-                latest[row.tenant_id] = row.topology_version
-        return ConcurrentStableList(row for row in rows if row.topology_version == latest[row.tenant_id])
+            if row.topology_version > latest.get(row.mid, 0):
+                latest[row.mid] = row.topology_version
+        return ConcurrentStableList(row for row in rows if row.topology_version == latest[row.mid])
 
     async def replace(
         self,
@@ -173,7 +173,7 @@ class TenantTopologyRepository(BaseDbRepository[SysTenantTopology]):
                     "unit_key": row.unit_key,
                     "status": row.status,
                     "note": row.note,
-                    "tenant_id": tenant_id,
+                    "mid": tenant_id,
                     "topology_version": version,
                 }
             )
@@ -203,7 +203,7 @@ class TenantTopologyRepository(BaseDbRepository[SysTenantTopology]):
         """
         statement = select(self._column("id")).where(
             *self._scope_where(),
-            self._column("tenant_id") == tenant_id,
+            self._column("mid") == tenant_id,
             self._column("topology_version") < version,
         )
         ids = ConcurrentStableList((await self._session.execute(statement)).scalars().all())
@@ -228,7 +228,7 @@ class TenantTopologyRepository(BaseDbRepository[SysTenantTopology]):
         """
         return ConcurrentStableList(
             (
-                self._column("tenant_id") == tenant_id,
+                self._column("mid") == tenant_id,
                 self._column("domain_key") == domain_key,
                 self._column("topology_version") == version,
             )

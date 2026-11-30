@@ -194,7 +194,7 @@ class TenantRegistryRepository(BaseFrameworkObject):
         """
         statement = (
             select(SysTenantDatabase.db_basis)
-            .where(SysTenantDatabase.tenant_id == tenant_id, SysTenantDatabase.deleted_at.is_(None))
+            .where(SysTenantDatabase.mid == tenant_id, SysTenantDatabase.deleted_at.is_(None))
             .limit(1)
         )
         return (await self._session.execute(statement)).scalar_one_or_none()
@@ -227,7 +227,7 @@ class TenantRegistryRepository(BaseFrameworkObject):
         row = SysTenant(code=code, name=name, domain=domain, kind=kind, status=status, expire_at=expire_at)
         self._session.add(row)
         await self._session.flush()
-        self._session.add(SysTenantDatabase(tenant_id=row.id, db_basis=db_basis or code))
+        self._session.add(SysTenantDatabase(mid=row.id, db_basis=db_basis or code))
         await self._session.flush()
         return row
 
@@ -273,7 +273,7 @@ class TenantRegistryRepository(BaseFrameworkObject):
         Args:
             tenant_id: 租户主键。
         """
-        await self._session.execute(delete(SysTenantDatabase).where(SysTenantDatabase.tenant_id == tenant_id))
+        await self._session.execute(delete(SysTenantDatabase).where(SysTenantDatabase.mid == tenant_id))
         await self._session.execute(delete(SysTenant).where(SysTenant.id == tenant_id))
 
     async def purge_due(

@@ -51,7 +51,7 @@ class TenantModuleRepository(BaseFrameworkObject):
         """
         statement = (
             select(SysTenantModule)
-            .where(SysTenantModule.tenant_id == tenant_id, SysTenantModule.deleted_at.is_(None))
+            .where(SysTenantModule.mid == tenant_id, SysTenantModule.deleted_at.is_(None))
             .order_by(SysTenantModule.module_key)
         )
         return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
@@ -69,7 +69,7 @@ class TenantModuleRepository(BaseFrameworkObject):
         statement = (
             select(SysTenantModule)
             .where(
-                SysTenantModule.tenant_id == tenant_id,
+                SysTenantModule.mid == tenant_id,
                 SysTenantModule.module_key == module_key,
                 SysTenantModule.deleted_at.is_(None),
             )
@@ -112,7 +112,7 @@ class TenantModuleRepository(BaseFrameworkObject):
             row = await self.get(tenant_id, module_key)
             if row is None:
                 row = SysTenantModule(
-                    tenant_id=tenant_id,
+                    mid=tenant_id,
                     module_key=module_key,
                     status=TENANT_MODULE_ENABLED,
                     opened_by=opened_by,

@@ -208,7 +208,7 @@ async def _resolve_target(session: DbSession, declaration: HelpAnchorDeclaration
         if not declaration.field_key:
             return None
         statement = select(SysField).where(
-            SysField.form_id == form.id,
+            SysField.mid == form.id,
             SysField.field_key == declaration.field_key,
             SysField.deleted_at.is_(None),
         )
@@ -242,7 +242,7 @@ async def _resolve_target(session: DbSession, declaration: HelpAnchorDeclaration
     if permission is None:
         return None
     statement = select(SysButton).where(
-        SysButton.form_id == form.id,
+        SysButton.mid == form.id,
         SysButton.permission_id == permission.id,
         SysButton.deleted_at.is_(None),
     )

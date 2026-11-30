@@ -437,7 +437,6 @@ class HelpContentRepository(BaseFrameworkObject):
         texts = await load_i18n_all_texts(
             self._session,
             SysHelpArticleI18n,
-            "article_id",
             article_ids,
             text_columns=_ARTICLE_TEXT_COLUMNS,
         )
@@ -633,7 +632,6 @@ class HelpContentRepository(BaseFrameworkObject):
         await replace_i18n_texts(
             self._session,
             SysHelpArticleI18n,
-            "article_id",
             article_id,
             texts,
             text_columns=_ARTICLE_TEXT_COLUMNS,
@@ -681,7 +679,6 @@ class HelpContentRepository(BaseFrameworkObject):
             texts = await load_i18n_texts(
                 self._session,
                 SysHelpArticleI18n,
-                "article_id",
                 ConcurrentStableList([primary.id, *[row.id for row in related]]),
                 locales=locales,
                 text_columns=_ARTICLE_TEXT_COLUMNS,

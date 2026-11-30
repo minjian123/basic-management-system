@@ -89,7 +89,7 @@ class IconRepository(BaseDbRepository[SysIcon]):
         Returns:
             ConcurrentStableDict[int, ConcurrentStableDict[str, str]]: 图标 ID → （locale → 文案）。
         """
-        return await load_i18n_all(self._session, SysIconI18n, "icon_id", icon_ids)
+        return await load_i18n_all(self._session, SysIconI18n, icon_ids)
 
     async def replace_i18n(self, icon_id: int, names: ConcurrentStableDict[str, str]) -> None:
         """整体替换图标多语言名称。
@@ -98,7 +98,7 @@ class IconRepository(BaseDbRepository[SysIcon]):
             icon_id: 图标 ID。
             names: 语言标识 → 文案。
         """
-        await replace_i18n_rows(self._session, SysIconI18n, "icon_id", icon_id, names)
+        await replace_i18n_rows(self._session, SysIconI18n, icon_id, names)
 
     async def soft_delete_i18n(self, icon_id: int) -> None:
         """软删除图标的多语言附表行（主表删除时连带清理，同生命周期）。
@@ -106,4 +106,4 @@ class IconRepository(BaseDbRepository[SysIcon]):
         Args:
             icon_id: 图标 ID。
         """
-        await soft_delete_i18n_rows(self._session, SysIconI18n, "icon_id", icon_id)
+        await soft_delete_i18n_rows(self._session, SysIconI18n, icon_id)

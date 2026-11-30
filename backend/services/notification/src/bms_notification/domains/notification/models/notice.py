@@ -74,14 +74,14 @@ class SysNoticeI18n(BaseModel):
     __tablename__ = "sys_notice_i18n"
     __table_args__ = (
         UniqueConstraint(
-            "notice_id",
+            "mid",
             "locale",
             "deleted_at",
-            name="uq_sys_notice_i18n_notice_locale_deleted_at",
+            name="uq_sys_notice_i18n_mid_locale_deleted_at",
         ),
     )
 
-    notice_id: Mapped[int] = mapped_column(SnowflakeId, comment="公告 ID（逻辑外键 → sys_notice.id）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑外键 → sys_notice.id）")
     locale: Mapped[str] = mapped_column(String(16), comment="语言标识（如 zh-CN）")
     title: Mapped[str] = mapped_column(String(256), comment="该语言标题")
     content: Mapped[str] = mapped_column(Text, default="", comment="该语言正文（HTML，已净化）")

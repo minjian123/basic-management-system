@@ -72,7 +72,7 @@ class DashboardCardI18nRepository(BaseDbRepository[SysDashboardCardI18n]):
         Returns:
             ConcurrentStableDict[int, str]: 卡片主键 → 优先级最高的非空文案。
         """
-        buckets = await load_i18n_texts(self._session, SysDashboardCardI18n, "card_id", card_ids, locales=locales)
+        buckets = await load_i18n_texts(self._session, SysDashboardCardI18n, card_ids, locales=locales)
         names: ConcurrentStableDict[int, str] = ConcurrentStableDict()
         for card_id, columns in buckets.items():
             text = columns.get("name")
@@ -96,16 +96,16 @@ class DashboardCardI18nRepository(BaseDbRepository[SysDashboardCardI18n]):
             return ConcurrentStableDict()
         statement = (
             self._select()
-            .where(SysDashboardCardI18n.card_id.in_(list(card_ids)))
-            .order_by(SysDashboardCardI18n.card_id, SysDashboardCardI18n.locale)
+            .where(SysDashboardCardI18n.mid.in_(list(card_ids)))
+            .order_by(SysDashboardCardI18n.mid, SysDashboardCardI18n.locale)
         )
         rows = (await self._session.execute(statement)).scalars().all()
         result: ConcurrentStableDict[int, ConcurrentStableDict[str, str]] = ConcurrentStableDict()
         for row in rows:
-            bucket: ConcurrentStableDict[str, str] | None = result.get(int(row.card_id))
+            bucket: ConcurrentStableDict[str, str] | None = result.get(int(row.mid))
             if bucket is None:
                 bucket = ConcurrentStableDict()
-                result.set(int(row.card_id), bucket)
+                result.set(int(row.mid), bucket)
             bucket.set(row.locale, row.name)
         return result
 
@@ -121,7 +121,7 @@ class DashboardCardI18nRepository(BaseDbRepository[SysDashboardCardI18n]):
             column_map: ConcurrentStableDict[str, str] = ConcurrentStableDict()
             column_map.set("name", name)
             texts.set(locale, column_map)
-        await replace_i18n_texts(self._session, SysDashboardCardI18n, "card_id", card_id, texts)
+        await replace_i18n_texts(self._session, SysDashboardCardI18n, card_id, texts)
 
     async def soft_delete_names(self, card_id: int) -> None:
         """软删除某卡片的全部多语言文案（卡片删除时连带清理）。
@@ -129,4 +129,4 @@ class DashboardCardI18nRepository(BaseDbRepository[SysDashboardCardI18n]):
         Args:
             card_id: 卡片主键。
         """
-        await soft_delete_i18n(self._session, SysDashboardCardI18n, "card_id", card_id)
+        await soft_delete_i18n(self._session, SysDashboardCardI18n, card_id)

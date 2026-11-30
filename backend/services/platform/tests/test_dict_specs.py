@@ -64,7 +64,7 @@ class TestPlatformDictSpecs(PlatformUnitCase):
         for key in i18n_keys:
             spec = PLATFORM_DICT_SPECS[key]
             assert spec.i18n is not None
-            assert spec.i18n.relation_column.endswith("_id")
+            assert spec.i18n.relation_column == "mid"
         assert sorted_keys == {DataSourceKey.IDENTITY_PROVIDER.value}
         assert PLATFORM_DICT_SPECS[DataSourceKey.IDENTITY_PROVIDER.value].sort_column == "sort"
 

@@ -80,7 +80,7 @@ def _to_item(lock: SysAccountLock, user: SysUser | None = None) -> LockItem:
     """
     return LockItem(
         id=lock.id,
-        user_id=lock.user_id,
+        user_id=lock.mid,
         username=user.username if user is not None else "",
         name=user.name if user is not None else "",
         lock_type=lock.lock_type,
@@ -164,10 +164,10 @@ async def list_locks(
         locked_from=locked_from,
         locked_to=locked_to,
     )
-    users = await _users_of(uow, ConcurrentStableList(item.user_id for item in items))
+    users = await _users_of(uow, ConcurrentStableList(item.mid for item in items))
     return ApiResponse.ok(
         BasePageResponse[LockItem](
-            list=ConcurrentStableList(_to_item(item, users.get(item.user_id)) for item in items),
+            list=ConcurrentStableList(_to_item(item, users.get(item.mid)) for item in items),
             total=total,
             page=query.page,
             size=query.size,
@@ -188,8 +188,8 @@ async def get_lock(lock_id: int, uow: UowDep, config: ConfigDep) -> ApiResponse[
         ApiResponse: 统一响应，data 为锁定记录行。
     """
     record = await _service(uow, config).detail(lock_id)
-    users = await _users_of(uow, ConcurrentStableList([record.user_id]))
-    return ApiResponse.ok(_to_item(record, users.get(record.user_id)))
+    users = await _users_of(uow, ConcurrentStableList([record.mid]))
+    return ApiResponse.ok(_to_item(record, users.get(record.mid)))
 
 
 @router.post("", dependencies=[_REQUIRE_LOCK])
@@ -210,8 +210,8 @@ async def lock_account(
     actor = current_user_id.get()
     lock = await _service(uow, config).lock_manual(req.user_id, reason=req.reason, actor=actor)
     audit.capture(table=_TABLE, model_id=lock.id, changes=ConcurrentStableList(), actor=actor)
-    users = await _users_of(uow, ConcurrentStableList([lock.user_id]))
-    return ApiResponse.ok(_to_item(lock, users.get(lock.user_id)))
+    users = await _users_of(uow, ConcurrentStableList([lock.mid]))
+    return ApiResponse.ok(_to_item(lock, users.get(lock.mid)))
 
 
 @router.put("/{lock_id}/unlock", dependencies=[_REQUIRE_UNLOCK])
@@ -230,5 +230,5 @@ async def unlock_account(lock_id: int, uow: UowDep, config: ConfigDep, audit: Au
     actor = current_user_id.get()
     lock = await _service(uow, config).unlock(lock_id, actor=actor)
     audit.capture(table=_TABLE, model_id=lock.id, changes=ConcurrentStableList(), actor=actor)
-    users = await _users_of(uow, ConcurrentStableList([lock.user_id]))
-    return ApiResponse.ok(_to_item(lock, users.get(lock.user_id)))
+    users = await _users_of(uow, ConcurrentStableList([lock.mid]))
+    return ApiResponse.ok(_to_item(lock, users.get(lock.mid)))

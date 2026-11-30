@@ -53,7 +53,6 @@ class BusinessRepository(BaseDbRepository[SysBusiness]):
         return await load_i18n(
             self._session,
             SysBusinessI18n,
-            "business_id",
             business_ids,
             locales=ConcurrentStableList([locale, get_default_locale()]),
         )
@@ -69,7 +68,7 @@ class BusinessRepository(BaseDbRepository[SysBusiness]):
         Returns:
             ConcurrentStableDict[int, ConcurrentStableDict[str, str]]: 业务码 ID → （locale → 文案）。
         """
-        return await load_i18n_all(self._session, SysBusinessI18n, "business_id", business_ids)
+        return await load_i18n_all(self._session, SysBusinessI18n, business_ids)
 
     async def get_by_code(self, code: str) -> SysBusiness | None:
         """按业务码取活动行。
@@ -102,7 +101,7 @@ class BusinessRepository(BaseDbRepository[SysBusiness]):
             business_id: 业务码 ID。
             names: 语言标识 → 文案。
         """
-        await replace_i18n_rows(self._session, SysBusinessI18n, "business_id", business_id, names)
+        await replace_i18n_rows(self._session, SysBusinessI18n, business_id, names)
 
     async def soft_delete_i18n(self, business_id: int) -> None:
         """软删除业务码的多语言附表行（主表删除时连带清理，同生命周期）。
@@ -110,7 +109,7 @@ class BusinessRepository(BaseDbRepository[SysBusiness]):
         Args:
             business_id: 业务码 ID。
         """
-        await soft_delete_i18n_rows(self._session, SysBusinessI18n, "business_id", business_id)
+        await soft_delete_i18n_rows(self._session, SysBusinessI18n, business_id)
 
 
 class ActionRepository(BaseDbRepository[SysAction]):
@@ -140,7 +139,6 @@ class ActionRepository(BaseDbRepository[SysAction]):
         return await load_i18n(
             self._session,
             SysActionI18n,
-            "action_id",
             action_ids,
             locales=ConcurrentStableList([locale, get_default_locale()]),
         )
@@ -156,7 +154,7 @@ class ActionRepository(BaseDbRepository[SysAction]):
         Returns:
             ConcurrentStableDict[int, ConcurrentStableDict[str, str]]: 动作码 ID → （locale → 文案）。
         """
-        return await load_i18n_all(self._session, SysActionI18n, "action_id", action_ids)
+        return await load_i18n_all(self._session, SysActionI18n, action_ids)
 
     async def get_by_code(self, code: str) -> SysAction | None:
         """按动作码取活动行。
@@ -189,7 +187,7 @@ class ActionRepository(BaseDbRepository[SysAction]):
             action_id: 动作码 ID。
             names: 语言标识 → 文案。
         """
-        await replace_i18n_rows(self._session, SysActionI18n, "action_id", action_id, names)
+        await replace_i18n_rows(self._session, SysActionI18n, action_id, names)
 
     async def soft_delete_i18n(self, action_id: int) -> None:
         """软删除动作码的多语言附表行（主表删除时连带清理，同生命周期）。
@@ -197,7 +195,7 @@ class ActionRepository(BaseDbRepository[SysAction]):
         Args:
             action_id: 动作码 ID。
         """
-        await soft_delete_i18n_rows(self._session, SysActionI18n, "action_id", action_id)
+        await soft_delete_i18n_rows(self._session, SysActionI18n, action_id)
 
 
 class PermissionRepository(BaseDbRepository[SysPermission]):

@@ -18,7 +18,6 @@ NOTICE_I18N_ATTACHMENTS: ConcurrentStableList[I18nAttachment] = ConcurrentStable
         I18nAttachment(
             table="sys_notice_i18n",
             owner_table="sys_notice",
-            key_column="notice_id",
             text_columns=ConcurrentStableList(("title", "content")),
             status=ATTACHMENT_LANDED,
             owner_task="07_02 公告管理",
@@ -26,7 +25,6 @@ NOTICE_I18N_ATTACHMENTS: ConcurrentStableList[I18nAttachment] = ConcurrentStable
         I18nAttachment(
             table="sys_mail_template_i18n",
             owner_table="sys_mail_template",
-            key_column="template_id",
             text_columns=ConcurrentStableList(("subject", "content")),
             status=ATTACHMENT_LANDED,
             owner_task="07_03 邮件与短信通知",

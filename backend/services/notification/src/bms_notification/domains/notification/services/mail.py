@@ -155,7 +155,6 @@ class MailTemplateService(BaseFrameworkObject):
         all_texts = await load_i18n_all_texts(
             self._session,
             SysMailTemplateI18n,
-            "template_id",
             ConcurrentStableList((int(row.id),)),
             text_columns=_TEXT_COLUMNS,
         )
@@ -208,9 +207,7 @@ class MailTemplateService(BaseFrameworkObject):
         )
         self._session.add(row)
         await self._session.flush()
-        await replace_i18n_texts(
-            self._session, SysMailTemplateI18n, "template_id", int(row.id), texts, text_columns=_TEXT_COLUMNS
-        )
+        await replace_i18n_texts(self._session, SysMailTemplateI18n, int(row.id), texts, text_columns=_TEXT_COLUMNS)
         return await self.detail(int(row.id), locale=request_locale)
 
     async def update(
@@ -243,9 +240,7 @@ class MailTemplateService(BaseFrameworkObject):
             subject, content = self._derive_main(texts, request_locale=request_locale)
             row.subject = subject
             row.content = content
-            await replace_i18n_texts(
-                self._session, SysMailTemplateI18n, "template_id", int(row.id), texts, text_columns=_TEXT_COLUMNS
-            )
+            await replace_i18n_texts(self._session, SysMailTemplateI18n, int(row.id), texts, text_columns=_TEXT_COLUMNS)
         await self._session.flush()
         return await self.detail(int(row.id), locale=request_locale)
 
@@ -265,7 +260,7 @@ class MailTemplateService(BaseFrameworkObject):
         if row is None:
             raise MailTemplateNotFoundError("邮件模板不存在或已删除")
         row.soft_delete()
-        await soft_delete_i18n(self._session, SysMailTemplateI18n, "template_id", int(row.id))
+        await soft_delete_i18n(self._session, SysMailTemplateI18n, int(row.id))
         await self._session.flush()
         return True
 
@@ -412,7 +407,6 @@ class MailTemplateService(BaseFrameworkObject):
         texts = await load_i18n_texts(
             self._session,
             SysMailTemplateI18n,
-            "template_id",
             ConcurrentStableList((int(row.id),)),
             locales=self._locale_chain(locale),
             text_columns=_TEXT_COLUMNS,
@@ -561,7 +555,6 @@ class MailTemplateService(BaseFrameworkObject):
         texts = await load_i18n_texts(
             self._session,
             SysMailTemplateI18n,
-            "template_id",
             ids,
             locales=self._locale_chain(locale),
             text_columns=ConcurrentStableList(("subject",)),

@@ -184,14 +184,14 @@ async def _ensure_en_text(session: DbSession, card_id: int, text: str) -> bool:
     """
     statement = (
         select(SysDashboardCardI18n)
-        .where(SysDashboardCardI18n.card_id == card_id)
+        .where(SysDashboardCardI18n.mid == card_id)
         .where(SysDashboardCardI18n.locale == SEED_LOCALE_EN)
         .where(SysDashboardCardI18n.deleted_at.is_(None))
     )
     existing = (await session.execute(statement)).scalars().first()
     if existing is not None:
         return False
-    session.add(SysDashboardCardI18n(card_id=card_id, locale=SEED_LOCALE_EN, name=text))
+    session.add(SysDashboardCardI18n(mid=card_id, locale=SEED_LOCALE_EN, name=text))
     await session.flush()
     return True
 

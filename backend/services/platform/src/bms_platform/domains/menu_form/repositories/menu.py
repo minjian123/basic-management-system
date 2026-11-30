@@ -66,7 +66,6 @@ class MenuRepository(BaseDbRepository[SysMenu]):
         return await load_i18n(
             self._session,
             SysMenuI18n,
-            "menu_id",
             menu_ids,
             locales=ConcurrentStableList([locale, get_default_locale()]),
         )
@@ -82,7 +81,7 @@ class MenuRepository(BaseDbRepository[SysMenu]):
         Returns:
             ConcurrentStableDict[int, ConcurrentStableDict[str, str]]: 菜单 ID → （locale → 文案）。
         """
-        return await load_i18n_all(self._session, SysMenuI18n, "menu_id", menu_ids)
+        return await load_i18n_all(self._session, SysMenuI18n, menu_ids)
 
     async def replace_i18n(self, menu_id: int, names: ConcurrentStableDict[str, str]) -> None:
         """整体替换菜单多语言文案。
@@ -91,7 +90,7 @@ class MenuRepository(BaseDbRepository[SysMenu]):
             menu_id: 菜单 ID。
             names: 语言标识 → 文案。
         """
-        await replace_i18n_rows(self._session, SysMenuI18n, "menu_id", menu_id, names)
+        await replace_i18n_rows(self._session, SysMenuI18n, menu_id, names)
 
     async def soft_delete_i18n(self, menu_id: int) -> None:
         """软删除菜单的多语言附表行（主表删除时连带清理，同生命周期）。
@@ -99,7 +98,7 @@ class MenuRepository(BaseDbRepository[SysMenu]):
         Args:
             menu_id: 菜单 ID。
         """
-        await soft_delete_i18n_rows(self._session, SysMenuI18n, "menu_id", menu_id)
+        await soft_delete_i18n_rows(self._session, SysMenuI18n, menu_id)
 
 
 class FormRepository(BaseDbRepository[SysForm]):
@@ -343,7 +342,6 @@ class FieldRepository(BaseDbRepository[SysField]):
         return await load_i18n(
             self._session,
             SysFieldI18n,
-            "field_id",
             field_ids,
             locales=ConcurrentStableList([locale, get_default_locale()]),
         )
@@ -359,7 +357,7 @@ class FieldRepository(BaseDbRepository[SysField]):
         Returns:
             ConcurrentStableDict[int, ConcurrentStableDict[str, str]]: 字段 ID → （locale → 文案）。
         """
-        return await load_i18n_all(self._session, SysFieldI18n, "field_id", field_ids)
+        return await load_i18n_all(self._session, SysFieldI18n, field_ids)
 
     async def replace_i18n(self, field_id: int, names: ConcurrentStableDict[str, str]) -> None:
         """整体替换字段多语言文案。
@@ -368,7 +366,7 @@ class FieldRepository(BaseDbRepository[SysField]):
             field_id: 字段 ID。
             names: 语言标识 → 文案。
         """
-        await replace_i18n_rows(self._session, SysFieldI18n, "field_id", field_id, names)
+        await replace_i18n_rows(self._session, SysFieldI18n, field_id, names)
 
     async def soft_delete_i18n(self, field_id: int) -> None:
         """软删除字段的多语言附表行（主表删除时连带清理，同生命周期）。
@@ -376,4 +374,4 @@ class FieldRepository(BaseDbRepository[SysField]):
         Args:
             field_id: 字段 ID。
         """
-        await soft_delete_i18n_rows(self._session, SysFieldI18n, "field_id", field_id)
+        await soft_delete_i18n_rows(self._session, SysFieldI18n, field_id)

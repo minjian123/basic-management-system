@@ -624,14 +624,13 @@ async def _exists(session: AsyncSession, model: Any, *conditions: Any) -> bool:
     return (await session.execute(statement)).scalars().first() is not None
 
 
-async def _add_i18n(session: AsyncSession, model: Any, key: str, owner_id: int, zh: str, en: str) -> int:
+async def _add_i18n(session: AsyncSession, model: Any, owner_id: int, zh: str, en: str) -> int:
     """补多语言文案（缺则插）。
 
     Args:
         session: 数据库会话。
-        model: 多语言附表模型。
-        key: 主表 ID 列名。
-        owner_id: 主表 ID。
+        model: 多语言附表模型（归属列固定 `mid`）。
+        owner_id: 主表 ID（写入附表 `mid`）。
         zh: 中文文案。
         en: 英文文案。
 
@@ -640,11 +639,10 @@ async def _add_i18n(session: AsyncSession, model: Any, key: str, owner_id: int, 
     """
     created = 0
     for locale, name in ((ZH, zh), (EN, en)):
-        key_attr = getattr(model, key)
-        conditions = (key_attr == owner_id, model.locale == locale)
+        conditions = (model.mid == owner_id, model.locale == locale)
         if await _exists(session, model, *conditions):
             continue
-        session.add(model(**{key: owner_id, "locale": locale, "name": name}))
+        session.add(model(mid=owner_id, locale=locale, name=name))
         created += 1
     return created
 
@@ -684,20 +682,20 @@ async def _verify_derived_names(session: AsyncSession) -> int:
     Raises:
         RuntimeError: 存在主表默认文案与附表默认语言文案不一致的行。
     """
-    pairs: ConcurrentStableList[tuple[Any, Any, str]] = ConcurrentStableList(
+    pairs: ConcurrentStableList[tuple[Any, Any]] = ConcurrentStableList(
         (
-            (SysBusiness, SysBusinessI18n, "business_id"),
-            (SysAction, SysActionI18n, "action_id"),
-            (SysMenu, SysMenuI18n, "menu_id"),
-            (SysField, SysFieldI18n, "field_id"),
+            (SysBusiness, SysBusinessI18n),
+            (SysAction, SysActionI18n),
+            (SysMenu, SysMenuI18n),
+            (SysField, SysFieldI18n),
         )
     )
     checked = 0
     problems: ConcurrentStableList[str] = ConcurrentStableList()
-    for model, i18n_model, key in pairs:
+    for model, i18n_model in pairs:
         statement = (
             select(model.id, model.name, i18n_model.name)
-            .join(i18n_model, getattr(i18n_model, key) == model.id)
+            .join(i18n_model, i18n_model.mid == model.id)
             .where(model.deleted_at.is_(None), i18n_model.locale == ZH, i18n_model.deleted_at.is_(None))
         )
         for owner_id, name, default_text in (await session.execute(statement)).all():
@@ -740,7 +738,7 @@ async def _seed_menu_in_session(session: AsyncSession) -> tuple[int, int, int]:
         else:
             skipped += 1
         business_ids.set(code, existing.id)
-        created += await _add_i18n(session, SysBusinessI18n, "business_id", existing.id, zh, en)
+        created += await _add_i18n(session, SysBusinessI18n, existing.id, zh, en)
 
     action_ids = ConcurrentStableDict[str, int]()
     for code, zh, en in ACTION_SEEDS:
@@ -757,7 +755,7 @@ async def _seed_menu_in_session(session: AsyncSession) -> tuple[int, int, int]:
         else:
             skipped += 1
         action_ids.set(code, existing_action.id)
-        created += await _add_i18n(session, SysActionI18n, "action_id", existing_action.id, zh, en)
+        created += await _add_i18n(session, SysActionI18n, existing_action.id, zh, en)
 
     permission_ids = ConcurrentStableDict[tuple[str, str], int]()
     for business_code, action_code, _zh, _en in PERMISSION_SEEDS:
@@ -813,7 +811,7 @@ async def _seed_menu_in_session(session: AsyncSession) -> tuple[int, int, int]:
         else:
             skipped += 1
         menu_ids.set(path, existing_menu.id)
-        created += await _add_i18n(session, SysMenuI18n, "menu_id", existing_menu.id, zh, en)
+        created += await _add_i18n(session, SysMenuI18n, existing_menu.id, zh, en)
         if business_code is not None:
             business_id = business_ids[business_code]
             form = (
@@ -858,12 +856,12 @@ async def _seed_menu_in_session(session: AsyncSession) -> tuple[int, int, int]:
             continue
         business_code = next(seed[8] for seed in MENU_SEEDS if seed[1] == path and seed[8] is not None)
         permission_id = permission_ids.get((business_code, action_code), 0)
-        if await _exists(session, SysButton, SysButton.form_id == form_id, SysButton.permission_id == permission_id):
+        if await _exists(session, SysButton, SysButton.mid == form_id, SysButton.permission_id == permission_id):
             skipped += 1
             continue
         session.add(
             SysButton(
-                form_id=form_id,
+                mid=form_id,
                 permission_id=permission_id,
                 name=zh,
                 type=button_type,
@@ -881,7 +879,7 @@ async def _seed_menu_in_session(session: AsyncSession) -> tuple[int, int, int]:
             (
                 await session.execute(
                     select(SysField).where(
-                        SysField.form_id == form_id,
+                        SysField.mid == form_id,
                         SysField.field_key == field_key,
                         SysField.deleted_at.is_(None),
                     )
@@ -892,7 +890,7 @@ async def _seed_menu_in_session(session: AsyncSession) -> tuple[int, int, int]:
         )
         if existing_field is None:
             existing_field = SysField(
-                form_id=form_id,
+                mid=form_id,
                 field_key=field_key,
                 name=zh,
                 type=field_type,
@@ -904,7 +902,7 @@ async def _seed_menu_in_session(session: AsyncSession) -> tuple[int, int, int]:
             created += 1
         else:
             skipped += 1
-        created += await _add_i18n(session, SysFieldI18n, "field_id", existing_field.id, zh, en)
+        created += await _add_i18n(session, SysFieldI18n, existing_field.id, zh, en)
 
     await _apply_help_keys(session)
     checked = await _verify_derived_names(session)

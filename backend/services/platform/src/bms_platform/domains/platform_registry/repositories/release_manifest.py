@@ -211,7 +211,7 @@ class ReleaseManifestDomainRepository(BaseDbRepository[SysReleaseManifestDomain]
     """发布清单明细仓储（追加 + 按清单读取）。"""
 
     model = SysReleaseManifestDomain
-    sortable_fields = ConcurrentStableSet({"id", "manifest_id", "domain_key", "created_at", "status"})
+    sortable_fields = ConcurrentStableSet({"id", "mid", "domain_key", "created_at", "status"})
 
     async def list_by_manifest(self, manifest_id: int) -> ConcurrentStableList[SysReleaseManifestDomain]:
         """取某次发布的全部域明细（按域升序）。
@@ -222,9 +222,7 @@ class ReleaseManifestDomainRepository(BaseDbRepository[SysReleaseManifestDomain]
         Returns:
             ConcurrentStableList[SysReleaseManifestDomain]: 明细行。
         """
-        statement = (
-            self._select().where(self._column("manifest_id") == manifest_id).order_by(self._column("domain_key").asc())
-        )
+        statement = self._select().where(self._column("mid") == manifest_id).order_by(self._column("domain_key").asc())
         return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
 
     async def append_entries(self, manifest_id: int, rows: Iterable[SysReleaseManifestDomain]) -> int:

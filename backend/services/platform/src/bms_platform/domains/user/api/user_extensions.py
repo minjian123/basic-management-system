@@ -67,7 +67,7 @@ def _to_item(row: SysUserExtension) -> UserExtensionItem:
     """
     return UserExtensionItem(
         id=row.id,
-        user_id=row.user_id,
+        user_id=row.mid,
         label=row.label,
         remark=row.remark,
         created_at=row.created_at,

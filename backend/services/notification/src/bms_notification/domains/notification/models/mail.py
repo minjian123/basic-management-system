@@ -45,14 +45,14 @@ class SysMailTemplateI18n(BaseModel):
     __tablename__ = "sys_mail_template_i18n"
     __table_args__ = (
         UniqueConstraint(
-            "template_id",
+            "mid",
             "locale",
             "deleted_at",
-            name="uq_sys_mail_template_i18n_template_locale_deleted_at",
+            name="uq_sys_mail_template_i18n_mid_locale_deleted_at",
         ),
     )
 
-    template_id: Mapped[int] = mapped_column(SnowflakeId, comment="模板 ID（逻辑外键 → sys_mail_template.id）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑外键 → sys_mail_template.id）")
     locale: Mapped[str] = mapped_column(String(16), comment="语言标识（如 zh-CN）")
     subject: Mapped[str] = mapped_column(String(256), comment="该语言主题")
     content: Mapped[str] = mapped_column(Text, default="", comment="该语言正文（Jinja2 / HTML）")

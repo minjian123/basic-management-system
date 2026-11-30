@@ -53,7 +53,7 @@ class UserExtensionService(BaseTransactionalService[SysUserExtension]):
         async with self._uow.begin():
             if await self._extensions.get_by_label(user_id, label) is not None:
                 raise ConflictError(f"扩展标签已存在：{label}")
-            return await self._extensions.create(user_id=user_id, label=label, remark=remark)
+            return await self._extensions.create(mid=user_id, label=label, remark=remark)
 
     async def update_extension(self, extension_id: int, *, label: str, remark: str | None) -> SysUserExtension:
         """更新一条扩展信息（事务内；整体替换 `label` / `remark`）。
@@ -72,7 +72,7 @@ class UserExtensionService(BaseTransactionalService[SysUserExtension]):
         """
         async with self._uow.begin():
             current = await self.get(extension_id)
-            if label != current.label and await self._extensions.get_by_label(current.user_id, label) is not None:
+            if label != current.label and await self._extensions.get_by_label(current.mid, label) is not None:
                 raise ConflictError(f"扩展标签已存在：{label}")
             updated = await self._extensions.update(extension_id, label=label, remark=remark)
             if updated is None:

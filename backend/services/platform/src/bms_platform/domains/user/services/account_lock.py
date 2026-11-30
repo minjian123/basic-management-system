@@ -169,7 +169,7 @@ class AccountLockService(BaseFrameworkObject):
             lock = await self._locks.get(lock_id)
             if lock is None or lock.unlock_at is not None:
                 raise AccountLockNotFoundError()
-            user = await self._users.get_by_id(lock.user_id)
+            user = await self._users.get_by_id(lock.mid)
             if user is not None:
                 await self._users.update(user.id, locked_until=None, failed_count=0)
             updated = await self._locks.update(
@@ -179,7 +179,7 @@ class AccountLockService(BaseFrameworkObject):
                 unlock_mode=UNLOCK_MODE_MANUAL,
             )
             assert updated is not None  # 作用域内已取行，更新必命中
-            _LOGGER.info("account.unlock", lock_id=lock.id, user_id=lock.user_id, actor=actor)
+            _LOGGER.info("account.unlock", lock_id=lock.id, user_id=lock.mid, actor=actor)
             return updated
 
     async def list_locks(
