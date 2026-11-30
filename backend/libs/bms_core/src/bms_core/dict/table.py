@@ -61,21 +61,21 @@ class DictTableScope(StrEnum):
 
 @dataclass(frozen=True)
 class DictI18nSpec(BaseValueObject):
-    """字典表多语言附表规格（`<实体>_i18n` 表；同结构：`<实体>_id` / `locale` / `name`）。
+    """字典表多语言附表规格（`<实体>_i18n` 表；同结构：`mid` / `locale` / `name`）。
 
     命中行覆盖主表 label；请求语言缺失时回退**系统默认语言**，两级皆缺再回退主表文案
     （需求 01-1 §7「缺省回退默认文案」+ 05_02 三级回退口径）。
 
     Attributes:
         table: 多语言附表。
-        relation_column: 与主表 `id` 关联的列（如 `module_id`）。
+        relation_column: 与主表 `id` 关联的列（缺省固定 `mid`；产品仓自定义附表可覆盖）。
         locale_column: 语言列（缺省 `locale`）。
         name_column: 文案列（缺省 `name`）。
         soft_delete: 软删除列（缺省 `deleted_at`；表无该列时置空）。
     """
 
     table: Table
-    relation_column: str
+    relation_column: str = "mid"
     locale_column: str = "locale"
     name_column: str = "name"
     soft_delete: str = "deleted_at"

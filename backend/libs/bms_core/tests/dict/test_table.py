@@ -64,9 +64,7 @@ class _TableCase(DbCase):
         """软删本用例造的菜单与附表行。"""
         menu_ids = [row.id for row in (await self.db.execute(self._menus())).scalars().all()]
         if menu_ids:
-            i18n_statement = select(SysMenuI18n).where(
-                SysMenuI18n.menu_id.in_(menu_ids), SysMenuI18n.deleted_at.is_(None)
-            )
+            i18n_statement = select(SysMenuI18n).where(SysMenuI18n.mid.in_(menu_ids), SysMenuI18n.deleted_at.is_(None))
             for row in (await self.db.execute(i18n_statement)).scalars().all():
                 row.soft_delete()
             for row in (await self.db.execute(self._menus())).scalars().all():
@@ -113,7 +111,7 @@ class _TableCase(DbCase):
         Returns:
             SysMenuI18n: 附表行。
         """
-        i18n_row = SysMenuI18n(menu_id=row.id, locale=locale, name=name)
+        i18n_row = SysMenuI18n(mid=row.id, locale=locale, name=name)
         self.db.add(i18n_row)
         await self.db.commit()
         return i18n_row
@@ -301,7 +299,7 @@ class TestI18n(_TableCase):
         Returns:
             str: 标签。
         """
-        spec = DictI18nSpec(table=SysMenuI18n.__table__, relation_column="menu_id")
+        spec = DictI18nSpec(table=SysMenuI18n.__table__)
         items = await self.source(i18n=spec).load("role", locale)
         matched = [item for item in items if item.value == row.path]
         assert len(matched) == 1
@@ -338,7 +336,7 @@ class TestI18n(_TableCase):
         """附表规格缺关联列时忽略多语言（退回主表，不报错）。"""
         row = await self.seed_menu("a", name="主表名", sort=1)
         partial = Table("sys_menu_absent", MetaData(), Column("locale", String(16)), Column("name", String(128)))
-        spec = DictI18nSpec(table=partial, relation_column="menu_id")
+        spec = DictI18nSpec(table=partial)
 
         items = await self.source(i18n=spec).load("role", DEFAULT_LOCALE)
 
@@ -351,11 +349,11 @@ class TestI18n(_TableCase):
         partial = Table(
             "sys_menu_i18n",
             MetaData(),
-            Column("menu_id", SnowflakeId),
+            Column("mid", SnowflakeId),
             Column("locale", String(16)),
             Column("name", String(128)),
         )
-        spec = DictI18nSpec(table=partial, relation_column="menu_id")
+        spec = DictI18nSpec(table=partial)
 
         items = await self.source(i18n=spec).load("role", "en-US")
 
