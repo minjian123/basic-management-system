@@ -6,7 +6,7 @@
 ③ 维护视图要能看到**全部语言**（含未启用语言的存量值），读路径却只取优先级最高的非空值；
 ④ 整体替换必须先软删旧行再插新行（`(主表 ID, locale, deleted_at)` 唯一，硬改会撞唯一键）。
 
-数据按命名空间自造（`module_id` 由用例命名空间派生），收尾一律软删自己的行，不删他人数据。
+数据按命名空间自造（归属列 `mid` 由用例命名空间派生），收尾一律软删自己的行，不删他人数据。
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ class _I18nCase(DbCase):
     async def cleanup_layer(self) -> None:
         """软删本用例写入的附表行（不动他人数据）。"""
         statement = select(SysModuleI18n).where(
-            SysModuleI18n.module_id.in_([self.owner_id, self.other_id]),
+            SysModuleI18n.mid.in_([self.owner_id, self.other_id]),
             SysModuleI18n.deleted_at.is_(None),
         )
         for row in (await self.db.execute(statement)).scalars().all():
@@ -64,7 +64,7 @@ class _I18nCase(DbCase):
             name: 文案。
             owner_id: 主表 ID（缺省用本用例的）。
         """
-        self.db.add(SysModuleI18n(module_id=owner_id or self.owner_id, locale=locale, name=name))
+        self.db.add(SysModuleI18n(mid=owner_id or self.owner_id, locale=locale, name=name))
         await self.db.flush()
 
 
@@ -76,7 +76,7 @@ class TestLoadTexts(_I18nCase):
         assert (
             len(
                 await load_i18n_texts(
-                    self.db, SysModuleI18n, "module_id", ConcurrentStableList(), locales=ConcurrentStableList(["zh-CN"])
+                    self.db, SysModuleI18n, ConcurrentStableList(), locales=ConcurrentStableList(["zh-CN"])
                 )
             )
             == 0
@@ -86,7 +86,6 @@ class TestLoadTexts(_I18nCase):
                 await load_i18n_texts(
                     self.db,
                     SysModuleI18n,
-                    "module_id",
                     ConcurrentStableList([self.owner_id]),
                     locales=ConcurrentStableList(),
                 )
@@ -100,12 +99,8 @@ class TestLoadTexts(_I18nCase):
         await self.seed("en-US", "module name")
         owners = ConcurrentStableList([self.owner_id])
 
-        first = await load_i18n_texts(
-            self.db, SysModuleI18n, "module_id", owners, locales=ConcurrentStableList(["zh-CN", "en-US"])
-        )
-        second = await load_i18n_texts(
-            self.db, SysModuleI18n, "module_id", owners, locales=ConcurrentStableList(["en-US", "zh-CN"])
-        )
+        first = await load_i18n_texts(self.db, SysModuleI18n, owners, locales=ConcurrentStableList(["zh-CN", "en-US"]))
+        second = await load_i18n_texts(self.db, SysModuleI18n, owners, locales=ConcurrentStableList(["en-US", "zh-CN"]))
 
         assert first[self.owner_id]["name"] == "模块名"
         assert second[self.owner_id]["name"] == "module name"
@@ -118,7 +113,6 @@ class TestLoadTexts(_I18nCase):
         texts = await load_i18n_texts(
             self.db,
             SysModuleI18n,
-            "module_id",
             ConcurrentStableList([self.owner_id]),
             locales=ConcurrentStableList(["zh-CN", "en-US"]),
         )
@@ -130,7 +124,6 @@ class TestLoadTexts(_I18nCase):
         texts = await load_i18n_texts(
             self.db,
             SysModuleI18n,
-            "module_id",
             ConcurrentStableList([self.other_id]),
             locales=ConcurrentStableList(["zh-CN"]),
         )
@@ -144,7 +137,6 @@ class TestLoadTexts(_I18nCase):
         texts = await load_i18n_texts(
             self.db,
             SysModuleI18n,
-            "module_id",
             ConcurrentStableList([self.owner_id]),
             locales=ConcurrentStableList(["zh-cn"]),
         )
@@ -158,7 +150,6 @@ class TestLoadTexts(_I18nCase):
         texts = await load_i18n_texts(
             self.db,
             SysModuleI18n,
-            "module_id",
             ConcurrentStableList([self.owner_id]),
             locales=ConcurrentStableList(["  ", "zh-CN", "ZH-CN"]),
         )
@@ -176,7 +167,6 @@ class TestLoadSingle(_I18nCase):
         texts = await load_i18n(
             self.db,
             SysModuleI18n,
-            "module_id",
             ConcurrentStableList([self.owner_id]),
             locales=ConcurrentStableList(["zh-CN"]),
         )
@@ -196,20 +186,20 @@ class TestLoadAll(_I18nCase):
         await self.seed("zh-CN", "名称")
         await self.seed("en-US", "name")
 
-        texts = await load_i18n_all_texts(self.db, SysModuleI18n, "module_id", ConcurrentStableList([self.owner_id]))
+        texts = await load_i18n_all_texts(self.db, SysModuleI18n, ConcurrentStableList([self.owner_id]))
 
         assert texts[self.owner_id]["zh-CN"]["name"] == "名称"
         assert texts[self.owner_id]["en-US"]["name"] == "name"
 
     async def test_all_texts_empty_owner_ids(self) -> None:
         """无主表 ID 即空结果。"""
-        assert len(await load_i18n_all_texts(self.db, SysModuleI18n, "module_id", ConcurrentStableList())) == 0
+        assert len(await load_i18n_all_texts(self.db, SysModuleI18n, ConcurrentStableList())) == 0
 
     async def test_all_single_column_projection(self) -> None:
         """单列维护视图：主表 ID → 语言 → 文案。"""
         await self.seed("zh-CN", "名称")
 
-        texts = await load_i18n_all(self.db, SysModuleI18n, "module_id", ConcurrentStableList([self.owner_id]))
+        texts = await load_i18n_all(self.db, SysModuleI18n, ConcurrentStableList([self.owner_id]))
 
         assert texts[self.owner_id]["zh-CN"] == "名称"
 
@@ -219,27 +209,25 @@ class TestMultiColumn(_I18nCase):
 
     async def test_columns_share_one_bucket(self) -> None:
         """第二列命中已建的映射（不重建桶），列值统一转文本。"""
-        self.db.add(SysModuleI18n(module_id=self.owner_id, locale="zh-CN", name="名称", parent_id=self.other_id))
+        self.db.add(SysModuleI18n(mid=self.owner_id, locale="zh-CN", name="名称", parent_id=self.other_id))
         await self.db.flush()
         columns = ConcurrentStableList(["name", "parent_id"])
         owners = ConcurrentStableList([self.owner_id])
 
         texts = await load_i18n_texts(
-            self.db, SysModuleI18n, "module_id", owners, locales=ConcurrentStableList(["zh-CN"]), text_columns=columns
+            self.db, SysModuleI18n, owners, locales=ConcurrentStableList(["zh-CN"]), text_columns=columns
         )
-        all_texts = await load_i18n_all_texts(self.db, SysModuleI18n, "module_id", owners, text_columns=columns)
+        all_texts = await load_i18n_all_texts(self.db, SysModuleI18n, owners, text_columns=columns)
 
         assert set(texts[self.owner_id]) == {"name", "parent_id"}
         assert all_texts[self.owner_id]["zh-CN"]["parent_id"] == str(self.other_id)
 
     async def test_blank_column_is_skipped_in_all_texts(self) -> None:
         """维护视图同样把空白列当缺失（不写入空串）。"""
-        self.db.add(SysModuleI18n(module_id=self.owner_id, locale="zh-CN", name="   "))
+        self.db.add(SysModuleI18n(mid=self.owner_id, locale="zh-CN", name="   "))
         await self.db.flush()
 
-        all_texts = await load_i18n_all_texts(
-            self.db, SysModuleI18n, "module_id", ConcurrentStableList([self.owner_id])
-        )
+        all_texts = await load_i18n_all_texts(self.db, SysModuleI18n, ConcurrentStableList([self.owner_id]))
 
         assert self.owner_id not in all_texts
 
@@ -261,9 +249,9 @@ class TestReplace(_I18nCase):
             {"zh-CN": ConcurrentStableDict({"name": "新名"}), "en-US": ConcurrentStableDict({"name": "new"})}
         )
 
-        await replace_i18n_texts(self.db, SysModuleI18n, "module_id", self.owner_id, texts)
+        await replace_i18n_texts(self.db, SysModuleI18n, self.owner_id, texts)
 
-        loaded = await load_i18n_all(self.db, SysModuleI18n, "module_id", ConcurrentStableList([self.owner_id]))
+        loaded = await load_i18n_all(self.db, SysModuleI18n, ConcurrentStableList([self.owner_id]))
         assert loaded[self.owner_id]["zh-CN"] == "新名"
         assert loaded[self.owner_id]["en-US"] == "new"
 
@@ -273,9 +261,9 @@ class TestReplace(_I18nCase):
             {"zh-CN": ConcurrentStableDict({"name": "   "}), "en-US": ConcurrentStableDict({"name": "kept"})}
         )
 
-        await replace_i18n_texts(self.db, SysModuleI18n, "module_id", self.owner_id, texts)
+        await replace_i18n_texts(self.db, SysModuleI18n, self.owner_id, texts)
 
-        loaded = await load_i18n_all(self.db, SysModuleI18n, "module_id", ConcurrentStableList([self.owner_id]))
+        loaded = await load_i18n_all(self.db, SysModuleI18n, ConcurrentStableList([self.owner_id]))
         assert "zh-CN" not in loaded[self.owner_id]
         assert loaded[self.owner_id]["en-US"] == "kept"
 
@@ -283,12 +271,11 @@ class TestReplace(_I18nCase):
         """单列替换走同一实现（旧行软删）。"""
         await self.seed("zh-CN", "旧名")
 
-        await replace_i18n(self.db, SysModuleI18n, "module_id", self.owner_id, ConcurrentStableDict({"zh-CN": "新名"}))
+        await replace_i18n(self.db, SysModuleI18n, self.owner_id, ConcurrentStableDict({"zh-CN": "新名"}))
 
         texts = await load_i18n(
             self.db,
             SysModuleI18n,
-            "module_id",
             ConcurrentStableList([self.owner_id]),
             locales=ConcurrentStableList(["zh-CN"]),
         )
@@ -302,18 +289,17 @@ class TestSoftDelete(_I18nCase):
         """软删后读路径与维护视图都不再返回该主表。"""
         await self.seed("zh-CN", "名称")
 
-        await soft_delete_i18n(self.db, SysModuleI18n, "module_id", self.owner_id)
+        await soft_delete_i18n(self.db, SysModuleI18n, self.owner_id)
 
         assert (
             len(
                 await load_i18n(
                     self.db,
                     SysModuleI18n,
-                    "module_id",
                     ConcurrentStableList([self.owner_id]),
                     locales=ConcurrentStableList(["zh-CN"]),
                 )
             )
             == 0
         )
-        assert len(await load_i18n_all(self.db, SysModuleI18n, "module_id", ConcurrentStableList([self.owner_id]))) == 0
+        assert len(await load_i18n_all(self.db, SysModuleI18n, ConcurrentStableList([self.owner_id]))) == 0

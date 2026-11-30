@@ -1,7 +1,7 @@
 """多语言附表通用读写助手（域无关工具）。
 
-平台各业务域的“主表 + `*_i18n` 附表”结构一致：附表以 `<主表>_id` 关联、`locale` 区分语言、
-文案列存文本、软删除保证 `(主表 ID, locale, deleted_at)` 唯一。本模块只提供通用操作，
+平台各业务域的“主表 + `*_i18n` 附表”结构一致：附表以固定列 `mid` 关联主表 `id`、`locale` 区分语言、
+文案列存文本、软删除保证 `(mid, locale, deleted_at)` 唯一。本模块只提供通用操作，
 **不含任何业务语义**——业务域仓储自行组合：
 
 - `load_i18n`：按主表 ID 集合与**语言优先级序**装载文案（读路径，两级回退）；
@@ -85,7 +85,6 @@ def _is_blank(value: object) -> bool:
 async def load_i18n_texts(
     session: DbSession,
     model: Any,
-    key_column: str,
     owner_ids: ConcurrentStableList[int],
     *,
     locales: ConcurrentStableList[str],
@@ -95,9 +94,8 @@ async def load_i18n_texts(
 
     Args:
         session: 数据库会话。
-        model: 多语言附表模型。
-        key_column: 主表 ID 列名（如 `menu_id`）。
-        owner_ids: 主表 ID 集合。
+        model: 多语言附表模型（归属列固定 `mid`）。
+        owner_ids: 主表 ID 集合（对应附表的 `mid`）。
         locales: 语言优先级序（从高到低；通常为 `[请求语言, 系统默认语言]`）。
         text_columns: 文案列名序列（如 `("name",)` / `("subject", "content")`）。
 
@@ -111,7 +109,7 @@ async def load_i18n_texts(
     priority: ConcurrentStableDict[str, int] = ConcurrentStableDict()
     for index, locale in enumerate(ordered):
         priority.set(locale, index)
-    key_attr = getattr(model, key_column)
+    key_attr = model.mid
     text_attrs = [getattr(model, column) for column in text_columns]
     statement = select(key_attr, model.locale, *text_attrs).where(
         key_attr.in_(list(owner_ids)),
@@ -149,7 +147,6 @@ async def load_i18n_texts(
 async def load_i18n(
     session: DbSession,
     model: Any,
-    key_column: str,
     owner_ids: ConcurrentStableList[int],
     *,
     locales: ConcurrentStableList[str],
@@ -159,9 +156,8 @@ async def load_i18n(
 
     Args:
         session: 数据库会话。
-        model: 多语言附表模型。
-        key_column: 主表 ID 列名（如 `menu_id`）。
-        owner_ids: 主表 ID 集合。
+        model: 多语言附表模型（归属列固定 `mid`）。
+        owner_ids: 主表 ID 集合（对应附表的 `mid`）。
         locales: 语言优先级序（从高到低）。
         text_column: 文案列名（缺省 `name`）。
 
@@ -171,7 +167,6 @@ async def load_i18n(
     texts = await load_i18n_texts(
         session,
         model,
-        key_column,
         owner_ids,
         locales=locales,
         text_columns=ConcurrentStableList((text_column,)),
@@ -185,7 +180,6 @@ async def load_i18n(
 async def load_i18n_all_texts(
     session: DbSession,
     model: Any,
-    key_column: str,
     owner_ids: ConcurrentStableList[int],
     *,
     text_columns: ConcurrentStableList[str] = DEFAULT_TEXT_COLUMNS,
@@ -194,9 +188,8 @@ async def load_i18n_all_texts(
 
     Args:
         session: 数据库会话。
-        model: 多语言附表模型。
-        key_column: 主表 ID 列名。
-        owner_ids: 主表 ID 集合。
+        model: 多语言附表模型（归属列固定 `mid`）。
+        owner_ids: 主表 ID 集合（对应附表的 `mid`）。
         text_columns: 文案列名序列。
 
     Returns:
@@ -205,7 +198,7 @@ async def load_i18n_all_texts(
     """
     if not owner_ids:
         return ConcurrentStableDict()
-    key_attr = getattr(model, key_column)
+    key_attr = model.mid
     text_attrs = [getattr(model, column) for column in text_columns]
     statement = select(key_attr, model.locale, *text_attrs).where(
         key_attr.in_(list(owner_ids)),
@@ -239,7 +232,6 @@ async def load_i18n_all_texts(
 async def load_i18n_all(
     session: DbSession,
     model: Any,
-    key_column: str,
     owner_ids: ConcurrentStableList[int],
     *,
     text_column: str = DEFAULT_TEXT_COLUMN,
@@ -248,9 +240,8 @@ async def load_i18n_all(
 
     Args:
         session: 数据库会话。
-        model: 多语言附表模型。
-        key_column: 主表 ID 列名。
-        owner_ids: 主表 ID 集合。
+        model: 多语言附表模型（归属列固定 `mid`）。
+        owner_ids: 主表 ID 集合（对应附表的 `mid`）。
         text_column: 文案列名（缺省 `name`）。
 
     Returns:
@@ -259,7 +250,6 @@ async def load_i18n_all(
     texts = await load_i18n_all_texts(
         session,
         model,
-        key_column,
         owner_ids,
         text_columns=ConcurrentStableList((text_column,)),
     )
@@ -275,7 +265,6 @@ async def load_i18n_all(
 async def replace_i18n_texts(
     session: DbSession,
     model: Any,
-    key_column: str,
     owner_id: int,
     texts: ConcurrentStableDict[str, ConcurrentStableDict[str, str]],
     *,
@@ -285,15 +274,14 @@ async def replace_i18n_texts(
 
     Args:
         session: 数据库会话。
-        model: 多语言附表模型。
-        key_column: 主表 ID 列名。
-        owner_id: 主表 ID。
+        model: 多语言附表模型（归属列固定 `mid`）。
+        owner_id: 主表 ID（写入附表 `mid`）。
         texts: 语言标识 → （文案列 → 文本）；某语言下各列去空白后全为空则跳过该语言。
         text_columns: 文案列名序列（列必须存在于模型）。
     """
-    await soft_delete_i18n(session, model, key_column, owner_id)
+    await soft_delete_i18n(session, model, owner_id)
     for locale, values in texts.items():
-        payload: ConcurrentStableDict[str, object] = ConcurrentStableDict({key_column: owner_id, "locale": locale})
+        payload: ConcurrentStableDict[str, object] = ConcurrentStableDict({"mid": owner_id, "locale": locale})
         for column in text_columns:
             text = (values.get(column) or "").strip()
             if text:
@@ -307,7 +295,6 @@ async def replace_i18n_texts(
 async def replace_i18n(
     session: DbSession,
     model: Any,
-    key_column: str,
     owner_id: int,
     names: ConcurrentStableDict[str, str],
     *,
@@ -317,9 +304,8 @@ async def replace_i18n(
 
     Args:
         session: 数据库会话。
-        model: 多语言附表模型。
-        key_column: 主表 ID 列名。
-        owner_id: 主表 ID。
+        model: 多语言附表模型（归属列固定 `mid`）。
+        owner_id: 主表 ID（写入附表 `mid`）。
         names: 语言标识 → 文案。
         text_column: 文案列名（缺省 `name`）。
     """
@@ -329,7 +315,6 @@ async def replace_i18n(
     await replace_i18n_texts(
         session,
         model,
-        key_column,
         owner_id,
         texts,
         text_columns=ConcurrentStableList((text_column,)),
@@ -339,18 +324,16 @@ async def replace_i18n(
 async def soft_delete_i18n(
     session: DbSession,
     model: Any,
-    key_column: str,
     owner_id: int,
 ) -> None:
     """软删除某主表行的全部附表行（主表删除时连带清理，同生命周期）。
 
     Args:
         session: 数据库会话。
-        model: 多语言附表模型。
-        key_column: 主表 ID 列名。
-        owner_id: 主表 ID。
+        model: 多语言附表模型（归属列固定 `mid`）。
+        owner_id: 主表 ID（对应附表 `mid`）。
     """
-    key_attr = getattr(model, key_column)
+    key_attr = model.mid
     statement = select(model).where(key_attr == owner_id, model.deleted_at.is_(None))
     rows = (await session.execute(statement)).scalars().all()
     for row in rows:
