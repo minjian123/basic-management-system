@@ -28,7 +28,7 @@
 | `subject` | VARCHAR(256) | 否 | — | 主题（系统默认语言派生快照） |
 | `content` | TEXT | 否 | 默认空串 | 正文 Jinja2 / HTML（系统默认语言派生快照） |
 | `status` | VARCHAR(16) | 否 | 默认 `enabled` | 状态：`enabled` 启用 / `disabled` 停用（停用不回落内置默认） |
-| `remark` | VARCHAR(255) | 是 | — | 备注 |
+| `remark` | VARCHAR(4000) | 是 | — | 备注 |
 | `created_at` / `created_by` / `updated_at` / `updated_by` / `deleted_at` / `version` | — | — | 公共字段 | 审计 / 软删除 / 乐观锁（语义见《数据规范》） |
 
 - **平台默认模板在代码内置**：本表只存租户模板；读取先本表、无同 `code` 回落代码内置清单，删除覆盖行后自动回落。
@@ -57,3 +57,4 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-11-16 | v1 | 新建（07_03 邮件与短信通知）：邮件模板主表，支撑 Jinja2 沙箱校验、多语言与异步发送 | minjian |
+| 2026-11-29 | v2 | 备注字段长度按《数据库开发规范》统一为 `VARCHAR(4000)` | minjian |

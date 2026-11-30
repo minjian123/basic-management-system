@@ -28,7 +28,7 @@
 | `status` | VARCHAR(16) | 否 | 默认 `enabled` | 状态（`enabled` / `disabled`） · **系统字段**：状态 |
 | `value` | TEXT | 否 | —（应用侧缺省空串；DB 不设默认值） | 参数值（标量 / 布尔 / JSON 字符串统一按文本承载，由消费方按类型解析；仅应用侧读写、无库内 JSON 检索需求，取 `TEXT` 最大跨方言安全；**TEXT 在 MySQL 不允许默认值**，空值由应用侧承载） |
 | `is_overridden` | BOOLEAN | 否 | 默认 `false` | 是否被租户覆盖（`false` = 平台默认值，`true` = 租户覆盖值）。**重置**（按平台默认清单回填后置回 `false`）、**删除保护**（`false` 的行不可删）与**平台默认升级**（只刷新 `false` 的行）均以此列为判据 · **系统字段**：状态（覆盖标记） |
-| `remark` | VARCHAR(255) | 是 | — | 备注（参数用途说明） |
+| `remark` | VARCHAR(4000) | 是 | — | 备注（参数用途说明） |
 | `parent_id` | DECIMAL(38,0) | 是 | — | 上级字典 ID（自引用同表 `id`；顶层 NULL；本表无层级，按系统字段口径保留） · **系统字段**：上级字典 ID |
 | `created_at` | DATETIME | 否 | 审计 | 创建时间（UTC） · **系统字段**：审计字段 |
 | `created_by` | DECIMAL(38,0) | 是 | 审计 | 创建人 |
@@ -63,3 +63,4 @@
 | 2026-10-11 | v2 | 系统字段对齐（02_11）：增 `form_key`（表单标识，多表联合判别列）+ `name` + `status` + `parent_id`；既有标识列 `config_key` **DB 列名改 `code`**（ORM 属性 / 契约字段名保持 `config_key`），唯一约束改 `uq_sys_config_code_deleted_at`；随 `platform:tenant` 链 `0015_system_fields_form_key` | minjian |
 | 2026-10-31 | v3 | 系统参数管理面（08 `02_02`）：增 `is_overridden`（覆盖标记，重置 / 删除保护 / 默认升级判据）；§3 补「`(code, deleted_at)` 在 NULL 下不生效、唯一性靠应用层」实测结论；§4 缓存改版本化载荷 + 缺失负缓存（结构随建表自动落地，本项目删库重建） | minjian |
 | 2026-11-01 | v4 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-11-29 | v5 | 备注字段长度按《数据库开发规范》统一为 `VARCHAR(4000)` | minjian |

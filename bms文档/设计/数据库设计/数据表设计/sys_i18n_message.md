@@ -28,7 +28,7 @@
 | `status` | VARCHAR(16) | 否 | 默认 `enabled` | 状态（`enabled` / `disabled`）。当前实现恒 `enabled`，不承载「废弃 key 停用」语义 · **系统字段**：状态 |
 | `locale` | VARCHAR(16) | 否 | 同上复合唯一 | 语言标识（与 [sys_i18n_locale](sys_i18n_locale.md) `code` 同形态、标准形态比较不敏感） |
 | `value` | TEXT | 否 | 默认空串（应用侧；TEXT 在 MySQL 不允许默认值） | 该语言文案；**去空白后为空即「缺失」**（缺失回退默认语言文案，不渲染空白） |
-| `remark` | VARCHAR(255) | 是 | — | 备注（维护页说明 / 插值变量提示） |
+| `remark` | VARCHAR(4000) | 是 | — | 备注（维护页说明 / 插值变量提示） |
 | `is_overridden` | BOOLEAN | 否 | 默认 `false` | 是否被租户改过（`false` = 平台默认行；种子刷新与删除保护判据） · **系统字段**：状态（覆盖标记） |
 | `parent_id` | DECIMAL(38,0) | 是 | — | 上级明细 ID（自引用同表 `id`；本表无层级，按明细系统字段口径保留） · **系统字段**：上级明细 ID |
 | `created_at` | DATETIME | 否 | 审计 | 创建时间（UTC） · **系统字段**：审计字段 |
@@ -63,3 +63,4 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-11-03 | v1 | 新建表结构（platform 服务租户库；08 `05_01` 落 `platform:tenant` 链）：`(code, locale, deleted_at)` 复合唯一 + `locale` 索引 + `remark` / `is_overridden`；DB 列名 `code`、ORM 属性 `msg_key` | minjian |
+| 2026-11-29 | v2 | 备注字段长度按《数据库开发规范》统一为 `VARCHAR(4000)` | minjian |

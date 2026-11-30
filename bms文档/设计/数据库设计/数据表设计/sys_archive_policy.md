@@ -33,7 +33,7 @@
 | `batch_size` | INT | 否 | 默认 1000 | 单批迁移条数（1 ~ `[archive].max_batch_rows`） |
 | `status` | VARCHAR(16) | 否 | 默认 `enabled` | 状态（`enabled` / `disabled`；停用策略不执行、可删除） |
 | `require_chain` | BOOLEAN | 否 | 默认 false | 归档前强制哈希链校验（审计分片表强制为 true，不可关闭） |
-| `remark` | VARCHAR(256) | 是 | — | 备注 |
+| `remark` | VARCHAR(4000) | 是 | — | 备注 |
 | `created_at` / `created_by` / `updated_at` / `updated_by` / `deleted_at` / `version` | — | — | 公共字段 | 审计 / 软删除 / 乐观锁（语义见《数据规范》） |
 
 ## 3. 索引与约束 <a id="index"></a>
@@ -56,3 +56,4 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-11-16 | v1 | 新建（14_01 归档管理）：策略表落平台库，支撑全表可配归档 | minjian |
+| 2026-11-29 | v2 | 备注字段长度按《数据库开发规范》统一为 `VARCHAR(4000)` | minjian |

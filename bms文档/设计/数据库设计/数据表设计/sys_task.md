@@ -32,7 +32,7 @@
 | `last_run_at` | DATETIME | 是 | — | 最近一次派发时间（UTC） |
 | `enabled` | BOOLEAN | 否 | 默认 true | 是否启用（**与 `status` 同步写入**；读取一律以 `status` 为准） |
 | `status` | VARCHAR(16) | 否 | 默认 `enabled` | 状态（`enabled` / `disabled`） · **系统字段**：状态 |
-| `remark` | VARCHAR(256) | 是 | — | 备注 |
+| `remark` | VARCHAR(4000) | 是 | — | 备注 |
 | `parent_id` | DECIMAL(38,0) | 是 | — | 上级字典 ID（自引用同表 `id`；顶层 NULL；本表无层级，按系统字段口径保留） · **系统字段**：上级字典 ID |
 | `created_at` | DATETIME | 否 | 审计 | 创建时间（UTC） · **系统字段**：审计字段 |
 | `created_by` | DECIMAL(38,0) | 是 | 审计 | 创建人 |
@@ -66,5 +66,6 @@
 | 2026-10-11 | v2 | 系统字段对齐（02_11）：增 `form_key`（表单标识，多表联合判别列）+ `code` + `status` + `parent_id`（`planned` 表只补表文件与模型，迁移随其入链时补） | minjian |
 | 2026-10-22 | v3 | ORM 模型落点迁基座共享 `bms_core/models/platform/system.py`（14_01 整包下沉；表名 / 字段 / 索引 / 归属不变） | minjian |
 | 2026-10-31 | v4 | 01_02 任务调度落库：增 `args` / `next_run_at` / `last_run_at` / `remark` 四字段与 `idx_sys_task_status_next_run_at`；`enabled` 收敛为「与 `status` 同步写入、读取只认 `status`」；状态由 `planned` 转 `enabled` 进租户链 | minjian |
+| 2026-11-29 | v5 | 备注字段长度按《数据库开发规范》统一为 `VARCHAR(4000)` | minjian |
 | 2026-11-01 | v5 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套
