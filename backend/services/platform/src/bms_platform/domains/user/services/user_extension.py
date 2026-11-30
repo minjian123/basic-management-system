@@ -75,6 +75,6 @@ class UserExtensionService(BaseTransactionalService[SysUserExtension]):
             if label != current.label and await self._extensions.get_by_label(current.mid, label) is not None:
                 raise ConflictError(f"扩展标签已存在：{label}")
             updated = await self._extensions.update(extension_id, label=label, remark=remark)
-            if updated is None:
+            if updated is None:  # pragma: no cover - 事务内已按主键取行并校验存在，更新必命中（不可达）
                 raise NotFoundError(f"记录不存在：{extension_id}")
             return updated

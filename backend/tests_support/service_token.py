@@ -15,7 +15,11 @@ import json
 import os
 import time
 import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from typing import Any
 
+import httpx
 from joserfc import jwt
 from joserfc.jwk import RSAKey
 
@@ -76,3 +80,24 @@ def issue_service_token(service: str, *, domains: tuple[str, ...] = ()) -> str:
     if domains:
         claims[SERVICE_DOMAIN_CLAIM] = SERVICE_DOMAIN_SEPARATOR.join(domains)
     return jwt.encode({"alg": "RS256", "kid": kid}, claims, key)
+
+
+@asynccontextmanager
+async def service_client(app: Any, service: str, *, domains: tuple[str, ...] = ()) -> AsyncGenerator[httpx.AsyncClient]:
+    """以服务身份访问装配态应用的 ASGI 客户端（服务间端点专用）。
+
+    为什么单独提供：内部端点鉴权是 `require_service(...)` / 能力分配判定，必须用**真服务令牌**；
+    用户票据与匿名客户端一律拒。把「签令牌 + 建客户端」收在一处，用例只写业务意图。
+
+    Args:
+        app: 装配态应用（`self.app`）。
+        service: 服务标识（`identity` / `platform` / `notification` 等）。
+        domains: 令牌承载业务域（按能力分配的端点需要）。
+
+    Yields:
+        httpx.AsyncClient: 带服务令牌头的客户端。
+    """
+    headers = {"Authorization": f"Bearer {issue_service_token(service, domains=domains)}"}
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test", headers=headers) as client:
+        yield client

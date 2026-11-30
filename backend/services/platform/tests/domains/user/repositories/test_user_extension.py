@@ -1,33 +1,54 @@
-"""用户扩展仓储按 `mid` 归属（02_15 明细归属列收口，Kiwi 3088）。
-
-守两处改动：`list_by_user` 与 `get_by_label` 的归属条件从具名列改为固定 `mid`。
-"""
+"""用户扩展仓储（Kiwi 3099）：按用户列示保序 / 同标签探测 / 软删后不再出现。"""
 
 from __future__ import annotations
 
 import pytest
 
-from bms_core.models.platform.user import SysUser
 from bms_platform.domains.user.repositories.user_extension import UserExtensionRepository
-from tests_support.cases import PlatformDbCase
+from tests_support.cases import PlatformTenantDbCase
 
-pytestmark = pytest.mark.kiwi_id(3088)
+pytestmark = pytest.mark.kiwi_id(3099)
 
 
-class TestUserExtensionRepository(PlatformDbCase):
-    """`sys_user_extension.mid` 的读写路径。"""
+class TestUserExtensionRepository(PlatformTenantDbCase):
+    """扩展信息按归属用户读写。"""
 
-    async def test_list_and_lookup_by_mid(self) -> None:
-        """按 `mid` 列示与按标签查：行的归属由 `mid` 表达。"""
-        user = SysUser(username=self.ns.code("ext-user"), password_hash="x", name="扩展用户")
-        self.db.add(user)
-        await self.db.flush()
+    async def test_list_by_user_keeps_insert_order(self) -> None:
+        """按用户列示（主键升序＝插入序），他人行不出现。"""
+        owner = await self.create_user(suffix="ext-owner")
+        other = await self.create_user(suffix="ext-other")
+        repository = UserExtensionRepository(self.session)
+        first = await repository.create(mid=int(owner.id), label="a", remark="一")
+        second = await repository.create(mid=int(owner.id), label="b", remark=None)
+        await repository.create(mid=int(other.id), label="a", remark="他人")
 
-        repository = UserExtensionRepository(self.db)
-        created = await repository.create(mid=int(user.id), label="备注", remark="r")
+        rows = await repository.list_by_user(int(owner.id))
 
-        rows = await repository.list_by_user(int(user.id))
-        assert [row.id for row in rows] == [created.id]
-        found = await repository.get_by_label(int(user.id), "备注")
+        assert [row.id for row in rows] == [first.id, second.id]
+        assert rows[1].remark is None
+
+    async def test_get_by_label_hits_same_user_only(self) -> None:
+        """同标签跨用户互不干扰；不存在返回 None。"""
+        owner = await self.create_user(suffix="ext-label")
+        other = await self.create_user(suffix="ext-label-other")
+        repository = UserExtensionRepository(self.session)
+        created = await repository.create(mid=int(owner.id), label="vip", remark="r")
+        await repository.create(mid=int(other.id), label="vip", remark="他人")
+
+        found = await repository.get_by_label(int(owner.id), "vip")
+        absent = await repository.get_by_label(int(owner.id), "absent")
+
         assert found is not None
         assert found.id == created.id
+        assert absent is None
+
+    async def test_soft_deleted_row_disappears(self) -> None:
+        """软删后列示与探测都不再返回该行。"""
+        owner = await self.create_user(suffix="ext-soft")
+        repository = UserExtensionRepository(self.session)
+        created = await repository.create(mid=int(owner.id), label="gone", remark=None)
+
+        await repository.soft_delete(int(created.id))
+
+        assert not await repository.list_by_user(int(owner.id))
+        assert await repository.get_by_label(int(owner.id), "gone") is None

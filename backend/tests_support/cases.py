@@ -24,6 +24,7 @@ import httpx
 
 from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import DbUnitOfWork
+from bms_core.models.platform.user import SysUser
 from bms_core.testing import ApiCase, DbCase, FlowCase, UnitCase
 
 __all__ = (
@@ -35,6 +36,23 @@ __all__ = (
     "PlatformTenantSessionCase",
     "PlatformUnitCase",
 )
+
+
+def _http_of(case: PlatformDbCase) -> httpx.AsyncClient:
+    """取用例的带认证头客户端（未装配即报错）。
+
+    Args:
+        case: 已装配的用例实例。
+
+    Returns:
+        httpx.AsyncClient: 客户端。
+
+    Raises:
+        RuntimeError: 未声明 `service_key`（基类没有创建客户端）。
+    """
+    if case.client is None:
+        raise RuntimeError("未声明 service_key：基类没有创建客户端，用例无法发请求")
+    return case.client
 
 
 def _subject_id_of(prefix: str) -> int:
@@ -111,9 +129,55 @@ class PlatformDbCase(DbCase):
 
 
 class PlatformTenantDbCase(PlatformDbCase):
-    """platform 服务用例基类：租户库会话（租户侧数据在此域）。"""
+    """platform 服务用例基类：租户库会话（租户侧数据在此域）。
+
+    平台服务的业务表（`sys_user` / `sys_account_lock` / `sys_user_extension` / `sys_role` 等）
+    全在**租户库**，凡需直连造用户 / 角色 / 锁定的用例继承本层。造数入口 `create_user()` 只在此层
+    提供（平台库无用户表，放在上层会写出「能调但跑不通」的方法）。
+    """
 
     db_kind = "tenant"
+
+    async def create_user(
+        self,
+        *,
+        suffix: str = "u",
+        name: str | None = None,
+        status: str = "enabled",
+        password_hash: str = "x",
+        email: str | None = None,
+        phone: str | None = None,
+        locale: str | None = None,
+        timezone: str | None = None,
+    ) -> SysUser:
+        """按命名空间造一个用户并落库提交（保证服务侧新事务能读到）。
+
+        Args:
+            suffix: 命名空间内的业务后缀（同一用例内不得重复）。
+            name: 显示名（缺省按后缀派生）。
+            status: 账号状态（`enabled` / `disabled`）。
+            password_hash: 口令哈希（用例不验真口令时给占位）。
+            email: 邮箱（可空）。
+            phone: 手机号（可空）。
+            locale: 语言偏好（可空）。
+            timezone: 时区偏好（可空）。
+
+        Returns:
+            SysUser: 已落库的用户记录。
+        """
+        user = SysUser(
+            username=self.ns.code(suffix),
+            password_hash=password_hash,
+            name=name or f"测试用户-{suffix}",
+            status=status,
+            email=email,
+            phone=phone,
+            locale=locale,
+            timezone=timezone,
+        )
+        self.db.add(user)
+        await self.db.commit()
+        return user
 
 
 class PlatformSessionCase(PlatformDbCase):
@@ -132,15 +196,30 @@ class PlatformSessionCase(PlatformDbCase):
         Raises:
             RuntimeError: 未声明 `service_key`（拿不到应用与客户端）。
         """
-        if self.client is None:
-            raise RuntimeError("未声明 service_key：基类没有创建客户端，用例无法发请求")
-        return self.client
+        return _http_of(self)
 
 
-class PlatformTenantSessionCase(PlatformSessionCase):
-    """platform 服务用例基类：租户库会话 + 装配态应用（租户侧数据先造后验）。"""
+class PlatformTenantSessionCase(PlatformTenantDbCase):
+    """platform 服务用例基类：租户库会话 + 装配态应用（租户侧数据先造后验）。
 
-    db_kind = "tenant"
+    继承 `PlatformTenantDbCase` 而非 `PlatformSessionCase`：租户库用例要造用户 / 角色 / 锁定行
+    （`create_user()` 只在租户层提供），同时要经端点验证——两条能力并在本层。
+    """
+
+    service_key = "platform"
+    identity = "system_admin"
+
+    @property
+    def http(self) -> httpx.AsyncClient:
+        """带认证头的 ASGI 客户端（与 `PlatformSessionCase.http` 同口径）。
+
+        Returns:
+            httpx.AsyncClient: 客户端。
+
+        Raises:
+            RuntimeError: 未声明 `service_key`（拿不到应用与客户端）。
+        """
+        return _http_of(self)
 
 
 class FlowCaseBase(FlowCase):

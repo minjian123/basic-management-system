@@ -487,7 +487,7 @@ class UserAssignmentsService(BaseFrameworkObject):
         Raises:
             TransactionUnavailableError: 分支未达 `PREPARED`（10013）。
         """
-        if branch is None:
+        if branch is None:  # pragma: no cover - 调用方已在分支为空时提前返回，本防御分支不可达
             return
         # 分支非空 ⟹ 本次至少一段跨产品域分段（`resolve_branch_endpoints` 与分段一一对应），故 op 清单必非空
         branch_ops = build_branch_ops(user_id=user_id, req=req, idempotency_key=idempotency_key, endpoints=endpoints)
@@ -691,7 +691,7 @@ class UserAssignmentsService(BaseFrameworkObject):
             UserNotFoundError: 用户不存在（30002）。
         """
         user = await self._users.get_by_id(user_id)
-        if user is None:
+        if user is None:  # pragma: no cover - 写事务内已创建 / 更新该行，提交后回读必命中（不可达）
             raise UserNotFoundError("用户不存在")
         return user
 

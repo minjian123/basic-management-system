@@ -101,7 +101,7 @@ class AccountLockService(BaseFrameworkObject):
                     continue
                 await self._users.update(user.id, locked_until=INACTIVE_LOCK_SENTINEL)
                 await self._locks.create(
-                    user_id=user.id,
+                    mid=user.id,
                     lock_type=LOCK_TYPE_INACTIVE,
                     reason=INACTIVE_LOCK_REASON,
                     locked_at=current,
@@ -141,7 +141,7 @@ class AccountLockService(BaseFrameworkObject):
                 return existing
             await self._users.update(user.id, locked_until=MANUAL_LOCK_SENTINEL)
             lock = await self._locks.create(
-                user_id=user_id,
+                mid=user_id,
                 lock_type=LOCK_TYPE_MANUAL,
                 reason=reason or MANUAL_LOCK_REASON,
                 locked_at=current,

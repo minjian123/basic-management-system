@@ -203,7 +203,7 @@ class CredentialService(BaseService[SysUser]):
         if await self._locks.get_active_by_user(user_id, now=now) is not None:
             return
         lock = await self._locks.create(
-            user_id=user_id,
+            mid=user_id,
             lock_type=LOCK_TYPE_FAIL_LIMIT,
             reason=FAIL_LIMIT_REASON,
             locked_at=now,

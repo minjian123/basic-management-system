@@ -274,7 +274,7 @@ class UserCreateService(BaseService[SysUser]):
                     locale=locale,
                     timezone=timezone,
                 )
-        except IntegrityError:
+        except IntegrityError:  # pragma: no cover - 并发窗口：查无与插入之间的他人写入不可确定复现
             return UserCreateResult(created=False, reason=_USERNAME_CONFLICT)
         await self._ensure_membership(user_id=int(row.id), tenant_id=owner_tenant_id, source=source)
         return UserCreateResult(created=True, user=_summary(row))

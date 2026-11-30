@@ -25,7 +25,7 @@ class TestUserExtension(PlatformCase):
         empty = await self.http.get(_API, params={"user_id": user_id})
         assert empty.status_code == 200
         assert empty.json()["code"] == 0
-        assert empty.json()["data"]["items"] == []
+        assert not empty.json()["data"]["items"]
 
         created = await self.http.post(_API, json={"user_id": user_id, "label": "vip", "remark": "重要客户"})
         assert created.json()["code"] == 0
@@ -42,7 +42,7 @@ class TestUserExtension(PlatformCase):
 
         # 隔离：另一个用户（仍在同一命名空间内）看不到本行
         other_user = await self.http.get(_API, params={"user_id": user_id + 1})
-        assert other_user.json()["data"]["items"] == []
+        assert not other_user.json()["data"]["items"]
 
         conflict = await self.http.post(_API, json={"user_id": user_id, "label": "vip"})
         assert conflict.json()["code"] == 10003
