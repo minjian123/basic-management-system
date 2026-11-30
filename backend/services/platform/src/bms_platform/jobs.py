@@ -246,5 +246,5 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
     return 0
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+if __name__ == "__main__":  # pragma: no cover - 仅直接执行生效；测试内执行会真启作业消费者并阻塞
+    raise SystemExit(main())  # pragma: no cover - 同上（`main` 已单独覆盖）
