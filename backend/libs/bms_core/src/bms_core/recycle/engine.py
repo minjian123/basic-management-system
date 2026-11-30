@@ -311,7 +311,7 @@ class RecycleEngine(BaseFrameworkObject):
                 cascaded.set(item_spec.table, cascaded.get(item_spec.table, 0) + 1)
         try:
             await self._session.flush()
-        except IntegrityError as exc:
+        except IntegrityError as exc:  # pragma: no cover - 并发窗口：预检与提交间他人插入冲突行
             raise RecycleRestoreConflictError("恢复失败：唯一键已被占用（数据库约束拦截）") from exc
         return RecycleRestoreOutcome(
             table=spec.table,
