@@ -39,7 +39,7 @@ class AccountLockRepository(BaseDbRepository[SysAccountLock]):
         statement = (
             self._select()
             .where(
-                self._column("user_id") == user_id,
+                self._column("mid") == user_id,
                 self._column("unlock_at").is_(None),
                 or_(self._column("expire_at").is_(None), self._column("expire_at") > current),
             )
@@ -58,7 +58,7 @@ class AccountLockRepository(BaseDbRepository[SysAccountLock]):
         Returns:
             SysAccountLock | None: 未解锁记录；无则 None。
         """
-        conditions = [self._column("user_id") == user_id, self._column("unlock_at").is_(None)]
+        conditions = [self._column("mid") == user_id, self._column("unlock_at").is_(None)]
         if lock_type is not None:
             conditions.append(self._column("lock_type") == lock_type)
         statement = self._select().where(*conditions).order_by(self._column("locked_at").desc()).limit(1)
@@ -75,7 +75,7 @@ class AccountLockRepository(BaseDbRepository[SysAccountLock]):
         """
         statement = (
             self._select()
-            .where(self._column("user_id") == user_id, self._column("unlock_at").is_(None))
+            .where(self._column("mid") == user_id, self._column("unlock_at").is_(None))
             .order_by(self._column("id").asc())
         )
         return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
@@ -184,7 +184,7 @@ class AccountLockRepository(BaseDbRepository[SysAccountLock]):
         """
         conditions: ConcurrentStableList[ColumnElement[bool]] = ConcurrentStableList()
         if user_id is not None:
-            conditions.add(self._column("user_id") == user_id)
+            conditions.add(self._column("mid") == user_id)
         if lock_type is not None:
             conditions.add(self._column("lock_type") == lock_type)
         if active is not None:

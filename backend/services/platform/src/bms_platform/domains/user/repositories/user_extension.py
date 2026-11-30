@@ -19,7 +19,7 @@ class UserExtensionRepository(BaseDbRepository[SysUserExtension]):
         Returns:
             ConcurrentStableList[SysUserExtension]: 扩展信息列表（插入序）。
         """
-        statement = self._select().where(self._column("user_id") == user_id).order_by(self._column("id"))
+        statement = self._select().where(self._column("mid") == user_id).order_by(self._column("id"))
         result = await self._session.execute(statement)
         return ConcurrentStableList(result.scalars().all())
 
@@ -33,5 +33,5 @@ class UserExtensionRepository(BaseDbRepository[SysUserExtension]):
         Returns:
             SysUserExtension | None: 既有行；无则 None。
         """
-        statement = self._select().where(self._column("user_id") == user_id, self._column("label") == label).limit(1)
+        statement = self._select().where(self._column("mid") == user_id, self._column("label") == label).limit(1)
         return (await self._session.execute(statement)).scalars().first()
