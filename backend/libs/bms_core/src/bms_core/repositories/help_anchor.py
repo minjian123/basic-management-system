@@ -233,7 +233,7 @@ async def load_help_anchor_index(session: DbSession) -> HelpAnchorIndex:
 
     field_anchors: ConcurrentStableDict[tuple[str, str], str] = ConcurrentStableDict()
     for field in fields:
-        business_code = form_business_by_id.get(cast("int", field.form_id))
+        business_code = form_business_by_id.get(cast("int", field.mid))
         if business_code is None or not field.help_key:
             continue
         field_anchors.set((business_code, cast("str", field.field_key)), cast("str", field.help_key))

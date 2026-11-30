@@ -18,9 +18,9 @@ class SysTenantDatabase(BaseModel):
     """租户库名对照（`sys_tenant_database`）：租户主键 → 库名基。"""
 
     __tablename__ = "sys_tenant_database"
-    __table_args__ = (UniqueConstraint("tenant_id", "deleted_at", name="uq_sys_tenant_database_tenant_deleted_at"),)
+    __table_args__ = (UniqueConstraint("mid", "deleted_at", name="uq_sys_tenant_database_mid_deleted_at"),)
 
-    tenant_id: Mapped[int] = mapped_column(SnowflakeId, comment="租户主键（同库逻辑外键 → sys_tenant.id，只持值）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，同库逻辑外键 → sys_tenant.id，只持值）")
     db_basis: Mapped[str] = mapped_column(String(64), comment="库名基（创建时冻结的租户编码，稳定不可变）")
     parent_id: Mapped[int | None] = mapped_column(
         SnowflakeId, nullable=True, comment="上级明细 ID（自引用同表 id；顶层 NULL）"

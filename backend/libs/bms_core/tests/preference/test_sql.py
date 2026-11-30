@@ -69,7 +69,7 @@ class _SqlPreferenceCase(DbCase):
             key: 偏好键。
             value: 原始值字符串。
         """
-        self.db.add(SysUserPreference(user_id=self.user_id, pref_key=key, pref_value=value))
+        self.db.add(SysUserPreference(mid=self.user_id, pref_key=key, pref_value=value))
         await self.db.commit()
 
 

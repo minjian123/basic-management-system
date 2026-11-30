@@ -69,9 +69,7 @@ class _RepoCase(DbCase):
 
     async def cleanup_layer(self) -> None:
         """软删本用例写入的行（不动他人数据）。"""
-        statement = select(SysModuleI18n).where(
-            SysModuleI18n.module_id == self.owner_id, SysModuleI18n.deleted_at.is_(None)
-        )
+        statement = select(SysModuleI18n).where(SysModuleI18n.mid == self.owner_id, SysModuleI18n.deleted_at.is_(None))
         for row in (await self.db.execute(statement)).scalars().all():
             row.soft_delete()
         await self.db.flush()
@@ -87,7 +85,7 @@ class _RepoCase(DbCase):
         Returns:
             SysModuleI18n: 行。
         """
-        row = SysModuleI18n(module_id=self.owner_id, locale=locale, name=name)
+        row = SysModuleI18n(mid=self.owner_id, locale=locale, name=name)
         self.db.add(row)
         await self.db.flush()
         return row
@@ -155,7 +153,7 @@ class TestWrites(_RepoCase):
 
     async def test_create_assigns_id_and_audit(self) -> None:
         """创建即落库（雪花 ID 与审计列由事件补齐）。"""
-        created = await self.repo.create(module_id=self.owner_id, locale="zh-CN", name="甲")
+        created = await self.repo.create(mid=self.owner_id, locale="zh-CN", name="甲")
 
         assert created.id is not None
         assert created.created_at is not None
@@ -164,9 +162,9 @@ class TestWrites(_RepoCase):
     async def test_create_rejects_blocked_and_unknown_fields(self) -> None:
         """系统列不可手写；未知字段直接拒绝。"""
         with pytest.raises(ConfigError, match="不可经仓储写入"):
-            await self.repo.create(module_id=self.owner_id, version=1)
+            await self.repo.create(mid=self.owner_id, version=1)
         with pytest.raises(ConfigError, match="字段不存在"):
-            await self.repo.create(module_id=self.owner_id, ghost=1)
+            await self.repo.create(mid=self.owner_id, ghost=1)
 
     async def test_update_and_missing(self) -> None:
         """更新既有行生效；不存在返回 None。"""
@@ -216,8 +214,8 @@ class TestAtomicPrimitives(_RepoCase):
 
     async def test_insert_if_absent_inserts_once(self) -> None:
         """首次插入成功，同键再插跳过（并发启动不产生重复行）。"""
-        values = ConcurrentStableDict({"module_id": self.owner_id, "locale": "zh-CN", "name": "甲"})
-        match = ConcurrentStableList([SysModuleI18n.module_id == self.owner_id, SysModuleI18n.locale == "zh-CN"])
+        values = ConcurrentStableDict({"mid": self.owner_id, "locale": "zh-CN", "name": "甲"})
+        match = ConcurrentStableList([SysModuleI18n.mid == self.owner_id, SysModuleI18n.locale == "zh-CN"])
 
         await self.repo.insert_if_absent(values, match=match)
         assert await self.repo.count() == 1
@@ -226,8 +224,8 @@ class TestAtomicPrimitives(_RepoCase):
 
     async def test_insert_if_absent_skips_none_values(self) -> None:
         """显式 `None` 不写进插入投影，沿用模型列默认值。"""
-        values = ConcurrentStableDict({"module_id": self.owner_id, "locale": "en-US", "name": "甲", "parent_id": None})
-        match = ConcurrentStableList([SysModuleI18n.module_id == self.owner_id, SysModuleI18n.locale == "en-US"])
+        values = ConcurrentStableDict({"mid": self.owner_id, "locale": "en-US", "name": "甲", "parent_id": None})
+        match = ConcurrentStableList([SysModuleI18n.mid == self.owner_id, SysModuleI18n.locale == "en-US"])
 
         await self.repo.insert_if_absent(values, match=match)
 
@@ -235,12 +233,10 @@ class TestAtomicPrimitives(_RepoCase):
 
     async def test_insert_if_absent_rejects_system_columns(self) -> None:
         """系统列与未知列都不可经原子插入写入。"""
-        match = ConcurrentStableList([SysModuleI18n.module_id == self.owner_id])
+        match = ConcurrentStableList([SysModuleI18n.mid == self.owner_id])
 
         with pytest.raises(ConfigError, match="不可经原子插入写入"):
-            await self.repo.insert_if_absent(
-                ConcurrentStableDict({"module_id": self.owner_id, "version": 1}), match=match
-            )
+            await self.repo.insert_if_absent(ConcurrentStableDict({"mid": self.owner_id, "version": 1}), match=match)
         with pytest.raises(ConfigError, match="字段不存在"):
             await self.repo.insert_if_absent(ConcurrentStableDict({"ghost": 1}), match=match)
 
@@ -260,7 +256,7 @@ class TestAtomicPrimitives(_RepoCase):
 
     async def test_update_where_rejects_blocked_field(self) -> None:
         """原子覆盖同样禁写系统列。"""
-        match = ConcurrentStableList([SysModuleI18n.module_id == self.owner_id])
+        match = ConcurrentStableList([SysModuleI18n.mid == self.owner_id])
 
         with pytest.raises(ConfigError, match="不可经原子更新写入"):
             await self.repo.update_where(match, values=ConcurrentStableDict({"deleted_at": None}))
@@ -280,8 +276,8 @@ class TestScopeConditions(_RepoCase):
     async def test_supported_operators_build(self) -> None:
         """等值 / 集合 / 子串 / 空值判定都能翻译为 SQL 条件。"""
         for condition in (
-            ScopeCondition("module_id", "eq", self.owner_id),
-            ScopeCondition("module_id", "in", [self.owner_id]),
+            ScopeCondition("mid", "eq", self.owner_id),
+            ScopeCondition("mid", "in", [self.owner_id]),
             ScopeCondition("name", "like", "甲"),
             ScopeCondition("parent_id", "is_null", None),
         ):
@@ -295,7 +291,7 @@ class TestScopeConditions(_RepoCase):
     async def test_uncoercible_value_becomes_false(self) -> None:
         """值按列类型归一时失败即永假并上报（从严不放大范围）。"""
         expression = self.repo._condition_expression(  # pyright: ignore[reportPrivateUsage]
-            ScopeCondition("module_id", "eq", "not-a-number")
+            ScopeCondition("mid", "eq", "not-a-number")
         )
 
         assert "false" in str(expression).lower() or "0" in str(expression)
@@ -307,7 +303,7 @@ class TestScopeConditions(_RepoCase):
 
     async def test_attribute_keys_cover_model_and_foreign_model(self) -> None:
         """同模型走缓存集合、异模型即时解析（多表共用仓储）。"""
-        assert "module_id" in self.repo._attribute_keys(SysModuleI18n)  # pyright: ignore[reportPrivateUsage]
+        assert "mid" in self.repo._attribute_keys(SysModuleI18n)  # pyright: ignore[reportPrivateUsage]
         assert "tenant_id" in self.repo._attribute_keys(SysJobMonitor)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -316,7 +312,7 @@ class TestOperatorInternals(UnitCase):
 
     async def test_in_requires_sequence(self) -> None:
         """`in` 的值必须是序列 / 集合，字符串与标量都拒。"""
-        column = SysModuleI18n.module_id
+        column = SysModuleI18n.mid
 
         with pytest.raises(ConfigError, match="须为序列"):
             db_repo_module._build_in(column, 1)  # pyright: ignore[reportPrivateUsage]
@@ -325,7 +321,7 @@ class TestOperatorInternals(UnitCase):
 
     async def test_in_empty_sequence_is_always_false(self) -> None:
         """空集合恒假（与内存基线 `any(...)` 同义，不放大范围）。"""
-        expression = db_repo_module._build_in(SysModuleI18n.module_id, [])  # pyright: ignore[reportPrivateUsage]
+        expression = db_repo_module._build_in(SysModuleI18n.mid, [])  # pyright: ignore[reportPrivateUsage]
 
         assert "false" in str(expression).lower()
 
@@ -336,7 +332,7 @@ class TestOperatorInternals(UnitCase):
 
     async def test_between_shapes(self) -> None:
         """`between` 只接受二元列表 / 元组。"""
-        column = SysModuleI18n.module_id
+        column = SysModuleI18n.mid
 
         with pytest.raises(ConfigError, match="须为二元序列"):
             db_repo_module._build_between(column, "12")  # pyright: ignore[reportPrivateUsage]
@@ -366,7 +362,7 @@ class TestOperatorInternals(UnitCase):
 
     async def test_coerce_value_skips_and_rejects(self) -> None:
         """`like` / 空值算子不归一；`in` 逐元素归一失败即整体失败。"""
-        column = SysModuleI18n.module_id
+        column = SysModuleI18n.mid
 
         assert db_repo_module._coerce_value(column, "like", 1) == (1, True)  # pyright: ignore[reportPrivateUsage]
         assert db_repo_module._coerce_value(column, "is_null", None) == (None, True)  # pyright: ignore[reportPrivateUsage]

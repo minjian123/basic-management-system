@@ -380,7 +380,7 @@ class TestTenantRefs(DbCase):
     async def cleanup_layer(self) -> None:
         """删除本用例自造的租户与对照行（不清理他人数据）。"""
         own = select(SysTenant.id).where(SysTenant.code.like(self.ns.like()))
-        await self.db.execute(delete(SysTenantDatabase).where(SysTenantDatabase.tenant_id.in_(own)))
+        await self.db.execute(delete(SysTenantDatabase).where(SysTenantDatabase.mid.in_(own)))
         await self.db.execute(delete(SysTenant).where(SysTenant.code.like(self.ns.like())))
         await self.db.commit()
         await super().cleanup_layer()
@@ -399,11 +399,11 @@ class TestTenantRefs(DbCase):
         await self.db.flush()
         self.db.add_all(
             [
-                SysTenantDatabase(tenant_id=int(alive.id), db_basis=self.ns.code("alpha_base")),
+                SysTenantDatabase(mid=int(alive.id), db_basis=self.ns.code("alpha_base")),
                 SysTenantDatabase(
-                    tenant_id=int(dropped.id), db_basis=self.ns.code("gamma_base"), deleted_at=removed.created_at
+                    mid=int(dropped.id), db_basis=self.ns.code("gamma_base"), deleted_at=removed.created_at
                 ),
-                SysTenantDatabase(tenant_id=int(removed.id), db_basis=self.ns.code("gone_base")),
+                SysTenantDatabase(mid=int(removed.id), db_basis=self.ns.code("gone_base")),
             ]
         )
         removed.soft_delete()

@@ -94,16 +94,16 @@ class SysReleaseManifestDomain(BaseModel):
     __tablename__ = "sys_release_manifest_domain"
     __table_args__ = (
         UniqueConstraint(
-            "manifest_id",
+            "mid",
             "domain_key",
             "deleted_at",
-            name="uq_sys_release_manifest_domain_manifest_domain_deleted_at",
+            name="uq_sys_release_manifest_domain_mid_domain_deleted_at",
         ),
         Index("idx_sys_release_manifest_domain_domain_created", "domain_key", "created_at"),
     )
 
-    manifest_id: Mapped[int] = mapped_column(
-        SnowflakeId, nullable=False, comment="发布清单主键（同库逻辑外键 → sys_release_manifest.id，只持值）"
+    mid: Mapped[int] = mapped_column(
+        SnowflakeId, nullable=False, comment="主表 ID（明细归属，同库逻辑外键 → sys_release_manifest.id，只持值）"
     )
     domain_key: Mapped[str] = mapped_column(
         String(64), nullable=False, comment="业务域标识（跨库逻辑外键 → 业务域清单，只持值）"

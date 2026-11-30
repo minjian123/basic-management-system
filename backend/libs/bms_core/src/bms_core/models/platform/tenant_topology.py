@@ -41,16 +41,16 @@ class SysTenantTopology(BaseModel):
     __tablename__ = "sys_tenant_topology"
     __table_args__ = (
         UniqueConstraint(
-            "tenant_id",
+            "mid",
             "domain_key",
             "deleted_at",
-            name="uq_sys_tenant_topology_tenant_domain_deleted_at",
+            name="uq_sys_tenant_topology_mid_domain_deleted_at",
         ),
-        Index("idx_sys_tenant_topology_tenant_unit", "tenant_id", "unit_key"),
+        Index("idx_sys_tenant_topology_mid_unit", "mid", "unit_key"),
     )
 
-    tenant_id: Mapped[int] = mapped_column(
-        SnowflakeId, nullable=False, comment="租户主键（同库逻辑外键 → sys_tenant.id，只持值；0=默认拓扑）"
+    mid: Mapped[int] = mapped_column(
+        SnowflakeId, nullable=False, comment="主表 ID（明细归属，同库逻辑外键 → sys_tenant.id，只持值；0=默认拓扑）"
     )
     domain_key: Mapped[str] = mapped_column(
         String(64), nullable=False, comment="业务域标识（逻辑外键 → 业务域登记，只持值；写入前校验已登记）"

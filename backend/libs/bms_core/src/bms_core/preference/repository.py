@@ -28,7 +28,7 @@ class PreferenceRepository(BaseDbRepository[SysUserPreference]):
         Returns:
             SysUserPreference | None: 偏好行；不存在 None。
         """
-        statement = self._select().where(SysUserPreference.user_id == user_id).where(SysUserPreference.pref_key == key)
+        statement = self._select().where(SysUserPreference.mid == user_id).where(SysUserPreference.pref_key == key)
         return (await self._session.execute(statement)).scalars().first()
 
     async def get_many(self, user_id: int, keys: ConcurrentStableList[str]) -> ConcurrentStableDict[str, object]:
@@ -45,7 +45,7 @@ class PreferenceRepository(BaseDbRepository[SysUserPreference]):
         if not keys:
             return result
         statement = (
-            self._select().where(SysUserPreference.user_id == user_id).where(SysUserPreference.pref_key.in_(list(keys)))
+            self._select().where(SysUserPreference.mid == user_id).where(SysUserPreference.pref_key.in_(list(keys)))
         )
         for row in (await self._session.execute(statement)).scalars():
             try:
@@ -66,7 +66,7 @@ class PreferenceRepository(BaseDbRepository[SysUserPreference]):
         statement = (
             select(func.count())
             .select_from(SysUserPreference)
-            .where(SysUserPreference.user_id == user_id, SysUserPreference.deleted_at.is_(None))
+            .where(SysUserPreference.mid == user_id, SysUserPreference.deleted_at.is_(None))
         )
         return int((await self._session.execute(statement)).scalar_one())
 
@@ -83,7 +83,7 @@ class PreferenceRepository(BaseDbRepository[SysUserPreference]):
         """
         row = await self.get_value(user_id, key)
         if row is None:
-            row = SysUserPreference(user_id=user_id, pref_key=key, pref_value=value_json)
+            row = SysUserPreference(mid=user_id, pref_key=key, pref_value=value_json)
             self._session.add(row)
         else:
             row.pref_value = value_json

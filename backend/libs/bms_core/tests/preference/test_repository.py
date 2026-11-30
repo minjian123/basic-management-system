@@ -58,7 +58,7 @@ class _PreferenceRepositoryCase(DbCase):
         Returns:
             SysUserPreference: 已 flush 的行。
         """
-        row = SysUserPreference(user_id=self.user_id, pref_key=key, pref_value=value)
+        row = SysUserPreference(mid=self.user_id, pref_key=key, pref_value=value)
         self.db.add(row)
         await self.db.flush()
         return row

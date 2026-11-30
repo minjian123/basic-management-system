@@ -32,12 +32,10 @@ class SysTenantQuota(BaseModel):
 
     __tablename__ = "sys_tenant_quota"
     __table_args__ = (
-        UniqueConstraint(
-            "tenant_id", "quota_key", "deleted_at", name="uq_sys_tenant_quota_tenant_quota_key_deleted_at"
-        ),
+        UniqueConstraint("mid", "quota_key", "deleted_at", name="uq_sys_tenant_quota_mid_quota_key_deleted_at"),
     )
 
-    tenant_id: Mapped[int] = mapped_column(SnowflakeId, comment="租户主键（同库逻辑外键 → sys_tenant.id，只持值）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，同库逻辑外键 → sys_tenant.id，只持值）")
     quota_key: Mapped[str] = mapped_column(String(32), comment="配额维度（user_count/storage_bytes/open_calls）")
     limit_value: Mapped[int] = mapped_column(BigInteger, comment="限额（open_calls 为日限额；storage_bytes 单位字节）")
     used_value: Mapped[int] = mapped_column(BigInteger, default=0, comment="已用量（原子增量；释放下限 0）")

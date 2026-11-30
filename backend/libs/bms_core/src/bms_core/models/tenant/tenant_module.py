@@ -31,12 +31,10 @@ class SysTenantModule(BaseModel):
 
     __tablename__ = "sys_tenant_module"
     __table_args__ = (
-        UniqueConstraint(
-            "tenant_id", "module_key", "deleted_at", name="uq_sys_tenant_module_tenant_module_key_deleted_at"
-        ),
+        UniqueConstraint("mid", "module_key", "deleted_at", name="uq_sys_tenant_module_mid_module_key_deleted_at"),
     )
 
-    tenant_id: Mapped[int] = mapped_column(SnowflakeId, comment="租户主键（同库逻辑外键 → sys_tenant.id，只持值）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，同库逻辑外键 → sys_tenant.id，只持值）")
     module_key: Mapped[str] = mapped_column(String(32), comment="模块标识（跨库逻辑外键 → sys_module.code）")
     status: Mapped[str] = mapped_column(String(16), default=TENANT_MODULE_ENABLED, comment="状态（enabled/disabled）")
     opened_by: Mapped[int | None] = mapped_column(

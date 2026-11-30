@@ -39,10 +39,10 @@ class SysBusinessI18n(BaseModel):
 
     __tablename__ = "sys_business_i18n"
     __table_args__ = (
-        UniqueConstraint("business_id", "locale", "deleted_at", name="uq_sys_business_i18n_business_locale_deleted_at"),
+        UniqueConstraint("mid", "locale", "deleted_at", name="uq_sys_business_i18n_mid_locale_deleted_at"),
     )
 
-    business_id: Mapped[int] = mapped_column(SnowflakeId, comment="业务码 ID（逻辑外键 → sys_business.id）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑外键 → sys_business.id）")
     locale: Mapped[str] = mapped_column(String(16), comment="语言标识（如 zh-CN）")
     name: Mapped[str] = mapped_column(String(128), comment="业务名的该语言文案")
     parent_id: Mapped[int | None] = mapped_column(
@@ -77,11 +77,9 @@ class SysActionI18n(BaseModel):
     """动作码名称多语言附表（`sys_action_i18n`）。"""
 
     __tablename__ = "sys_action_i18n"
-    __table_args__ = (
-        UniqueConstraint("action_id", "locale", "deleted_at", name="uq_sys_action_i18n_action_locale_deleted_at"),
-    )
+    __table_args__ = (UniqueConstraint("mid", "locale", "deleted_at", name="uq_sys_action_i18n_mid_locale_deleted_at"),)
 
-    action_id: Mapped[int] = mapped_column(SnowflakeId, comment="动作码 ID（逻辑外键 → sys_action.id）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑外键 → sys_action.id）")
     locale: Mapped[str] = mapped_column(String(16), comment="语言标识（如 zh-CN）")
     name: Mapped[str] = mapped_column(String(128), comment="动作名的该语言文案")
     parent_id: Mapped[int | None] = mapped_column(

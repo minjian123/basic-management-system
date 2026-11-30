@@ -55,9 +55,9 @@ class _CoverageCase(DbCase):
         await self.db.flush()
         self.menu_form = SysMenuForm(menu_id=self.menu.id, form_id=self.form.id)
         self.button = SysButton(
-            form_id=self.form.id, permission_id=self.permission.id, name="按钮", type="primary", help_key="b"
+            mid=self.form.id, permission_id=self.permission.id, name="按钮", type="primary", help_key="b"
         )
-        self.field = SysField(form_id=self.form.id, field_key="name", name="名称", type="string", help_key="d")
+        self.field = SysField(mid=self.form.id, field_key="name", name="名称", type="string", help_key="d")
         self.db.add_all([self.menu_form, self.button, self.field])
         await self.db.flush()
 
@@ -132,7 +132,7 @@ class TestSkippedRows(_CoverageCase):
 
     async def test_button_without_permission_is_skipped(self) -> None:
         """按钮指向不存在的权限即跳过（无权限码不构成动作行）。"""
-        orphan = SysButton(form_id=self.form.id, permission_id=999999999, name="孤儿按钮", type="primary", help_key="x")
+        orphan = SysButton(mid=self.form.id, permission_id=999999999, name="孤儿按钮", type="primary", help_key="x")
         self.db.add(orphan)
         await self.db.flush()
         try:
@@ -219,9 +219,9 @@ class TestBranchEdges(_CoverageCase):
         self.db.add(orphan_form)
         await self.db.flush()
         orphan_button = SysButton(
-            form_id=orphan_form.id, permission_id=self.permission.id, name="孤儿按钮", type="primary", help_key="z1"
+            mid=orphan_form.id, permission_id=self.permission.id, name="孤儿按钮", type="primary", help_key="z1"
         )
-        orphan_field = SysField(form_id=orphan_form.id, field_key="k", name="孤儿字段", type="string", help_key="z2")
+        orphan_field = SysField(mid=orphan_form.id, field_key="k", name="孤儿字段", type="string", help_key="z2")
         self.db.add_all([orphan_button, orphan_field])
         await self.db.flush()
         try:

@@ -43,14 +43,12 @@ class SysIcon(BaseModel):
 
 
 class SysIconI18n(BaseModel):
-    """自定义图标名称多语言附表（`sys_icon_i18n`）：`(icon_id, locale, deleted_at)` 唯一。"""
+    """自定义图标名称多语言附表（`sys_icon_i18n`）：`(mid, locale, deleted_at)` 唯一。"""
 
     __tablename__ = "sys_icon_i18n"
-    __table_args__ = (
-        UniqueConstraint("icon_id", "locale", "deleted_at", name="uq_sys_icon_i18n_icon_locale_deleted_at"),
-    )
+    __table_args__ = (UniqueConstraint("mid", "locale", "deleted_at", name="uq_sys_icon_i18n_mid_locale_deleted_at"),)
 
-    icon_id: Mapped[int] = mapped_column(SnowflakeId, comment="图标 ID（逻辑外键 → sys_icon.id）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑外键 → sys_icon.id）")
     locale: Mapped[str] = mapped_column(String(16), comment="语言标识（如 zh-CN）")
     name: Mapped[str] = mapped_column(String(128), comment="图标名称文案")
     parent_id: Mapped[int | None] = mapped_column(

@@ -192,16 +192,16 @@ class SysDataScope(BaseModel):
     __tablename__ = "sys_data_scope"
     __table_args__ = (
         UniqueConstraint(
-            "role_id",
+            "mid",
             "data_source_key",
             "policy_type",
             "deleted_at",
-            name="uq_sys_data_scope_role_data_source_policy_deleted_at",
+            name="uq_sys_data_scope_mid_data_source_policy_deleted_at",
         ),
-        Index("idx_sys_data_scope_role_id", "role_id"),
+        Index("idx_sys_data_scope_mid", "mid"),
     )
 
-    role_id: Mapped[int] = mapped_column(SnowflakeId, comment="角色主键（逻辑外键 sys_role.id，同库）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑外键 → sys_role.id，同库）")
     data_source_key: Mapped[str] = mapped_column(
         String(64), comment="数据源标识（业务码字符串，如 dept / role / wms_bin；登记于统一数据源登记）"
     )

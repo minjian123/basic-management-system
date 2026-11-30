@@ -90,19 +90,19 @@ class SysDashboardCard(BaseModel):
 
 
 class SysDashboardCardI18n(BaseModel):
-    """卡片名多语言附表（`sys_dashboard_card_i18n`）：`(card_id, locale, deleted_at)` 唯一。"""
+    """卡片名多语言附表（`sys_dashboard_card_i18n`）：`(mid, locale, deleted_at)` 唯一。"""
 
     __tablename__ = "sys_dashboard_card_i18n"
     __table_args__ = (
         UniqueConstraint(
-            "card_id",
+            "mid",
             "locale",
             "deleted_at",
-            name="uq_sys_dashboard_card_i18n_card_locale_deleted_at",
+            name="uq_sys_dashboard_card_i18n_mid_locale_deleted_at",
         ),
     )
 
-    card_id: Mapped[int] = mapped_column(SnowflakeId, comment="卡片 ID（逻辑外键 → sys_dashboard_card.id，同库）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑外键 → sys_dashboard_card.id，同库）")
     locale: Mapped[str] = mapped_column(String(16), comment="语言标识（IETF 标准形态，如 zh-CN）")
     name: Mapped[str] = mapped_column(String(128), comment="卡片名的该语言文案")
 

@@ -50,14 +50,14 @@ class _AnchorCase(DbCase):
         await self.db.flush()
         self.menu_form = SysMenuForm(menu_id=self.menu.id, form_id=self.form.id)
         self.button = SysButton(
-            form_id=self.form.id,
+            mid=self.form.id,
             permission_id=self.permission.id,
             name="按钮",
             type="primary",
             help_key=f"{self.help_key}.btn",
         )
         self.field = SysField(
-            form_id=self.form.id, field_key="name", name="名称", type="string", help_key=f"{self.help_key}.field"
+            mid=self.form.id, field_key="name", name="名称", type="string", help_key=f"{self.help_key}.field"
         )
         self.db.add_all([self.menu_form, self.button, self.field])
         await self.db.flush()
@@ -258,12 +258,10 @@ class TestIndex(_AnchorCase):
         orphan_form = SysForm(business_id=999999999, component=f"orphan_{self.suffix}")
         self.db.add(orphan_form)
         await self.db.flush()
-        no_anchor_button = SysButton(
-            form_id=self.form.id, permission_id=self.permission.id, name="无锚点", type="primary"
-        )
-        orphan_field = SysField(form_id=orphan_form.id, field_key="x", name="孤儿字段", type="string", help_key="k")
+        no_anchor_button = SysButton(mid=self.form.id, permission_id=self.permission.id, name="无锚点", type="primary")
+        orphan_field = SysField(mid=orphan_form.id, field_key="x", name="孤儿字段", type="string", help_key="k")
         orphan_button = SysButton(
-            form_id=orphan_form.id, permission_id=999999999, name="孤儿按钮", type="primary", help_key="k2"
+            mid=orphan_form.id, permission_id=999999999, name="孤儿按钮", type="primary", help_key="k2"
         )
         self.db.add_all([no_anchor_button, orphan_field, orphan_button])
         await self.db.flush()

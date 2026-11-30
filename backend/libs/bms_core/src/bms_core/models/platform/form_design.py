@@ -171,10 +171,10 @@ class SysFieldExtI18n(BaseModel):
 
     __tablename__ = "sys_field_ext_i18n"
     __table_args__ = (
-        UniqueConstraint("field_id", "locale", "deleted_at", name="uq_sys_field_ext_i18n_field_locale_deleted_at"),
+        UniqueConstraint("mid", "locale", "deleted_at", name="uq_sys_field_ext_i18n_mid_locale_deleted_at"),
     )
 
-    field_id: Mapped[int] = mapped_column(SnowflakeId, comment="自建字段 ID（逻辑外键 → sys_field_ext.id，同库）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑外键 → sys_field_ext.id，同库）")
     locale: Mapped[str] = mapped_column(String(16), comment="语言标识（IETF 标准形态，如 zh-CN）")
     name: Mapped[str] = mapped_column(String(128), comment="字段名的该语言文案")
     parent_id: Mapped[int | None] = mapped_column(

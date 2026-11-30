@@ -37,11 +37,9 @@ class SysMenuI18n(BaseModel):
     """菜单名多语言附表（`sys_menu_i18n`）。"""
 
     __tablename__ = "sys_menu_i18n"
-    __table_args__ = (
-        UniqueConstraint("menu_id", "locale", "deleted_at", name="uq_sys_menu_i18n_menu_locale_deleted_at"),
-    )
+    __table_args__ = (UniqueConstraint("mid", "locale", "deleted_at", name="uq_sys_menu_i18n_mid_locale_deleted_at"),)
 
-    menu_id: Mapped[int] = mapped_column(SnowflakeId, comment="菜单 ID（逻辑外键 → sys_menu.id）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑外键 → sys_menu.id）")
     locale: Mapped[str] = mapped_column(String(16), comment="语言标识（如 zh-CN）")
     name: Mapped[str] = mapped_column(String(128), comment="菜单名的该语言文案")
     parent_id: Mapped[int | None] = mapped_column(
@@ -80,10 +78,10 @@ class SysButton(BaseModel):
 
     __tablename__ = "sys_button"
     __table_args__ = (
-        UniqueConstraint("form_id", "permission_id", "deleted_at", name="uq_sys_button_form_permission_deleted_at"),
+        UniqueConstraint("mid", "permission_id", "deleted_at", name="uq_sys_button_mid_permission_deleted_at"),
     )
 
-    form_id: Mapped[int] = mapped_column(SnowflakeId, index=True, comment="所属表单 ID（逻辑外键 → sys_form.id）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, index=True, comment="主表 ID（明细归属，逻辑外键 → sys_form.id）")
     permission_id: Mapped[int] = mapped_column(
         SnowflakeId, index=True, comment="挂接权限码 ID（逻辑外键 → sys_permission.id；1:1）"
     )
@@ -103,9 +101,9 @@ class SysField(BaseModel):
     """表单字段（`sys_field`）：字段权限控制依据。"""
 
     __tablename__ = "sys_field"
-    __table_args__ = (UniqueConstraint("form_id", "field_key", "deleted_at", name="uq_sys_field_form_key_deleted_at"),)
+    __table_args__ = (UniqueConstraint("mid", "field_key", "deleted_at", name="uq_sys_field_mid_key_deleted_at"),)
 
-    form_id: Mapped[int] = mapped_column(SnowflakeId, index=True, comment="所属表单 ID（逻辑外键 → sys_form.id）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, index=True, comment="主表 ID（明细归属，逻辑外键 → sys_form.id）")
     field_key: Mapped[str] = mapped_column(String(64), comment="字段键（表单内唯一）")
     name: Mapped[str] = mapped_column(String(128), comment="字段名（默认文案）")
     type: Mapped[str] = mapped_column(String(32), comment="字段类型（组件语义键）")
@@ -123,11 +121,9 @@ class SysFieldI18n(BaseModel):
     """表单字段名多语言附表（`sys_field_i18n`）。"""
 
     __tablename__ = "sys_field_i18n"
-    __table_args__ = (
-        UniqueConstraint("field_id", "locale", "deleted_at", name="uq_sys_field_i18n_field_locale_deleted_at"),
-    )
+    __table_args__ = (UniqueConstraint("mid", "locale", "deleted_at", name="uq_sys_field_i18n_mid_locale_deleted_at"),)
 
-    field_id: Mapped[int] = mapped_column(SnowflakeId, comment="字段 ID（逻辑外键 → sys_field.id）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑外键 → sys_field.id）")
     locale: Mapped[str] = mapped_column(String(16), comment="语言标识（如 zh-CN）")
     name: Mapped[str] = mapped_column(String(128), comment="字段名的该语言文案")
     parent_id: Mapped[int | None] = mapped_column(

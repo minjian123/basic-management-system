@@ -69,14 +69,14 @@ class SysModuleI18n(BaseModel):
     __tablename__ = "sys_module_i18n"
     __table_args__ = (
         UniqueConstraint(
-            "module_id",
+            "mid",
             "locale",
             "deleted_at",
-            name="uq_sys_module_i18n_module_locale_deleted_at",
+            name="uq_sys_module_i18n_mid_locale_deleted_at",
         ),
     )
 
-    module_id: Mapped[int] = mapped_column(SnowflakeId, comment="模块 ID（逻辑外键 → sys_module.id）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑外键 → sys_module.id）")
     locale: Mapped[str] = mapped_column(String(16), comment="语言标识（如 zh-CN）")
     name: Mapped[str] = mapped_column(String(128), comment="模块名文案")
     parent_id: Mapped[int | None] = mapped_column(

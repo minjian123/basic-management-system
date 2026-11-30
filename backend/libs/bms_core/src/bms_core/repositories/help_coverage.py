@@ -110,7 +110,7 @@ async def load_help_coverage_snapshot(session: DbSession) -> HelpCoverageSnapsho
         permission = permission_code_by_id.get(cast("int", button.permission_id))
         if permission is None:
             continue
-        form_id = cast("int", button.form_id)
+        form_id = cast("int", button.mid)
         business_code = form_business_by_id.get(form_id)
         if business_code is None:
             continue
@@ -166,7 +166,7 @@ async def load_help_coverage_snapshot(session: DbSession) -> HelpCoverageSnapsho
             )
         )
     for field in fields:
-        business_code = form_business_by_id.get(cast("int", field.form_id))
+        business_code = form_business_by_id.get(cast("int", field.mid))
         if business_code is None:
             continue
         reference_rows.add(

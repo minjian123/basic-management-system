@@ -82,7 +82,7 @@ RECYCLE_TABLES: ConcurrentStableList[RecycleTableSpec] = ConcurrentStableList(
             title_field="name",
             fields=(_field("code", "登录账号"), _field("name", "姓名"), _field("status", "状态")),
             keywords=("code", "name"),
-            cascades=(_cascade("sys_user_extension", "user_id"),),
+            cascades=(_cascade("sys_user_extension", "mid"),),
         ),
         _spec(
             table="sys_user_extension",
@@ -123,7 +123,7 @@ RECYCLE_TABLES: ConcurrentStableList[RecycleTableSpec] = ConcurrentStableList(
                 _field("status", "状态"),
             ),
             keywords=("code", "name"),
-            cascades=(_cascade("sys_icon_i18n", "icon_id"),),
+            cascades=(_cascade("sys_icon_i18n", "mid"),),
         ),
         _spec(
             table="sys_icon_i18n",
@@ -160,7 +160,7 @@ RECYCLE_TABLES: ConcurrentStableList[RecycleTableSpec] = ConcurrentStableList(
             ),
             keywords=("title",),
             cascades=(
-                _cascade("sys_help_article_i18n", "article_id"),
+                _cascade("sys_help_article_i18n", "mid"),
                 _cascade("sys_help_article_target", "article_id"),
             ),
         ),
@@ -221,7 +221,7 @@ RECYCLE_TABLES: ConcurrentStableList[RecycleTableSpec] = ConcurrentStableList(
                 _field("status", "状态"),
             ),
             keywords=("code", "name"),
-            cascades=(_cascade("sys_dashboard_card_i18n", "card_id"),),
+            cascades=(_cascade("sys_dashboard_card_i18n", "mid"),),
         ),
         _spec(
             table="sys_dashboard_card_i18n",
@@ -283,7 +283,7 @@ RECYCLE_TABLES: ConcurrentStableList[RecycleTableSpec] = ConcurrentStableList(
                 _field("status", "状态"),
             ),
             keywords=("form_code", "field_key", "name"),
-            cascades=(_cascade("sys_field_ext_i18n", "field_id"),),
+            cascades=(_cascade("sys_field_ext_i18n", "mid"),),
         ),
         _spec(
             table="sys_field_ext_i18n",

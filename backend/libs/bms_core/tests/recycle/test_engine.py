@@ -247,7 +247,7 @@ class TestRestore(RecycleEngineCase):
         user = SysUser(username=self.ns.code("u"), password_hash="x", name="用户")
         self.db.add(user)
         await self.db.flush()
-        extension = SysUserExtension(user_id=int(user.id), label="备注")
+        extension = SysUserExtension(mid=int(user.id), label="备注")
         self.db.add(extension)
         await self.db.flush()
         deleted_at = datetime.now(UTC).replace(tzinfo=None)

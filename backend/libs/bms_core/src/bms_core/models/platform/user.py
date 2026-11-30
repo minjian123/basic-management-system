@@ -91,12 +91,12 @@ class SysAccountLock(BaseModel):
 
     __tablename__ = "sys_account_lock"
     __table_args__ = (
-        Index("idx_sys_account_lock_user_locked", "user_id", "locked_at"),
-        Index("idx_sys_account_lock_user_unlock", "user_id", "unlock_at"),
+        Index("idx_sys_account_lock_mid_locked", "mid", "locked_at"),
+        Index("idx_sys_account_lock_mid_unlock", "mid", "unlock_at"),
         Index("idx_sys_account_lock_unlock_by", "unlock_by"),
     )
 
-    user_id: Mapped[int] = mapped_column(SnowflakeId, comment="用户主键（逻辑外键 sys_user.id；同库）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑外键 → sys_user.id；同库）")
     lock_type: Mapped[str] = mapped_column(String(16), comment="锁定类型（fail_limit/inactive/manual）")
     reason: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="锁定原因")
     locked_at: Mapped[datetime] = mapped_column(DateTime, comment="锁定时间（UTC）")
@@ -125,10 +125,10 @@ class SysUserPreference(BaseModel):
 
     __tablename__ = "sys_user_preference"
     __table_args__ = (
-        UniqueConstraint("user_id", "pref_key", "deleted_at", name="uq_sys_user_preference_user_key_deleted_at"),
+        UniqueConstraint("mid", "pref_key", "deleted_at", name="uq_sys_user_preference_mid_key_deleted_at"),
     )
 
-    user_id: Mapped[int] = mapped_column(SnowflakeId, index=True, comment="用户 ID（逻辑外键 → sys_user.id）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, index=True, comment="主表 ID（明细归属，逻辑外键 → sys_user.id）")
     pref_key: Mapped[str] = mapped_column(String(128), comment="偏好键（域.键，如 list.user_form）")
     pref_value: Mapped[str] = mapped_column(Text, comment="偏好值（JSON 字符串）")
     parent_id: Mapped[int | None] = mapped_column(
@@ -140,15 +140,15 @@ class SysUserExtension(BaseModel):
     """用户扩展信息（`sys_user_extension`）：同用户同标签唯一（真实建表以《数据库设计》为准）。
 
     归属平台共享前缀 `sys_`（platform 服务租户库）；为具名插槽样例插件的后端契约资源，
-    读＝按 `user_id` 列示、写＝新增 / 更新一条。表结构以《数据库设计》数据表文件为唯一事实源。
+    读＝按 `mid`（归属用户）列示、写＝新增 / 更新一条。表结构以《数据库设计》数据表文件为唯一事实源。
     """
 
     __tablename__ = "sys_user_extension"
     __table_args__ = (
-        UniqueConstraint("user_id", "label", "deleted_at", name="uq_sys_user_extension_user_label_deleted_at"),
+        UniqueConstraint("mid", "label", "deleted_at", name="uq_sys_user_extension_mid_label_deleted_at"),
     )
 
-    user_id: Mapped[int] = mapped_column(SnowflakeId, index=True, comment="用户主键（逻辑外键 → sys_user.id）")
+    mid: Mapped[int] = mapped_column(SnowflakeId, index=True, comment="主表 ID（明细归属，逻辑外键 → sys_user.id）")
     label: Mapped[str] = mapped_column(String(64), comment="扩展标签（用户维度内唯一）")
     remark: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="备注")
     parent_id: Mapped[int | None] = mapped_column(
