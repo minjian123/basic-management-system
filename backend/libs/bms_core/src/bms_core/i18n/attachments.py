@@ -7,6 +7,7 @@
 口径：
 
 - 只有「面向用户的文本列」挂附表；技术列（`code` / `path` / `key`）不挂。
+- 附表指向主表 `id` 的列**固定 `mid`**（任务 02_15，2026-11-30），台账不再逐表登记列名。
 - `status="landed"`：表已落库，文案列即当前模型列名；`status="pending"`：主表尚未建立，
   文案列是与该任务约定的**预期列**，建表时回填并改状态。
 - **归属 platform 的表**登记在 `I18N_ATTACHMENTS`；**服务自有附表**由服务在装载期经
@@ -24,6 +25,7 @@ __all__ = [
     "ATTACHMENT_LANDED",
     "ATTACHMENT_PENDING",
     "I18N_ATTACHMENTS",
+    "MID_COLUMN",
     "I18nAttachment",
     "all_attachments",
     "landed_attachments",
@@ -38,6 +40,9 @@ ATTACHMENT_LANDED = "landed"
 ATTACHMENT_PENDING = "pending"
 """附表待落地（主表尚未建立，文案列为约定）。"""
 
+MID_COLUMN = "mid"
+"""明细归属列固定名（附表指向主表 `id` 的列；见《数据库开发规范》「系统字段」节）。"""
+
 
 @dataclass(frozen=True)
 class I18nAttachment(BaseValueObject):
@@ -46,7 +51,6 @@ class I18nAttachment(BaseValueObject):
     Attributes:
         table: 附表名（`{主表}_i18n`）。
         owner_table: 主表名。
-        key_column: 指向主表 `id` 的列名。
         text_columns: 文案列名（多列如邮件模板 `subject` / `content`）。
         status: `landed` / `pending`。
         owner_task: 归属任务（待落地时为归口任务）。
@@ -54,7 +58,6 @@ class I18nAttachment(BaseValueObject):
 
     table: str
     owner_table: str
-    key_column: str
     text_columns: ConcurrentStableList[str] = field(hash=False)
     status: str = ATTACHMENT_LANDED
     owner_task: str = ""
@@ -67,56 +70,48 @@ I18N_ATTACHMENTS: ConcurrentStableDict[str, I18nAttachment] = ConcurrentStableDi
             I18nAttachment(
                 table="sys_menu_i18n",
                 owner_table="sys_menu",
-                key_column="menu_id",
                 text_columns=ConcurrentStableList(["name"]),
                 owner_task="08 菜单管理",
             ),
             I18nAttachment(
                 table="sys_field_i18n",
                 owner_table="sys_field",
-                key_column="field_id",
                 text_columns=ConcurrentStableList(["name"]),
                 owner_task="08 菜单管理",
             ),
             I18nAttachment(
                 table="sys_business_i18n",
                 owner_table="sys_business",
-                key_column="business_id",
                 text_columns=ConcurrentStableList(["name"]),
                 owner_task="08 菜单管理",
             ),
             I18nAttachment(
                 table="sys_action_i18n",
                 owner_table="sys_action",
-                key_column="action_id",
                 text_columns=ConcurrentStableList(["name"]),
                 owner_task="08 菜单管理",
             ),
             I18nAttachment(
                 table="sys_module_i18n",
                 owner_table="sys_module",
-                key_column="module_id",
                 text_columns=ConcurrentStableList(["name"]),
                 owner_task="03 模块注册",
             ),
             I18nAttachment(
                 table="sys_icon_i18n",
                 owner_table="sys_icon",
-                key_column="icon_id",
                 text_columns=ConcurrentStableList(["name"]),
                 owner_task="03_03 自定义图标",
             ),
             I18nAttachment(
                 table="sys_help_article_i18n",
                 owner_table="sys_help_article",
-                key_column="article_id",
                 text_columns=ConcurrentStableList(["title", "content"]),
                 owner_task="08_03 产品帮助包装载注册",
             ),
             I18nAttachment(
                 table="sys_dashboard_card_i18n",
                 owner_table="sys_dashboard_card",
-                key_column="card_id",
                 text_columns=ConcurrentStableList(["name"]),
                 status=ATTACHMENT_LANDED,
                 owner_task="11_01 首页工作台",
@@ -124,7 +119,6 @@ I18N_ATTACHMENTS: ConcurrentStableDict[str, I18nAttachment] = ConcurrentStableDi
             I18nAttachment(
                 table="sys_field_ext_i18n",
                 owner_table="sys_field_ext",
-                key_column="field_id",
                 text_columns=ConcurrentStableList(["name"]),
                 owner_task="10_01 表单定制",
             ),

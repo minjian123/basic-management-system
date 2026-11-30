@@ -16,6 +16,7 @@ from bms_core.i18n.attachments import (
     ATTACHMENT_LANDED,
     ATTACHMENT_PENDING,
     I18N_ATTACHMENTS,
+    MID_COLUMN,
     I18nAttachment,
     all_attachments,
     landed_attachments,
@@ -40,7 +41,6 @@ def _service_attachment(status: str = ATTACHMENT_PENDING) -> I18nAttachment:
     return I18nAttachment(
         table="sys_notice_i18n",
         owner_table="sys_notice",
-        key_column="notice_id",
         text_columns=ConcurrentStableList(("title", "content")),
         status=status,
         owner_task="通知公告",
@@ -69,11 +69,12 @@ class TestPlatformLedger(_AttachmentCase):
         assert len(I18N_ATTACHMENTS) == 9
 
     def test_entries_carry_owner_and_columns(self) -> None:
-        """每条都带主表、指向列与文案列（多列附表如帮助文章有 title + content）。"""
+        """每条都带主表与文案列（多列附表如帮助文章有 title + content）；归属列固定 `mid`，不再逐表登记。"""
         article = I18N_ATTACHMENTS["sys_help_article_i18n"]
 
         assert article.owner_table == "sys_help_article"
-        assert article.key_column == "article_id"
+        assert MID_COLUMN == "mid"
+        assert not hasattr(article, "key_column")
         assert list(article.text_columns) == ["title", "content"]
         assert article.status == ATTACHMENT_LANDED
 
