@@ -339,7 +339,7 @@ class RoleGrantService(BaseFrameworkObject):
             for entry in entries:
                 created.add(
                     await self._data_scopes.create(
-                        role_id=role_id,
+                        mid=role_id,
                         data_source_key=entry.data_source_key,
                         policy_type=entry.policy_type,
                         config=[item for item in entry.config],

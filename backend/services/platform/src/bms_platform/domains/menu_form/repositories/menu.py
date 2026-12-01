@@ -243,7 +243,7 @@ class ButtonRepository(BaseDbRepository[SysButton]):
             ConcurrentStableList[SysButton]: 按钮列表（插入序）。
         """
         statement = (
-            self._select().where(self._column("form_id") == form_id).order_by(self._column("sort"), self._column("id"))
+            self._select().where(self._column("mid") == form_id).order_by(self._column("sort"), self._column("id"))
         )
         return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
 
@@ -280,7 +280,7 @@ class ButtonRepository(BaseDbRepository[SysButton]):
         """
         statement = (
             self._select()
-            .where(self._column("form_id") == form_id, self._column("permission_id") == permission_id)
+            .where(self._column("mid") == form_id, self._column("permission_id") == permission_id)
             .limit(1)
         )
         return (await self._session.execute(statement)).scalars().first()
@@ -301,7 +301,7 @@ class FieldRepository(BaseDbRepository[SysField]):
             ConcurrentStableList[SysField]: 字段列表（插入序）。
         """
         statement = (
-            self._select().where(self._column("form_id") == form_id).order_by(self._column("sort"), self._column("id"))
+            self._select().where(self._column("mid") == form_id).order_by(self._column("sort"), self._column("id"))
         )
         return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
 
@@ -325,7 +325,7 @@ class FieldRepository(BaseDbRepository[SysField]):
             SysField | None: 既有字段；无则 None。
         """
         statement = (
-            self._select().where(self._column("form_id") == form_id, self._column("field_key") == field_key).limit(1)
+            self._select().where(self._column("mid") == form_id, self._column("field_key") == field_key).limit(1)
         )
         return (await self._session.execute(statement)).scalars().first()
 

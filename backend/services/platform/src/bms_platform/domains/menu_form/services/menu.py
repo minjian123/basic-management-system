@@ -467,19 +467,19 @@ class MenuFormService(BaseFrameworkObject):
         for button in buttons:
             if button.status != "enabled":
                 continue
-            bucket = buttons_by_form.get(button.form_id)
+            bucket = buttons_by_form.get(button.mid)
             if bucket is None:
                 bucket = ConcurrentStableList[SysButton]()
-                buttons_by_form.set(button.form_id, bucket)
+                buttons_by_form.set(button.mid, bucket)
             bucket.add(button)
         fields_by_form = ConcurrentStableDict[int, ConcurrentStableList[SysField]]()
         for field in fields:
             if field.status != "enabled":
                 continue
-            field_bucket = fields_by_form.get(field.form_id)
+            field_bucket = fields_by_form.get(field.mid)
             if field_bucket is None:
                 field_bucket = ConcurrentStableList[SysField]()
-                fields_by_form.set(field.form_id, field_bucket)
+                fields_by_form.set(field.mid, field_bucket)
             field_bucket.add(field)
 
         permission_codes = ConcurrentStableList[str]()
@@ -638,7 +638,7 @@ class MenuFormService(BaseFrameworkObject):
             items=ConcurrentStableList(
                 ButtonItem(
                     id=row.id,
-                    form_id=row.form_id,
+                    form_id=row.mid,
                     permission_id=row.permission_id,
                     name=row.name,
                     type=row.type,
@@ -666,7 +666,7 @@ class MenuFormService(BaseFrameworkObject):
             items=ConcurrentStableList(
                 FieldItem(
                     id=row.id,
-                    form_id=row.form_id,
+                    form_id=row.mid,
                     field_key=row.field_key,
                     name=row.name,
                     type=row.type,
@@ -1020,7 +1020,7 @@ class MenuFormService(BaseFrameworkObject):
             if await self._buttons.get_by_form_permission(form_id, permission_id) is not None:
                 raise ConflictError(f"同表单同权限码按钮已存在：{form_id}/{permission_id}")
             row = await self._buttons.create(
-                form_id=form_id,
+                mid=form_id,
                 permission_id=permission_id,
                 name=name,
                 type=type,
@@ -1073,12 +1073,12 @@ class MenuFormService(BaseFrameworkObject):
             permission = await self._permissions.get(permission_id)
             if permission is None:
                 raise MenuNotFoundError(f"权限码不存在：{permission_id}")
-            form = await self._forms.get(current.form_id)
+            form = await self._forms.get(current.mid)
             if form is not None and permission.business_id != form.business_id:
                 raise ConflictError(f"权限码业务与表单业务不一致：{permission_id}")
-            existing = await self._buttons.get_by_form_permission(current.form_id, permission_id)
+            existing = await self._buttons.get_by_form_permission(current.mid, permission_id)
             if existing is not None and existing.id != button_id:
-                raise ConflictError(f"同表单同权限码按钮已存在：{current.form_id}/{permission_id}")
+                raise ConflictError(f"同表单同权限码按钮已存在：{current.mid}/{permission_id}")
             updated = await self._buttons.update(
                 button_id,
                 permission_id=permission_id,
@@ -1092,7 +1092,7 @@ class MenuFormService(BaseFrameworkObject):
                 raise MenuNotFoundError(f"按钮不存在：{button_id}")
             self._capture_help_key(kind=HelpAnchorKind.BUTTON, model_id=button_id, old=previous_help_key, new=checked)
             await self._publish_form_updated(
-                form_id=current.form_id,
+                form_id=current.mid,
                 menu_id=None,
                 business_id=form.business_id if form is not None else None,
                 changed_type=CHANGED_BUTTON,
@@ -1114,9 +1114,9 @@ class MenuFormService(BaseFrameworkObject):
             if current is None:
                 raise MenuNotFoundError(f"按钮不存在：{button_id}")
             await self._buttons.soft_delete(button_id)
-            form = await self._forms.get(current.form_id)
+            form = await self._forms.get(current.mid)
             await self._publish_form_updated(
-                form_id=current.form_id,
+                form_id=current.mid,
                 menu_id=None,
                 business_id=form.business_id if form is not None else None,
                 changed_type=CHANGED_BUTTON,
@@ -1168,7 +1168,7 @@ class MenuFormService(BaseFrameworkObject):
             if await self._fields.get_by_form_key(form_id, field_key) is not None:
                 raise MenuFieldKeyConflictError(f"字段键在表单内重复：{field_key}")
             row = await self._fields.create(
-                form_id=form_id, field_key=field_key, name=name, type=type, sort=sort, status=status, help_key=checked
+                mid=form_id, field_key=field_key, name=name, type=type, sort=sort, status=status, help_key=checked
             )
             await self._fields.replace_i18n(row.id, names)
             await self._publish_form_updated(
@@ -1222,9 +1222,9 @@ class MenuFormService(BaseFrameworkObject):
                 raise MenuNotFoundError(f"字段不存在：{field_id}")
             await self._fields.replace_i18n(field_id, names)
             self._capture_help_key(kind=HelpAnchorKind.FIELD, model_id=field_id, old=previous_help_key, new=checked)
-            form = await self._forms.get(current.form_id)
+            form = await self._forms.get(current.mid)
             await self._publish_form_updated(
-                form_id=current.form_id,
+                form_id=current.mid,
                 menu_id=None,
                 business_id=form.business_id if form is not None else None,
                 changed_type=CHANGED_FIELD,
@@ -1247,9 +1247,9 @@ class MenuFormService(BaseFrameworkObject):
                 raise MenuNotFoundError(f"字段不存在：{field_id}")
             await self._fields.soft_delete_i18n(field_id)
             await self._fields.soft_delete(field_id)
-            form = await self._forms.get(current.form_id)
+            form = await self._forms.get(current.mid)
             await self._publish_form_updated(
-                form_id=current.form_id,
+                form_id=current.mid,
                 menu_id=None,
                 business_id=form.business_id if form is not None else None,
                 changed_type=CHANGED_FIELD,

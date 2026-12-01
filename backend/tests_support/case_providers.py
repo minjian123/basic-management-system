@@ -15,7 +15,11 @@ from bms_core.core.concurrent import ConcurrentStableDict
 from bms_core.testing.case import CaseProviders, register_case_providers
 from tests_support.auth import auth_headers
 from tests_support.config_values import temporary_config_values
-from tests_support.permission_admin import assign_security_admin, assign_system_admin
+from tests_support.permission_admin import (
+    assign_role_domain_operator,
+    assign_security_admin,
+    assign_system_admin,
+)
 from tests_support.shared_access import shared_engine, shared_platform_url, shared_tenant_url
 
 __all__ = ("install_case_providers",)
@@ -44,7 +48,7 @@ async def _identity(name: str) -> None:
     """按身份名授权（授权与快照失效都在助手里）。
 
     Args:
-        name: `system_admin` / `security_admin`。
+        name: `system_admin` / `security_admin` / `role_domain_operator`。
 
     Raises:
         ValueError: 未登记的身份名。
@@ -55,7 +59,10 @@ async def _identity(name: str) -> None:
     if name == "security_admin":
         await assign_security_admin()
         return
-    raise ValueError(f"未登记的身份：{name!r}（可用：system_admin / security_admin）")
+    if name == "role_domain_operator":
+        await assign_role_domain_operator()
+        return
+    raise ValueError(f"未登记的身份：{name!r}（可用：system_admin / security_admin / role_domain_operator）")
 
 
 @asynccontextmanager
