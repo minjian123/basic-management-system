@@ -82,6 +82,16 @@
       "module": "bms_core.audit.verifier",
       "reason": "断裂定位 / 跨月链尾 / 归档尾三块需真实月度分片表，而分片表由写入时动态建表（属结构变更、只归初始化通道），共享测试库台账为空；2026-11-30 业主拍板登记，本模块已覆盖台账为空 / 月份过滤 / 链尾取数，缺口随「16_初始化数据与装载」立项补齐",
       "since": "2026-11-30"
+    },
+    {
+      "module": "bms_platform.domains.form_design.services.ddl",
+      "reason": "add_column 的探列 / 方言编译 / ALTER TABLE 执行 / 成功与失败回写五段（29 行 + 4 分支）只有真执行 DDL 才可达，而运行期改表结构只归初始化通道（ops.build_ext_columns），isolated_tenant 独占库夹具在本仓已不存在；2026-12-01 业主拍板登记。已覆盖：compile_add_column 纯函数（postgres / mysql / sqlite 三方言）、表名 / 列名 / 字段键 / 类型白名单拒绝、取锁失败（10004）与列名派生一致性断言",
+      "since": "2026-12-01"
+    },
+    {
+      "module": "bms_platform.domains.dashboard.services.dashboard",
+      "reason": "create_template 的平台默认模板分支（_assert_platform_admin 通过后的唯一性判定与写入，2 行 + 4 分支）必须真写入 scope=platform 行才可达；该行全局唯一，写入后会被并行 worker 的布局解析命中（干扰他人断言），第二次创建又必撞唯一约束；2026-12-01 业主拍板登记。已覆盖：层级 / 状态非法、非超管拒绝（30001）、角色模板全链（角色不可用 / 停用 / 唯一性 / 布局非法 / 成功）、平台模板的编辑与删除超管判定（仓储替身）",
+      "since": "2026-12-01"
     }
   ]
 }

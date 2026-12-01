@@ -1,65 +1,63 @@
-"""首页工作台用例的数据库辅助（共享基座：**唯一允许建引擎的位置**）。
+"""首页工作台域造数助手（只造数、不建表、不自建会话）。
 
-为什么放在 `tests_support`：测试库隔离护栏（`base test-db-isolation`）把「用例自建 SQLite 引擎」
-列为违规（单库叠加口径），只放行共享基座模块；本模块即该基座（与 `tests_support/form_design.py` 同口径）。
+隔离口径（《测试规范》§4 / `tests_support/README.md` R2）：
 
-**隔离口径**：单库叠加下全 worker 共用一份租户库，整表 delete 会删掉并行中他人用例的行——本域的隔离
-靠**用例命名空间**（卡片 `code` / 角色 `code` 由 `ns.prefix` 派生）；唯一按主体清理的是**个人布局偏好**
-（同一测试主体共用固定键 `dashboard.layout`，用例前后按 `(user_id, pref_key)` 精确清除，不清整表）。
+- **不建表、不建库、不删库**：卡片 / 卡片名多语言 / 模板三表在租户库，结构由初始化通道建好；
+  本模块既不 `create_all` 也不开自己的引擎——**会话一律由调用方传入**；
+- **只写自己的行**：卡片 `code` 与模板绑定的角色由用例命名空间派生（`PlatformDbCase.slug()`），
+  断言一律限定本命名空间；
+- **写入即提交**：服务侧另开事务读取，未提交的行它看不到。
+
+**平台默认模板不可造**：`seed/dashboard.py` 恒播种一份 `scope=platform` 的启用模板（全局唯一），
+用例再建必撞唯一约束；故「平台模板创建成功」分支不进用例（已登记覆盖率待补）。
 """
 
 from __future__ import annotations
 
 import json
-import os
-import threading
-from collections.abc import Callable, Iterable
-from typing import Any, cast
+from collections.abc import Iterable, Mapping
+from typing import cast
 
-from sqlalchemy import Table, delete, select, text, update
+from sqlalchemy import select
 
-from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
-from bms_core.models.base import Base
+from bms_core.core.concurrent import (
+    ConcurrentStableFrozenDict,
+    ConcurrentStableList,
+)
+from bms_core.db.session import DbSession
 from bms_core.models.platform.dashboard import (
+    CARD_TYPE_BUILTIN,
     SCOPE_PLATFORM,
+    STATUS_ENABLED,
     SysDashboardCard,
     SysDashboardCardI18n,
     SysDashboardTemplate,
 )
-from bms_core.models.platform.role import SysRole, SysUserRole
-from tests_support.shared_access import shared_engine, shared_session
 
 __all__ = [
-    "DASHBOARD_MODELS",
-    "PREF_KEY",
-    "assign_role",
-    "clear_dashboard_pref",
-    "delete_role",
-    "ensure_card",
-    "ensure_dashboard_tables",
-    "find_platform_template",
-    "read_pref",
-    "role_id_by_code",
+    "PERSONAL_LAYOUT_PREF_KEY",
+    "delete_card_i18n",
     "seed_card",
-    "seed_role",
+    "seed_card_i18n",
     "seed_template",
     "set_card_status",
-    "tenant_url",
 ]
 
-DASHBOARD_MODELS: ConcurrentStableList[Any] = ConcurrentStableList(
-    (SysDashboardCard, SysDashboardCardI18n, SysDashboardTemplate)
-)
-"""工作台三表（只用于「确保存在」，不做清场）。"""
+PERSONAL_LAYOUT_PREF_KEY = "dashboard.layout"
+"""个人布局偏好键（与 `services/resolve.py` 的常量同值；用例断言直读库时用）。"""
 
-PREF_KEY = "dashboard.layout"
+_EMPTY_LAYOUT: ConcurrentStableFrozenDict[str, object] = ConcurrentStableFrozenDict({"cards": ConcurrentStableList()})
+"""空布局配置（方法默认值用模块常量，避免签名里调构造触发 B008）。"""
+
+_EMPTY_NAMES: ConcurrentStableFrozenDict[str, str] = ConcurrentStableFrozenDict({"zh-CN": "测试卡片"})
+"""缺省多语言文案（同上）。"""
 
 
 def _plain(value: object) -> object:
-    """把基座并发集合递归转内置容器（`json.dumps` 不接受非内置容器）。
+    """把基座并发集合递归转内置容器（`json.dumps` 只接受内置容器）。
 
     Args:
-        value: 任意值。
+        value: 任意值（并发集合 / 标量 / 容器）。
 
     Returns:
         object: 可 JSON 序列化的等价结构。
@@ -68,319 +66,202 @@ def _plain(value: object) -> object:
         return value
     entries = getattr(value, "items", None)
     if callable(entries):
-        pairs = cast("Callable[[], Iterable[tuple[object, object]]]", entries)()
+        pairs = cast("Mapping[object, object]", value).items()
         return {str(key): _plain(item) for key, item in pairs}
-    if hasattr(value, "__iter__"):
+    if isinstance(value, Iterable):
         return [_plain(item) for item in cast("Iterable[object]", value)]
     return value
 
 
-"""个人布局偏好键（与本域常量一致）。"""
-
-
-def tenant_url() -> str:
-    """当前用例的共享测试租户库连接串。
-
-    Returns:
-        str: 租户库连接串。
-    """
-    return os.environ["BMS_DATABASE__TENANTS__URL"]
-
-
-_ENSURED_URLS: ConcurrentStableSet[str] = ConcurrentStableSet()
-"""已建过工作台表的连接串（进程级）：13_08 T7 起每进程只建一次。"""
-
-_ENSURE_LOCK = threading.Lock()
-"""占位互斥：并发首次调用时只让一个协程去建表（锁内不含 await）。"""
-
-
-async def ensure_dashboard_tables(url: str) -> None:
-    """确保工作台三表存在（缺则建；不清空）。
-
-    13_08 T7：**每个进程只做一次**（原实现每用例 `create_all`，4 路并行争 SQLite schema 锁）。
+def json_text(payload: object) -> str:
+    """把布局配置序列化为库内文本形态（UTF-8 直出，不转义中文）。
 
     Args:
-        url: 数据库连接串。
-    """
-    with _ENSURE_LOCK:
-        if url in _ENSURED_URLS:
-            return
-        _ENSURED_URLS.add(url)
-    try:
-        engine = shared_engine(url)
-        try:
-            tables = [cast("Table", model.__table__) for model in DASHBOARD_MODELS]
-            async with engine.begin() as connection:
-                await connection.run_sync(lambda conn: Base.metadata.create_all(conn, tables=tables, checkfirst=True))
-        finally:
-            await engine.dispose()
-    except BaseException:
-        _ENSURED_URLS.discard(url)
-        raise
-
-
-async def seed_card(url: str, code: str, **overrides: object) -> int:
-    """直插一张卡片。
-
-    Args:
-        url: 数据库连接串。
-        code: 卡片标识。
-        **overrides: 覆盖字段（`card_type` / `status` / `name` / `render_key` / `dataset_id` /
-            `chart_type` / `chart_config` / `default_width` / `default_height` / `sort` /
-            `data_endpoint` / `mobile_supported`）。
+        payload: 布局配置（字典 / 并发集合 / 已序列化字符串）。
 
     Returns:
-        int: 卡片主键。
+        str: JSON 文本；传入字符串时原样返回。
     """
-    values: dict[str, object] = {
-        "code": code,
-        "name": str(overrides.get("name", code)),
-        "card_type": str(overrides.get("card_type", "builtin")),
-        "render_key": str(overrides.get("render_key", code)),
-        "data_endpoint": str(overrides.get("data_endpoint", "")),
-        "default_width": int(cast("int", overrides.get("default_width", 4))),
-        "default_height": int(cast("int", overrides.get("default_height", 2))),
-        "mobile_supported": bool(overrides.get("mobile_supported", True)),
-        "sort": int(cast("int", overrides.get("sort", 10))),
-        "status": str(overrides.get("status", "enabled")),
-    }
-    if "dataset_id" in overrides:
-        values["dataset_id"] = overrides["dataset_id"]
-    if "chart_type" in overrides:
-        values["chart_type"] = overrides["chart_type"]
-    if "chart_config" in overrides:
-        values["chart_config"] = overrides["chart_config"]
-    async with shared_session(url, read_only=False) as session:
-        row = SysDashboardCard(**values)
+    if isinstance(payload, str):
+        return payload
+    return json.dumps(_plain(payload), ensure_ascii=False)
+
+
+async def seed_card(
+    session: DbSession,
+    *,
+    code: str,
+    name: str | None = None,
+    card_type: str = CARD_TYPE_BUILTIN,
+    render_key: str | None = None,
+    dataset_id: str | None = None,
+    chart_type: str | None = None,
+    chart_config: object | None = None,
+    data_endpoint: str = "",
+    default_width: int = 4,
+    default_height: int = 2,
+    mobile_supported: bool = True,
+    sort: int = 0,
+    status: str = STATUS_ENABLED,
+) -> SysDashboardCard:
+    """造一张卡片并提交（租户库 `sys_dashboard_card`）。
+
+    Args:
+        session: 租户库会话。
+        code: 卡片标识（须符合 `^[a-z][a-z0-9_]{1,63}$`，用例侧用 `slug()` 派生）。
+        name: 卡片名默认文案（缺省取标识）。
+        card_type: 卡片类型（`builtin` / `dataset`）。
+        render_key: 前端渲染器标识（内置卡必填，缺省取标识）。
+        dataset_id: 数据集标识（仅数据集卡）。
+        chart_type: 图表类型（仅数据集卡）。
+        chart_config: 图表样式覆盖（字典或已序列化文本）。
+        data_endpoint: 数据接口地址。
+        default_width: 默认宽（列）。
+        default_height: 默认高（行）。
+        mobile_supported: 是否参与移动端单列布局。
+        sort: 排序（升序）。
+        status: 状态（`enabled` / `disabled`）。
+
+    Returns:
+        SysDashboardCard: 已落库的卡片行。
+    """
+    row = SysDashboardCard(
+        code=code,
+        name=name or code,
+        card_type=card_type,
+        render_key=render_key if render_key is not None else (code if card_type == CARD_TYPE_BUILTIN else ""),
+        dataset_id=dataset_id,
+        chart_type=chart_type,
+        chart_config=None if chart_config is None else json_text(chart_config),
+        data_endpoint=data_endpoint,
+        default_width=default_width,
+        default_height=default_height,
+        mobile_supported=mobile_supported,
+        sort=sort,
+        status=status,
+    )
+    session.add(row)
+    await session.commit()
+    return row
+
+
+async def seed_card_i18n(
+    session: DbSession,
+    *,
+    card_id: int,
+    names: ConcurrentStableFrozenDict[str, str] = _EMPTY_NAMES,
+) -> ConcurrentStableList[SysDashboardCardI18n]:
+    """造卡片名的多语言行并提交（租户库 `sys_dashboard_card_i18n`）。
+
+    Args:
+        session: 租户库会话。
+        card_id: 卡片主键（落 `mid`）。
+        names: 语言 → 文案。
+
+    Returns:
+        ConcurrentStableList[SysDashboardCardI18n]: 已落库的多语言行（插入序）。
+    """
+    rows: ConcurrentStableList[SysDashboardCardI18n] = ConcurrentStableList()
+    for locale, name in names.items():
+        row = SysDashboardCardI18n(mid=card_id, locale=locale, name=name)
         session.add(row)
-        await session.flush()
-        card_id = int(row.id)
-        await session.commit()
-    return card_id
-
-
-async def ensure_card(url: str, code: str, **overrides: object) -> int:
-    """确保某卡片存在（已有活行返回其主键，否则按给定字段新建）。
-
-    Args:
-        url: 数据库连接串。
-        code: 卡片标识。
-        **overrides: 新建时的覆盖字段（同 `seed_card`）。
-
-    Returns:
-        int: 卡片主键。
-    """
-    async with shared_session(url, read_only=True) as session:
-        row = (
-            await session.execute(
-                select(SysDashboardCard.id).where(SysDashboardCard.code == code, SysDashboardCard.deleted_at.is_(None))
-            )
-        ).first()
-    if row is not None:
-        return int(row[0])
-    return await seed_card(url, code, **overrides)
-
-
-async def find_platform_template(url: str) -> int | None:
-    """取平台默认模板主键（未配置返回 None）。
-
-    Args:
-        url: 数据库连接串。
-
-    Returns:
-        int | None: 模板主键。
-    """
-    async with shared_session(url, read_only=True) as session:
-        row = (
-            await session.execute(
-                select(SysDashboardTemplate.id).where(
-                    SysDashboardTemplate.scope == SCOPE_PLATFORM,
-                    SysDashboardTemplate.deleted_at.is_(None),
-                )
-            )
-        ).first()
-    return None if row is None else int(row[0])
+        rows.add(row)
+    await session.commit()
+    return rows
 
 
 async def seed_template(
-    url: str,
+    session: DbSession,
     *,
     scope: str = SCOPE_PLATFORM,
     role_id: int = 0,
-    name: str = "模板",
-    layout: object | None = None,
-    status: str = "enabled",
-) -> int:
-    """直插一份模板（布局缺省为空布局）。
+    name: str = "测试模板",
+    layout: object = _EMPTY_LAYOUT,
+    status: str = STATUS_ENABLED,
+) -> SysDashboardTemplate:
+    """造一份模板并提交（租户库 `sys_dashboard_template`）。
+
+    **不要用本方法造 `scope=platform`**：种子已占唯一行，再建即撞唯一约束（用例会红而非被测逻辑红）。
 
     Args:
-        url: 数据库连接串。
+        session: 租户库会话。
         scope: 层级（`platform` / `role`）。
-        role_id: 角色主键（平台层级固定 0）。
+        role_id: 角色主键（角色模板必填，平台层级传 0）。
         name: 模板名称。
-        layout: 布局配置（缺省 `{"cards": []}`）。
-        status: 状态。
+        layout: 布局配置（字典或已序列化文本）。
+        status: 状态（`enabled` / `disabled`）。
 
     Returns:
-        int: 模板主键。
+        SysDashboardTemplate: 已落库的模板行。
     """
-    payload: object = {"cards": []} if layout is None else layout
-    async with shared_session(url, read_only=False) as session:
-        row = SysDashboardTemplate(
-            scope=scope,
-            role_id=role_id,
-            name=name,
-            layout_config=json.dumps(_plain(payload), ensure_ascii=False),
-            status=status,
-        )
-        session.add(row)
-        await session.flush()
-        template_id = int(row.id)
-        await session.commit()
-    return template_id
+    row = SysDashboardTemplate(
+        scope=scope,
+        role_id=role_id,
+        name=name,
+        layout_config=json_text(layout),
+        status=status,
+    )
+    session.add(row)
+    await session.commit()
+    return row
 
 
-async def set_card_status(url: str, code: str, status: str) -> None:
-    """直接改卡片状态（停用场景造数）。
+async def set_card_status(session: DbSession, *, code: str, status: str) -> None:
+    """改本命名空间卡片的启用状态并提交（停用场景造数）。
 
     Args:
-        url: 数据库连接串。
-        code: 卡片标识。
+        session: 租户库会话。
+        code: 卡片标识（调用方保证是本用例自造的行）。
         status: 目标状态。
     """
-    engine = shared_engine(url)
-    try:
-        async with engine.begin() as connection:
-            await connection.execute(
-                update(SysDashboardCard).where(SysDashboardCard.code == code).values(status=status)
-            )
-    finally:
-        await engine.dispose()
+    existing = await _find_card(session, code)
+    if existing is None:
+        return
+    existing.status = status
+    await session.commit()
 
 
-async def clear_dashboard_pref(url: str, user_id: int = 1001) -> None:
-    """精确清除某用户的个人布局偏好（不清整表）。
+async def delete_card_i18n(session: DbSession, *, card_id: int) -> None:
+    """软删某卡片的多语言行并提交（构造「附表已删、主表仍在」的降级场景）。
 
     Args:
-        url: 数据库连接串。
-        user_id: 用户主键。
+        session: 租户库会话。
+        card_id: 卡片主键（`mid`）。
     """
-    engine = shared_engine(url)
-    try:
-        async with engine.begin() as connection:
-            await connection.execute(
-                text("DELETE FROM sys_user_preference WHERE CAST(user_id AS INTEGER) = :user_id AND pref_key = :key"),
-                {"user_id": user_id, "key": PREF_KEY},
-            )
-    finally:
-        await engine.dispose()
+    rows = await _list_card_i18n(session, card_id)
+    for row in rows:
+        row.soft_delete()
+    await session.commit()
 
 
-async def read_pref(url: str, user_id: int = 1001) -> str | None:
-    """读取某用户的个人布局偏好原文（未设置为 None）。
+async def _find_card(session: DbSession, code: str) -> SysDashboardCard | None:
+    """按标识取本用例卡片活行。
 
     Args:
-        url: 数据库连接串。
-        user_id: 用户主键。
+        session: 租户库会话。
+        code: 卡片标识。
 
     Returns:
-        str | None: `pref_value` 原文。
+        SysDashboardCard | None: 卡片行（不存在为 None）。
     """
-    async with shared_session(url, read_only=True) as session:
-        row = (
-            await session.execute(
-                text(
-                    "SELECT pref_value FROM sys_user_preference "
-                    "WHERE CAST(user_id AS INTEGER) = :user_id AND pref_key = :key AND deleted_at IS NULL"
-                ),
-                {"user_id": user_id, "key": PREF_KEY},
-            )
-        ).first()
-    return None if row is None else str(row[0])
+    statement = (
+        select(SysDashboardCard).where(SysDashboardCard.code == code, SysDashboardCard.deleted_at.is_(None)).limit(1)
+    )
+    return (await session.execute(statement)).scalars().first()
 
 
-async def seed_role(url: str, code: str, *, role_type: str = "custom", status: str = "enabled") -> int:
-    """直插一个角色（用例命名空间派生 `code`）。
+async def _list_card_i18n(session: DbSession, card_id: int) -> ConcurrentStableList[SysDashboardCardI18n]:
+    """取某卡片的全部未删多语言行。
 
     Args:
-        url: 数据库连接串。
-        code: 角色码。
-        role_type: 角色类型（`custom` / `system` / `platform_admin` 等）。
-        status: 状态。
+        session: 租户库会话。
+        card_id: 卡片主键（`mid`）。
 
     Returns:
-        int: 角色主键。
+        ConcurrentStableList[SysDashboardCardI18n]: 多语言行。
     """
-    async with shared_session(url, read_only=False) as session:
-        row = SysRole(form_key=code, code=code, name=code, role_type=role_type, status=status)
-        session.add(row)
-        await session.flush()
-        role_id = int(row.id)
-        await session.commit()
-    return role_id
-
-
-async def assign_role(url: str, role_id: int, user_id: int) -> None:
-    """把角色分配给用户（`(role_id, user_id)` 已存在则跳过）。
-
-    Args:
-        url: 数据库连接串。
-        role_id: 角色主键。
-        user_id: 用户主键。
-    """
-    async with shared_session(url, read_only=False) as session:
-        existing = (
-            (
-                await session.execute(
-                    select(SysUserRole).where(SysUserRole.role_id == role_id, SysUserRole.user_id == user_id)
-                )
-            )
-            .scalars()
-            .first()
-        )
-        if existing is None:
-            session.add(SysUserRole(role_id=role_id, user_id=user_id))
-            await session.commit()
-
-
-async def role_id_by_code(url: str, code: str) -> int:
-    """按角色码取角色主键。
-
-    Args:
-        url: 数据库连接串。
-        code: 角色码。
-
-    Returns:
-        int: 角色主键。
-
-    Raises:
-        LookupError: 角色码不存在。
-    """
-    async with shared_session(url, read_only=True) as session:
-        row = (
-            await session.execute(select(SysRole.id).where(SysRole.code == code, SysRole.deleted_at.is_(None)))
-        ).first()
-    if row is None:
-        raise LookupError(f"角色码不存在：{code}")
-    return int(row[0])
-
-
-async def delete_role(url: str, code: str) -> None:
-    """按角色码物理删除角色与其分配（仅限用例自建角色，避免跨用例残留）。
-
-    Args:
-        url: 数据库连接串。
-        code: 角色码。
-    """
-    engine = shared_engine(url)
-    try:
-        async with engine.begin() as connection:
-            row = (await connection.execute(select(SysRole.id).where(SysRole.code == code))).first()
-            if row is None:
-                return
-            role_id = int(row[0])
-            await connection.execute(delete(SysUserRole).where(SysUserRole.role_id == role_id))
-            await connection.execute(delete(SysDashboardTemplate).where(SysDashboardTemplate.role_id == role_id))
-            await connection.execute(delete(SysRole).where(SysRole.id == role_id))
-    finally:
-        await engine.dispose()
+    statement = select(SysDashboardCardI18n).where(
+        SysDashboardCardI18n.mid == card_id,
+        SysDashboardCardI18n.deleted_at.is_(None),
+    )
+    return ConcurrentStableList((await session.execute(statement)).scalars().all())

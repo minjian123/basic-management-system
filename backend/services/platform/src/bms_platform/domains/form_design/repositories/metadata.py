@@ -155,7 +155,7 @@ class MetadataRepository(BaseFrameworkObject):
             (
                 await self._session.execute(
                     select(field_model)
-                    .where(field_model.form_id == form.id, field_model.deleted_at.is_(None))
+                    .where(field_model.mid == form.id, field_model.deleted_at.is_(None))
                     .order_by(field_model.sort.asc(), field_model.field_key.asc())
                 )
             )

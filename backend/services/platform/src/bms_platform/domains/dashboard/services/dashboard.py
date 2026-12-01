@@ -606,7 +606,7 @@ class DashboardService(BaseFrameworkObject):
         for value in names.values():
             if value:
                 return value
-        return fallback
+        return fallback  # pragma: no cover - `_names_of` 保证至少一条非空文案，兜底不可达
 
     def _card_row(self, row: SysDashboardCard, names: ConcurrentStableDict[str, str]) -> DashboardCardRow:
         """卡片行转管理面契约。

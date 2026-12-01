@@ -1,194 +1,275 @@
-"""表单定制用例的数据库辅助（共享基座：**唯一允许建引擎的位置**）。
+"""表单定制域造数助手（只造数、不建表、不自建会话）。
 
-为什么放在 `tests_support`：测试库隔离护栏（`base test-db-isolation`）把「用例自建 SQLite 引擎」
-列为违规（单库叠加口径），只放行共享基座模块；本模块即该基座（与 `tests_support/shared_db.py` 同口径）。
-用例只调本模块的函数，不直接构造引擎。
+隔离口径（《测试规范》§4 / `tests_support/README.md` R2）：
 
-**为什么没有「清表」**（2026-11-18 修订）：单库叠加口径下全 worker 共用一份租户库
-（`bms_core.testing.shared_db`），**整表 delete 会删掉并行中他人用例正在断言的行**——
-这类写法在 `services/identity/tests/auth/conftest.py` 已被明确取消（见
-`auth/session_helpers.py` 模块说明）。本域的隔离靠**用例命名空间**（`ns` → 唯一 `form_code`）：
-四表查询一律按 `form_code` 过滤、探针表名由 `form_code` 派生，故无需清场即可互不干扰。
+- **不建表、不建库、不删库、不改结构**：布局 / 属性 / 自建字段四表在租户库、元数据三表在平台库，
+  结构由初始化通道建好；本模块既不 `create_all` 也不开自己的引擎——**会话一律由调用方传入**；
+- **只写自己的行**：`form_code`、字段键、列名均由用例命名空间派生；平台库的种子业务码（如 `role`）
+  经 `cases.py` 的 `create_business()` 复用首行，不删不改他人行；
+- **写入即提交**：服务侧另开事务读取，未提交的行它看不到（第 67 批实测踩坑）。
 
-**运行期改结构只允许在独占临时库**（2026-11-20 修订，13_08 T7）：`create_probe_table` /
-`drop_probe_table` / `run_statement` 一律先判目标库——共享平台库 / 租户库（门名 `platform` /
-`tenant`）直接报错。理由：结构只有「数据初始化」一次机会，共享库上改结构会与并行 worker 的
-断言互相破坏；需要造表 / 造视图的用例改用 `isolated_tenant` 独占库夹具。
+**两类 `form_code` 的分工**（第 70 批实测约束，勿混用）：
+
+- 布局 / 属性 / 生效解析 / 动态校验**不需要物理表名**，用命名空间派生码（`PlatformDbCase.slug()`）
+  即可完全隔离，`(form_code, scope, role_id)` 复合唯一天然不冲突；
+- 自建字段**新建**要求 `snapshot.table_name` 可解析，而该值来自装配态 `app.state.form_registry`
+  （`FORM_CATALOG`）；用例不得改 app 状态，故只能取真实登记码——见 `CATALOG_FORM_CODE`。
 """
 
 from __future__ import annotations
 
-import threading
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
-from typing import Any, cast
+import json
+from collections.abc import Iterable, Mapping
+from typing import cast
 
-from sqlalchemy import Table, inspect, text
-from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
-from bms_core.models.base import Base
-from bms_core.testing.fixtures import shared_db_identity
-from tests_support.shared_access import shared_engine, shared_session
-
-__all__ = [
-    "create_probe_table",
-    "drop_probe_table",
-    "ensure_models",
-    "list_columns",
-    "run_statement",
-    "tenant_session",
-]
-
-
-_ENSURED_URLS: ConcurrentStableSet[str] = ConcurrentStableSet()
-"""已建过表的连接串（进程级）：13_08 T7 起每进程只建一次。"""
-
-_ENSURE_LOCK = threading.Lock()
-"""占位互斥：并发首次调用时只让一个协程去建表（锁内不含 await）。"""
-
-_DDL_SCOPE_HINT = (
-    "运行期改表结构只允许在独占临时库上执行（用例请求 `isolated_tenant` 夹具）；"
-    "共享平台库 / 租户库的结构只能由数据初始化建好（ops.init_schema / ops.build_ext_columns）。"
+from bms_core.core.concurrent import (
+    ConcurrentStableDict,
+    ConcurrentStableFrozenDict,
+    ConcurrentStableList,
+)
+from bms_core.db.session import DbSession
+from bms_core.formdesign.identifier import derive_column_name
+from bms_core.models.platform.form_design import (
+    DDL_STATUS_ACTIVE,
+    NO_ROLE_ID,
+    SCOPE_TENANT,
+    SysFieldExt,
+    SysFieldExtI18n,
+    SysFormFieldAttr,
+    SysFormLayout,
 )
 
+__all__ = [
+    "CATALOG_FORM_CODE",
+    "CATALOG_FORM_TABLE",
+    "seed_ext_field",
+    "seed_ext_field_i18n",
+    "seed_form_field_attr",
+    "seed_form_layout",
+]
 
-def _assert_own_db(url: str, action: str) -> None:
-    """断言目标库不是共享平台 / 租户库（结构类操作的前置守卫）。
+CATALOG_FORM_CODE = "role"
+"""真实登记码（`FORM_CATALOG` 的 `form_key` → `sys_role`）。
 
-    Args:
-        url: 目标库连接串。
-        action: 操作名（用于报错定位）。
+只有「自建字段新建」这条路径需要它：`table_name` 由装配态清单解析，命名空间派生码解析不到。
+字段键仍由命名空间派生（`sys_field_ext` 的唯一约束是 `(form_code, field_key)`），故并行安全。
+"""
 
-    Raises:
-        RuntimeError: 目标是共享平台库 / 租户库（那里只允许数据初始化建结构）。
-    """
-    identity = make_url(url).render_as_string(hide_password=True)
-    for name in ("platform", "tenant"):
-        if identity == shared_db_identity(name):
-            raise RuntimeError(f"{action} 拒绝在共享库（{name}）上执行：{_DDL_SCOPE_HINT}")
+CATALOG_FORM_TABLE = "sys_role"
+"""与 `CATALOG_FORM_CODE` 对应的物理表名（仅供造数断言用，不参与写入）。"""
 
+_EMPTY_LAYOUT: ConcurrentStableFrozenDict[str, object] = ConcurrentStableFrozenDict({})
+"""空布局配置（方法默认值用模块常量，避免签名里调构造触发 B008）。"""
 
-async def ensure_models(url: str, models: ConcurrentStableList[Any]) -> None:
-    """确保给定模型对应表存在（缺则建；**不清空**——单库叠加下清表会删他人数据）。
+_EMPTY_ATTRS: ConcurrentStableFrozenDict[str, object] = ConcurrentStableFrozenDict({})
+"""空字段属性（同上）。"""
 
-    13_08 T7：**每个进程只做一次**。原实现每个用例都跑 `create_all`，4 路并行时每次都要
-    争 SQLite schema 锁，实测卡满 `busy_timeout`（30 秒），并把写门占成长临界区。建表幂等，
-    共享库在会话开始建好后不再变化，故按连接串记录；失败时撤销占位，下次调用重试。
-
-    Args:
-        url: 数据库连接串。
-        models: ORM 模型清单（插入序）。
-    """
-    with _ENSURE_LOCK:
-        if url in _ENSURED_URLS:
-            return
-        _ENSURED_URLS.add(url)
-    try:
-        engine = shared_engine(url)
-        try:
-            tables = [cast("Table", model.__table__) for model in models]
-            async with engine.begin() as connection:
-                await connection.run_sync(lambda conn: Base.metadata.create_all(conn, tables=tables, checkfirst=True))
-        finally:
-            await engine.dispose()
-    except BaseException:
-        _ENSURED_URLS.discard(url)
-        raise
+_DEFAULT_EXT_NAMES: ConcurrentStableFrozenDict[str, str] = ConcurrentStableFrozenDict({"zh-CN": "自建字段"})
+"""缺省自建字段多语言文案（同上）。"""
 
 
-async def create_probe_table(url: str, name: str, *, columns: str = "id INTEGER PRIMARY KEY, code VARCHAR(64)") -> None:
-    """重建探针表（先删后建，确保结构与列集合从干净状态开始）。
-
-    探针表名由调用方按用例命名空间派生（`biz_{form_code}`），故「先删」只影响本用例自己的表。
+def _plain(value: object) -> object:
+    """把基座并发集合递归转内置容器（`json.dumps` 只接受内置容器）。
 
     Args:
-        url: 数据库连接串。
-        name: 表名（调用方保证为白名单形态）。
-        columns: 列定义文本。
-
-    Raises:
-        RuntimeError: 目标是共享平台库 / 租户库（结构只允许由数据初始化建好）。
-    """
-    _assert_own_db(url, "create_probe_table")
-    engine = shared_engine(url)
-    try:
-        async with engine.begin() as connection:
-            await connection.execute(text(f"DROP TABLE IF EXISTS {name}"))
-            await connection.execute(text(f"CREATE TABLE {name} ({columns})"))
-    finally:
-        await engine.dispose()
-
-
-async def drop_probe_table(url: str, name: str) -> None:
-    """删除探针表（不存在不报错）。
-
-    Args:
-        url: 数据库连接串。
-        name: 表名。
-
-    Raises:
-        RuntimeError: 目标是共享平台库 / 租户库（结构只允许由数据初始化建好）。
-    """
-    _assert_own_db(url, "drop_probe_table")
-    engine = shared_engine(url)
-    try:
-        async with engine.begin() as connection:
-            await connection.execute(text(f"DROP TABLE IF EXISTS {name}"))
-    finally:
-        await engine.dispose()
-
-
-async def list_columns(url: str, table: str) -> ConcurrentStableList[str]:
-    """读表现有列名（小写）。
-
-    Args:
-        url: 数据库连接串。
-        table: 表名。
+        value: 任意值（并发集合 / 标量 / 容器）。
 
     Returns:
-        ConcurrentStableList[str]: 列名（插入序）。
+        object: 可 JSON 序列化的等价结构。
     """
-    engine = shared_engine(url)
-    try:
-        async with engine.begin() as connection:
-            rows = await connection.run_sync(lambda conn: inspect(conn).get_columns(table))
-        return ConcurrentStableList(str(item["name"]).lower() for item in rows)
-    finally:
-        await engine.dispose()
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    entries = getattr(value, "items", None)
+    if callable(entries):
+        pairs = cast("Mapping[object, object]", value).items()
+        return {str(key): _plain(item) for key, item in pairs}
+    if isinstance(value, Iterable):
+        return [_plain(item) for item in cast("Iterable[object]", value)]
+    return value
 
 
-async def run_statement(url: str, statement: str) -> None:
-    """执行一条 DDL / DML 语句（用例构造前置条件用）。
+def json_text(payload: object) -> str:
+    """把配置字典序列化为库内文本形态（UTF-8 直出，不转义中文）。
 
     Args:
-        url: 数据库连接串。
-        statement: SQL 文本（调用方保证已参数化 / 来自白名单）。
+        payload: 配置（字典 / 并发集合 / 已序列化字符串）。
 
-    Raises:
-        RuntimeError: 目标是共享平台库 / 租户库（结构只允许由数据初始化建好）。
+    Returns:
+        str: JSON 文本；传入字符串时原样返回（调用方已序列化）。
     """
-    _assert_own_db(url, "run_statement")
-    engine = shared_engine(url)
-    try:
-        async with engine.begin() as connection:
-            await connection.execute(text(statement))
-    finally:
-        await engine.dispose()
+    if isinstance(payload, str):
+        return payload
+    return json.dumps(_plain(payload), ensure_ascii=False)
 
 
-@asynccontextmanager
-async def tenant_session(url: str) -> AsyncGenerator[AsyncSession]:
-    """取一条共享库会话（用例直调域实现时用；用完即关，不清理数据）。
-
-    只提供会话管道，不含任何业务逻辑；隔离仍靠用例命名空间（`form_code` 唯一）。
+async def seed_form_layout(
+    session: DbSession,
+    *,
+    form_code: str,
+    scope: str = SCOPE_TENANT,
+    role_id: int = NO_ROLE_ID,
+    layout_config: object = _EMPTY_LAYOUT,
+    status: str = "enabled",
+) -> SysFormLayout:
+    """造一条层级布局并提交（租户库 `sys_form_layout`）。
 
     Args:
-        url: 数据库连接串（共享测试租户库）。
+        session: 租户库会话。
+        form_code: 表单标识（业务码；布局类用例用命名空间派生码）。
+        scope: 层级（`platform` / `tenant` / `role`）。
+        role_id: 角色主键（非角色层级传 0）。
+        layout_config: 布局配置（字典或已序列化 JSON 文本）。
+        status: 状态（`enabled` / `disabled`）。
 
-    Yields:
-        AsyncSession: 会话（调用方负责 commit）。
+    Returns:
+        SysFormLayout: 已落库的布局行。
     """
-    async with shared_session(url, read_only=False) as session:
-        yield session
+    row = SysFormLayout(
+        form_code=form_code,
+        scope=scope,
+        role_id=role_id,
+        layout_config=json_text(layout_config),
+        status=status,
+    )
+    session.add(row)
+    await session.commit()
+    return row
+
+
+async def seed_form_field_attr(
+    session: DbSession,
+    *,
+    form_code: str,
+    field_key: str,
+    scope: str = SCOPE_TENANT,
+    role_id: int = NO_ROLE_ID,
+    attrs: object = _EMPTY_ATTRS,
+) -> SysFormFieldAttr:
+    """造一条层级字段属性并提交（租户库 `sys_form_field_attr`）。
+
+    Args:
+        session: 租户库会话。
+        form_code: 表单标识（业务码）。
+        field_key: 字段键（引用平台字段或自建字段）。
+        scope: 层级（`platform` / `tenant` / `role`）。
+        role_id: 角色主键（非角色层级传 0）。
+        attrs: 字段属性（字典或已序列化 JSON 文本）。
+
+    Returns:
+        SysFormFieldAttr: 已落库的属性行。
+    """
+    row = SysFormFieldAttr(
+        form_code=form_code,
+        scope=scope,
+        role_id=role_id,
+        field_key=field_key,
+        attrs=json_text(attrs),
+    )
+    session.add(row)
+    await session.commit()
+    return row
+
+
+async def seed_ext_field(
+    session: DbSession,
+    *,
+    form_code: str,
+    field_key: str,
+    name: str | None = None,
+    field_type: str = "text",
+    option_set_key: str | None = None,
+    column_name: str | None = None,
+    table_name: str = CATALOG_FORM_TABLE,
+    ddl_status: str = DDL_STATUS_ACTIVE,
+    sort: int = 0,
+    status: str = "enabled",
+) -> SysFieldExt:
+    """造一条自建字段并提交（租户库 `sys_field_ext`）。
+
+    **只写元数据、绝不执行 DDL**：`ext_*` 物理列是否存在与断言无关（本域读面只认本表行）。
+
+    Args:
+        session: 租户库会话。
+        form_code: 表单标识（业务码）。
+        field_key: 字段键（须符合 `^[a-z][a-z0-9_]*$`，用例侧用 `slug()` 派生）。
+        name: 字段名（缺省取字段键）。
+        field_type: 字段类型（自建字段白名单）。
+        option_set_key: 选项集标识（仅枚举类型）。
+        column_name: 物理列名（缺省按字段键派生，与生产派生规则同源）。
+        table_name: 目标物理表名。
+        ddl_status: 建列生命周期（`pending` / `active` / `failed`）。
+        sort: 同表单内排序。
+        status: 状态（`enabled` / `disabled`）。
+
+    Returns:
+        SysFieldExt: 已落库的自建字段行。
+    """
+    row = SysFieldExt(
+        form_code=form_code,
+        field_key=field_key,
+        name=name or field_key,
+        type=field_type,
+        option_set_key=option_set_key,
+        column_name=column_name or derive_column_name(field_key),
+        table_name=table_name,
+        ddl_status=ddl_status,
+        sort=sort,
+        status=status,
+    )
+    session.add(row)
+    await session.commit()
+    return row
+
+
+async def seed_ext_field_i18n(
+    session: DbSession,
+    *,
+    field_id: int,
+    names: ConcurrentStableFrozenDict[str, str] = _DEFAULT_EXT_NAMES,
+) -> ConcurrentStableList[SysFieldExtI18n]:
+    """造自建字段名的多语言行并提交（租户库 `sys_field_ext_i18n`）。
+
+    Args:
+        session: 租户库会话。
+        field_id: 自建字段主键（落 `mid`）。
+        names: 语言 → 文案（缺省一条中文）。
+
+    Returns:
+        ConcurrentStableList[SysFieldExtI18n]: 已落库的多语言行（插入序）。
+    """
+    rows: ConcurrentStableList[SysFieldExtI18n] = ConcurrentStableList()
+    for locale, name in names.items():
+        row = SysFieldExtI18n(mid=field_id, locale=locale, name=name)
+        session.add(row)
+        rows.add(row)
+    await session.commit()
+    return rows
+
+
+def layout_section(field_keys: ConcurrentStableList[str], *, key: str = "main") -> ConcurrentStableDict[str, object]:
+    """按字段键生成一份最小可解析布局配置（main 一个分区、顺序排列）。
+
+    Args:
+        field_keys: 分区内字段键（引用形态 `{"key": ...}`）。
+        key: 分区键。
+
+    Returns:
+        ConcurrentStableDict[str, object]: `layout_config` 结构。
+    """
+    fields: ConcurrentStableList[ConcurrentStableDict[str, object]] = ConcurrentStableList(
+        ConcurrentStableDict({"key": field_key}) for field_key in field_keys
+    )
+    sections: ConcurrentStableList[ConcurrentStableDict[str, object]] = ConcurrentStableList(
+        (
+            ConcurrentStableDict(
+                {
+                    "key": key,
+                    "title": "基本信息",
+                    "columns": 2,
+                    "fields": fields,
+                    "groups": ConcurrentStableList(),
+                }
+            ),
+        )
+    )
+    return ConcurrentStableDict({"main": ConcurrentStableDict({"sections": sections})})

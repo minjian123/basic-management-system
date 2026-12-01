@@ -23,9 +23,25 @@ from typing import cast
 
 import httpx
 
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenList, ConcurrentStableList
+from bms_core.core.concurrent import (
+    ConcurrentStableDict,
+    ConcurrentStableFrozenDict,
+    ConcurrentStableFrozenList,
+    ConcurrentStableList,
+)
 from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import DbUnitOfWork
+from bms_core.models.platform.dashboard import (
+    SysDashboardCard,
+    SysDashboardCardI18n,
+    SysDashboardTemplate,
+)
+from bms_core.models.platform.form_design import (
+    SysFieldExt,
+    SysFieldExtI18n,
+    SysFormFieldAttr,
+    SysFormLayout,
+)
 from bms_core.models.platform.help import SysHelpArticle, SysHelpCategory, SysHelpPackage
 from bms_core.models.platform.menu_form import SysButton, SysField, SysForm, SysMenu
 from bms_core.models.platform.role import (
@@ -41,6 +57,15 @@ from bms_core.models.platform.role import (
 )
 from bms_core.models.platform.user import SysUser
 from bms_core.testing import ApiCase, DbCase, FlowCase, UnitCase
+from tests_support.dashboard import seed_card as _seed_dashboard_card
+from tests_support.dashboard import seed_card_i18n as _seed_dashboard_card_i18n
+from tests_support.dashboard import seed_template as _seed_dashboard_template
+from tests_support.form_design import CATALOG_FORM_CODE as _CATALOG_FORM_CODE
+from tests_support.form_design import CATALOG_FORM_TABLE as _CATALOG_FORM_TABLE
+from tests_support.form_design import seed_ext_field as _seed_ext_field
+from tests_support.form_design import seed_ext_field_i18n as _seed_ext_field_i18n
+from tests_support.form_design import seed_form_field_attr as _seed_form_field_attr
+from tests_support.form_design import seed_form_layout as _seed_form_layout
 from tests_support.help import (
     create_action_anchor as _seed_action_anchor,
 )
@@ -118,6 +143,26 @@ _EMPTY_LOCALES: ConcurrentStableFrozenList[tuple[str, str, str]] = ConcurrentSta
 _EMPTY_SCOPE_CONFIG: ConcurrentStableFrozenList[ConcurrentStableDict[str, object]] = ConcurrentStableFrozenList()
 """空数据权限配置（同上）。"""
 
+_EMPTY_LAYOUT_CONFIG: ConcurrentStableFrozenDict[str, object] = ConcurrentStableFrozenDict({})
+"""空布局配置（表单布局造数默认值；同上）。"""
+
+_EMPTY_ATTRS_CONFIG: ConcurrentStableFrozenDict[str, object] = ConcurrentStableFrozenDict({})
+"""空字段属性（表单属性造数默认值；同上）。"""
+
+_EMPTY_TEMPLATE_LAYOUT: ConcurrentStableFrozenDict[str, object] = ConcurrentStableFrozenDict(
+    {"cards": ConcurrentStableList()}
+)
+"""空工作台模板布局（同上）。"""
+
+_EMPTY_FIELD_SUFFIXES: ConcurrentStableFrozenList[str] = ConcurrentStableFrozenList()
+"""空平台字段后缀序列（同上）。"""
+
+_DEFAULT_EXT_NAMES: ConcurrentStableFrozenDict[str, str] = ConcurrentStableFrozenDict({"zh-CN": "自建字段"})
+"""缺省自建字段多语言文案（同上）。"""
+
+_DEFAULT_CARD_NAMES: ConcurrentStableFrozenDict[str, str] = ConcurrentStableFrozenDict({"zh-CN": "测试卡片"})
+"""缺省卡片多语言文案（同上）。"""
+
 
 def _http_of(case: PlatformDbCase) -> httpx.AsyncClient:
     """取用例的带认证头客户端（未装配即报错）。
@@ -148,6 +193,22 @@ def _subject_id_of(prefix: str) -> int:
     return int(prefix[2:], 16)
 
 
+def _slug_of(prefix: str, suffix: str) -> str:
+    """按命名空间派生「下划线形态」业务键（适配表单标识 / 字段键 / 卡片标识白名单）。
+
+    `ns.code()` 产出 `{前缀}-{后缀}`（含连字符），而 `form_key` / `field_key` / 卡片标识的白名单
+    是 `^[a-z][a-z0-9_]*$` 一类的形态——故命名空间内统一改用本方法派生，避免用例各写一套替换。
+
+    Args:
+        prefix: 命名空间前缀。
+        suffix: 业务后缀（小写字母 / 数字 / 下划线）。
+
+    Returns:
+        str: `{前缀}_{后缀}`（全小写，白名单形态）。
+    """
+    return f"{prefix}_{suffix}".replace("-", "_").lower()
+
+
 class PlatformUnitCase(UnitCase):
     """platform 服务用例基类：纯逻辑（不取库、不取应用）。
 
@@ -172,6 +233,17 @@ class PlatformCase(ApiCase):
             int: 用户主键。
         """
         return _subject_id_of(self.ns.prefix)
+
+    def slug(self, suffix: str) -> str:
+        """按命名空间派生白名单形态的业务键（表单标识 / 字段键 / 卡片标识）。
+
+        Args:
+            suffix: 业务后缀（小写字母 / 数字 / 下划线）。
+
+        Returns:
+            str: `{前缀}_{后缀}`。
+        """
+        return _slug_of(self.ns.prefix, suffix)
 
 
 class PlatformDbCase(DbCase):
@@ -207,6 +279,17 @@ class PlatformDbCase(DbCase):
             int: 用户主键。
         """
         return _subject_id_of(self.ns.prefix)
+
+    def slug(self, suffix: str) -> str:
+        """按命名空间派生白名单形态的业务键（表单标识 / 字段键 / 卡片标识）。
+
+        Args:
+            suffix: 业务后缀（小写字母 / 数字 / 下划线）。
+
+        Returns:
+            str: `{前缀}_{后缀}`。
+        """
+        return _slug_of(self.ns.prefix, suffix)
 
 
 class PlatformTenantDbCase(PlatformDbCase):
@@ -507,6 +590,228 @@ class PlatformTenantDbCase(PlatformDbCase):
             config=config,
         )
 
+    async def create_form_layout(
+        self,
+        *,
+        form_code: str,
+        scope: str = "tenant",
+        role_id: int = 0,
+        layout_config: object = _EMPTY_LAYOUT_CONFIG,
+        status: str = "enabled",
+    ) -> SysFormLayout:
+        """按命名空间造一条层级布局（租户库，已提交）。
+
+        Args:
+            form_code: 表单标识（布局类用例用 `slug()` 派生的命名空间码）。
+            scope: 层级（`platform` / `tenant` / `role`）。
+            role_id: 角色主键（非角色层级传 0）。
+            layout_config: 布局配置（字典）。
+            status: 状态（`enabled` / `disabled`）。
+
+        Returns:
+            SysFormLayout: 已落库的布局行。
+        """
+        return await _seed_form_layout(
+            self.session,
+            form_code=form_code,
+            scope=scope,
+            role_id=role_id,
+            layout_config=layout_config,
+            status=status,
+        )
+
+    async def create_form_field_attr(
+        self,
+        *,
+        form_code: str,
+        field_key: str,
+        scope: str = "tenant",
+        role_id: int = 0,
+        attrs: object = _EMPTY_ATTRS_CONFIG,
+    ) -> SysFormFieldAttr:
+        """按命名空间造一条层级字段属性（租户库，已提交）。
+
+        Args:
+            form_code: 表单标识。
+            field_key: 字段键（引用平台字段或自建字段）。
+            scope: 层级（`platform` / `tenant` / `role`）。
+            role_id: 角色主键（非角色层级传 0）。
+            attrs: 字段属性（字典）。
+
+        Returns:
+            SysFormFieldAttr: 已落库的属性行。
+        """
+        return await _seed_form_field_attr(
+            self.session,
+            form_code=form_code,
+            field_key=field_key,
+            scope=scope,
+            role_id=role_id,
+            attrs=attrs,
+        )
+
+    async def create_ext_field(
+        self,
+        *,
+        form_code: str,
+        suffix: str = "f",
+        name: str | None = None,
+        field_type: str = "text",
+        option_set_key: str | None = None,
+        table_name: str = _CATALOG_FORM_TABLE,
+        ddl_status: str = "active",
+        sort: int = 0,
+        status: str = "enabled",
+    ) -> SysFieldExt:
+        """按命名空间造一条自建字段元数据（租户库，已提交；**不执行 DDL**）。
+
+        Args:
+            form_code: 表单标识。
+            suffix: 字段键后缀（`slug()` 派生，同一表单内不得重复）。
+            name: 字段名（缺省取字段键）。
+            field_type: 字段类型（自建字段白名单）。
+            option_set_key: 选项集标识（仅枚举类型）。
+            table_name: 目标物理表名。
+            ddl_status: 建列生命周期（`pending` / `active` / `failed`）。
+            sort: 同表单内排序。
+            status: 状态（`enabled` / `disabled`）。
+
+        Returns:
+            SysFieldExt: 已落库的自建字段行。
+        """
+        return await _seed_ext_field(
+            self.session,
+            form_code=form_code,
+            field_key=self.slug(suffix),
+            name=name,
+            field_type=field_type,
+            option_set_key=option_set_key,
+            table_name=table_name,
+            ddl_status=ddl_status,
+            sort=sort,
+            status=status,
+        )
+
+    async def create_ext_field_i18n(
+        self,
+        *,
+        field_id: int,
+        names: ConcurrentStableFrozenDict[str, str] = _DEFAULT_EXT_NAMES,
+    ) -> ConcurrentStableList[SysFieldExtI18n]:
+        """按语言造自建字段名的多语言行（租户库，已提交）。
+
+        Args:
+            field_id: 自建字段主键（落 `mid`）。
+            names: 语言 → 文案。
+
+        Returns:
+            ConcurrentStableList[SysFieldExtI18n]: 已落库的多语言行（插入序）。
+        """
+        return await _seed_ext_field_i18n(self.session, field_id=field_id, names=names)
+
+    async def create_dashboard_card(
+        self,
+        *,
+        suffix: str = "card",
+        name: str | None = None,
+        card_type: str = "builtin",
+        status: str = "enabled",
+        sort: int = 0,
+        dataset_id: str | None = None,
+        chart_type: str | None = None,
+        chart_config: object | None = None,
+        default_width: int = 4,
+        default_height: int = 2,
+        mobile_supported: bool = True,
+        data_endpoint: str = "",
+    ) -> SysDashboardCard:
+        """按命名空间造一张工作台卡片（租户库，已提交）。
+
+        Args:
+            suffix: 卡片标识后缀（`slug()` 派生，同一用例内不得重复）。
+            name: 卡片名默认文案（缺省取标识）。
+            card_type: 卡片类型（`builtin` / `dataset`）。
+            status: 状态（`enabled` / `disabled`）。
+            sort: 排序（升序）。
+            dataset_id: 数据集标识（仅数据集卡）。
+            chart_type: 图表类型（仅数据集卡）。
+            chart_config: 图表样式覆盖（字典）。
+            default_width: 默认宽（列）。
+            default_height: 默认高（行）。
+            mobile_supported: 是否参与移动端单列布局。
+            data_endpoint: 数据接口地址。
+
+        Returns:
+            SysDashboardCard: 已落库的卡片行。
+        """
+        return await _seed_dashboard_card(
+            self.session,
+            code=self.slug(suffix),
+            name=name,
+            card_type=card_type,
+            status=status,
+            sort=sort,
+            dataset_id=dataset_id,
+            chart_type=chart_type,
+            chart_config=chart_config,
+            default_width=default_width,
+            default_height=default_height,
+            mobile_supported=mobile_supported,
+            data_endpoint=data_endpoint,
+        )
+
+    async def create_dashboard_card_i18n(
+        self,
+        *,
+        card_id: int,
+        names: ConcurrentStableFrozenDict[str, str] = _DEFAULT_CARD_NAMES,
+    ) -> ConcurrentStableList[SysDashboardCardI18n]:
+        """按语言造卡片名的多语言行（租户库，已提交）。
+
+        Args:
+            card_id: 卡片主键（落 `mid`）。
+            names: 语言 → 文案。
+
+        Returns:
+            ConcurrentStableList[SysDashboardCardI18n]: 已落库的多语言行（插入序）。
+        """
+        return await _seed_dashboard_card_i18n(self.session, card_id=card_id, names=names)
+
+    async def create_dashboard_template(
+        self,
+        *,
+        role_id: int,
+        suffix: str = "tpl",
+        scope: str = "role",
+        name: str | None = None,
+        layout: object = _EMPTY_TEMPLATE_LAYOUT,
+        status: str = "enabled",
+    ) -> SysDashboardTemplate:
+        """按命名空间造一份工作台模板（租户库，已提交；**平台层级不可造**）。
+
+        种子恒播种一份 `scope=platform` 的启用模板（全局唯一），故本方法只用于角色模板；
+        平台层级的唯一性与「已存在即拒」由服务层用例覆盖。
+
+        Args:
+            role_id: 角色主键（角色模板必填）。
+            suffix: 模板名后缀（`slug()` 派生）。
+            scope: 层级（恒 `role`，保留参数以便断言非法值）。
+            name: 模板名称（缺省取 `slug(suffix)`）。
+            layout: 布局配置（字典）。
+            status: 状态（`enabled` / `disabled`）。
+
+        Returns:
+            SysDashboardTemplate: 已落库的模板行。
+        """
+        return await _seed_dashboard_template(
+            self.session,
+            scope=scope,
+            role_id=role_id,
+            name=name or self.slug(suffix),
+            layout=layout,
+            status=status,
+        )
+
 
 class PlatformSessionCase(PlatformDbCase):
     """platform 服务用例基类：库会话 + 装配态应用（先造数、再经端点验证）。"""
@@ -617,11 +922,20 @@ class PlatformDualDbCase(PlatformTenantDbCase):
             return help_key
         return f"platform::::{code}"
 
-    async def create_business(self, *, suffix: str = "biz", name: str | None = None, status: str = "enabled") -> int:
+    async def create_business(
+        self,
+        *,
+        suffix: str = "biz",
+        code: str | None = None,
+        name: str | None = None,
+        status: str = "enabled",
+    ) -> int:
         """按命名空间造一个业务码（平台库，已提交；种子码复用首行）。
 
         Args:
             suffix: 命名空间内的业务后缀（同一用例内不得重复）。
+            code: 业务码（None 时取 `ns.code(suffix)`，含连字符；表单定制域需白名单形态，
+                故传 `slug()` 派生值）。
             name: 名称（非种子码生效）。
             status: 状态。
 
@@ -629,7 +943,10 @@ class PlatformDualDbCase(PlatformTenantDbCase):
             int: 业务码主键。
         """
         return await _ensure_business(
-            self.platform_session, code=self.ns.code(suffix), name=name or "测试业务", status=status
+            self.platform_session,
+            code=code if code is not None else self.ns.code(suffix),
+            name=name or "测试业务",
+            status=status,
         )
 
     async def create_permission_code(self, *, business_id: int, action_code: str = "query") -> int:
@@ -732,6 +1049,7 @@ class PlatformDualDbCase(PlatformTenantDbCase):
         *,
         form_id: int,
         suffix: str = "f",
+        key: str | None = None,
         name: str | None = None,
         field_type: str = "input",
         sort: int = 0,
@@ -742,6 +1060,8 @@ class PlatformDualDbCase(PlatformTenantDbCase):
         Args:
             form_id: 所属表单主键。
             suffix: 字段键后缀（命名空间派生，同一表单内不得重复）。
+            key: 字段键（None 时取 `ns.code(suffix)`，含连字符；表单定制域需白名单形态，
+                故传 `slug()` 派生值）。
             name: 字段名（缺省按后缀派生）。
             field_type: 字段类型（组件语义键）。
             sort: 同表内排序。
@@ -753,12 +1073,55 @@ class PlatformDualDbCase(PlatformTenantDbCase):
         return await _seed_field(
             self.platform_session,
             form_id=form_id,
-            field_key=self.ns.code(suffix),
+            field_key=key if key is not None else self.ns.code(suffix),
             name=name or f"测试字段-{suffix}",
             type=field_type,
             sort=sort,
             status=status,
         )
+
+    async def create_customizable_form(
+        self,
+        *,
+        suffix: str = "form",
+        field_suffixes: ConcurrentStableFrozenList[str] = _EMPTY_FIELD_SUFFIXES,
+    ) -> tuple[str, int]:
+        """造一个可定制的表单（平台库：业务码 + 表单 + 平台字段），返回（表单标识, 表单主键）。
+
+        **表单标识用 `slug()` 派生**（白名单形态），业务码与之同名以保证元数据读面按码命中；
+        平台字段键同样 `slug()` 派生，供布局 / 属性引用与生效解析断言。业务码由命名空间派生，
+        故该业务下只有本用例的表单，`load()` 取首行不会读到他人数据。
+
+        Args:
+            suffix: 表单标识后缀（同一用例内不得重复）。
+            field_suffixes: 平台字段后缀序列（逐个造 `sys_field`）。
+
+        Returns:
+            tuple[str, int]: （表单标识（业务码）, 表单主键）。
+        """
+        form_code = self.slug(suffix)
+        business_id = await self.create_business(suffix=suffix, code=form_code)
+        form = await self.create_form(business_id=business_id)
+        for field_suffix in field_suffixes:
+            await self.create_field(form_id=int(form.id), suffix=field_suffix, key=self.slug(field_suffix))
+        return form_code, int(form.id)
+
+    async def create_catalog_form(self, *, code: str = _CATALOG_FORM_CODE) -> int:
+        """确保**真实登记码**的业务码与表单存在（幂等复用首行），返回表单主键。
+
+        为什么需要它：自建字段「新建」要求物理表名可解析，而表名来自装配态表单标识清单
+        （用例不得改 app 状态）——故这条路径只能用清单里真实存在的登记码（缺省 `role` → `sys_role`）。
+        业务码按 `code` 复用首行，表单每次新建（同业务下多行不影响建列：服务只用表名与表单标识）。
+
+        Args:
+            code: 真实登记码（缺省 `role`）。
+
+        Returns:
+            int: 表单主键。
+        """
+        business_id = await self.create_business(suffix=code, code=code)
+        form = await self.create_form(business_id=business_id)
+        return int(form.id)
 
 
 class PlatformDualSessionCase(PlatformDualDbCase):
