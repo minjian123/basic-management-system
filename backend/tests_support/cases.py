@@ -18,24 +18,52 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import cast
 
 import httpx
 
+from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStableList
 from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import DbUnitOfWork
+from bms_core.models.platform.help import SysHelpArticle, SysHelpCategory, SysHelpPackage
 from bms_core.models.platform.user import SysUser
 from bms_core.testing import ApiCase, DbCase, FlowCase, UnitCase
+from tests_support.help import (
+    create_action_anchor as _seed_action_anchor,
+)
+from tests_support.help import (
+    drop_action_anchor as _drop_action_anchor,
+)
+from tests_support.help import (
+    seed_article as _seed_article,
+)
+from tests_support.help import (
+    seed_category as _seed_category,
+)
+from tests_support.help import (
+    seed_package as _seed_package,
+)
+from tests_support.shared_access import shared_platform_url, shared_session
 
 __all__ = (
     "FlowCaseBase",
     "PlatformCase",
     "PlatformDbCase",
+    "PlatformDualDbCase",
+    "PlatformDualSessionCase",
     "PlatformSessionCase",
     "PlatformTenantDbCase",
     "PlatformTenantSessionCase",
     "PlatformUnitCase",
 )
+
+
+_EMPTY_TARGETS: ConcurrentStableFrozenList[tuple[str, str]] = ConcurrentStableFrozenList()
+"""空目标集合（方法默认值用模块常量，避免签名里调构造触发 B008）。"""
+
+_EMPTY_LOCALES: ConcurrentStableFrozenList[tuple[str, str, str]] = ConcurrentStableFrozenList()
+"""空语言文案集合（同上）。"""
 
 
 def _http_of(case: PlatformDbCase) -> httpx.AsyncClient:
@@ -179,6 +207,127 @@ class PlatformTenantDbCase(PlatformDbCase):
         await self.db.commit()
         return user
 
+    async def create_help_category(
+        self,
+        *,
+        suffix: str = "cat",
+        parent_id: int = 0,
+        sort: int = 0,
+        status: str = "enabled",
+    ) -> SysHelpCategory:
+        """按命名空间造一个帮助分类（租户库，已提交）。
+
+        Args:
+            suffix: 命名空间内的业务后缀（同一用例内不得重复）。
+            parent_id: 上级分类主键（0 = 根）。
+            sort: 同级排序。
+            status: 状态（`enabled` / `disabled`）。
+
+        Returns:
+            SysHelpCategory: 已落库的分类行。
+        """
+        return await _seed_category(
+            self.session, name=self.ns.code(suffix), parent_id=parent_id, sort=sort, status=status
+        )
+
+    async def create_help_article(
+        self,
+        *,
+        category_id: int,
+        suffix: str = "art",
+        title: str | None = None,
+        content: str = "<p>帮助正文</p>",
+        status: str = "published",
+        source: str = "tenant",
+        is_top: bool = False,
+        package_id: int | None = None,
+        source_key: str | None = None,
+        local_override: bool = False,
+        generated_by: str = "manual",
+        ai_model: str | None = None,
+        reviewed_by: str | None = None,
+        publish_at: datetime | None = None,
+        view_count: int = 0,
+        helpful_count: int = 0,
+        unhelpful_count: int = 0,
+        targets: ConcurrentStableFrozenList[tuple[str, str]] = _EMPTY_TARGETS,
+        locales: ConcurrentStableFrozenList[tuple[str, str, str]] = _EMPTY_LOCALES,
+    ) -> SysHelpArticle:
+        """按命名空间造一篇帮助文章（租户库，含多语言与目标，已提交）。
+
+        Args:
+            category_id: 所属分类主键。
+            suffix: 命名空间内的业务后缀（同一用例内不得重复）。
+            title: 主表标题（缺省按后缀派生）。
+            content: 主表正文 HTML。
+            status: 状态（`draft` / `published` / `offline`）。
+            source: 来源（`builtin` / `product` / `tenant`）。
+            is_top: 是否置顶。
+            package_id: 来源包登记主键。
+            source_key: 包内稳定键。
+            local_override: 是否本地覆盖。
+            generated_by: 生成方式（`manual` / `ai`）。
+            ai_model: AI 模型。
+            reviewed_by: 审核人。
+            publish_at: 发布时间。
+            view_count: 阅读数初值。
+            helpful_count: 有帮助数初值。
+            unhelpful_count: 无帮助数初值。
+            targets: 目标集合 `[(类型, 键)]`。
+            locales: 语言文案 `[(语言, 标题, 正文)]`。
+
+        Returns:
+            SysHelpArticle: 已落库的文章行。
+        """
+        return await _seed_article(
+            self.session,
+            category_id=category_id,
+            title=title or self.ns.code(suffix),
+            content=content,
+            status=status,
+            source=source,
+            is_top=is_top,
+            package_id=package_id,
+            source_key=source_key,
+            local_override=local_override,
+            generated_by=generated_by,
+            ai_model=ai_model,
+            reviewed_by=reviewed_by,
+            publish_at=publish_at,
+            view_count=view_count,
+            helpful_count=helpful_count,
+            unhelpful_count=unhelpful_count,
+            targets=targets,
+            locales=locales,
+        )
+
+    async def create_help_package(
+        self,
+        *,
+        suffix: str = "pkg",
+        version: str = "1.0.0",
+        status: str = "loaded",
+        article_count: int = 1,
+    ) -> SysHelpPackage:
+        """按命名空间造一条帮助包登记行（租户库，已提交）。
+
+        Args:
+            suffix: 命名空间内的业务后缀（同一用例内不得重复）。
+            version: 包版本 `X.Y.Z`。
+            status: 包状态（`loaded` / `outdated` / `unloaded`）。
+            article_count: 清单文章数。
+
+        Returns:
+            SysHelpPackage: 已落库的包登记行。
+        """
+        return await _seed_package(
+            self.session,
+            product_key=self.ns.code(suffix),
+            version=version,
+            status=status,
+            article_count=article_count,
+        )
+
 
 class PlatformSessionCase(PlatformDbCase):
     """platform 服务用例基类：库会话 + 装配态应用（先造数、再经端点验证）。"""
@@ -226,3 +375,84 @@ class FlowCaseBase(FlowCase):
     """跨服务编排用例基类：不预设单一应用，按 `self.system.app(key)` 逐个取。"""
 
     identity = "system_admin"
+
+
+class PlatformDualDbCase(PlatformTenantDbCase):
+    """platform 服务用例基类：租户库会话 + 平台库会话（内容表 + 平台元数据表）。
+
+    为什么需要这一层：帮助内容六表在**租户库**，而目标校验用的锚点清单在**平台库**（`sys_action`
+    等五张元数据表）——一次用例要同时读两边（包装载计划、文章目标校验）。根系只支持一个
+    `db_kind`，双库需求经本层加一层解决（「加层优先于在用例里堆准备逻辑」）。
+
+    平台库会话经 `tests_support.shared_access.shared_session` 开合（共享库唯一入口，用例侧不自建
+    引擎 / 不自建库），由基类栈统一释放；本层另记录「本用例造过的锚点动作码」，收尾自动删掉自己
+    的行，避免污染共享平台库的锚点清单。
+    """
+
+    platform_db: DbSession | None = None
+
+    async def setup_layer(self) -> None:
+        """在租户库会话之外再开一条平台库会话（**必须** `await super().setup_layer()`）。"""
+        await super().setup_layer()
+        self._anchor_codes: ConcurrentStableList[str] = ConcurrentStableList()
+        self.platform_db = cast(
+            "DbSession",
+            await self._stack.enter_async_context(shared_session(shared_platform_url(), read_only=False)),
+        )
+        self.layers.add("db=platform")
+
+    async def cleanup_layer(self) -> None:
+        """删掉本用例造的平台库锚点行（**必须** `await super().cleanup_layer()`）。"""
+        for code in self._anchor_codes:
+            await _drop_action_anchor(self.platform_session, code)
+        await super().cleanup_layer()
+
+    @property
+    def platform_session(self) -> DbSession:
+        """本用例的平台库会话（基类已在 `setup_layer` 打开）。
+
+        Returns:
+            DbSession: 平台库会话。
+
+        Raises:
+            RuntimeError: 未经基类装配（`platform_db` 未打开）。
+        """
+        if self.platform_db is None:
+            raise RuntimeError("平台库会话未打开：应由 PlatformDualDbCase.setup_layer 装配")
+        return self.platform_db
+
+    async def create_action_anchor(self, *, suffix: str = "act", help_key: str | None = None) -> str:
+        """在平台库造一个带锚点的动作码，并登记为「本用例自造、收尾清理」。
+
+        Args:
+            suffix: 动作码后缀（同一用例内不得重复；码由命名空间前缀 + 后缀派生）。
+            help_key: 自定义锚点（None 时按动作码形态派生）；用于验证「锚点类型不匹配」等分支。
+
+        Returns:
+            str: 该动作码的锚点值（供文章目标直接引用）。
+        """
+        code = f"{self.ns.prefix}{suffix}"
+        await _seed_action_anchor(self.platform_session, form_key=code, code=code, help_key=help_key)
+        self._anchor_codes.add(code)
+        if help_key is not None:
+            return help_key
+        return f"platform::::{code}"
+
+
+class PlatformDualSessionCase(PlatformDualDbCase):
+    """platform 服务用例基类：双库会话 + 装配态应用（先造数、再经端点验证，必要时跨两库）。"""
+
+    service_key = "platform"
+    identity = "system_admin"
+
+    @property
+    def http(self) -> httpx.AsyncClient:
+        """带认证头的 ASGI 客户端（与 `PlatformSessionCase.http` 同口径）。
+
+        Returns:
+            httpx.AsyncClient: 客户端。
+
+        Raises:
+            RuntimeError: 未声明 `service_key`（拿不到应用与客户端）。
+        """
+        return _http_of(self)

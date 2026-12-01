@@ -457,7 +457,9 @@ class HelpPackageService(BaseFrameworkObject):
             if model_id is None:
                 parent_path = category.path.rsplit("/", 1)[0] if "/" in category.path else None
                 parent_id = path_to_id.get(parent_path) if parent_path is not None else 0
-                if parent_id is None:
+                if (
+                    parent_id is None
+                ):  # pragma: no cover - 计划阶段已校验每级父路径可解析，同一事务内不会变化（防御分支）
                     raise HelpCategoryPathUnresolvedError(f"分类父级不可解析：{category.path}")
                 row = await self._repo.create_category(
                     name=category.path.rsplit("/", 1)[-1],
@@ -473,7 +475,7 @@ class HelpPackageService(BaseFrameworkObject):
         updated_by_id: ConcurrentStableDict[int, HelpArticleSpec] = ConcurrentStableDict(plan.articles_updated)
         for article in plan.articles_new:
             category_id = path_to_id.get(article.category_path)
-            if category_id is None:
+            if category_id is None:  # pragma: no cover - 计划阶段已按分类过滤，同一事务内分类不会消失（防御分支）
                 raise HelpCategoryPathUnresolvedError(f"文章分类不可解析：{article.source_key} {article.category_path}")
             row = await self._repo.create_article(
                 category_id=category_id,
@@ -493,7 +495,7 @@ class HelpPackageService(BaseFrameworkObject):
 
         for article_id, article in updated_by_id.items():
             category_id = path_to_id.get(article.category_path)
-            if category_id is None:
+            if category_id is None:  # pragma: no cover - 计划阶段已按分类过滤，同一事务内分类不会消失（防御分支）
                 raise HelpCategoryPathUnresolvedError(f"文章分类不可解析：{article.source_key} {article.category_path}")
             row = await self._repo.get_article(article_id)
             await self._repo.update_article(
@@ -659,7 +661,7 @@ def _article_differs(
         bool: 有差异为 True。
     """
     text = spec.locales.get(default_locale)
-    if text is None:
+    if text is None:  # pragma: no cover - 按租户过滤已保证每篇都含默认语言，缺失只可能来自调用方绕过过滤（防御分支）
         return True
     if (
         str(row.title) != text.title
@@ -710,14 +712,16 @@ def _conflicts(
                 continue
             if existing_id is not None and occupied.article_id == existing_id:
                 continue
-            if occupied.source_key == article.source_key and occupied.product_key == product_key:
+            if (
+                occupied.source_key == article.source_key and occupied.product_key == product_key
+            ):  # pragma: no cover - 同产品同来源键的那篇就是 existing 本身，已被上一条判据跳过（防御分支）
                 continue
             occupied_priority = SOURCE_PRIORITY.get(occupied.source, len(SOURCE_PRIORITY))
             if occupied_priority < new_priority:
                 return True
             if occupied_priority == new_priority and occupied.product_key != product_key:
                 return True
-            if (
+            if (  # pragma: no cover - 同产品未在包内声明的文章会在本次装载被下线，不参与冲突判定（防御分支）
                 occupied_priority == new_priority
                 and occupied.product_key == product_key
                 and occupied.source_key != article.source_key
@@ -739,7 +743,8 @@ def _default_title(article: HelpArticleSpec, default_locale: str) -> str:
     text = article.locales.get(default_locale)
     if text is not None:
         return text.title
-    return next(iter(article.locales.values())).title
+    # 按租户过滤已保证默认语言存在；下面的兜底只服务「调用方绕过过滤」的场景
+    return next(iter(article.locales.values())).title  # pragma: no cover - 默认语言缺失在装载链路不可达（防御分支）
 
 
 def _default_content(article: HelpArticleSpec, default_locale: str) -> str:
@@ -755,7 +760,8 @@ def _default_content(article: HelpArticleSpec, default_locale: str) -> str:
     text = article.locales.get(default_locale)
     if text is not None:
         return text.content
-    return next(iter(article.locales.values())).content
+    # 同 `_default_title`：默认语言缺失只可能来自绕过过滤的调用
+    return next(iter(article.locales.values())).content  # pragma: no cover - 默认语言缺失在装载链路不可达（防御分支）
 
 
 def _targets(article: HelpArticleSpec) -> ConcurrentStableFrozenList[tuple[str, str]]:

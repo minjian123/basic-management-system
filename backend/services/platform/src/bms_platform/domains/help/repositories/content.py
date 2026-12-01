@@ -61,6 +61,9 @@ _ARTICLE_TEXT_COLUMNS: ConcurrentStableList[str] = ConcurrentStableList(("title"
 _MAX_MISS_CATEGORIES = 50
 """未命中时返回的顶层分类上限。"""
 
+_VERSION_SORTS_LAST: tuple[int, int, int] = (2**31, 2**31, 2**31)
+"""非法 / 空版本的排序键（排在所有合法版本之后：合法版本优先，畸形版本兜底）。"""
+
 _LEVEL_TARGET_TYPES: ConcurrentStableFrozenDict[HelpLevel, str] = ConcurrentStableFrozenDict(
     {
         HelpLevel.FIELD: TARGET_TYPE_FIELD,
@@ -171,6 +174,7 @@ class HelpContentRepository(BaseFrameworkObject):
         parts: ConcurrentStableList[str] = ConcurrentStableList()
         current: SysHelpCategory | None = category
         seen: ConcurrentStableList[int] = ConcurrentStableList()
+        root_reached = False
         while current is not None:
             current_id = int(current.id)
             if current_id in seen:
@@ -179,8 +183,12 @@ class HelpContentRepository(BaseFrameworkObject):
             parts.add(current.name)
             parent_id = int(current.parent_id)
             if parent_id == 0:
+                root_reached = True
                 break
             current = by_id.get(parent_id)
+        if not root_reached:
+            # 断链（父级被软删 / 缺失）不进路径映射：半个路径会被装载器当成根级分类，属于错误归属
+            return None
         ordered = ConcurrentStableFrozenList(reversed(parts))
         path = "/".join(ordered)
         resolved.set(int(category.id), path)
@@ -788,7 +796,7 @@ def _version_key(value: str) -> tuple[int, int, int]:
     """
     parts = value.split(".")
     if len(parts) != 3 or not all(part.isdigit() for part in parts):
-        return -1, -1, -1
+        return _VERSION_SORTS_LAST
     return int(parts[0]), int(parts[1]), int(parts[2])
 
 

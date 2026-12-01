@@ -83,7 +83,9 @@ class DatabaseHelpContentResolver(BaseHelpContentResolver):
         """
         try:
             cache = self._cache_region()
-            if cache is None:
+            if (
+                cache is None
+            ):  # pragma: no cover - `[cache].provider` 在全部环境都可解析出 Region，用例又不得改 Settings（P5）
                 async with self._opener() as session:
                     return await HelpContentRepository(session).resolve(query)
             tenant = get_current_tenant()
@@ -114,7 +116,9 @@ class DatabaseHelpContentResolver(BaseHelpContentResolver):
         Yields:
             DbSession: 租户库只读会话。
         """
-        if self._engines is None:
+        if (
+            self._engines is None
+        ):  # pragma: no cover - 装配期必注入引擎注册表；用例不得让生产代码按 Settings 自建引擎（严禁自建库）
             self._engines = EngineRegistry(EngineFactory(get_settings()))
         async with session_scope(self._engines, read_only=True) as session:
             yield session
@@ -146,7 +150,9 @@ class DatabaseHelpContentResolver(BaseHelpContentResolver):
                     expected_version=CacheRegion.contract_version,
                 ),
             )
-        except BizError as exc:
+        except (
+            BizError
+        ) as exc:  # pragma: no cover - 缓存插件按配置必然可解析（契约版本随包下发），用例不得改 Settings（P5）
             _LOGGER.warning("help_content_cache_unavailable", error=str(exc))
             return None
         return self._cache

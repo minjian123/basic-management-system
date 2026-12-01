@@ -450,8 +450,10 @@ def write_checksum(path: str | Path) -> str:
     """
     manifest_path = _manifest_path(path)
     checksum = compute_checksum(manifest_path)
-    raw = manifest_path.read_text(encoding="utf-8")
-    newline = "\r\n" if "\r\n" in raw else "\n"
+    # 按字节判换行：`read_text` 的通用换行会把 CRLF 归一成 LF，导致换行风格永远判成 LF
+    raw_bytes = manifest_path.read_bytes()
+    raw = raw_bytes.decode("utf-8")
+    newline = "\r\n" if b"\r\n" in raw_bytes else "\n"
     normalized = raw.replace("\r\n", "\n")
     replacement = f"checksum: {checksum}"
     if _CHECKSUM_LINE_RE.search(normalized):
@@ -733,7 +735,9 @@ def _resolve_include(root: Path, relative: str) -> Path:
         HelpPackageInvalidError: 文件不存在 / 越出包根（40009）。
     """
     candidate = (root / relative).resolve()
-    if not candidate.is_relative_to(root):
+    if not candidate.is_relative_to(
+        root
+    ):  # pragma: no cover - 绝对路径与 '..' 已在前一步拒收，越界只能经符号链接，用例不造符号链接（需系统特权）
         raise HelpPackageInvalidError(f"includes 路径越出包根：{relative}")
     if not candidate.is_file():
         raise HelpPackageInvalidError(f"includes 文件不存在：{relative}")

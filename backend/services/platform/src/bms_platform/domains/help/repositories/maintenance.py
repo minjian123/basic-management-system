@@ -390,10 +390,18 @@ class HelpArticleMaintenanceRepository(BaseFrameworkObject):
             row: 文章行。
         """
         article_id = int(row.id)
-        for model in (SysHelpArticleI18n, SysHelpArticleTarget):
-            statement = select(model).where(model.article_id == article_id, model.deleted_at.is_(None))
-            for child in (await self._session.execute(statement)).scalars().all():
-                child.soft_delete()
+        i18n_statement = select(SysHelpArticleI18n).where(
+            SysHelpArticleI18n.mid == article_id,
+            SysHelpArticleI18n.deleted_at.is_(None),
+        )
+        target_statement = select(SysHelpArticleTarget).where(
+            SysHelpArticleTarget.article_id == article_id,
+            SysHelpArticleTarget.deleted_at.is_(None),
+        )
+        for text_row in (await self._session.execute(i18n_statement)).scalars().all():
+            text_row.soft_delete()
+        for target_row in (await self._session.execute(target_statement)).scalars().all():
+            target_row.soft_delete()
         row.soft_delete()
         await self._session.flush()
 

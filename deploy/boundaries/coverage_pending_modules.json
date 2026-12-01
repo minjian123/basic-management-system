@@ -74,6 +74,11 @@
       "since": "2026-11-29"
     },
     {
+      "module": "bms_platform.domains.help.cli",
+      "reason": "帮助包命令行入口自建引擎（EngineFactory）+ 读租户注册表 + 逐租户编排（_run_lifecycle / _run_load / _run_unload / _load_for_tenant / _unload_for_tenant / _load_anchors / _resolve_tenants），属运维通道；用例侧禁自建引擎、禁改 Settings；纯函数层（子命令解析 / checksum / 退出码推导 / 打印 / JSON 结构 / 失败占位）已全部真跑覆盖。2026-12-01 业主拍板登记，随「16_初始化数据与装载」立项补齐",
+      "since": "2026-12-01"
+    },
+    {
       "module": "bms_core.audit.verifier",
       "reason": "断裂定位 / 跨月链尾 / 归档尾三块需真实月度分片表，而分片表由写入时动态建表（属结构变更、只归初始化通道），共享测试库台账为空；2026-11-30 业主拍板登记，本模块已覆盖台账为空 / 月份过滤 / 链尾取数，缺口随「16_初始化数据与装载」立项补齐",
       "since": "2026-11-30"
