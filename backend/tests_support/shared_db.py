@@ -14,6 +14,9 @@
 再次 bump 版本戳，确保共享测试库补建 `sys_help_*` 表。
 
 2026-11-18：12_01 新增 `sys_help_feedback` 模型（同模块），再次 bump 版本戳，确保共享测试库补建反馈表。
+
+2026-12-03：第 77 批新增「初始化期注册本仓自持声明」——本仓内建服务清单（`platform.toml` +
+`notification.toml`）在准备集里一次性落库，版本戳再 bump，旧共享库需显式重建。
 """
 
 from __future__ import annotations
@@ -72,6 +75,44 @@ def prepare_platform(url: str) -> None:
     ensure_widget_table(url)
     _ensure_ext_probe_table(url)
     _ensure_audit_shards(url)
+    _register_local_declarations(url)
+
+
+def _register_local_declarations(url: str) -> None:
+    """初始化期把本仓自持声明一次性注册进平台库（单进程执行，幂等）。
+
+    为什么必须在初始化通道：声明注册的写入口是「平台库唯一写入方」，而跑用例时每个 xdist worker
+    都会启动一次应用（`bootstrap_platform_declarations`）。本仓内建服务清单（`notification.toml`）
+    若留给启动钩子做首次落库，多个 worker 会同时判「库内没有」并各插一行——声明表唯一约束都含
+    `deleted_at`，PostgreSQL 下 NULL 互不相等，数据库拦不住（第 76 批已实测同类重复行）。
+    准备集由 `.init.lock` 选主、单进程执行，天然只有一个写入方；worker 启动时对账为空、只投影。
+
+    Args:
+        url: 共享平台库连接串。
+    """
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from bms_core.db.sqlite import create_async_engine
+    from bms_platform.domains.platform_registry.services.declaration_bootstrap import (
+        local_declaration_payloads,
+    )
+    from bms_platform.domains.platform_registry.services.declaration_registry import (
+        DeclarationRegistryService,
+    )
+
+    async def _run() -> None:
+        engine = create_async_engine(url)
+        try:
+            factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
+            async with factory() as session:
+                service = DeclarationRegistryService(session)
+                for payload in local_declaration_payloads("platform"):
+                    await service.register(payload)
+                await session.commit()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_run())
 
 
 def _ensure_ext_probe_table(url: str) -> None:

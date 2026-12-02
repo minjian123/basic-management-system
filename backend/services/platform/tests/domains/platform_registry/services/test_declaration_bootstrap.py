@@ -1,10 +1,13 @@
 """平台声明注册启动装配（Kiwi 3349）：开关早退、清单缺失 / 归属不一致拒启、无差异投影与真注册。
 
-为什么允许「真注册」一条：平台自身声明是**平台自己的行**，启动钩子本就要在每次启动时对账；
+为什么允许「真注册」用例：平台自身声明是**平台自己的行**，启动钩子本就要在每次启动时对账；
 用例用「真实清单 + 追加一条自造服务行」的临时副本驱动它，计划因此只多出这一条（不退役任何真实行），
 收尾硬删自造行并重建投影。
 
-并行口径：**只有本文件的一条用例真跑注册**（其余用例用方法替换驱动控制流）——真注册会按「声明全集」
+同仓内建服务清单（`notification.toml`）随本钩子一并落地：断言因此包含「投影后能力不丢」——
+修复前该清单只存在于装配期注入视图，注册投影一覆盖即消失（第 77 批）。
+
+并行口径：**只有本文件的两条用例真跑注册**（其余用例用方法替换驱动控制流）——真注册会按「声明全集」
 退役本产品未声明的行，多个 worker 同时跑会把对方的自造行当成待退役行。
 """
 
@@ -22,12 +25,14 @@ from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFroze
 from bms_core.core.config import Settings, get_settings
 from bms_core.core.exceptions import CatalogError
 from bms_core.db.session import SessionFactory
-from bms_core.registry.declarations import DeclarationPlan
+from bms_core.registry.declarations import DeclarationPlan, record_from_wire
 from bms_core.registry.products import load_product_manifest, local_manifest_paths
+from bms_core.services.module_registry import collaboration_catalog_view
 from bms_platform.domains.platform_registry.repositories.declaration_repository import DeclarationRepository
 from bms_platform.domains.platform_registry.services import declaration_bootstrap as module
 from bms_platform.domains.platform_registry.services.declaration_bootstrap import (
     bootstrap_platform_declarations,
+    local_declaration_payloads,
     with_platform_services,
 )
 from bms_platform.domains.platform_registry.services.declaration_registry import DeclarationRegistryService
@@ -230,6 +235,28 @@ class TestEarlyReturn(_BootstrapCase):
         assert "归属" in str(excinfo.value)
 
 
+class TestLocalPayloads(_BootstrapCase):
+    """本仓自持清单发现：平台自身在前、同仓内建服务在后（只读本仓）。"""
+
+    async def test_includes_sibling_manifest(self) -> None:
+        """本仓内建服务清单（`notification.toml`）随平台清单一并进入上报序列。"""
+        payloads = local_declaration_payloads("platform")
+
+        assert payloads[0].product_key == "platform"
+        assert [payload.product_key for payload in payloads] == ["platform", "notification"]
+        assert any(record.name == "notification.send" for record in payloads[1].collaborations)
+
+    async def test_skips_repeated_own_manifest(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """同一路径在发现结果里重复出现也只上报一次（按文件名排除自身）。"""
+        own = _platform_manifest()
+        monkeypatch.setattr(module, "local_manifest_paths", lambda: ConcurrentStableList((own, own)))
+
+        payloads = local_declaration_payloads("platform")
+
+        assert len(payloads) == 1
+        assert payloads[0].product_key == "platform"
+
+
 class TestNoDiff(_BootstrapCase):
     """无差异时按现状重建投影（不写库）。"""
 
@@ -268,20 +295,40 @@ class TestRealRegistration(_BootstrapCase):
         snapshot = await DeclarationRepository(self.session).load_snapshot()
         assert snapshot.owner_of("services", self.module_key) == "platform"
 
+    async def test_registers_local_manifest_capabilities(self) -> None:
+        """本仓内建服务清单的能力真落库，投影后目录不再丢这两条（第 77 批修复点）。
+
+        修复前的现场：`notification.send` / `notification.read` 只在装配期清单注入的进程视图里，
+        注册投影按库内快照整表重建后从目录消失，随后授权同步把它们判成「声明已移除」并置 disabled。
+        这里先按库内现状投影一次（等价于启动期投影），再跑钩子，断言库内与目录都有这两条。
+        """
+        await reproject_registry(self.session)
+        app = _app(engine_registry=self.router(), settings=_settings_copy(register_on_startup=True))
+
+        await bootstrap_platform_declarations(app)
+
+        snapshot = await DeclarationRepository(self.session).load_snapshot()
+        persisted = {record.name for record in snapshot.of("collaborations")}
+        assert {"notification.send", "notification.read"}.issubset(persisted)
+        assert snapshot.owner_of("collaborations", "notification.send") == "notification"
+        visible = {record.name for record in collaboration_catalog_view()}
+        assert {"notification.send", "notification.read"}.issubset(visible)
+
     async def test_contention_makes_plan_empty_inside_write_scope(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """读门判有差异、进门后现状已被别的实例写完：计划转空即不再重复写。"""
-        plans = ConcurrentStableList(
-            (
-                DeclarationPlan(created=ConcurrentStableDict({"services": ConcurrentStableList(("probe",))})),
-                DeclarationPlan(),
-            )
-        )
+        calls: ConcurrentStableList[str] = ConcurrentStableList()
 
         async def _two_stage_plan(self: DeclarationRegistryService, payload: object) -> tuple[Any, Any, Any]:
-            """第一次返回有差异的计划、第二次返回空计划（并给真实现状快照）。"""
-            del self, payload
+            """首次调用返回有差异的计划、其后恒返回空计划（并给真实现状快照）。"""
+            del self
             snapshot = await DeclarationRepository(session_holder[0]).load_snapshot()
-            return plans.pop(0), ConcurrentStableList(), snapshot
+            first = not calls
+            calls.add(str(getattr(payload, "product_key", "")))
+            if first:
+                plan = DeclarationPlan(created=ConcurrentStableDict({"services": ConcurrentStableList(("probe",))}))
+            else:
+                plan = DeclarationPlan()
+            return plan, ConcurrentStableList(), snapshot
 
         session_holder = [self.session]
         monkeypatch.setattr(DeclarationRegistryService, "plan", _two_stage_plan)
@@ -366,3 +413,27 @@ class TestPlatformServicesMerge(_BootstrapCase):
         keys = [record.module_key for record in merged.services]
         assert keys.count(platform_row.module_key) == 1
         assert len(keys) == len(baseline.services)
+
+    async def test_keeps_resource_types(self) -> None:
+        """第十类声明（作用域资源类型）原样保留：重建载荷时漏传等于静默丢掉整段声明。"""
+        manifest = load_product_manifest(_platform_manifest())
+        payload = module.from_manifest(manifest)
+        resource_type = record_from_wire(
+            "resource_types",
+            ConcurrentStableDict(
+                {
+                    "resource_type_key": "probe.resource",
+                    "name": "探针资源",
+                    "name_pattern": "^[a-z]+$",
+                    "max_length": 64,
+                    "retention_days": 30,
+                    "removal_policy": "archive",
+                    "product_key": "platform",
+                }
+            ),
+        )
+        extended = replace(payload, resource_types=ConcurrentStableFrozenList((resource_type,)))
+
+        merged = with_platform_services(extended)
+
+        assert list(merged.resource_types) == [resource_type]

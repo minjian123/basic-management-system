@@ -3,6 +3,10 @@
 # 与 `platform.toml` / 产品清单同一形态、同一解析器；本文件只声明通知服务作为提供方的
 # 跨服务能力（入站判定按能力分配，不靠服务白名单）。
 #
+# 业务域不在这里声明：域布局是平台级资源，由 `platform.toml` 的 `[[domains]]` 唯一声明
+# （`platform.toml` 注释已写明「域布局的唯一信息源」）。本文件此前重复声明同一域，注册通道
+# 按「跨产品撞键」拒绝（同一域行只能有一个声明方），故移除（第 77 批）。
+#
 # 字段口径见《02_03 详细设计》§3.3「能力记录」：
 #   name             能力名（第二段须是已登记业务域）
 #   domain           提供方业务域（notification）
@@ -13,16 +17,6 @@
 #   default_consumers 声明基线消费方（落库为分配记录，运营期可调 / 撤销）
 
 product_key = "notification"
-
-[[domains]]
-domain_key = "notification"
-service_key = "notification"
-paths = [
-  "backend/services/notification/src/bms_notification/domains/notification/**/*.py",
-]
-public_api = [
-  "bms_notification.domains.notification.public",
-]
 
 [[collaborations]]
 name = "notification.send"

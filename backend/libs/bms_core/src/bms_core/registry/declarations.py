@@ -675,6 +675,13 @@ def _record_payload(kind: str, record: object) -> ConcurrentStableDict[str, obje
     fields: ConcurrentStableDict[str, object] = ConcurrentStableDict()
     for name in _ELEMENT_FIELDS.get(kind) or ConcurrentStableFrozenList():
         fields.set(name, _jsonable(cast("Any", getattr(record, name, None))))
+    if kind == "seeds":
+        # 种子的 `op` 语义是「缺省取 `name`」——清单解析（`products._seed_record`）与写库
+        # （`DeclarationRepository._assign`）都按此补齐，但**读回**拿的是补齐后的字面值。
+        # 若指纹按原值比，「省略 op 的声明」与「读回的同一行」会算出不同指纹，对账每轮判
+        # 「内容已变」并反复覆盖，永不收敛（第 77 批实测：省略侧 fa5a9174… vs 读回侧 5a3345be…）。
+        # 这里按同一语义归一：指纹与对外下发（`declaration_wire`）都用补齐值。
+        fields.set("op", str(fields.get("op") or fields.get("name") or ""))
     return fields
 
 

@@ -828,3 +828,45 @@ class TestFingerprintStability(UnitCase):
         assert first == content_hash_of("collaborations", record)
         int(first, 16)
         assert json.loads(json.dumps({"h": first}))["h"] == first
+
+    async def test_seed_op_omitted_matches_filled_name(self) -> None:
+        """种子省略 op 与按 name 补齐的同一记录指纹一致。
+
+        写库按 `op or name` 补齐、读回拿到补齐后的字面值——指纹若按原值比，「省略 op 的声明」
+        与「读回的同一行」永远不相等，对账每轮判「内容已变」并反复覆盖（第 77 批实测）。
+        """
+        omitted = _record("seeds", name="seed-module", module="ops.seed_module", entry="seed_modules_entry")
+        filled = _record(
+            "seeds",
+            name="seed-module",
+            module="ops.seed_module",
+            entry="seed_modules_entry",
+            op="seed-module",
+        )
+
+        assert omitted.op == ""
+        assert content_hash_of("seeds", omitted) == content_hash_of("seeds", filled)
+
+    async def test_seed_wire_fills_omitted_op(self) -> None:
+        """对外下发时 op 按补齐值给出（消费方拿到的是可直接执行的操作名）。"""
+        record = _record("seeds", name="seed-module")
+
+        assert declaration_wire("seeds", record)["op"] == "seed-module"
+
+    async def test_plan_converges_when_seed_op_omitted(self) -> None:
+        """库内按 name 补齐写回后，省略 op 的声明对账为「未变」（收敛，不再每轮覆盖）。"""
+        incoming = _record("seeds", name="s1", module="m", entry="e")
+        restored = _record("seeds", name="s1", module="m", entry="e", op="s1")
+        payload = _payload(seeds=[incoming])
+        current = _snapshot(
+            records=ConcurrentStableDict({"seeds": ConcurrentStableList((restored,))}),
+            hashes=ConcurrentStableDict({"seeds": ConcurrentStableDict({"s1": content_hash_of("seeds", restored)})}),
+            owners=ConcurrentStableDict({"seeds": ConcurrentStableDict({"s1": "demo"})}),
+        )
+
+        plan, conflicts = plan_declarations(payload, current)
+
+        assert not conflicts
+        assert not plan.created.get("seeds")
+        assert not plan.updated.get("seeds")
+        assert [record.name for record in plan.unchanged.get("seeds") or ()] == ["s1"]
