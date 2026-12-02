@@ -339,7 +339,7 @@ class LocaleAdminService(BaseFrameworkObject):
                 new_value = getattr(after, field)
                 if before.get(field) != new_value:
                     changes.add(FieldChange(field=field, old=before.get(field), new=new_value))
-        elif before is not None:
+        elif before is not None:  # pragma: no cover - 新建 / 更新 / 删除三态互斥，before 与 after 不会同时为空
             for field in keys:
                 changes.add(FieldChange(field=field, old=before.get(field), new=None))
         if self._audit is None or not changes:

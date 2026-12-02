@@ -18,11 +18,13 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime
 from typing import cast
 
 import httpx
 
+from bms_core.config.models import SysConfig
 from bms_core.core.concurrent import (
     ConcurrentStableDict,
     ConcurrentStableFrozenDict,
@@ -43,6 +45,8 @@ from bms_core.models.platform.form_design import (
     SysFormLayout,
 )
 from bms_core.models.platform.help import SysHelpArticle, SysHelpCategory, SysHelpPackage
+from bms_core.models.platform.i18n import SysI18nLocale, SysI18nMessage
+from bms_core.models.platform.icon import SysIcon, SysIconI18n
 from bms_core.models.platform.menu_form import SysButton, SysField, SysForm, SysMenu
 from bms_core.models.platform.role import (
     NO_SOURCE_MENU_ID,
@@ -81,6 +85,12 @@ from tests_support.help import (
 from tests_support.help import (
     seed_package as _seed_package,
 )
+from tests_support.i18n import seed_locale as _seed_locale
+from tests_support.i18n import seed_message as _seed_message
+from tests_support.permission_meta import DEFAULT_ICON_SVG as _DEFAULT_ICON_SVG
+from tests_support.permission_meta import seed_icon as _seed_icon
+from tests_support.permission_meta import seed_icon_i18n as _seed_icon_i18n
+from tests_support.platform_config import seed_config as _seed_config
 from tests_support.role import (
     ensure_action as _ensure_action,
 )
@@ -163,6 +173,9 @@ _DEFAULT_EXT_NAMES: ConcurrentStableFrozenDict[str, str] = ConcurrentStableFroze
 _DEFAULT_CARD_NAMES: ConcurrentStableFrozenDict[str, str] = ConcurrentStableFrozenDict({"zh-CN": "测试卡片"})
 """缺省卡片多语言文案（同上）。"""
 
+_EMPTY_I18N_NAMES: ConcurrentStableFrozenDict[str, str] = ConcurrentStableFrozenDict({})
+"""空多语言名称映射（图标造数默认值；同上）。"""
+
 
 def _http_of(case: PlatformDbCase) -> httpx.AsyncClient:
     """取用例的带认证头客户端（未装配即报错）。
@@ -209,6 +222,31 @@ def _slug_of(prefix: str, suffix: str) -> str:
     return f"{prefix}_{suffix}".replace("-", "_").lower()
 
 
+def _locale_code_of(prefix: str, suffix: str) -> str:
+    """按命名空间派生「IETF 形态」语言标识（如 `qab-a1b2c3d`）。
+
+    为什么不能直接复用 `slug()`：语言标识受 IETF 形态约束（`^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$`、
+    长度 ≤ 16），下划线形态一律非法。故取命名空间 hex 前缀映射成三字母 + 七位字母数字子标签：
+    主语言段 `q` + 两位字母（hex 0~15 → a~p），子标签 = hex 第 3~6 位 + 三位后缀摘要。子标签长度
+    恒为 7（不是 2 / 4），避免 `normalize_locale` 的大小写改写（2 位转大写、4 位首字母大写）。
+
+    后缀必须取**摘要**而非前缀字母：`repo-kw` 与 `repo-absent` 的前两位都是 `re`，同一用例内会撞码
+    （第 71 批实测）。
+
+    Args:
+        prefix: 命名空间前缀（`w{worker}{8 位十六进制}`）。
+        suffix: 业务后缀（取摘要前三位十六进制）。
+
+    Returns:
+        str: `q{两字母}-{七位}`（全小写，IETF 形态）。
+    """
+    hex_part = prefix[2:].lower()
+    letters = "".join(chr(ord("a") + int(ch, 16)) for ch in hex_part[:2])
+    # 后缀取摘要（不能用前两位字母：`repo-kw` 与 `repo-absent` 都只剩 `re`，同一用例内会撞码）
+    tail = hashlib.sha1(suffix.encode("utf-8")).hexdigest()[:3]
+    return f"q{letters}-{hex_part[2:6]}{tail}"
+
+
 class PlatformUnitCase(UnitCase):
     """platform 服务用例基类：纯逻辑（不取库、不取应用）。
 
@@ -244,6 +282,20 @@ class PlatformCase(ApiCase):
             str: `{前缀}_{后缀}`。
         """
         return _slug_of(self.ns.prefix, suffix)
+
+    def locale_code(self, suffix: str = "0") -> str:
+        """按命名空间派生 IETF 形态的语言标识（语言清单 / 语言包造数用）。
+
+        为什么不能复用 `slug()`：语言标识受 IETF 形态约束（不允许下划线）。同一条用例里要造多种
+        语言时用 `suffix` 区分（取前两位字母数字进子标签）。
+
+        Args:
+            suffix: 业务后缀（如 `a` / `b`；取前两位字母数字，不足补 `0`）。
+
+        Returns:
+            str: `q{两字母}-{六位}`（全小写，IETF 形态）。
+        """
+        return _locale_code_of(self.ns.prefix, suffix)
 
 
 class PlatformDbCase(DbCase):
@@ -290,6 +342,20 @@ class PlatformDbCase(DbCase):
             str: `{前缀}_{后缀}`。
         """
         return _slug_of(self.ns.prefix, suffix)
+
+    def locale_code(self, suffix: str = "0") -> str:
+        """按命名空间派生 IETF 形态的语言标识（语言清单 / 语言包造数用）。
+
+        为什么不能复用 `slug()`：语言标识受 IETF 形态约束（不允许下划线）。同一条用例里要造多种
+        语言时用 `suffix` 区分（取前两位字母数字进子标签）。
+
+        Args:
+            suffix: 业务后缀（如 `a` / `b`；取前两位字母数字，不足补 `0`）。
+
+        Returns:
+            str: `q{两字母}-{六位}`（全小写，IETF 形态）。
+        """
+        return _locale_code_of(self.ns.prefix, suffix)
 
 
 class PlatformTenantDbCase(PlatformDbCase):
@@ -812,6 +878,169 @@ class PlatformTenantDbCase(PlatformDbCase):
             status=status,
         )
 
+    async def create_icon(
+        self,
+        *,
+        suffix: str = "icon",
+        name: str | None = None,
+        category: str = "custom",
+        tags: str = "",
+        svg: str = _DEFAULT_ICON_SVG,
+        status: str = "active",
+        names: ConcurrentStableFrozenDict[str, str] = _EMPTY_I18N_NAMES,
+    ) -> SysIcon:
+        """按命名空间造一个自定义图标（租户库，已提交）。
+
+        Args:
+            suffix: 图标键后缀（`slug()` 派生，同一用例内不得重复）。
+            name: 默认文案（缺省取图标键）。
+            category: 图标分组。
+            tags: 逗号分隔标签。
+            svg: 内联 SVG（缺省为通过基础校验的最小内容）。
+            status: 状态（`active` / `disabled`）。
+            names: 多语言名称（空 = 只写主表文案）。
+
+        Returns:
+            SysIcon: 已落库的图标行。
+        """
+        return await _seed_icon(
+            self.session,
+            code=self.slug(suffix),
+            name=name,
+            category=category,
+            tags=tags,
+            svg=svg,
+            status=status,
+            names=names,
+        )
+
+    async def create_icon_names(
+        self,
+        *,
+        icon_id: int,
+        names: ConcurrentStableFrozenDict[str, str],
+    ) -> ConcurrentStableList[SysIconI18n]:
+        """给已有图标补多语言名称行（租户库，已提交；明细归属列 `mid`）。
+
+        Args:
+            icon_id: 图标主键。
+            names: 语言 → 文案。
+
+        Returns:
+            ConcurrentStableList[SysIconI18n]: 已落库的多语言行（插入序）。
+        """
+        return await _seed_icon_i18n(self.session, icon_id=icon_id, names=names)
+
+    async def create_config(
+        self,
+        *,
+        suffix: str = "cfg",
+        config_key: str | None = None,
+        value: str = "v",
+        name: str | None = None,
+        remark: str | None = None,
+        status: str = "enabled",
+        is_overridden: bool = True,
+    ) -> SysConfig:
+        """按命名空间造一条系统参数行（租户库，已提交）。
+
+        `is_overridden` 是业务语义开关而非展示字段：`false` 表示「平台默认值行」，
+        删除保护（`40506`）与重置幂等（未覆盖直接返回）两条分支只认它。
+
+        Args:
+            suffix: 参数键后缀（`slug()` 派生，同一用例内不得重复）。
+            config_key: 完整参数键（None 时取 `{slug(suffix)}.value`，两段都是白名单形态）。
+            value: 参数值。
+            name: 参数名称（缺省取参数键）。
+            remark: 备注。
+            status: 状态（`enabled` / `disabled`）。
+            is_overridden: 是否覆盖态（`false` = 平台默认值行）。
+
+        Returns:
+            SysConfig: 已落库的参数行。
+        """
+        return await _seed_config(
+            self.session,
+            config_key=config_key if config_key is not None else f"{self.slug(suffix)}.value",
+            value=value,
+            name=name,
+            remark=remark,
+            status=status,
+            is_overridden=is_overridden,
+        )
+
+    async def create_locale(
+        self,
+        *,
+        suffix: str = "a",
+        code: str | None = None,
+        name: str | None = None,
+        rtl: bool = False,
+        status: str = "enabled",
+        sort: int = 0,
+        is_overridden: bool = True,
+    ) -> SysI18nLocale:
+        """按命名空间造一条语言清单行（租户库，已提交；**恒非默认语言**）。
+
+        默认语言标记带「清其它行」的全局副作用，共享库上等于改他人数据，故造数不提供该能力。
+
+        Args:
+            suffix: 后缀摘要（进子标签，同一用例内造多语言时用于区分）。
+            code: 完整语言标识（None 时取 `locale_code(suffix)`）。
+            name: 语言名称（缺省取语言标识）。
+            rtl: 是否从右到左。
+            status: 状态（`enabled` / `disabled`）。
+            sort: 排序（升序）。
+            is_overridden: 是否覆盖态。
+
+        Returns:
+            SysI18nLocale: 已落库的语言行。
+        """
+        return await _seed_locale(
+            self.session,
+            code=code if code is not None else self.locale_code(suffix),
+            name=name,
+            rtl=rtl,
+            status=status,
+            sort=sort,
+            is_overridden=is_overridden,
+        )
+
+    async def create_message(
+        self,
+        *,
+        suffix: str = "msg",
+        msg_key: str | None = None,
+        locale: str | None = None,
+        value: str = "测试文案",
+        remark: str | None = None,
+        status: str = "enabled",
+        is_overridden: bool = True,
+    ) -> SysI18nMessage:
+        """按命名空间造一条语言包文案行（租户库，已提交）。
+
+        Args:
+            suffix: 文案 key 后缀（`slug()` 派生）。
+            msg_key: 完整文案 key（None 时取 `{slug}.{suffix}`，点分小写合法）。
+            locale: 语言标识（None 时取 `locale_code()`）。
+            value: 该语言文案（空白即视为缺失）。
+            remark: 备注。
+            status: 状态（`enabled` / `disabled`）。
+            is_overridden: 是否覆盖态（`false` = 平台默认文案，删除保护只认它）。
+
+        Returns:
+            SysI18nMessage: 已落库的文案行。
+        """
+        return await _seed_message(
+            self.session,
+            msg_key=msg_key if msg_key is not None else f"{self.slug(suffix)}.{suffix}",
+            locale=locale if locale is not None else self.locale_code(),
+            value=value,
+            remark=remark,
+            status=status,
+            is_overridden=is_overridden,
+        )
+
 
 class PlatformSessionCase(PlatformDbCase):
     """platform 服务用例基类：库会话 + 装配态应用（先造数、再经端点验证）。"""
@@ -934,8 +1163,8 @@ class PlatformDualDbCase(PlatformTenantDbCase):
 
         Args:
             suffix: 命名空间内的业务后缀（同一用例内不得重复）。
-            code: 业务码（None 时取 `ns.code(suffix)`，含连字符；表单定制域需白名单形态，
-                故传 `slug()` 派生值）。
+            code: 业务码（None 时取 `slug(suffix)`；契约白名单是 `^[a-z][a-z0-9_]*$`，
+                含连字符的 `ns.code()` 形态会被写端点拒收）。
             name: 名称（非种子码生效）。
             status: 状态。
 
@@ -944,7 +1173,7 @@ class PlatformDualDbCase(PlatformTenantDbCase):
         """
         return await _ensure_business(
             self.platform_session,
-            code=code if code is not None else self.ns.code(suffix),
+            code=code if code is not None else self.slug(suffix),
             name=name or "测试业务",
             status=status,
         )
@@ -969,6 +1198,7 @@ class PlatformDualDbCase(PlatformTenantDbCase):
         suffix: str = "menu",
         name: str | None = None,
         component: str | None = None,
+        icon: str | None = None,
         sort: int = 0,
     ) -> SysMenu:
         """按命名空间造一个菜单（平台库，已提交）。
@@ -977,6 +1207,7 @@ class PlatformDualDbCase(PlatformTenantDbCase):
             suffix: 命名空间内的业务后缀（同一用例内不得重复）。
             name: 菜单名（缺省按后缀派生）。
             component: 视图组件标识（None = 目录节点）。
+            icon: 图标键（`custom:{自建图标码}` 形态；None = 无图标）。
             sort: 同级排序。
 
         Returns:
@@ -987,6 +1218,7 @@ class PlatformDualDbCase(PlatformTenantDbCase):
             path=f"/{self.ns.code(suffix)}",
             name=name or f"测试菜单-{suffix}",
             component=component,
+            icon=icon,
             sort=sort,
         )
 

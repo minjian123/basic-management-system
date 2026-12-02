@@ -269,6 +269,7 @@ async def seed_menu(
     path: str,
     name: str,
     component: str | None = None,
+    icon: str | None = None,
     sort: int = 0,
     status: str = "enabled",
 ) -> SysMenu:
@@ -279,13 +280,14 @@ async def seed_menu(
         path: 前端路由路径（`/` 开头，调用方负责命名空间唯一）。
         name: 菜单名。
         component: 视图组件标识（None = 目录节点）。
+        icon: 图标键（`custom:{自建图标码}` 形态；None = 无图标）。
         sort: 同级排序。
         status: 状态。
 
     Returns:
         SysMenu: 已落库的菜单行。
     """
-    row = SysMenu(parent_id=0, name=name, path=path, component=component, sort=sort, status=status)
+    row = SysMenu(parent_id=0, name=name, path=path, component=component, icon=icon, sort=sort, status=status)
     session.add(row)
     await session.commit()
     return row
