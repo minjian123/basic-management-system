@@ -201,7 +201,7 @@ def _button_item(row: SysButton) -> ButtonItem:
     """
     return ButtonItem(
         id=row.id,
-        form_id=row.form_id,
+        form_id=row.mid,
         permission_id=row.permission_id,
         name=row.name,
         type=row.type,
@@ -223,7 +223,7 @@ def _field_item(row: SysField, i18n: ConcurrentStableDict[str, str]) -> FieldIte
     """
     return FieldItem(
         id=row.id,
-        form_id=row.form_id,
+        form_id=row.mid,
         field_key=row.field_key,
         name=row.name,
         type=row.type,

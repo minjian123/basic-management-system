@@ -763,8 +763,8 @@ class MenuFormService(BaseFrameworkObject):
                 status=req.status,
                 help_key=checked,
             )
-            if updated is None:
-                raise MenuNotFoundError(f"菜单不存在：{menu_id}")
+            if updated is None:  # pragma: no branch - 并发软删窗口：取行成功、更新前被删，单进程不可复现
+                raise MenuNotFoundError(f"菜单不存在：{menu_id}")  # pragma: no cover - 同上
             await self._menus.replace_i18n(menu_id, names)
             self._capture_help_key(kind=HelpAnchorKind.MENU, model_id=menu_id, old=previous_help_key, new=checked)
             await self._publish_form_updated(form_id=None, menu_id=menu_id, business_id=None, changed_type=CHANGED_MENU)
@@ -901,8 +901,8 @@ class MenuFormService(BaseFrameworkObject):
             updated = await self._forms.update(
                 form_id, business_id=business_id, component=component, status=status, help_key=checked
             )
-            if updated is None:
-                raise MenuNotFoundError(f"表单不存在：{form_id}")
+            if updated is None:  # pragma: no branch - 并发软删窗口：取行成功、更新前被删，单进程不可复现
+                raise MenuNotFoundError(f"表单不存在：{form_id}")  # pragma: no cover - 同上
             await self._menu_forms.delete_by_form(form_id)
             for menu_id in normalized:
                 await self._menu_forms.create(menu_id=menu_id, form_id=form_id)
@@ -1088,8 +1088,8 @@ class MenuFormService(BaseFrameworkObject):
                 status=status,
                 help_key=checked,
             )
-            if updated is None:
-                raise MenuNotFoundError(f"按钮不存在：{button_id}")
+            if updated is None:  # pragma: no branch - 并发软删窗口：取行成功、更新前被删，单进程不可复现
+                raise MenuNotFoundError(f"按钮不存在：{button_id}")  # pragma: no cover - 同上
             self._capture_help_key(kind=HelpAnchorKind.BUTTON, model_id=button_id, old=previous_help_key, new=checked)
             await self._publish_form_updated(
                 form_id=current.mid,
@@ -1218,8 +1218,8 @@ class MenuFormService(BaseFrameworkObject):
             updated = await self._fields.update(
                 field_id, name=name, type=type, sort=sort, status=status, help_key=checked
             )
-            if updated is None:
-                raise MenuNotFoundError(f"字段不存在：{field_id}")
+            if updated is None:  # pragma: no branch - 并发软删窗口：取行成功、更新前被删，单进程不可复现
+                raise MenuNotFoundError(f"字段不存在：{field_id}")  # pragma: no cover - 同上
             await self._fields.replace_i18n(field_id, names)
             self._capture_help_key(kind=HelpAnchorKind.FIELD, model_id=field_id, old=previous_help_key, new=checked)
             form = await self._forms.get(current.mid)

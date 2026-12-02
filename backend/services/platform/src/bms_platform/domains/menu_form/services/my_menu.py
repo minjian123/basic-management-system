@@ -135,8 +135,8 @@ class MyMenuService(BaseFrameworkObject):
         Returns:
             bool: 允许为 True。
         """
-        if not business_code:
-            return True
+        if not business_code:  # pragma: no branch - 防御：快照的业务码由启用业务码派生，库内不会为空
+            return True  # pragma: no cover - 同上
         module_key = module_for_business(business_code)
         if module_key is None:
             return True
