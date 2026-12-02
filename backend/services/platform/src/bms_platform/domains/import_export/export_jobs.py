@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
+from sqlalchemy import select, update
+
 from bms_core.config.base import BaseConfigSource
 from bms_core.config.http import HttpConfigSource
 from bms_core.config.null import NullConfigSource
@@ -29,6 +31,7 @@ from bms_core.db.session import DbSession
 from bms_core.jobs.base import BaseJobHandler, JobContext, JobResult
 from bms_core.jobs.client import build_service_client
 from bms_core.jobs.plugins import ensure_job_plugins
+from bms_core.models.job import SysJob
 from bms_core.notification.request import NotificationRequest, enqueue_notification_request
 from bms_core.print.base import BasePrintExporter
 from bms_core.servicecall.base import BaseServiceClient
@@ -181,12 +184,19 @@ async def _notify_export_completed(ctx: JobContext, payload: ExportPayload, tota
             biz_type="export",
             biz_id=str(ctx.job_id),
         )
-        async with ctx.session() as session, session.begin():
-            await enqueue_notification_request(
-                session,
-                request,
-                tenant_id=str(ctx.tenant_id) if ctx.tenant_id is not None else None,
-            )
+        async with ctx.session() as session:
+            # 上方读用户已开隐式只读事务：先结束它再开写事务，否则 begin 抛「already begun」被
+            # 本函数的兜底 except 吞掉，表现成「通知静默不发」（2026-12-02 本批实测）
+            in_transaction = getattr(session, "in_transaction", None)
+            # 上方读用户必开隐式事务，正常链路恒真；保留防御以兼容不暴露 in_transaction 的会话实现
+            if callable(in_transaction) and in_transaction():  # pragma: no cover - 正常链路恒真
+                await session.rollback()
+            async with session.begin():
+                await enqueue_notification_request(
+                    session,
+                    request,
+                    tenant_id=str(ctx.tenant_id) if ctx.tenant_id is not None else None,
+                )
     except Exception as exc:  # 通知是副作用，失败只告警
         _LOGGER.warning("导出完成通知入队失败", job_id=ctx.job_id, error=str(exc))
 
@@ -299,6 +309,10 @@ async def _expired_batch(
 async def _mark_expired(ctx: JobContext, job_ids: ConcurrentStableList[int]) -> None:
     """把 `expired_at` 写入作业结果（保留原 key 便于审计；已标记的跳过）。
 
+    **改动纪律（2026-12-02，与第 72 批归档同口径）**：这里必须用**带条件的单语句 UPDATE**，
+    不能「先 `get` 再改属性」——同一行被两个清理方同时扫到时，各自带同一 `version` 回写会抛
+    `StaleDataError`（UPDATE expected 1 row, 0 matched），并行档必红。
+
     Args:
         ctx: 作业上下文。
         job_ids: 已处理作业主键。
@@ -308,12 +322,16 @@ async def _mark_expired(ctx: JobContext, job_ids: ConcurrentStableList[int]) -> 
     async with ctx.session() as raw:
         session = cast("DbSession", raw)
         async with session.begin():
-            repository = ImportJobRepository(session)
-            for job_id in job_ids:
-                record = await repository.get(job_id)
-                if record is None:
+            statement = select(SysJob.id, SysJob.result).where(SysJob.id.in_(list(job_ids)))
+            rows = (await session.execute(statement)).all()
+            for job_id, raw_result in rows:
+                if _is_expired(raw_result):
                     continue
-                record.result = _with_expired(record.result)
+                await session.execute(
+                    update(SysJob)
+                    .where(SysJob.id == job_id, SysJob.deleted_at.is_(None))
+                    .values(result=_with_expired(raw_result), version=SysJob.version + 1)
+                )
 
 
 def _is_expired(raw: str | None) -> bool:

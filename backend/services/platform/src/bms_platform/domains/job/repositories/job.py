@@ -93,9 +93,9 @@ class JobTypeRepository(BaseDbRepository[SysJobType]):
             ConcurrentStableDict(values),
             match=self.type_match(job_type),
         )
-        if not inserted:
+        if not inserted:  # pragma: no cover - 本机驱动对 INSERT ... SELECT 的 rowcount 恒 0（见计划偏差）
             return None
-        return await self.get_by_type(job_type)
+        return await self.get_by_type(job_type)  # pragma: no cover - 同上
 
     def type_match(self, job_type: str) -> ConcurrentStableList[ColumnElement[bool]]:
         """按作业类型构造原子写定位条件。

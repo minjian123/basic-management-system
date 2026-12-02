@@ -47,7 +47,9 @@ from bms_core.models.platform.form_design import (
 from bms_core.models.platform.help import SysHelpArticle, SysHelpCategory, SysHelpPackage
 from bms_core.models.platform.i18n import SysI18nLocale, SysI18nMessage
 from bms_core.models.platform.icon import SysIcon, SysIconI18n
+from bms_core.models.platform.job import SysJobMonitor, SysJobType
 from bms_core.models.platform.menu_form import SysButton, SysField, SysForm, SysMenu
+from bms_core.models.platform.recycle import SysRecycleLog
 from bms_core.models.platform.role import (
     NO_SOURCE_MENU_ID,
     PERM_TYPE_MENU,
@@ -87,10 +89,13 @@ from tests_support.help import (
 )
 from tests_support.i18n import seed_locale as _seed_locale
 from tests_support.i18n import seed_message as _seed_message
+from tests_support.job import seed_job_monitor as _seed_job_monitor
+from tests_support.job import seed_job_type as _seed_job_type
 from tests_support.permission_meta import DEFAULT_ICON_SVG as _DEFAULT_ICON_SVG
 from tests_support.permission_meta import seed_icon as _seed_icon
 from tests_support.permission_meta import seed_icon_i18n as _seed_icon_i18n
 from tests_support.platform_config import seed_config as _seed_config
+from tests_support.recycle import seed_recycle_log as _seed_recycle_log
 from tests_support.role import (
     ensure_action as _ensure_action,
 )
@@ -131,6 +136,8 @@ from tests_support.shared_access import shared_platform_url, shared_session
 
 __all__ = (
     "FlowCaseBase",
+    "PlatformArchiveDbCase",
+    "PlatformArchiveSessionCase",
     "PlatformCase",
     "PlatformDbCase",
     "PlatformDualDbCase",
@@ -1041,6 +1048,51 @@ class PlatformTenantDbCase(PlatformDbCase):
             is_overridden=is_overridden,
         )
 
+    async def create_recycle_log(
+        self,
+        *,
+        table_name: str,
+        suffix: str = "batch",
+        status: str = "running",
+        retention_days: int = 30,
+        cutoff_at: datetime | None = None,
+        deleted_count: int = 0,
+        started_at: datetime | None = None,
+        finished_at: datetime | None = None,
+        error_msg: str | None = None,
+        detail: str | None = None,
+    ) -> SysRecycleLog:
+        """按命名空间造一条回收站清理批次记录（租户库，已提交）。
+
+        Args:
+            table_name: 被清理的逻辑表名。
+            suffix: 批次键后缀（同一用例内不得重复）。
+            status: 状态（`running` / `success` / `failed`）。
+            retention_days: 本次采用的保留天数。
+            cutoff_at: 清理截止时刻（None 取当前）。
+            deleted_count: 物理删除条数。
+            started_at: 开始时间（None 取当前）。
+            finished_at: 结束时间。
+            error_msg: 失败摘要。
+            detail: 明细 JSON。
+
+        Returns:
+            SysRecycleLog: 已落库的批次记录。
+        """
+        return await _seed_recycle_log(
+            self.session,
+            table_name=table_name,
+            batch_key=f"recycle:{self.ns.code(suffix)}",
+            status=status,
+            retention_days=retention_days,
+            cutoff_at=cutoff_at,
+            deleted_count=deleted_count,
+            started_at=started_at,
+            finished_at=finished_at,
+            error_msg=error_msg,
+            detail=detail,
+        )
+
 
 class PlatformSessionCase(PlatformDbCase):
     """platform 服务用例基类：库会话 + 装配态应用（先造数、再经端点验证）。"""
@@ -1354,6 +1406,87 @@ class PlatformDualDbCase(PlatformTenantDbCase):
         business_id = await self.create_business(suffix=code, code=code)
         form = await self.create_form(business_id=business_id)
         return int(form.id)
+
+    async def create_job_type(
+        self,
+        *,
+        suffix: str = "jtype",
+        job_type: str | None = None,
+        service_key: str = "platform",
+        domain_key: str = "job",
+        status: str = "enabled",
+        source: str = "platform",
+        content_hash: str | None = None,
+    ) -> SysJobType:
+        """按命名空间造一条作业类型目录行（平台库，已提交）。
+
+        Args:
+            suffix: 类型后缀（`slug()` 派生，同一用例内不得重复）。
+            job_type: 完整作业类型（None 时取 `slug(suffix)`；全局唯一，不能带连字符时另行传入）。
+            service_key: 提供方服务键。
+            domain_key: 提供方业务域。
+            status: 目录状态（`enabled` / `deprecated` / `retired`）。
+            source: 声明来源。
+            content_hash: 内容哈希（None 时按类型派生）。
+
+        Returns:
+            SysJobType: 已落库的目录行。
+        """
+        resolved = job_type if job_type is not None else self.slug(suffix)
+        return await _seed_job_type(
+            self.platform_session,
+            job_type=resolved,
+            service_key=service_key,
+            domain_key=domain_key,
+            status=status,
+            source=source,
+            content_hash=content_hash,
+        )
+
+    async def create_job_monitor(
+        self,
+        *,
+        job_id: int,
+        service_key: str = "platform",
+        job_type: str = "platform.import.execute",
+        tenant_id: int | None = None,
+        status: str = "queued",
+        progress_done: int = 0,
+        progress_total: int | None = None,
+        attempts: int = 0,
+        error: str | None = None,
+        last_event_at: datetime | None = None,
+    ) -> SysJobMonitor:
+        """造一条作业监控投影行（平台库，已提交）。
+
+        Args:
+            job_id: 作业标识（用例派生，全局唯一）。
+            service_key: 提供方服务键。
+            job_type: 作业类型。
+            tenant_id: 租户主键（平台链为空）。
+            status: 作业状态。
+            progress_done: 已完成量。
+            progress_total: 总量。
+            attempts: 尝试次数。
+            error: 错误摘要。
+            last_event_at: 最近事件时刻（None 取当前）。
+
+        Returns:
+            SysJobMonitor: 已落库的投影行。
+        """
+        return await _seed_job_monitor(
+            self.platform_session,
+            job_id=job_id,
+            service_key=service_key,
+            job_type=job_type,
+            tenant_id=tenant_id,
+            status=status,
+            progress_done=progress_done,
+            progress_total=progress_total,
+            attempts=attempts,
+            error=error,
+            last_event_at=last_event_at,
+        )
 
 
 class PlatformDualSessionCase(PlatformDualDbCase):

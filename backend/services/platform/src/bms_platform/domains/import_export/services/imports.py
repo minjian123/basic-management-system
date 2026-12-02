@@ -479,7 +479,9 @@ class ImportService(BaseFrameworkObject):
                     )
                     with contextlib.suppress(Exception):
                         await uow.rollback()
-            assert record is not None and job_result is not None
+            assert (
+                record is not None and job_result is not None
+            )  # pragma: no cover - 循环必然 break 或 raise，正常路径必非空（防御断言）
             session = cast("DbSession", uow.session)
             repository = ImportJobRepository(session)
             errors_count = await repository.count_errors(int(record.id))
