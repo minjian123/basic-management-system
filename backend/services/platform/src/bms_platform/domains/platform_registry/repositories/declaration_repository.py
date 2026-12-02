@@ -432,7 +432,7 @@ class DeclarationRepository(BaseDbRepository[Any]):
             row.status = data.status
             row.paths = _json_list(data.paths)
             row.public_api = _json_list(data.public_api)
-        elif kind == "resource_types":
+        elif kind == "resource_types":  # pragma: no branch - 末位分类，其余类别都在前面命中
             row.resource_type_key = data.resource_type_key
             row.name = data.name
             row.name_pattern = data.name_pattern

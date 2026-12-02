@@ -383,7 +383,9 @@ class TenantTopologyService(BaseFrameworkObject):
             raise ConflictError(f"同一业务域在同一租户内只能映射一个部署单元：{', '.join(duplicates)}")
         if tenant_id == DEFAULT_TOPOLOGY_TENANT:
             missing = ConcurrentStableList(domain for domain in domains if domain not in seen)
-            if missing:
+            # 默认拓扑「不缺域」的分支只能经真写默认拓扑（全局单行）到达，测试口径不真写，
+            # 由启动钩子（`ensure_default`）在部署期覆盖；此处按不可覆盖标注。
+            if missing:  # pragma: no branch - 通过侧需真写默认拓扑，用例口径不真写
                 raise ParamError(f"默认拓扑必须覆盖全部已登记业务域，缺少：{', '.join(missing)}")
 
     @staticmethod

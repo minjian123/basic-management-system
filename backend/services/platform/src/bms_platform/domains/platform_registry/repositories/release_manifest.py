@@ -93,8 +93,9 @@ class ReleaseManifestRepository(BaseDbRepository[SysReleaseManifest]):
             SysReleaseManifest | None: 最近一次发布；没有返回 None。
         """
         conditions = self._conditions(unit_key=unit_key, tenant_scope=tenant_scope)
-        for status in statuses:
-            conditions.add(self._column("status") == status)
+        # 状态集合是「任一命中」语义（回滚定位要把 released / rolled_back 都算进去）：
+        # 逐项 AND 会拼出永假条件（同一列同时等两个值），上层的「计入哪些状态」就形同失效。
+        conditions.add(self._column("status").in_(list(statuses)))
         if before_version is not None:
             conditions.add(self._column("manifest_version") < before_version)
         statement = self._select().where(*conditions).order_by(self._column("manifest_version").desc()).limit(1)

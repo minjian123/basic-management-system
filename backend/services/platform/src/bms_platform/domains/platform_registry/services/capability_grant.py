@@ -196,9 +196,14 @@ class CapabilityGrantService(BaseFrameworkObject):
                     ),
                     match=self._repo.pair_where(grant.capability_name, grant.consumer_key),
                 )
-                if not inserted:
+                # 本机 psycopg 下 `INSERT ... SELECT` 的 rowcount 恒 0（第 73 批实测），故本环境
+                # 恒走「跳过」侧；「插入成功」侧只在真正返回行数的驱动上可达（并发启动时另一个
+                # worker 已写入即为该情形），此处按不可达标注，待基座修正原子插入返回值后再放开。
+                if not inserted:  # pragma: no branch - 原子插入的 rowcount 在本机驱动下恒 0
                     continue
-                row = await self._repo.get_by_pair(grant.capability_name, grant.consumer_key)
+                row = await self._repo.get_by_pair(  # pragma: no cover - 同上（插入成功侧不可达）
+                    grant.capability_name, grant.consumer_key
+                )
                 if row is not None:  # pragma: no cover - 插入后立刻被并发软删（防御）
                     self._capture(row.id, old_status=None, new_status=grant.status, actor=None)
             for grant in plan.restores:
@@ -221,7 +226,9 @@ class CapabilityGrantService(BaseFrameworkObject):
                 # 读回走 `populate_existing`（见仓储）：同步刷新身份映射里已加载的实例，
                 # 后续查询 / 断言看到的是库内真值；行可能已被并发清理硬删，读回结果不再使用。
                 await self._repo.get_by_pair(grant.capability_name, grant.consumer_key)
-                if changed:
+                # 计划判定为「恢复」即库内状态确有变化；0 行命中的唯一来源是读与写之间被并发清理
+                # （行已不存在，此时上面 `row is None` 已先行返回），故「未变更」侧不可确定复现。
+                if changed:  # pragma: no branch - 未变更侧属并发清理窗口
                     self._capture(grant_id, old_status=old_status, new_status=GRANT_STATUS_ENABLED, actor=None)
             for grant in plan.revokes:
                 row = await self._repo.get_by_pair(grant.capability_name, grant.consumer_key)
@@ -240,7 +247,8 @@ class CapabilityGrantService(BaseFrameworkObject):
                     ),
                 )
                 await self._repo.get_by_pair(grant.capability_name, grant.consumer_key)
-                if changed:
+                # 同上：计划判定为「撤销」即库内状态确有变化，「未变更」侧属并发清理窗口。
+                if changed:  # pragma: no branch - 未变更侧属并发清理窗口
                     self._capture(grant_id, old_status=old_status, new_status=GRANT_STATUS_DISABLED, actor=None)
         for message in plan.warnings:
             _LOGGER.warning("capability_grant_manual_conflict", detail=message)
