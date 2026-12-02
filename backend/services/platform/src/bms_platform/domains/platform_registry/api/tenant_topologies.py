@@ -17,6 +17,7 @@ from bms_core.audit.base import AuditCapturer, get_audit_capturer
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import DbUnitOfWork
+from bms_core.models.platform.tenant_topology import SysTenantTopology
 from bms_core.permission.base import require_permission
 from bms_core.schemas.common import ApiResponse
 from bms_core.schemas.pagination import BasePageQuery, BasePageResponse
@@ -77,7 +78,7 @@ async def list_topologies(
         query, tenant_id=tenant_id, domain_key=domain_key, unit_key=unit_key
     )
     page = BasePageResponse[TenantTopologyRowResponse](
-        list=ConcurrentStableList(TenantTopologyRowResponse.model_validate(row) for row in rows),
+        list=ConcurrentStableList(_row(row) for row in rows),
         total=total,
         page=query.page,
         size=query.size,
@@ -105,7 +106,7 @@ async def export_topology(tenant_id: TenantIdPath, session: ReadDbDep) -> ApiRes
     payload = TenantTopologyExportResponse(
         tenant_id=tenant_id,
         version=version,
-        rows=ConcurrentStableList(TenantTopologyRowResponse.model_validate(row) for row in rows),
+        rows=ConcurrentStableList(_row(row) for row in rows),
     )
     return ApiResponse.ok(payload)
 
@@ -147,9 +148,33 @@ async def replace_topology(
     payload = TenantTopologyExportResponse(
         tenant_id=tenant_id,
         version=version,
-        rows=ConcurrentStableList(TenantTopologyRowResponse.model_validate(row) for row in rows),
+        rows=ConcurrentStableList(_row(row) for row in rows),
     )
     return ApiResponse.ok(payload)
+
+
+def _row(row: SysTenantTopology) -> TenantTopologyRowResponse:
+    """把拓扑 ORM 行转为响应模型（归属列 `mid` → 响应字段 `tenant_id`）。
+
+    为什么不直接 `model_validate(row)`：明细归属列在库与模型里叫 `mid`，而对外契约字段是
+    `tenant_id`；两者同名不同名，直接校验会因缺字段在响应序列化期抛 `ValidationError`。
+
+    Args:
+        row: 拓扑行。
+
+    Returns:
+        TenantTopologyRowResponse: 响应模型。
+    """
+    return TenantTopologyRowResponse(
+        id=int(row.id),
+        tenant_id=int(row.mid),
+        domain_key=row.domain_key,
+        unit_key=row.unit_key,
+        topology_version=row.topology_version,
+        status=row.status,
+        note=row.note,
+        updated_at=row.updated_at,
+    )
 
 
 def _rows_of(rows: ConcurrentStableList[TenantTopologyRowRequest] | None) -> ConcurrentStableList[TopologyRow] | None:
