@@ -1159,7 +1159,7 @@ def needed_shared_databases(items: Iterable[Any]) -> ConcurrentStableList[str]:
         items: 收集到的用例项。
 
     Returns:
-        ConcurrentStableList[str]: 需要建的数据源名（`platform` / `tenant`，可同时）。
+        ConcurrentStableList[str]: 需要建的数据源名（`platform` / `tenant` / `archive`，可同时）。
     """
     closure: ConcurrentStableSet[str] = ConcurrentStableSet()
     for item in items:
@@ -1171,6 +1171,9 @@ def needed_shared_databases(items: Iterable[Any]) -> ConcurrentStableList[str]:
         needed.add("tenant")
     if {"shared_tenant_writable_db_url"} & closure:
         needed.add("tenant_writable")
+    # 归档库：装配夹具（autouse）与归档库用例都直接依赖 `shared_archive_db_url`，命中即需建库。
+    if {"shared_archive_db_url", "shared_archive_engine"} & closure:
+        needed.add("archive")
     return needed
 
 
@@ -1412,6 +1415,25 @@ def shared_tenant_writable_db_url(request: pytest.FixtureRequest) -> str:
     return require_shared_db("tenant_writable", version=version_for(prepare, packages=_SCHEMA_SOURCE_PACKAGES))
 
 
+@pytest.fixture(scope="session")
+def shared_archive_db_url(request: pytest.FixtureRequest) -> str:
+    """共享归档库（`archive`，第三个物理库 `bms_test_pg_archive`；worker 只校验）。
+
+    为什么单列数据源：归档库是**独立库、不服务化**——`sys_archive_record` 在它里，
+    `sys_archive_policy` / `sys_archive_log` / `sys_archive_chain_tail` 在平台库。这不是
+    「内存库模拟」的跨库，而是设计口径的跨库（《测试规范》§2 第 12 条三库拓扑），
+    故与平台 / 租户库同源判定、同源初始化、同源校验。
+
+    Args:
+        request: pytest 夹具请求（取套件自定义建库回调，仅用于派生版本戳）。
+
+    Returns:
+        str: 归档库连接串。
+    """
+    prepare = resolve_prepare(request, "archive") or module_prepare("archive")
+    return require_shared_db("archive", version=version_for(prepare, packages=_SCHEMA_SOURCE_PACKAGES))
+
+
 def _dialect_options(url: str) -> ConcurrentStableDict[str, object]:
     """按方言给出引擎参数（测试库两档：SQLite 串行 / PostgreSQL 并行）。
 
@@ -1487,7 +1509,11 @@ def ns(request: pytest.FixtureRequest) -> Iterator[Namespace]:
     yield namespace_module.for_test(request)
 
 
-async def assembled_system(shared_platform_db_url: str, shared_tenant_db_url: str) -> AsyncGenerator[Any]:
+async def assembled_system(
+    shared_platform_db_url: str,
+    shared_tenant_db_url: str,
+    shared_archive_db_url: str,
+) -> AsyncGenerator[Any]:
     """全系统装配（13_10）：初始化之后、用例之前，把本仓全部后端服务装配一次。
 
     真实运行形态只有「已装配系统」一种，故本夹具 **autouse + 默认开启**：任何会话都先完成
@@ -1534,6 +1560,9 @@ async def assembled_system(shared_platform_db_url: str, shared_tenant_db_url: st
     Settings.model_config["env_file"] = None
     os.environ["BMS_DATABASE__PLATFORM__URL"] = shared_platform_db_url
     os.environ["BMS_DATABASE__TENANTS__URL"] = shared_tenant_db_url
+    # 归档库是第三个物理库（不服务化）：装配态必须一起指向测试库，否则 `api/data` 这类
+    # 直取归档库会话的端点会落到 `config.toml` 的本地 SQLite 文件（跨库语义彻底失真）。
+    os.environ["BMS_DATABASE__ARCHIVE__URL"] = shared_archive_db_url
     os.environ["BMS_IDP_STATE_STORE__PROVIDER"] = ""
     os.environ["BMS_PLATFORM_TENANT__AUTO_BOOTSTRAP"] = "false"
     _reset_isolated_runtime(_apply_isolated_env(os.environ.__setitem__))

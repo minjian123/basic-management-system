@@ -1391,3 +1391,62 @@ class PlatformRoleDualSessionCase(PlatformDualSessionCase):
     """platform 角色域授权端点用例：双库会话 + 应用 + 角色域操作人身份（授权需平台库元数据）。"""
 
     identity = "role_domain_operator"
+
+
+class PlatformArchiveDbCase(PlatformDbCase):
+    """platform 归档域用例基类：归档库会话（主）+ 平台库会话（副）。
+
+    为什么需要这一层：归档库 `bms_archive` 是**独立物理库、不服务化**——`sys_archive_record`
+    在它里面，而 `sys_archive_policy` / `sys_archive_log` / `sys_archive_chain_tail` 在平台库；
+    归档域服务（执行 / 冷化 / 销毁 / 只读查询）天然要同时读写两边。根系只支持一个 `db_kind`，
+    第二库按「需要第二个库就加一层」的口径解决（与 `PlatformDualDbCase` 同构，只是主库换成归档库）。
+
+    平台库会话经 `tests_support.shared_access.shared_session` 开合（共享库唯一入口，用例侧
+    不自建引擎），由基类栈统一反序释放。
+    """
+
+    db_kind = "archive"
+
+    platform_db: DbSession | None = None
+
+    async def setup_layer(self) -> None:
+        """在归档库会话之外再开一条平台库会话（**必须** `await super().setup_layer()`）。"""
+        await super().setup_layer()
+        self.platform_db = cast(
+            "DbSession",
+            await self._stack.enter_async_context(shared_session(shared_platform_url(), read_only=False)),
+        )
+        self.layers.add("db=platform")
+
+    @property
+    def platform_session(self) -> DbSession:
+        """本用例的平台库会话（基类已在 `setup_layer` 打开）。
+
+        Returns:
+            DbSession: 平台库会话。
+
+        Raises:
+            RuntimeError: 未经基类装配（`platform_db` 未打开）。
+        """
+        if self.platform_db is None:
+            raise RuntimeError("平台库会话未打开：应由 PlatformArchiveDbCase.setup_layer 装配")
+        return self.platform_db
+
+
+class PlatformArchiveSessionCase(PlatformArchiveDbCase):
+    """platform 归档域端点用例基类：归档 + 平台双库会话 + 装配态应用（先造数、再经端点验证）。"""
+
+    service_key = "platform"
+    identity = "system_admin"
+
+    @property
+    def http(self) -> httpx.AsyncClient:
+        """带认证头的 ASGI 客户端（与 `PlatformSessionCase.http` 同口径）。
+
+        Returns:
+            httpx.AsyncClient: 客户端。
+
+        Raises:
+            RuntimeError: 未声明 `service_key`（拿不到应用与客户端）。
+        """
+        return _http_of(self)

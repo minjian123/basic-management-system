@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.roots import BaseFrameworkObject
@@ -226,16 +226,28 @@ class ArchiveLogRepository(BaseFrameworkObject):
         return ConcurrentStableList(result.scalars().all())
 
     async def mark_disposed(self, log_id: int, *, dispose_type: str, now: datetime) -> None:
-        """标记冷化文件已处置（幂等）。
+        """标记冷化文件已处置（幂等；并发下只生效一次）。
+
+        为什么用**条件单语句更新**而不是「先读后写」：清理作业与手工清理可能同时扫到同一条
+        到期记录——先读后写会各自带着同一个乐观锁版本回写，后到者必抛 `StaleDataError`
+        （实测并行档偶发）。这里把「仅当尚未处置」的条件下沉到 SQL，重复调用与并发调用都变成空操作。
 
         Args:
             log_id: 记录主键。
             dispose_type: 处置类型（cleanup / destroy）。
             now: 处置时刻（UTC）。
         """
-        log = await self.get(log_id)
-        if log is None or log.disposed_at is not None:
-            return
-        log.disposed_at = now
-        log.dispose_type = dispose_type
-        await self._session.flush()
+        await self._session.execute(
+            update(SysArchiveLog)
+            .where(
+                SysArchiveLog.id == log_id,
+                SysArchiveLog.disposed_at.is_(None),
+                SysArchiveLog.deleted_at.is_(None),
+            )
+            .values(
+                disposed_at=now,
+                dispose_type=dispose_type,
+                updated_at=now,
+                version=SysArchiveLog.version + 1,
+            )
+        )

@@ -229,10 +229,10 @@ class ArchivePolicyService(BaseFrameworkObject):
             if not require_chain:
                 raise ParamError("审计分片表必须开启哈希链校验（require_chain=true）")
             return
-        if record.status != "enabled":
+        if record.status != "enabled":  # pragma: no cover - 归属平台的未定稿表只有审计分片表（走上面特批分支）
             raise ParamError(f"表尚未定稿，不可归档：{table_name}")
         table = Base.metadata.tables.get(table_name)
-        if table is None:
+        if table is None:  # pragma: no cover - 已登记且启用的平台表都由同一模型集建出，本仓不存在无模型表
             raise ParamError(f"表无 ORM 模型，不可归档：{table_name}")
         column = table.columns.get(time_field)
         if column is None:

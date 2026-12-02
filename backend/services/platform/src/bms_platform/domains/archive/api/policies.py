@@ -169,7 +169,7 @@ async def trigger_policy(
 
         raise ArchivePolicyDisabledError("归档策略已停用，不可手动触发")
     in_transaction = getattr(session, "in_transaction", None)
-    if callable(in_transaction) and in_transaction():
+    if callable(in_transaction) and in_transaction():  # pragma: no cover - 上面的策略查询必然已 autobegin
         await session.rollback()
     runner: JobRunner = build_runner()
     submission = JobSubmission(

@@ -39,6 +39,7 @@ from bms_core.testing.fixtures import (
     reset_plugin_registry,
     reset_request_context,
     resolve_prepare,
+    shared_archive_db_url,
     shared_db_url,
     shared_platform_db_url,
     shared_platform_engine,
@@ -63,6 +64,7 @@ __all__ = (
     "reset_plugin_registry",
     "reset_request_context",
     "resolve_prepare",
+    "shared_archive_db_url",
     "shared_db_url",
     "shared_platform_db_url",
     "shared_platform_engine",
@@ -79,7 +81,11 @@ _OWN_GATE_PREFIX = "own-"
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", autouse=True, name="assembled_system")
-async def _assembled_system_fixture(shared_platform_db_url: str, shared_tenant_db_url: str) -> AsyncIterator[Any]:
+async def _assembled_system_fixture(
+    shared_platform_db_url: str,
+    shared_tenant_db_url: str,
+    shared_archive_db_url: str,
+) -> AsyncIterator[Any]:
     """全系统装配（13_10）：初始化之后、用例之前，把本仓全部后端服务装配一次。
 
     实现在 `fixtures.assembled_system`；本夹具只负责绑定为 pytest 夹具（autouse session 级），
@@ -88,11 +94,12 @@ async def _assembled_system_fixture(shared_platform_db_url: str, shared_tenant_d
     Args:
         shared_platform_db_url: 会话级共享平台库连接串（保证初始化先完成）。
         shared_tenant_db_url: 会话级共享租户库连接串。
+        shared_archive_db_url: 会话级共享归档库连接串（第三物理库）。
 
     Yields:
         Any: `AssembledSystem` 或 `None`（被 `BMS_TEST_ASSEMBLED=0` 关闭）。
     """
-    generator = fixtures.assembled_system(shared_platform_db_url, shared_tenant_db_url)
+    generator = fixtures.assembled_system(shared_platform_db_url, shared_tenant_db_url, shared_archive_db_url)
     try:
         yield await anext(generator)
     finally:

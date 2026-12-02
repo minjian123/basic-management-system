@@ -35,6 +35,8 @@ __all__ = [
     "SEED_TENANT_IDS",
     "align_seed_tenant_ids",
     "default_model_modules",
+    "prepare_archive",
+    "prepare_archive_async",
     "prepare_platform",
     "prepare_platform_async",
     "prepare_tenant",
@@ -69,6 +71,7 @@ def prepare_platform(url: str) -> None:
 
     ensure_widget_table(url)
     _ensure_ext_probe_table(url)
+    _ensure_audit_shards(url)
 
 
 def _ensure_ext_probe_table(url: str) -> None:
@@ -83,6 +86,55 @@ def _ensure_ext_probe_table(url: str) -> None:
     try:
         with engine.begin() as connection:
             connection.execute(text("CREATE TABLE IF NOT EXISTS biz_ext_probe (id INTEGER PRIMARY KEY)"))
+    finally:
+        engine.dispose()
+
+
+def _ensure_audit_shards(url: str) -> None:
+    """初始化期预建审计分片物理表与台账行（当月 + 次月，三类日志；幂等）。
+
+    为什么要预建：分片表原本只在产品写入时由 `LogShardRepository.ensure_shard` 动态建
+    （`CREATE TABLE`）——那是**运行期结构变更**，而用例侧不得在共享平台库上执行任何 DDL
+    （《测试规范》§4「结构变更只归初始化通道」）。把「每月该有哪些分片」提前到初始化通道
+    （与生产启动钩子 `bootstrap_audit_shards` 同源），用例与端点就只做 DML。
+
+    Args:
+        url: 共享平台库连接串。
+    """
+    from datetime import UTC, datetime
+
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session
+
+    from bms_core.audit.shards import LOGIC_TABLES, build_shard_table, month_key, month_shift, shard_table_name
+    from bms_core.models.platform.log import SHARD_STATUS_ACTIVE, SysAuditShard
+
+    current = month_key(datetime.now(UTC).replace(tzinfo=None))
+    months = (current, month_shift(current, 1))
+    engine = create_engine(url.replace("+aiosqlite", ""))
+    try:
+        with engine.begin() as connection:
+            for log_type in LOGIC_TABLES:
+                for month in months:
+                    table = build_shard_table(log_type, shard_table_name(log_type, month))
+                    table.create(connection, checkfirst=True)
+        with Session(engine) as session, session.begin():
+            existing = {
+                (row.log_type, row.shard_month)
+                for row in session.scalars(select(SysAuditShard).where(SysAuditShard.deleted_at.is_(None)))
+            }
+            for log_type in LOGIC_TABLES:
+                for month in months:
+                    if (log_type, month) in existing:
+                        continue
+                    session.add(
+                        SysAuditShard(
+                            log_type=log_type,
+                            shard_month=month,
+                            physical_table=shard_table_name(log_type, month),
+                            status=SHARD_STATUS_ACTIVE,
+                        )
+                    )
     finally:
         engine.dispose()
 

@@ -92,6 +92,11 @@
       "module": "bms_platform.domains.dashboard.services.dashboard",
       "reason": "create_template 的平台默认模板分支（_assert_platform_admin 通过后的唯一性判定与写入，2 行 + 4 分支）必须真写入 scope=platform 行才可达；该行全局唯一，写入后会被并行 worker 的布局解析命中（干扰他人断言），第二次创建又必撞唯一约束；2026-12-01 业主拍板登记。已覆盖：层级 / 状态非法、非超管拒绝（30001）、角色模板全链（角色不可用 / 停用 / 唯一性 / 布局非法 / 成功）、平台模板的编辑与删除超管判定（仓储替身）",
       "since": "2026-12-01"
+    },
+    {
+      "module": "bms_platform.domains.archive.services.executor",
+      "reason": "热表归档三段不可在共享库执行——_archive_shards 用 DropTable 删分片物理表（结构变更只归初始化通道），_archive_normal 与 _direct_cold 按时间字段全表扫描后删源行（会选中并删除他人数据）；2026-12-02 业主拍板登记。已覆盖：run 编排（超时回收 / 指定策略 / 取消 / 进度 / 失败计数）、锁与两态跳过、_start_log / _finish_log / _fail_log（含发件箱入账）、_insert_records 幂等跳过、_write_chain_tails 按租户分组、_cold_archive / _cold_group 冷化落盘与删行、cleanup 过期清理",
+      "since": "2026-12-02"
     }
   ]
 }

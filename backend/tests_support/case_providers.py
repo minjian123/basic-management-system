@@ -20,7 +20,12 @@ from tests_support.permission_admin import (
     assign_security_admin,
     assign_system_admin,
 )
-from tests_support.shared_access import shared_engine, shared_platform_url, shared_tenant_url
+from tests_support.shared_access import (
+    shared_archive_url,
+    shared_engine,
+    shared_platform_url,
+    shared_tenant_url,
+)
 
 __all__ = ("install_case_providers",)
 
@@ -29,7 +34,7 @@ def _db_url(kind: str) -> str:
     """按库类型取连接串。
 
     Args:
-        kind: `platform` / `tenant`。
+        kind: `platform` / `tenant` / `archive`。
 
     Returns:
         str: 连接串。
@@ -41,7 +46,9 @@ def _db_url(kind: str) -> str:
         return shared_platform_url()
     if kind == "tenant":
         return shared_tenant_url()
-    raise ValueError(f"未登记的库类型：{kind!r}（可用：platform / tenant）")
+    if kind == "archive":
+        return shared_archive_url()
+    raise ValueError(f"未登记的库类型：{kind!r}（可用：platform / tenant / archive）")
 
 
 async def _identity(name: str) -> None:
