@@ -27,6 +27,9 @@
   身份绑定端点只碰平台库）；
 - `IdentityDualDbCase` / `IdentityDualSessionCase`（第 82 批）：**平台库为主会话 + 租户库为副会话**
   （跨库顺序口径「平台库在前、租户库在后」；访问器 `platform_session` 指平台库、`session` 指租户库）。
+- `TxnCase` / `TxnDbCase` / `TxnSessionCase`（第 83 批）：跨服务事务管理器。账本三表
+  （`txn_global` / `txn_global_branch` / `txn_global_recovery`）只在**共享平台库**（开批逐库实测），
+  故库层 `db_kind = "platform"`、无跨库；业务端点一律服务身份鉴权，故另给 `service_http()`。
 
 身份：测试隔离把 `[permission].provider` 置空（回落 null 占位，恒放行），故本层**不声明
 `identity`**——`require_auth` 只要求有效用户令牌，由 `case_providers.headers` 统一注入。
@@ -34,16 +37,22 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any, cast
 
 import httpx
 
+from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.db.registry import EngineRegistry
 from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import DbUnitOfWork
 from bms_core.testing import ApiCase, DbCase, UnitCase
+from bms_core.transaction.base import BRANCH_ACTIVE, TXN_ACTIVE
 from tests_support.db_key_router import ExistingEngineRouter
 from tests_support.shared_access import shared_engine, shared_platform_url, shared_session, shared_tenant_url
+from tests_support.txn import create_branch_row, create_recovery_row, create_txn_row, unique_branch_id
 
 __all__ = [
     "AiCase",
@@ -69,6 +78,9 @@ __all__ = [
     "TenantCase",
     "TenantDbCase",
     "TenantSessionCase",
+    "TxnCase",
+    "TxnDbCase",
+    "TxnSessionCase",
 ]
 
 
@@ -744,3 +756,340 @@ class IdentityDualSessionCase(IdentityDualDbCase):
             httpx.AsyncClient: 客户端。
         """
         return _http_of(self)
+
+
+class TxnCase(_Naming, ApiCase):
+    """跨服务事务管理器用例基类：装配态 txn 应用 + 登录态客户端。
+
+    txn 的业务端点一律 `require_service()`（只认服务身份），登录态客户端只用于「用户票据被拒」
+    与探针 / 根路由断言；真正调用业务面的用例经 `service_http()` 用服务令牌客户端。
+    """
+
+    service_key = "txn"
+
+    @asynccontextmanager
+    async def service_http(self, service: str = "identity") -> AsyncGenerator[httpx.AsyncClient]:
+        """以服务身份访问本应用（业务端点鉴权只认服务令牌）。
+
+        Args:
+            service: 令牌声明的服务标识（`caller_service` 取自它）。
+
+        Yields:
+            httpx.AsyncClient: 带服务令牌头的 ASGI 客户端。
+        """
+        from tests_support.service_token import service_client
+
+        async with service_client(self.app, service) as client:
+            yield client
+
+
+class TxnDbCase(_Naming, DbCase):
+    """跨服务事务管理器库用例基类：共享**平台**库会话。
+
+    为什么 `db_kind` 是 `platform`：账本三表（`txn_global` / `txn_global_branch` /
+    `txn_global_recovery`）实测只在共享平台库 `bms_test_pg`（开批 `information_schema` + `count(*)`
+    逐库确认），租户库与归档库都没有这三张表；txn 本身**无跨库**，故不引双库 / 归档层。
+    """
+
+    db_kind = "platform"
+
+    @property
+    def session(self) -> DbSession:
+        """本用例的平台库会话（基类已按 `db_kind` 打开）。
+
+        Returns:
+            DbSession: 平台库会话。
+        """
+        return cast("DbSession", self.db)
+
+    @property
+    def uow(self) -> DbUnitOfWork:
+        """基于本用例会话的工作单元（协调器 / 恢复器 / 清理器构造入参）。
+
+        Returns:
+            DbUnitOfWork: 工作单元。
+        """
+        return DbUnitOfWork(self.session)
+
+    def caller_service(self, suffix: str = "caller") -> str:
+        """本用例的发起方服务键（全局扇描类按它限定范围）。
+
+        Args:
+            suffix: 命名空间内的业务后缀。
+
+        Returns:
+            str: 发起方服务键（`{前缀}-{后缀}`）。
+        """
+        return self.key(suffix)
+
+    def scope(self) -> ConcurrentStableList[str]:
+        """本用例的发起方范围（恢复器 / 清理器按它限定，避免触达他人事务）。
+
+        Returns:
+            ConcurrentStableList[str]: 只含本用例发起方服务键的清单。
+        """
+        return ConcurrentStableList([self.caller_service()])
+
+    def txn_id(self, suffix: str = "gt") -> str:
+        """本用例的全局事务标识（同时作为 XA `gtrid`）。
+
+        Args:
+            suffix: 命名空间内的业务后缀（同一用例内不得重复）。
+
+        Returns:
+            str: 全局事务标识。
+        """
+        return self.key(suffix)
+
+    @staticmethod
+    def branch_id() -> str:
+        """派生一个短分支标识（≤16 字符，满足 XA `bqual` 上限）。
+
+        Returns:
+            str: 分支标识。
+        """
+        return unique_branch_id()
+
+    async def create_txn(
+        self,
+        *,
+        suffix: str = "gt",
+        caller_service: str | None = None,
+        state: str = TXN_ACTIVE,
+        deadline_at: datetime | None = None,
+        decided_at: datetime | None = None,
+        age_days: int | None = None,
+        commit: bool = True,
+    ) -> Any:
+        """按命名空间造一条全局事务主记录并提交。
+
+        Args:
+            suffix: 命名空间内的业务后缀。
+            caller_service: 发起方服务键（缺省本用例的 `caller_service()`）。
+            state: 状态机取值（`TXN_*`）。
+            deadline_at: 提交决定截止时刻（缺省 300 秒后）。
+            decided_at: 提交决定点时刻（缺省不设）。
+            age_days: 给定时把 `updated_at` 改为该天数之前（清理类用例用）。
+            commit: 是否立即提交。
+
+        Returns:
+            Any: 已落库的 `GlobalTxn` 行。
+        """
+        return await create_txn_row(
+            self.session,
+            global_txn_id=self.txn_id(suffix),
+            caller_service=caller_service if caller_service is not None else self.caller_service(),
+            state=state,
+            deadline_at=deadline_at,
+            decided_at=decided_at,
+            age_days=age_days,
+            commit=commit,
+        )
+
+    async def create_branch(
+        self,
+        *,
+        global_txn_id: str,
+        branch_id: str | None = None,
+        service: str = "identity",
+        db_key: str = "platform",
+        xid: str | None = None,
+        state: str = BRANCH_ACTIVE,
+        retry_count: int = 0,
+        last_error: str | None = None,
+        commit: bool = True,
+    ) -> Any:
+        """按命名空间造一条分支记录并提交。
+
+        Args:
+            global_txn_id: 所属全局事务标识。
+            branch_id: 分支标识（缺省派生短标识）。
+            service: 参与方服务键。
+            db_key: 不透明库键。
+            xid: XA 事务标识（缺省按 `gtrid|bqual` 派生）。
+            state: 分支状态（`BRANCH_*`）。
+            retry_count: 驱动重试次数。
+            last_error: 最近一次驱动失败原因。
+            commit: 是否立即提交。
+
+        Returns:
+            Any: 已落库的 `GlobalTxnBranch` 行。
+        """
+        return await create_branch_row(
+            self.session,
+            global_txn_id=global_txn_id,
+            branch_id=branch_id or self.branch_id(),
+            service=service,
+            db_key=db_key,
+            xid=xid,
+            state=state,
+            retry_count=retry_count,
+            last_error=last_error,
+            commit=commit,
+        )
+
+    async def create_recovery(
+        self,
+        *,
+        global_txn_id: str,
+        caller_service: str | None = None,
+        branch_id: str | None = None,
+        detected_at: datetime | None = None,
+        action: str = "drive_rollback",
+        actor: str = "recoverer",
+        conclusion: str | None = None,
+        age_days: int | None = None,
+        commit: bool = True,
+    ) -> Any:
+        """按命名空间造一条恢复台账并提交。
+
+        Args:
+            global_txn_id: 被处置的全局事务标识。
+            caller_service: 发起方服务键（缺省本用例的 `caller_service()`）。
+            branch_id: 被处置分支（空 = 整事务级）。
+            detected_at: 发现时刻（缺省当前）。
+            action: 处置动作（`drive_commit` / `drive_rollback`）。
+            actor: 处置方（`recoverer` / `operator`）。
+            conclusion: 处置结论。
+            age_days: 给定时把 `detected_at` 改为该天数之前（清理类用例用）。
+            commit: 是否立即提交。
+
+        Returns:
+            Any: 已落库的 `GlobalTxnRecovery` 行。
+        """
+        return await create_recovery_row(
+            self.session,
+            global_txn_id=global_txn_id,
+            caller_service=caller_service if caller_service is not None else self.caller_service(),
+            branch_id=branch_id,
+            detected_at=detected_at,
+            action=action,
+            actor=actor,
+            conclusion=conclusion,
+            age_days=age_days,
+            commit=commit,
+        )
+
+    def coordinator(
+        self,
+        driver: Any,
+        *,
+        deadline_seconds: float = 300.0,
+        metrics: Any = None,
+    ) -> Any:
+        """按本用例会话构造协调器（服务层用例唯一入口，避免各文件重复拼装）。
+
+        Args:
+            driver: 分支驱动（记录型替身或真实 HTTP 驱动）。
+            deadline_seconds: 全局提交截止（秒）。
+            metrics: 指标出口（None 不上报）。
+
+        Returns:
+            Any: `TransactionCoordinator` 实例。
+        """
+        from bms_txn.domains.txn.repositories.ledger import GlobalTxnBranchRepository, GlobalTxnRepository
+        from bms_txn.domains.txn.services.coordinator import TransactionCoordinator
+
+        return TransactionCoordinator(
+            GlobalTxnRepository(self.session),
+            GlobalTxnBranchRepository(self.session),
+            self.uow,
+            driver,
+            deadline_seconds=deadline_seconds,
+            metrics=metrics,
+        )
+
+    def recovery(self, coordinator: Any, *, batch_limit: int = 200, metrics: Any = None) -> Any:
+        """按本用例会话构造恢复器（单轮对账）。
+
+        Args:
+            coordinator: 协调器（决定点驱动唯一入口）。
+            batch_limit: 单轮扫描上限。
+            metrics: 指标出口（None 不上报）。
+
+        Returns:
+            Any: `TransactionRecovery` 实例。
+        """
+        from bms_txn.domains.txn.repositories.ledger import (
+            GlobalTxnBranchRepository,
+            GlobalTxnRecoveryRepository,
+            GlobalTxnRepository,
+        )
+        from bms_txn.domains.txn.services.recovery import TransactionRecovery
+
+        return TransactionRecovery(
+            coordinator,
+            GlobalTxnRepository(self.session),
+            GlobalTxnBranchRepository(self.session),
+            GlobalTxnRecoveryRepository(self.session),
+            self.uow,
+            batch_limit=batch_limit,
+            metrics=metrics,
+        )
+
+    def cleanup(
+        self,
+        *,
+        retention_days: int = 30,
+        batch_limit: int = 200,
+        recovery_batch_limit: int = 500,
+        metrics: Any = None,
+    ) -> Any:
+        """按本用例会话构造账本清理器。
+
+        Args:
+            retention_days: 保留期（天）。
+            batch_limit: 单轮主记录上限。
+            recovery_batch_limit: 单轮台账上限。
+            metrics: 指标出口（None 不上报）。
+
+        Returns:
+            Any: `LedgerCleanup` 实例。
+        """
+        from bms_txn.domains.txn.repositories.ledger import (
+            GlobalTxnBranchRepository,
+            GlobalTxnRecoveryRepository,
+            GlobalTxnRepository,
+        )
+        from bms_txn.domains.txn.services.ledger_cleanup import LedgerCleanup
+
+        return LedgerCleanup(
+            GlobalTxnRepository(self.session),
+            GlobalTxnBranchRepository(self.session),
+            GlobalTxnRecoveryRepository(self.session),
+            self.uow,
+            retention_days=retention_days,
+            batch_limit=batch_limit,
+            recovery_batch_limit=recovery_batch_limit,
+            metrics=metrics,
+        )
+
+
+class TxnSessionCase(TxnDbCase):
+    """跨服务事务管理器库 + 应用：先造账本行、再经端点 / 协调器验证。"""
+
+    service_key = "txn"
+
+    @property
+    def http(self) -> httpx.AsyncClient:
+        """带认证头的 ASGI 客户端（与 `ApiCase.http` 同口径）。
+
+        Returns:
+            httpx.AsyncClient: 客户端。
+        """
+        return _http_of(self)
+
+    @asynccontextmanager
+    async def service_http(self, service: str = "identity") -> AsyncGenerator[httpx.AsyncClient]:
+        """以服务身份访问本应用（业务端点鉴权只认服务令牌）。
+
+        Args:
+            service: 令牌声明的服务标识（`caller_service` 取自它）。
+
+        Yields:
+            httpx.AsyncClient: 带服务令牌头的 ASGI 客户端。
+        """
+        from tests_support.service_token import service_client
+
+        async with service_client(self.app, service) as client:
+            yield client
