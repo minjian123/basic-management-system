@@ -18,6 +18,11 @@
   （`sys_notification` / `sys_notice*` / `sys_mail_*` / `sys_sms_*`）**全在 notification 服务租户库**
   `bms_notification_{code}`，故库层直接复用共享租户库会话（`ServiceDbCase` 的 `session` / `uow`），
   无平台库需求、无双库会话。
+- `IdentityCase` / `IdentityDbCase` / `IdentitySessionCase`（第 81 批）：认证与身份服务。auth 域只有
+  一张自有表 `sys_session`，在**共享租户库**（`bms_identity_{code}`），故库层同 `ServiceDbCase`
+  （`db_kind = "tenant"`）。**为什么不复用 `TenantSessionCase`**：那是租户服务专用、`db_kind`
+  是 `platform`，套到 identity 上会把行写进平台库、登录凭据校验必然查不到（第 81 批开批实测）。
+  federation 域的 `sys_user_identity` 在平台库，双库层留第 82 批按实际需求加。
 
 身份：测试隔离把 `[permission].provider` 置空（回落 null 占位，恒放行），故本层**不声明
 `identity`**——`require_auth` 只要求有效用户令牌，由 `case_providers.headers` 统一注入。
@@ -41,6 +46,9 @@ __all__ = [
     "FileCase",
     "FileDbCase",
     "FileSessionCase",
+    "IdentityCase",
+    "IdentityDbCase",
+    "IdentitySessionCase",
     "NotificationCase",
     "NotificationDbCase",
     "NotificationSessionCase",
@@ -278,3 +286,171 @@ class NotificationSessionCase(NotificationDbCase):
             httpx.AsyncClient: 客户端。
         """
         return _http_of(self)
+
+
+class IdentityCase(_Naming, ApiCase):
+    """认证与身份服务用例基类：装配态 identity 应用 + 登录态。"""
+
+    service_key = "identity"
+
+
+class IdentityDbCase(_Naming, DbCase):
+    """认证与身份服务库用例基类：共享**租户**库会话（`sys_session` 在租户库）。
+
+    造数入口只在本层提供：`create_user()` 造 platform 归属的 `sys_user` 行（登录链路的真实凭据来源），
+    `create_session()` 造本服务的 `sys_session` 行。两者都按命名空间派生业务键、只读写自己造的行。
+    """
+
+    db_kind = "tenant"
+
+    @property
+    def session(self) -> DbSession:
+        """本用例的库会话（基类已按 `db_kind` 打开）。
+
+        Returns:
+            DbSession: 库会话。
+        """
+        return cast("DbSession", self.db)
+
+    @property
+    def uow(self) -> DbUnitOfWork:
+        """基于本用例会话的工作单元（服务构造入参）。
+
+        Returns:
+            DbUnitOfWork: 工作单元。
+        """
+        return DbUnitOfWork(self.session)
+
+    async def create_user(
+        self,
+        *,
+        suffix: str = "u",
+        status: str = "enabled",
+        hashed: str | None = None,
+        email: str | None = None,
+        phone: str | None = None,
+        locale: str | None = None,
+        timezone: str | None = None,
+    ) -> Any:
+        """按命名空间造一个 `sys_user` 行并提交（登录链路的真实凭据来源）。
+
+        Args:
+            suffix: 命名空间内的业务后缀。
+            status: 账号状态（`enabled` / `disabled`）。
+            hashed: 口令哈希（缺省为测试口令的真实哈希）。
+            email: 邮箱（可空）。
+            phone: 手机号（可空）。
+            locale: 语言偏好（可空）。
+            timezone: 时区偏好（可空）。
+
+        Returns:
+            Any: 已落库的 `SysUser` 行。
+        """
+        from tests_support.identity import create_user_row
+
+        return await create_user_row(
+            self.session,
+            username=self.ns.code(suffix),
+            name=f"身份用例-{suffix}",
+            status=status,
+            hashed=hashed,
+            email=email,
+            phone=phone,
+            locale=locale,
+            timezone=timezone,
+        )
+
+    async def create_session(
+        self,
+        *,
+        session_id: str,
+        user_id: int,
+        revoked: bool = False,
+        expired: bool = False,
+        refresh_token_hash: str = "unused-hash",
+        remember_me: bool | None = True,
+        login_at: Any = None,
+        expires_at: Any = None,
+        device: str | None = None,
+        ip: str | None = None,
+    ) -> Any:
+        """按命名空间造一个 `sys_session` 行并提交。
+
+        Args:
+            session_id: 会话 id（调用方按命名空间派生）。
+            user_id: 用户主键。
+            revoked: 是否已撤销（置 `revoked_at`）。
+            expired: 是否已过期（`expires_at` 取过去时刻；显式传 `expires_at` 时以显式值为准）。
+            refresh_token_hash: refresh 哈希。
+            remember_me: 是否记住我。
+            login_at: 登录时间（缺省一小时前）。
+            expires_at: 过期时间（显式覆盖 `expired`）。
+            device: 设备标识。
+            ip: 登录 IP。
+
+        Returns:
+            Any: 已落库的 `SysSession` 行。
+        """
+        from tests_support.identity import create_session_row, expired_at, utc_now
+
+        resolved_expiry = expires_at or (expired_at(minutes=-30) if expired else expired_at(minutes=60))
+        return await create_session_row(
+            self.session,
+            session_id=session_id,
+            user_id=user_id,
+            refresh_token_hash=refresh_token_hash,
+            login_at=login_at,
+            expires_at=resolved_expiry,
+            revoked_at=utc_now() if revoked else None,
+            remember_me=remember_me,
+            device=device,
+            ip=ip,
+        )
+
+
+class IdentitySessionCase(IdentityDbCase):
+    """认证与身份服务库 + 应用：先造数、再经端点验证（登录链路在这里）。"""
+
+    service_key = "identity"
+
+    @property
+    def http(self) -> httpx.AsyncClient:
+        """带认证头的 ASGI 客户端（与 `ApiCase.http` 同口径）。
+
+        Returns:
+            httpx.AsyncClient: 客户端。
+        """
+        return _http_of(self)
+
+    async def login(
+        self,
+        account: str,
+        *,
+        password: str | None = None,
+        tenant: str = "demo",
+        remember_me: bool = True,
+        captcha: bool = False,
+    ) -> httpx.Response:
+        """以本用例造的账号登录（真实平台凭据校验）。
+
+        Args:
+            account: 登录账号。
+            password: 口令明文（缺省测试口令）。
+            tenant: 租户编码（缺省演示租户）。
+            remember_me: 是否记住我（决定 refresh cookie 是否持久）。
+            captcha: 是否携带验证码凭证（占位实现恒通过）。
+
+        Returns:
+            httpx.Response: 登录响应（cookie 已由客户端保存）。
+        """
+        from tests_support.identity import TEST_PASSWORD
+
+        body: Any = {
+            "account": account,
+            "password": password or TEST_PASSWORD,
+            "tenant": tenant,
+            "remember_me": remember_me,
+        }
+        if captcha:
+            body["captcha"] = {"captcha_id": "case", "kind": "image", "code": "1234", "trace": []}
+        return await self.http.post("/api/v1/auth/login", json=body)
