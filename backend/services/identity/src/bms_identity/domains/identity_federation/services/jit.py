@@ -233,8 +233,10 @@ class JitService(BaseFrameworkObject):
             existing = await repo.get_by_key_external(mapping_key, identity.subject)
             if existing is None:
                 raise SsoIdentityConflictError() from None
-            _LOGGER.warning("JIT 映射并发冲突，复用既有映射", tenant=tenant_id, idp_key=idp_key)
-            return JitResult(user_id=existing.user_id, created=False)
+            _LOGGER.warning(  # pragma: no cover - 并发窗口：映射唯一约束含 deleted_at，NULL 互不相等，单进程不可复现
+                "JIT 映射并发冲突，复用既有映射", tenant=tenant_id, idp_key=idp_key
+            )
+            return JitResult(user_id=existing.user_id, created=False)  # pragma: no cover - 同上（并发窗口）
         _LOGGER.info("JIT 建号成功", tenant=tenant_id, idp_key=idp_key, user_id=user.id)
         return JitResult(user_id=user.id, created=True)
 

@@ -26,6 +26,7 @@ from bms_core.core.exceptions import (
     IdpTestFailedError,
 )
 from bms_core.core.objects import BaseFrameworkObject
+from bms_core.core.serialization import stable_json_dumps
 from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import UnitOfWork
 from bms_core.idp.base import IdpProbeResult
@@ -157,7 +158,7 @@ class IdentityProviderService(BaseFrameworkObject):
                     idp_key=idp_key,
                     type=type,
                     icon=icon,
-                    config=json.dumps(dict(normalized), ensure_ascii=False),
+                    config=stable_json_dumps(normalized, sort_keys=False),
                     status=status,
                     sort=sort,
                 )
@@ -205,7 +206,7 @@ class IdentityProviderService(BaseFrameworkObject):
             if sort is not None:
                 values.set("sort", sort)
             if config is not None:
-                values.set("config", json.dumps(dict(self._validate(row.type, config)), ensure_ascii=False))
+                values.set("config", stable_json_dumps(self._validate(row.type, config), sort_keys=False))
             updated = await self._repo.update(provider_id, **values)
         if updated is None:  # pragma: no cover - 事务内已确认存在
             raise IdpNotFoundError("IdP 配置不存在")

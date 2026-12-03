@@ -22,7 +22,11 @@
   一张自有表 `sys_session`，在**共享租户库**（`bms_identity_{code}`），故库层同 `ServiceDbCase`
   （`db_kind = "tenant"`）。**为什么不复用 `TenantSessionCase`**：那是租户服务专用、`db_kind`
   是 `platform`，套到 identity 上会把行写进平台库、登录凭据校验必然查不到（第 81 批开批实测）。
-  federation 域的 `sys_user_identity` 在平台库，双库层留第 82 批按实际需求加。
+  federation 域的 `sys_user_identity` 在平台库，故第 82 批再加四层：
+- `IdentityPlatformDbCase` / `IdentityPlatformSessionCase`（第 82 批）：平台库单库（身份映射仓储 / JIT /
+  身份绑定端点只碰平台库）；
+- `IdentityDualDbCase` / `IdentityDualSessionCase`（第 82 批）：**平台库为主会话 + 租户库为副会话**
+  （跨库顺序口径「平台库在前、租户库在后」；访问器 `platform_session` 指平台库、`session` 指租户库）。
 
 身份：测试隔离把 `[permission].provider` 置空（回落 null 占位，恒放行），故本层**不声明
 `identity`**——`require_auth` 只要求有效用户令牌，由 `case_providers.headers` 统一注入。
@@ -39,7 +43,7 @@ from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import DbUnitOfWork
 from bms_core.testing import ApiCase, DbCase, UnitCase
 from tests_support.db_key_router import ExistingEngineRouter
-from tests_support.shared_access import shared_engine, shared_platform_url
+from tests_support.shared_access import shared_engine, shared_platform_url, shared_session, shared_tenant_url
 
 __all__ = [
     "AiCase",
@@ -48,6 +52,10 @@ __all__ = [
     "FileSessionCase",
     "IdentityCase",
     "IdentityDbCase",
+    "IdentityDualDbCase",
+    "IdentityDualSessionCase",
+    "IdentityPlatformDbCase",
+    "IdentityPlatformSessionCase",
     "IdentitySessionCase",
     "NotificationCase",
     "NotificationDbCase",
@@ -96,6 +104,20 @@ class _Naming:
             str: `{前缀}_{后缀}`（全小写）。
         """
         return f"{self.ns.prefix}_{suffix}".replace("-", "_").lower()
+
+    def key(self, suffix: str) -> str:
+        """按命名空间派生**业务键**（`{前缀}-{后缀}`）。
+
+        为什么与 `slug()` 并存：`Namespace.owns()` 按 `{前缀}-` 判定归属，凡「断言只看自己的行」的
+        表（身份源 / 客户端 / 外部身份映射）必须用连字符形态；`slug()` 留给下划线白名单的业务码。
+
+        Args:
+            suffix: 业务后缀（小写字母 / 数字 / 下划线 / 连字符）。
+
+        Returns:
+            str: 业务键。
+        """
+        return self.ns.code(suffix)
 
     def user_id(self) -> int:
         """本用例的测试用户主键（按命名空间派生，避免与他人撞行）。
@@ -294,11 +316,105 @@ class IdentityCase(_Naming, ApiCase):
     service_key = "identity"
 
 
-class IdentityDbCase(_Naming, DbCase):
+class _TenantRowHelpers(_Naming):
+    """租户库造数助手（`sys_identity_provider` / `sys_client`）：租户库单库层与双库层共用。
+
+    为什么抽成 mixin 而不是各写一遍：两层的主会话都是租户库、造数口径完全一致，复制两份必然漂移；
+    mixin 只依赖 `session` 访问器，由使用它的层提供（`IdentityDbCase` / `IdentityDualDbCase`）。
+    """
+
+    @property
+    def session(self) -> DbSession:
+        """本用例的租户库会话（由使用它的层实现）。
+
+        Returns:
+            DbSession: 租户库会话。
+
+        Raises:
+            NotImplementedError: 未在使用层实现（属装配错误）。
+        """
+        raise NotImplementedError("租户库会话由使用 `_TenantRowHelpers` 的层提供")
+
+    async def create_identity_provider(
+        self,
+        *,
+        suffix: str = "idp",
+        protocol: str = "oidc",
+        config: Any = None,
+        status: str = "enabled",
+        sort: int = 0,
+        name: str | None = None,
+    ) -> Any:
+        """按命名空间造一个外部 IdP 配置行并提交。
+
+        Args:
+            suffix: 命名空间内的业务后缀（同一用例内不得重复）。
+            protocol: 协议类型（oidc / cas / wecom / dingtalk）。
+            config: 行配置对象（None 取该协议的缺省合规配置）。
+            status: 状态（enabled / disabled）。
+            sort: 登录页排序。
+            name: 显示名（None 按标识派生）。
+
+        Returns:
+            Any: 已落库的 `SysIdentityProvider` 行。
+        """
+        from tests_support.identity import create_identity_provider_row
+
+        return await create_identity_provider_row(
+            self.session,
+            idp_key=self.key(suffix),
+            protocol=protocol,
+            config=config,
+            status=status,
+            sort=sort,
+            name=name,
+        )
+
+    async def create_client(
+        self,
+        *,
+        suffix: str = "cli",
+        name: str | None = None,
+        secret_hash: str | None = None,
+        redirect_uris: tuple[str, ...] = ("https://app.test/callback",),
+        grant_types: tuple[str, ...] = ("authorization_code",),
+        scopes: tuple[str, ...] = ("openid", "profile"),
+        status: str = "enabled",
+    ) -> Any:
+        """按命名空间造一个 OIDC 客户端行并提交。
+
+        Args:
+            suffix: 命名空间内的业务后缀。
+            name: 应用名称（None 按标识派生）。
+            secret_hash: 密钥哈希（None = 公共客户端）。
+            redirect_uris: 回调地址白名单。
+            grant_types: 授权类型。
+            scopes: scope 集合。
+            status: 状态（enabled / disabled）。
+
+        Returns:
+            Any: 已落库的 `SysClient` 行。
+        """
+        from tests_support.identity import create_client_row
+
+        return await create_client_row(
+            self.session,
+            client_id=self.key(suffix),
+            name=name,
+            secret_hash=secret_hash,
+            redirect_uris=redirect_uris,
+            grant_types=grant_types,
+            scopes=scopes,
+            status=status,
+        )
+
+
+class IdentityDbCase(_TenantRowHelpers, DbCase):
     """认证与身份服务库用例基类：共享**租户**库会话（`sys_session` 在租户库）。
 
     造数入口只在本层提供：`create_user()` 造 platform 归属的 `sys_user` 行（登录链路的真实凭据来源），
-    `create_session()` 造本服务的 `sys_session` 行。两者都按命名空间派生业务键、只读写自己造的行。
+    `create_session()` 造本服务的 `sys_session` 行，`create_identity_provider()` / `create_client()`
+    造 federation 域两张租户库表。全部按命名空间派生业务键、只读写自己造的行。
     """
 
     db_kind = "tenant"
@@ -454,3 +570,177 @@ class IdentitySessionCase(IdentityDbCase):
         if captcha:
             body["captcha"] = {"captcha_id": "case", "kind": "image", "code": "1234", "trace": []}
         return await self.http.post("/api/v1/auth/login", json=body)
+
+
+class _PlatformRowHelpers(_Naming):
+    """平台库造数助手（`sys_user_identity`）：平台单库层与双库层共用。
+
+    为什么抽成 mixin：两层都必须往**平台库**写映射（租户库没有该表），造数口径完全一致；
+    mixin 只依赖 `platform_session` 访问器，由使用它的层提供。
+    """
+
+    @property
+    def platform_session(self) -> DbSession:
+        """本用例的平台库会话（由使用它的层实现）。
+
+        Returns:
+            DbSession: 平台库会话。
+
+        Raises:
+            NotImplementedError: 未在使用层实现（属装配错误）。
+        """
+        raise NotImplementedError("平台库会话由使用 `_PlatformRowHelpers` 的层提供")
+
+    async def create_user_identity(
+        self,
+        *,
+        suffix: str = "m",
+        tenant_id: int | None = None,
+        user_id: int | None = None,
+        external_id: str | None = None,
+        idp_suffix: str | None = None,
+    ) -> Any:
+        """按命名空间造一个 SSO 身份映射行并提交（平台库）。
+
+        Args:
+            suffix: 命名空间内的业务后缀（映射键后缀与外部主体的缺省来源）。
+            tenant_id: 租户主键（缺省演示租户 1001）。
+            user_id: 本地用户主键（缺省按命名空间派生）。
+            external_id: 外部主体（缺省按命名空间派生）。
+            idp_suffix: 映射键里的 IdP 标识后缀（缺省同 `suffix`；对端 IdP 行名不同时显式给）。
+
+        Returns:
+            Any: 已落库的 `SysUserIdentity` 行。
+        """
+        from tests_support.auth import TEST_TENANT_ID
+        from tests_support.identity import create_user_identity_row
+
+        resolved_tenant = tenant_id if tenant_id is not None else int(TEST_TENANT_ID)
+        resolved_user = user_id if user_id is not None else self.user_id()
+        return await create_user_identity_row(
+            self.platform_session,
+            idp_key=f"{resolved_tenant}:{self.ns.code(idp_suffix or suffix)}",
+            external_id=external_id if external_id is not None else self.ns.code(suffix),
+            tenant_id=resolved_tenant,
+            user_id=resolved_user,
+        )
+
+
+class IdentityPlatformDbCase(_PlatformRowHelpers, DbCase):
+    """认证与身份服务**平台库**用例基类（`sys_user_identity` 只在平台库）。
+
+    为什么单列一层：`sys_user_identity` 属「租户定位前即按外部身份命中映射」的表，只在平台库建；
+    SSO 映射仓储 / JIT 建号 / 身份绑定端点都只碰它，套租户库会「连通却取不到表」。
+    """
+
+    db_kind = "platform"
+
+    @property
+    def session(self) -> DbSession:
+        """本用例的平台库会话（基类已按 `db_kind` 打开）。
+
+        Returns:
+            DbSession: 平台库会话。
+        """
+        return cast("DbSession", self.db)
+
+    @property
+    def platform_session(self) -> DbSession:
+        """平台库会话（与 `session` 同源，供 mixin 使用）。
+
+        Returns:
+            DbSession: 平台库会话。
+        """
+        return cast("DbSession", self.db)
+
+    @property
+    def uow(self) -> DbUnitOfWork:
+        """基于本用例会话的工作单元（服务构造入参）。
+
+        Returns:
+            DbUnitOfWork: 工作单元。
+        """
+        return DbUnitOfWork(self.session)
+
+
+class IdentityPlatformSessionCase(IdentityPlatformDbCase):
+    """认证与身份服务平台库 + 应用：先造映射、再经端点验证。"""
+
+    service_key = "identity"
+
+    @property
+    def http(self) -> httpx.AsyncClient:
+        """带认证头的 ASGI 客户端（与 `ApiCase.http` 同口径）。
+
+        Returns:
+            httpx.AsyncClient: 客户端。
+        """
+        return _http_of(self)
+
+
+class IdentityDualDbCase(_TenantRowHelpers, _PlatformRowHelpers, DbCase):
+    """认证与身份服务**双库**用例基类：平台库为主会话 + 租户库为副会话。
+
+    为什么主会话是平台库：跨库顺序口径要求「平台库在前、租户库在后」（避免交叉等待），而基类的
+    `_apply_db` 在 `setup_layer` 之前执行，故 `self.db` 取平台库、`setup_layer` 里再开租户库。
+
+    访问器分工：`platform_session` / `self.db` 指平台库（身份映射），`session` / `uow` 指租户库
+    （IdP 配置 / 客户端）——SSO 编排两侧都要读写，语义按表归属取，不按「主 / 副」取。
+    """
+
+    db_kind = "platform"
+
+    tenant_db: Any = None
+
+    async def setup_layer(self) -> None:
+        """在平台库会话之外再开一条共享租户库会话（**必须** `await super().setup_layer()`）。"""
+        await super().setup_layer()
+        self.tenant_db = await self._stack.enter_async_context(shared_session(shared_tenant_url(), read_only=False))
+        self.layers.add("db=tenant(shared)")
+
+    @property
+    def platform_session(self) -> DbSession:
+        """本用例的平台库会话（基类已按 `db_kind` 打开）。
+
+        Returns:
+            DbSession: 平台库会话。
+        """
+        return cast("DbSession", self.db)
+
+    @property
+    def session(self) -> DbSession:
+        """本用例的租户库会话（`setup_layer` 已打开）。
+
+        Returns:
+            DbSession: 租户库会话。
+
+        Raises:
+            RuntimeError: 未经基类装配（`tenant_db` 未打开）。
+        """
+        if self.tenant_db is None:
+            raise RuntimeError("租户库会话未打开：应由 IdentityDualDbCase.setup_layer 装配")
+        return cast("DbSession", self.tenant_db)
+
+    @property
+    def uow(self) -> DbUnitOfWork:
+        """基于租户库会话的工作单元（服务构造入参）。
+
+        Returns:
+            DbUnitOfWork: 工作单元。
+        """
+        return DbUnitOfWork(self.session)
+
+
+class IdentityDualSessionCase(IdentityDualDbCase):
+    """认证与身份服务双库 + 应用：SSO 端点先造两侧数据、再走完整编排。"""
+
+    service_key = "identity"
+
+    @property
+    def http(self) -> httpx.AsyncClient:
+        """带认证头的 ASGI 客户端（与 `ApiCase.http` 同口径）。
+
+        Returns:
+            httpx.AsyncClient: 客户端。
+        """
+        return _http_of(self)
