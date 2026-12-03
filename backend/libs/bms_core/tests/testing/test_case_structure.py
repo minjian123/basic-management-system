@@ -35,8 +35,16 @@ _CASE_MODULE = _BACKEND / "libs" / "bms_core" / "src" / "bms_core" / "testing" /
 _CAPABILITY_BASES = ConcurrentStableFrozenSet({"Case", "UnitCase", "DbCase", "ApiCase", "FlowCase"})
 """能力层类名：基座用例可直接继承，服务用例只能经服务中间层间接继承。"""
 
-_TESTS_SUPPORT_CASES = _BACKEND / "tests_support" / "cases.py"
-"""服务中间层落点（服务用例必须从这里的类派生）。"""
+_TESTS_SUPPORT_CASE_MODULES = (
+    _BACKEND / "tests_support" / "cases.py",
+    _BACKEND / "tests_support" / "service_cases.py",
+)
+"""服务中间层落点（服务用例必须从这里的类派生）。
+
+两簇分文件（第 78 批拍板）：`cases.py` 承载 platform 的十二个中间层类，`service_cases.py` 承载
+其余服务（search / ai / report / file / tenant / notification / identity）的中间层类——`cases.py`
+已 1,300+ 行，继续堆会让两簇关注点混在一起。护栏取两处并集，判定口径不变。
+"""
 
 _SERVICE_TESTS_ROOTS = ("services",)
 """服务侧测试根（相对 `backend/`）：不得直接继承能力层。"""
@@ -207,7 +215,9 @@ class TestCaseStructure(UnitCase):
 
     async def test_every_case_class_inherits_chain(self) -> None:
         """规则四：每个 `Test*` 类都必须（沿本模块链）落到基类家族；服务侧不得直连能力层。"""
-        middle = _class_names(_parse(_TESTS_SUPPORT_CASES))
+        middle: ConcurrentStableList[str] = ConcurrentStableList()
+        for module in _TESTS_SUPPORT_CASE_MODULES:
+            middle.update(_class_names(_parse(module)))
         known = ConcurrentStableFrozenSet(_CAPABILITY_BASES) | ConcurrentStableFrozenSet(middle)
         missing: ConcurrentStableList[str] = ConcurrentStableList()
         bypass: ConcurrentStableList[str] = ConcurrentStableList()

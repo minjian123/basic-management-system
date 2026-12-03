@@ -580,37 +580,59 @@ class FileService(BaseFrameworkObject):
             CleanupResult: 扫描 / 回收 / 失败条数。
         """
         batch = limit if limit is not None else file_settings().orphan_batch
+        # 主键在事务内就落到实值：单条失败会回滚会话（行对象随之失效），此时再读 `row.id`
+        # 会触发懒加载（`MissingGreenlet`），把「单条失败不阻断整批」直接破功。
         async with self._uow.begin():
             rows = await self._files.list_expired_uploading(now=_now(), limit=batch, tenant=tenant)
+            file_ids = ConcurrentStableList(int(row.id) for row in rows)
         orphaned = 0
         failed = 0
-        for row in rows:
+        for file_id in file_ids:
             try:
-                await self._mark_orphan(row)
-                orphaned += 1
+                if await self._mark_orphan(file_id):
+                    orphaned += 1
             except Exception as exc:  # 单条失败不阻断整批（记 warning + 计数）
                 failed += 1
-                _LOGGER.warning("孤儿回收单条失败", file_id=row.id, error=str(exc))
+                _LOGGER.warning("孤儿回收单条失败", file_id=file_id, error=str(exc))
+                # 会话回到可用态，后续行才能继续处理（否则整批被一条失败拖死）；
+                # 回滚会把身份映射里的实例置为过期，必须一并 expire 掉——否则后续行读属性会触发
+                # 懒加载（`MissingGreenlet`），一条失败仍会把整批拖死。
+                await self._session.rollback()
+                self._session.expire_all()
         if self._metrics is not None and orphaned:
             await self._metrics.counter("bms_file_orphan_cleaned_total", value=float(orphaned))
-        return CleanupResult(scanned=len(rows), orphaned=orphaned, failed=failed)
+        return CleanupResult(scanned=len(file_ids), orphaned=orphaned, failed=failed)
 
-    async def _mark_orphan(self, row: SysFile) -> None:
-        """清理单条超期上传并置 `orphan`。
+    async def _mark_orphan(self, file_id: int) -> bool:
+        """清理单条超期上传并置 `orphan`（按主键在独立事务内重新取行）。
 
         Args:
-            row: 超期记录。
+            file_id: 超期记录主键。
+
+        Returns:
+            bool: 本次确实置为 `orphan` 返回 True；行已被他人处置（并发清理 / 人工恢复）返回 False。
         """
-        if row.upload_id:
-            try:
-                await self._multipart.abort(row.upload_id)
-            except NotFoundError:
-                _LOGGER.warning("孤儿回收：会话快照已丢失", file_id=row.id, upload_id=row.upload_id)
+        upload_id: str | None = None
         async with self._uow.begin():
-            await self._parts.delete_by_file(row.id)
-            row.status = FILE_STATUS_ORPHAN
-            row.remark = "超期未完成，已回收"
-            await self._emit(row, _EVENT_ABANDONED)
+            row = await self._files.get(file_id)
+            if row is None:  # 已被他人处置（并发清理 / 人工恢复）——按已处理跳过
+                return False
+            # 会话标识在事务内取值：事务结束后行对象可能已过期，属性访问会触发懒加载
+            upload_id = row.upload_id
+        if upload_id:
+            try:
+                await self._multipart.abort(upload_id)
+            except NotFoundError:
+                _LOGGER.warning("孤儿回收：会话快照已丢失", file_id=file_id, upload_id=upload_id)
+        async with self._uow.begin():
+            record = await self._files.get(file_id)
+            if record is None:  # 事务间被删（并发清理）——不再写事件
+                return False
+            await self._parts.delete_by_file(file_id)
+            record.status = FILE_STATUS_ORPHAN
+            record.remark = "超期未完成，已回收"
+            await self._emit(record, _EVENT_ABANDONED)
+        return True
 
     async def _mark_failed(self, row: SysFile, reason: str) -> None:
         """置失败态并清分片记录。

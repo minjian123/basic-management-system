@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import cast
 
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
 from bms_core.core.objects import BaseValueObject
@@ -118,11 +118,16 @@ class PrintJobRepository(BaseDbRepository[SysJob]):
     async def mark_expired(self, job_id: int) -> bool:
         """在作业结果上追加 `expired_at`（已标记则原样返回，不重复写）。
 
+        **为什么用带条件的单语句 UPDATE 而不是「读行改字段」**：同一行可能被两个清理方同时扫到
+        （清理作业与人工触发、或两轮重叠），ORM 乐观锁会在第二次 UPDATE 时抛 `StaleDataError`
+        并把整轮清理拖成失败；条件里带「结果里还没有 `expired_at`」后，后到的一方更新 0 行、按
+        「已标记」处理（与第 73 批 `export_jobs._mark_expired` 同口径）。
+
         Args:
             job_id: 作业主键。
 
         Returns:
-            bool: 本次写入返回 True；作业不存在或已标记返回 False。
+            bool: 本次写入返回 True；作业不存在 / 已标记 / 被并发抢先标记返回 False。
         """
         record = await self.get(job_id)
         if record is None:
@@ -130,9 +135,19 @@ class PrintJobRepository(BaseDbRepository[SysJob]):
         raw = record.result
         if is_expired(raw):
             return False
-        record.result = with_expired(raw)
-        await self._session.flush()
-        return True
+        statement = (
+            update(SysJob)
+            .where(
+                SysJob.id == job_id,
+                or_(SysJob.result.is_(None), SysJob.result.not_like(f"%{_EXPIRED_FIELD}%")),
+            )
+            .values(result=with_expired(raw))
+            .execution_options(synchronize_session=False)
+        )
+        matched = int(getattr(await self._session.execute(statement), "rowcount", 0) or 0)
+        # 绕过 ORM 的 UPDATE 不会刷新身份映射里的旧值：整体过期，后续读取回库取新值
+        self._session.expire_all()
+        return matched > 0
 
 
 def object_keys_of(raw: str | None) -> ConcurrentStableList[str]:

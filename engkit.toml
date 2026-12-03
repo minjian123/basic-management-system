@@ -736,7 +736,7 @@ exclude_parts = ["__pycache__", ".venv", "node_modules", ".git"]
 scan_targets = ["backend"]
 case_module = "backend/libs/bms_core/src/bms_core/testing/case.py"
 driver_file = "backend/libs/bms_core/src/bms_core/testing/plugin.py"
-middle_layer = "backend/tests_support/cases.py"
+middle_layer = ["backend/tests_support/cases.py", "backend/tests_support/service_cases.py"]
 service_roots = ["backend/services"]
 
 [rules.system_fields]
