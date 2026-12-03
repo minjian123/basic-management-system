@@ -237,8 +237,14 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """参数校验失败 → 统一参数异常（10001）。"""
-        return await build_error_response(request.scope, ParamError(data=exc.errors()))
+        """参数校验失败 → 统一参数异常（10001）。
+
+        明细剔除 `ctx`（与 `_build_query` 同口径）：字段校验器抛 `ValueError` 时 `ctx` 里是
+        **异常对象**，直接进统一响应会在 `jsonable_encoder` 处抛 `PydanticSerializationError`，
+        把一个 10001 参数错误变成 500。
+        """
+        details = [{key: value for key, value in item.items() if key != "ctx"} for item in exc.errors()]
+        return await build_error_response(request.scope, ParamError(data=details))
 
     async def _db_unavailable_handler(request: Request, exc: Exception) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """数据库失败 → 分「锁争用」与「主库故障」两条路（10006 / 503）。

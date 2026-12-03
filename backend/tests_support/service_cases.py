@@ -14,6 +14,10 @@
   故这一层的 `db_kind` 是 `platform` 而非 `tenant`；另多给一条**共享库真引擎路由**
   （`tenants.engines`），供 `LocalTenantSource` / `LocalTenantMembershipStore` / `session_scope`
   这类「要一个引擎注册表」的构造入参使用（只路由到基座已开的共享库引擎，不自建库）。
+- `NotificationCase` / `NotificationDbCase` / `NotificationSessionCase`（第 80 批）：通知服务的九张表
+  （`sys_notification` / `sys_notice*` / `sys_mail_*` / `sys_sms_*`）**全在 notification 服务租户库**
+  `bms_notification_{code}`，故库层直接复用共享租户库会话（`ServiceDbCase` 的 `session` / `uow`），
+  无平台库需求、无双库会话。
 
 身份：测试隔离把 `[permission].provider` 置空（回落 null 占位，恒放行），故本层**不声明
 `identity`**——`require_auth` 只要求有效用户令牌，由 `case_providers.headers` 统一注入。
@@ -37,6 +41,9 @@ __all__ = [
     "FileCase",
     "FileDbCase",
     "FileSessionCase",
+    "NotificationCase",
+    "NotificationDbCase",
+    "NotificationSessionCase",
     "ReportCase",
     "ReportDbCase",
     "ReportSessionCase",
@@ -237,6 +244,31 @@ class TenantSessionCase(TenantDbCase):
     """租户服务库 + 应用：先造数、再经端点验证。"""
 
     service_key = "tenant"
+
+    @property
+    def http(self) -> httpx.AsyncClient:
+        """带认证头的 ASGI 客户端（与 `ApiCase.http` 同口径）。
+
+        Returns:
+            httpx.AsyncClient: 客户端。
+        """
+        return _http_of(self)
+
+
+class NotificationCase(_Naming, ApiCase):
+    """通知服务用例基类：装配态通知应用 + 登录态（权限置空恒放行）。"""
+
+    service_key = "notification"
+
+
+class NotificationDbCase(ServiceDbCase):
+    """通知服务库用例基类：共享**租户**库会话（九张表全在 `bms_notification_{code}`）。"""
+
+
+class NotificationSessionCase(NotificationDbCase):
+    """通知服务库 + 应用：先造数（提交）、再经端点 / 消费者验证。"""
+
+    service_key = "notification"
 
     @property
     def http(self) -> httpx.AsyncClient:
