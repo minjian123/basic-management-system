@@ -78,6 +78,18 @@ class ExistingEngineRouter:
         del db_key, read_only
         raise ConfigError("共享测试库走异步路径，不提供同步引擎")
 
+    async def release(self, db_key: str) -> None:
+        """释放库键（空操作）。
+
+        为什么是空操作：真实注册表按库键缓存并按需 `dispose` 引擎，而本适配器只有一个由用例栈
+        统一释放的共享引擎——「停用租户后回收引擎」这条路径在测试里只要不抛错即可（真实回收由
+        注册表自己的用例覆盖）。
+
+        Args:
+            db_key: 数据源键。
+        """
+        del db_key
+
     def _check(self, db_key: str) -> None:
         """校验库键是否认得。
 

@@ -1,4 +1,4 @@
-"""非 platform 服务用例基类（服务中间层）：search / ai / report / file（第 78 批新建）。
+"""非 platform 服务用例基类（服务中间层）：search / ai / report / file（第 78 批）+ tenant（第 79 批）。
 
 为什么单独一个文件：`cases.py` 已承载 platform 的十二个中间层类（1,300+ 行），而 B4 还要为其余
 八个服务各加一层；两簇分文件后各自只读自己那份，避免单文件继续膨胀（2026-12-03 第 78 批拍板）。
@@ -8,7 +8,12 @@
 
 - `SearchCase` / `AiCase` / `ReportCase` / `FileCase`：装配态应用 + 带认证头的 ASGI 客户端；
 - `ReportDbCase` / `FileDbCase`：租户库会话（两个服务的表都在租户库）；
-- `ReportSessionCase` / `FileSessionCase`：库会话 + 应用客户端（先造数、再经端点验证）。
+- `ReportSessionCase` / `FileSessionCase`：库会话 + 应用客户端（先造数、再经端点验证）；
+- `TenantCase` / `TenantDbCase` / `TenantSessionCase`（第 79 批）：租户服务的表**全在平台服务库**
+  （`sys_tenant` / `sys_tenant_database` / `sys_tenant_module` / `sys_tenant_quota` / `sys_user_tenant`），
+  故这一层的 `db_kind` 是 `platform` 而非 `tenant`；另多给一条**共享库真引擎路由**
+  （`tenants.engines`），供 `LocalTenantSource` / `LocalTenantMembershipStore` / `session_scope`
+  这类「要一个引擎注册表」的构造入参使用（只路由到基座已开的共享库引擎，不自建库）。
 
 身份：测试隔离把 `[permission].provider` 置空（回落 null 占位，恒放行），故本层**不声明
 `identity`**——`require_auth` 只要求有效用户令牌，由 `case_providers.headers` 统一注入。
@@ -20,9 +25,12 @@ from typing import Any, cast
 
 import httpx
 
+from bms_core.db.registry import EngineRegistry
 from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import DbUnitOfWork
 from bms_core.testing import ApiCase, DbCase, UnitCase
+from tests_support.db_key_router import ExistingEngineRouter
+from tests_support.shared_access import shared_engine, shared_platform_url
 
 __all__ = [
     "AiCase",
@@ -35,6 +43,9 @@ __all__ = [
     "SearchCase",
     "ServiceDbCase",
     "ServiceUnitCase",
+    "TenantCase",
+    "TenantDbCase",
+    "TenantSessionCase",
 ]
 
 
@@ -159,6 +170,73 @@ class FileSessionCase(FileDbCase):
     """文件服务库 + 应用：先造文件行、再经端点验证。"""
 
     service_key = "file"
+
+    @property
+    def http(self) -> httpx.AsyncClient:
+        """带认证头的 ASGI 客户端（与 `ApiCase.http` 同口径）。
+
+        Returns:
+            httpx.AsyncClient: 客户端。
+        """
+        return _http_of(self)
+
+
+class TenantCase(_Naming, ApiCase):
+    """租户服务用例基类：装配态租户应用 + 登录态。
+
+    取数全在平台服务库（`sys_tenant*`），端点自己按 `get_platform_*` 开会话，故本层不声明
+    `db_kind`；要直连库造数 / 断言的用例继承 `TenantDbCase`。
+    """
+
+    service_key = "tenant"
+
+
+class TenantDbCase(_Naming, DbCase):
+    """租户服务库用例基类：共享**平台**库会话 + 共享库真引擎路由。
+
+    为什么 `db_kind` 是 `platform`：本服务五张表全在平台服务库 `bms_tenant`（表文件逐张注明
+    「平台库常驻」），读租户库在这里只会连通却取不到表。
+
+    为什么另给 `engines`：`LocalTenantSource` / `LocalTenantMembershipStore` 与 `session_scope`
+    的入参是**引擎注册表**；用例不得自建引擎（G7 零基线），故按 `ExistingEngineRouter` 把注册表
+    路由到基座已开的共享库引擎上（只路由、不建库）。
+    """
+
+    db_kind = "platform"
+
+    engines: Any = None
+
+    async def setup_layer(self) -> None:
+        """在平台库会话之外再开一条共享库真引擎（**必须** `await super().setup_layer()`）。"""
+        await super().setup_layer()
+        engine = shared_engine(shared_platform_url())
+        self._stack.push_async_callback(engine.dispose)
+        self.engines = cast("EngineRegistry", ExistingEngineRouter(engine))
+        self.layers.add("engines=shared")
+
+    @property
+    def session(self) -> DbSession:
+        """本用例的库会话（基类已按 `db_kind` 打开）。
+
+        Returns:
+            DbSession: 平台库会话。
+        """
+        return cast("DbSession", self.db)
+
+    @property
+    def uow(self) -> DbUnitOfWork:
+        """基于本用例会话的工作单元（服务构造入参）。
+
+        Returns:
+            DbUnitOfWork: 工作单元。
+        """
+        return DbUnitOfWork(self.session)
+
+
+class TenantSessionCase(TenantDbCase):
+    """租户服务库 + 应用：先造数、再经端点验证。"""
+
+    service_key = "tenant"
 
     @property
     def http(self) -> httpx.AsyncClient:

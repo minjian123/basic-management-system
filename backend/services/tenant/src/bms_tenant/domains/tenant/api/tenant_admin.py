@@ -11,6 +11,7 @@
 - **恢复**：保留期内置回 `active` 并落 `tenant.activated`；过期 `82015`。
 """
 
+from collections.abc import Awaitable
 from typing import Annotated, cast
 
 from fastapi import Depends, Header, Path, Query, Request
@@ -281,7 +282,7 @@ async def create_tenant(
     if key is not None:
         await idempotency.save(key, result.model_dump(mode="json"))
     source = request.app.state.tenant_source
-    _invalidate(source, result.tenant.code, result.tenant.domain)
+    await _invalidate(source, result.tenant.code, result.tenant.domain)
     return ApiResponse.ok(result)
 
 
@@ -327,7 +328,7 @@ async def update_tenant(
         ApiResponse: 统一响应（data 为更新后的详情）。
     """
     result = await _admin(session, request, client, cache).update(tenant_id, req)
-    _invalidate(request.app.state.tenant_source, result.code, result.domain)
+    await _invalidate(request.app.state.tenant_source, result.code, result.domain)
     return ApiResponse.ok(result)
 
 
@@ -356,7 +357,7 @@ async def suspend_tenant(
     for service in _tenant_services():
         await registry.release(f"tenant_{service}_{basis}")
     revoked = await _revoke_sessions(client, basis)
-    _invalidate(source, result.code, result.domain)
+    await _invalidate(source, result.code, result.domain)
     _LOGGER.info("tenant_suspended", tenant_id=tenant_id, revoked_sessions=revoked)
     return ApiResponse.ok(result)
 
@@ -379,7 +380,7 @@ async def activate_tenant(
         ApiResponse: 统一响应（data 为启用后的详情）。
     """
     result = await _admin(session, request, client, cache).activate(tenant_id)
-    _invalidate(source, result.code, result.domain)
+    await _invalidate(source, result.code, result.domain)
     return ApiResponse.ok(result)
 
 
@@ -415,7 +416,7 @@ async def delete_tenant(
     for service in _tenant_services():
         await registry.release(f"tenant_{service}_{basis}")
     revoked = await _revoke_sessions(client, basis)
-    _invalidate(source, result.code, result.domain)
+    await _invalidate(source, result.code, result.domain)
     _LOGGER.info(
         "tenant_deleted",
         tenant_id=tenant_id,
@@ -443,7 +444,7 @@ async def restore_tenant(
         ApiResponse: 统一响应（data 为恢复后的详情）。
     """
     result = await _admin(session, request, client, cache).restore(tenant_id)
-    _invalidate(source, result.code, result.domain)
+    await _invalidate(source, result.code, result.domain)
     return ApiResponse.ok(result)
 
 
@@ -580,8 +581,12 @@ async def _revoke_sessions(client: BaseServiceClient, tenant_code: str) -> int:
     return int(raw) if isinstance(raw, int | str) else 0
 
 
-def _invalidate(source: TenantLookup, code: str | None, domain: str | None) -> None:
+async def _invalidate(source: TenantLookup, code: str | None, domain: str | None) -> None:
     """失效租户源缓存并递增版本（写路径统一口径）。
+
+    为什么必须 `await`：本地租户源的 `invalidate` 是**协程**（要删内存 / Redis 域缓存键），
+    此前同步调用等于「造了个协程就丢掉」——缓存与版本都没动，改名 / 停用 / 恢复在 TTL 内不生效，
+    且每次写路径都留一条「coroutine was never awaited」告警（第 79 批实测）。
 
     Args:
         source: 租户源。
@@ -590,7 +595,7 @@ def _invalidate(source: TenantLookup, code: str | None, domain: str | None) -> N
     """
     invalidate = getattr(source, "invalidate", None)
     if callable(invalidate):
-        invalidate(code, domain=domain)
+        await cast("Awaitable[None]", invalidate(code, domain=domain))
     bump = getattr(source, "bump_version", None)
     if callable(bump):
         bump()

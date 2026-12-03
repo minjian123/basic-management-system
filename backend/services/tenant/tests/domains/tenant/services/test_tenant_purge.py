@@ -1,0 +1,363 @@
+"""租户清理服务（Kiwi 3393）：保留期回填、到期扫描与逐库删除。
+
+清理是**不可逆**动作：状态不对就删会把停用租户的库删掉；存档未就绪就回填会让清理在数据还没归档
+前启动；删库部分失败却删注册行则永久丢掉重试依据。三类边界都必须以真库行验证（删库本身用注入的
+执行器替身——真实删库归运维通道，用例无权真删他服务的租户库）。
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from bms_core.config.models import SysConfig
+from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStableList
+from bms_core.core.exceptions import ConfigError
+from bms_core.models.tenant.tenant import (
+    TENANT_STATUS_ACTIVE,
+    TENANT_STATUS_DELETED,
+    TENANT_STATUS_SUSPENDED,
+)
+from bms_tenant.domains.tenant.repositories.tenant_registry import TenantRegistryRepository
+from bms_tenant.domains.tenant.services.tenant_admin import DELETION_RETENTION_KEY
+from bms_tenant.domains.tenant.services.tenant_purge import (
+    PURGED_EVENT,
+    TenantPurgeService,
+)
+from tests_support.service_cases import TenantSessionCase
+from tests_support.tenant import RecordingOutbox, seed_tenant
+
+pytestmark = pytest.mark.kiwi_id(3393)
+
+_NOW = datetime(2026, 12, 3, 12, 0, 0)
+
+
+class _Archive:
+    """归档能力桩：只提供 `_archive_ready` 判定所需的一个字段。"""
+
+    def __init__(self, provider: str) -> None:
+        """初始化。
+
+        Args:
+            provider: 归档执行器 provider（空 / `null` 表示未就绪）。
+        """
+        self.provider = provider
+
+
+class _Settings:
+    """应用配置桩：只提供清理编排读取的 `archive_policy`。"""
+
+    def __init__(self, provider: str) -> None:
+        """初始化。
+
+        Args:
+            provider: 归档执行器 provider。
+        """
+        self.archive_policy = _Archive(provider)
+
+
+class _DropRecorder:
+    """删库执行器替身：记录每次调用，可按服务名制造失败。"""
+
+    def __init__(self, *, failing_service: str | None = None) -> None:
+        """初始化。
+
+        Args:
+            failing_service: 需要抛错的服务标识（None 表示全部成功）。
+        """
+        self._failing_service = failing_service
+        self.calls: ConcurrentStableList[tuple[str, str]] = ConcurrentStableList()
+
+    async def __call__(self, service: str, db_basis: str) -> bool:
+        """记录并（按需）抛错。
+
+        Args:
+            service: 服务标识。
+            db_basis: 租户库名基。
+
+        Returns:
+            bool: 恒 True。
+
+        Raises:
+            RuntimeError: 该服务在失败清单内。
+        """
+        if service == self._failing_service:
+            raise RuntimeError(f"drop failed: {service}")
+        self.calls.add((service, db_basis))
+        return True
+
+
+class _PurgeCase(TenantSessionCase):
+    """清理服务用例共用：构造服务与造注销租户（带装配态配置，运维通道解析要用）。"""
+
+    outbox: RecordingOutbox
+
+    async def setup_layer(self) -> None:
+        """开会话并准备记录型发件箱（**必须** `await super().setup_layer()`）。"""
+        await super().setup_layer()
+        self.outbox = RecordingOutbox()
+
+    def service(
+        self,
+        *,
+        archive: str = "builtin",
+        services: ConcurrentStableFrozenList[str] | None = None,
+        drop: _DropRecorder | None = None,
+        settings: bool = True,
+        clock: bool = True,
+    ) -> TenantPurgeService:
+        """构造清理服务。
+
+        Args:
+            archive: 归档 provider（空串 / `null` 表示未就绪）。
+            services: 服务清单（None 取 `platform` + `file` 两件）。
+            drop: 删库执行器替身（None 走运维通道解析）。
+            settings: 是否给应用配置（False 用于验证「既无执行器也无配置」的配置错误）。
+            clock: 是否注入固定时钟（False 走真实时钟）。
+
+        Returns:
+            TenantPurgeService: 清理服务。
+        """
+        chosen = services if services is not None else ConcurrentStableFrozenList(("platform", "file"))
+        return TenantPurgeService(
+            session=self.session,
+            outbox=self.outbox,  # type: ignore[arg-type]
+            settings=_Settings(archive) if settings else None,  # type: ignore[arg-type]
+            services=lambda: ConcurrentStableList(chosen),
+            drop=drop,
+            clock=(lambda: _NOW) if clock else None,
+        )
+
+    async def seed_deleted(self, suffix: str, **kwargs: object) -> int:
+        """造一条已注销租户并提交。
+
+        Args:
+            suffix: 业务后缀。
+            **kwargs: 透传 `seed_tenant` 的其他字段。
+
+        Returns:
+            int: 租户主键。
+        """
+        row = await seed_tenant(
+            self.session,
+            code=self.ns.code(suffix),
+            status=TENANT_STATUS_DELETED,
+            **kwargs,  # type: ignore[arg-type]
+        )
+        await self.session.commit()
+        return int(row.id)
+
+    async def row_exists(self, tenant_id: int) -> bool:
+        """判断注册行是否还在。
+
+        Args:
+            tenant_id: 租户主键。
+
+        Returns:
+            bool: 存在为 True。
+        """
+        return await TenantRegistryRepository(self.session).by_id(tenant_id) is not None
+
+
+class TestScan(_PurgeCase):
+    """扫描：归档未就绪不回填，就绪则回填并给出到期目标。"""
+
+    async def test_archive_not_ready_keeps_purge_at_empty(self) -> None:
+        """归档未就绪时不回填（清理继续等待，不提前删库）。"""
+        tenant_id = await self.seed_deleted("wait", deletion_requested_at=_NOW)
+
+        outcome = await self.service(archive="").scan(only_codes=ConcurrentStableList([self.ns.code("wait")]))
+
+        row = await TenantRegistryRepository(self.session).by_id(tenant_id)
+        assert row is not None
+        assert row.purge_at is None
+        assert outcome.backfilled == 0
+        assert list(outcome.targets) == []
+
+    async def test_archive_ready_backfills_retention(self) -> None:
+        """归档就绪时按保留期回填（缺省 30 天，从当下起算）。"""
+        tenant_id = await self.seed_deleted("fill", deletion_requested_at=_NOW)
+
+        outcome = await self.service().scan(only_codes=ConcurrentStableList([self.ns.code("fill")]))
+
+        row = await TenantRegistryRepository(self.session).by_id(tenant_id)
+        assert row is not None
+        assert row.purge_at is not None
+        assert outcome.backfilled == 1
+        assert list(outcome.targets) == []
+
+    async def test_scan_reports_due_targets(self) -> None:
+        """已到期租户进目标清单，带主键 / 编码 / 版本戳（幂等键第三段）。"""
+        tenant_id = await self.seed_deleted("due", purge_at=_NOW - timedelta(hours=1))
+
+        outcome = await self.service().scan(only_codes=ConcurrentStableList([self.ns.code("due")]))
+
+        assert [(item.tenant_id, item.code) for item in outcome.targets] == [(tenant_id, self.ns.code("due"))]
+        assert outcome.targets[0].version >= 1
+
+    async def test_retention_days_from_config(self) -> None:
+        """保留期取平台库系统参数（改配置即时生效）。"""
+        self.session.add(SysConfig(config_key=DELETION_RETENTION_KEY, value="1"))
+        await self.session.commit()
+        tenant_id = await self.seed_deleted("cfg", deletion_requested_at=_NOW)
+
+        await self.service().scan(only_codes=ConcurrentStableList([self.ns.code("cfg")]))
+
+        row = await TenantRegistryRepository(self.session).by_id(tenant_id)
+        assert row is not None
+        assert row.purge_at is not None
+        assert row.purge_at.date() == (_NOW + timedelta(days=1)).date()
+
+
+class TestPurgeSkips(_PurgeCase):
+    """不改状态机的四种跳过（幂等、零副作用）。"""
+
+    async def test_missing_row(self) -> None:
+        """注册行不存在：跳过并标 `missing`（作业重放不会再删）。"""
+        outcome = await self.service(drop=_DropRecorder()).purge(1)
+
+        assert (outcome.status, outcome.reason) == ("skipped", "missing")
+
+    async def test_status_not_deleted(self) -> None:
+        """未注销的租户不得清理（停用 ≠ 注销）。"""
+        row = await seed_tenant(self.session, code=self.ns.code("live"), status=TENANT_STATUS_SUSPENDED)
+        await self.session.commit()
+
+        outcome = await self.service(drop=_DropRecorder()).purge(int(row.id))
+
+        assert outcome.status == "skipped"
+        assert outcome.reason == f"status={TENANT_STATUS_SUSPENDED}"
+
+    async def test_purge_at_empty(self) -> None:
+        """保留期未回填（归档未就绪）时跳过，不删库。"""
+        tenant_id = await self.seed_deleted("noat", deletion_requested_at=_NOW)
+
+        outcome = await self.service(drop=_DropRecorder()).purge(tenant_id)
+
+        assert (outcome.status, outcome.reason) == ("skipped", "purge_at_empty")
+
+    async def test_not_due(self) -> None:
+        """未到保留期截止时跳过。"""
+        tenant_id = await self.seed_deleted("future", purge_at=_NOW + timedelta(days=1))
+
+        outcome = await self.service(drop=_DropRecorder()).purge(tenant_id)
+
+        assert (outcome.status, outcome.reason) == ("skipped", "not_due")
+
+
+class TestPurge(_PurgeCase):
+    """清理成功与部分失败。"""
+
+    async def test_purge_drops_all_services_and_removes_row(self) -> None:
+        """逐库删成功 → 删注册行与对照行 → 落 `tenant.purged` 与审计两条事件。"""
+        tenant_id = await self.seed_deleted(
+            "gone",
+            purge_at=_NOW - timedelta(minutes=1),
+            db_basis=self.ns.code("gone"),
+        )
+        drop = _DropRecorder()
+
+        outcome = await self.service(drop=drop).purge(tenant_id)
+
+        assert outcome.status == "purged"
+        assert list(outcome.dropped_services) == ["platform", "file"]
+        assert await self.row_exists(tenant_id) is False
+        assert list(self.outbox.types()) == [PURGED_EVENT, "sys.operation.logged"]
+
+    async def test_purge_partial_failure_keeps_row(self) -> None:
+        """任一库删除失败即整体失败、**保留注册行**（重试依据），且不发完成事件。"""
+        tenant_id = await self.seed_deleted("half", purge_at=_NOW - timedelta(minutes=1))
+
+        outcome = await self.service(drop=_DropRecorder(failing_service="file")).purge(tenant_id)
+
+        assert outcome.status == "failed"
+        assert list(outcome.failed_services) == ["file"]
+        assert list(outcome.dropped_services) == ["platform"]
+        assert await self.row_exists(tenant_id) is True
+        assert list(self.outbox.types()) == []
+
+    async def test_purge_active_row_is_skipped(self) -> None:
+        """启用中的租户即使 `purge_at` 已过也不清理（状态是第一道闸）。"""
+        row = await seed_tenant(
+            self.session,
+            code=self.ns.code("alive"),
+            status=TENANT_STATUS_ACTIVE,
+            purge_at=_NOW - timedelta(days=1),
+        )
+        await self.session.commit()
+
+        outcome = await self.service(drop=_DropRecorder()).purge(int(row.id))
+
+        assert outcome.status == "skipped"
+        assert await self.row_exists(int(row.id)) is True
+
+
+class TestDropResolution(_PurgeCase):
+    """删库执行器解析：注入优先，否则按配置走运维通道。"""
+
+    async def test_requires_settings_without_injected_drop(self) -> None:
+        """既无注入执行器、又无应用配置 → 配置错误（装配错误不得静默跳过清理）。"""
+        tenant_id = await self.seed_deleted("nodrop", purge_at=_NOW - timedelta(minutes=1))
+
+        with pytest.raises(ConfigError):
+            await self.service(settings=False).purge(tenant_id)
+
+    async def test_ops_drop_resolves_each_service_url(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """未注入执行器时按配置解析各服务连接串并走运维通道（删库动作本身以替身承接）。"""
+        targets: ConcurrentStableList[str] = ConcurrentStableList()
+
+        async def _fake_drop(target: str) -> bool:
+            targets.add(target)
+            return True
+
+        def _resolve_target(url: str) -> str:
+            """解析目标桩：原样返回连接串（真实实现只做连接串归一）。
+
+            Args:
+                url: 连接串。
+
+            Returns:
+                str: 连接串。
+            """
+            return str(url)
+
+        monkeypatch.setattr("bms_tenant.domains.tenant.services.tenant_purge.drop_database", _fake_drop)
+        monkeypatch.setattr("bms_tenant.domains.tenant.services.tenant_purge.resolve_target", _resolve_target)
+        tenant_id = await self.seed_deleted(
+            "ops", purge_at=_NOW - timedelta(minutes=1), db_basis=self.ns.code("opsbasis")
+        )
+        # 走运维通道解析需要**真实**应用配置（连接串模板由配置派生），故此处不用配置桩。
+        service = TenantPurgeService(
+            session=self.session,
+            outbox=self.outbox,  # type: ignore[arg-type]
+            settings=self.app.state.settings,
+            services=lambda: ConcurrentStableList(["platform"]),
+            drop=None,
+            clock=lambda: _NOW,
+        )
+
+        outcome = await service.purge(tenant_id)
+
+        assert outcome.status == "purged", outcome
+        assert list(outcome.dropped_services) == ["platform"]
+        assert list(targets) != []
+
+    async def test_archive_unready_without_settings(self) -> None:
+        """无应用配置时归档视为未就绪（不回填保留期）。"""
+        await self.seed_deleted("nowiring", deletion_requested_at=_NOW)
+
+        outcome = await self.service(settings=False, drop=_DropRecorder()).scan(
+            only_codes=ConcurrentStableList([self.ns.code("nowiring")])
+        )
+
+        assert outcome.backfilled == 0
+
+    async def test_default_clock_is_used(self) -> None:
+        """不注入时钟时走真实 UTC 时钟（不能因注入缺失而报错）。"""
+        real_now = datetime.now(UTC).replace(tzinfo=None)
+        tenant_id = await self.seed_deleted("realclock", purge_at=real_now - timedelta(minutes=1))
+
+        outcome = await self.service(drop=_DropRecorder(), clock=False).purge(tenant_id)
+
+        assert outcome.status == "purged", outcome

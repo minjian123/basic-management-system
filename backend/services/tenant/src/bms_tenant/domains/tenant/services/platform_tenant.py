@@ -7,6 +7,9 @@
 - **失败**：清理已建库与注册行、记 ERROR、不阻断启动（引导可重跑）。
 """
 
+from collections.abc import Awaitable
+from typing import cast
+
 from fastapi import FastAPI
 
 from bms_core.core.config import Settings
@@ -74,7 +77,8 @@ async def ensure_platform_tenant(app: FastAPI) -> None:
         if created:
             invalidate = getattr(app.state.tenant_source, "invalidate", None)
             if callable(invalidate):
-                invalidate(settings.platform_tenant.code)
+                # 本地租户源的 `invalidate` 是协程：不等它等于「造个协程就丢掉」，缓存不会失效。
+                await cast("Awaitable[None]", invalidate(settings.platform_tenant.code))
             bump = getattr(app.state.tenant_source, "bump_version", None)
             if callable(bump):
                 bump()

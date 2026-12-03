@@ -175,11 +175,6 @@
       "file": "backend/tests_support/permission_admin.py",
       "code": "G5",
       "count": 1
-    },
-    {
-      "file": "backend/tests_support/tenant_base.py",
-      "code": "G5",
-      "count": 1
     }
   ]
 }
