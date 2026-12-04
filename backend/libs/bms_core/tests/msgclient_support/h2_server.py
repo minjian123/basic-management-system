@@ -24,6 +24,8 @@ import h2.events
 import h2.exceptions
 import h2.settings
 
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
+
 __all__ = ["CERT_DIR", "H2TestServer", "client_ssl_context", "server_tls_context"]
 
 CERT_DIR = Path(__file__).resolve().parent / "certs"
@@ -75,8 +77,8 @@ class _Connection:
         self._reader = reader
         self._writer = writer
         self.h2 = h2.connection.H2Connection(config=h2.config.H2Configuration(client_side=False))
-        self.paths: dict[int, str] = {}
-        self.bodies: dict[int, bytearray] = {}
+        self.paths: ConcurrentStableDict[int, str] = ConcurrentStableDict()
+        self.bodies: ConcurrentStableDict[int, bytearray] = ConcurrentStableDict()
 
     async def serve(self) -> None:
         """握手并循环处理请求，直到对端关闭。"""
@@ -110,7 +112,11 @@ class _Connection:
         elif isinstance(event, h2.events.DataReceived):
             if not self._server.pause_acks:
                 self.h2.acknowledge_received_data(event.flow_controlled_length, event.stream_id)
-            self.bodies.setdefault(event.stream_id, bytearray()).extend(event.data)
+            body = self.bodies.get(event.stream_id)
+            if body is None:
+                body = bytearray()
+                self.bodies.set(event.stream_id, body)
+            body.extend(event.data)
         elif isinstance(event, h2.events.StreamEnded):
             self._server.frames.append(("end", event.stream_id, 0))
             # 路由放到独立任务里跑：`/gated` 要等用例放行，若在读取循环里 await 会卡住整条连接
@@ -250,8 +256,8 @@ class H2TestServer:
         self.max_concurrent_streams = max_concurrent_streams
         self.settings_without_max = settings_without_max
         self.pause_acks = pause_acks
-        self.frames: list[tuple[str, int, int]] = []
-        self.tasks: set[asyncio.Task[None]] = set()
+        self.frames: ConcurrentStableList[tuple[str, int, int]] = ConcurrentStableList()
+        self.tasks: ConcurrentStableSet[asyncio.Task[None]] = ConcurrentStableSet()
         self.window_event = asyncio.Event()
         self.connections = 0
         self.release = asyncio.Event()

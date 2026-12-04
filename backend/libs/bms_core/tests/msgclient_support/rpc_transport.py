@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.msgclient.transport import (
     RpcHttpRequest,
     RpcHttpResponse,
@@ -50,6 +51,7 @@ _ASGI_EXIT_GRACE_SECONDS = 2.0
 """等待应用自行响应断开的上限（秒）：服务端断开探测 50ms 一轮，2s 是「它根本没在探测」的判据。"""
 
 
+# bare-collections:allow ASGI scope 是框架强制传递的内置 dict，属协议边界
 def _scope_of(request: RpcHttpRequest) -> dict[str, Any]:
     """把传输层请求折成 ASGI `scope`。
 
@@ -98,10 +100,13 @@ class AsgiRpcTransport:
         Returns:
             RpcHttpResponse: 应用产出的状态码、头与体。
         """
-        collected: MutableMapping[str, Any] = {"status": 0, "headers": (), "body": bytearray()}
+        collected: ConcurrentStableDict[str, Any] = ConcurrentStableDict(
+            {"status": 0, "headers": (), "body": bytearray()}
+        )
         delivered = False
         finished = asyncio.Event()
 
+        # bare-collections:allow ASGI `receive` 契约返回内置 dict 消息
         async def receive() -> MutableMapping[str, Any]:
             nonlocal delivered
             if not delivered:
@@ -113,10 +118,11 @@ class AsgiRpcTransport:
             await finished.wait()
             return {"type": "http.disconnect"}
 
+        # bare-collections:allow ASGI `send` 契约入参是内置 dict 消息
         async def send_message(message: MutableMapping[str, Any]) -> None:
             if message["type"] == "http.response.start":
-                collected["status"] = message["status"]
-                collected["headers"] = message.get("headers", ())
+                collected.set("status", message["status"])
+                collected.set("headers", message.get("headers", ()))
             elif message["type"] == "http.response.body":
                 collected["body"].extend(message.get("body", b""))
                 if not message.get("more_body", False):
@@ -181,6 +187,7 @@ class _AsgiStream:
         """
         return 0
 
+    # bare-collections:allow ASGI `receive` 契约返回内置 dict 消息
     async def _receive(self) -> dict[str, Any]:
         """给应用的 `receive`（请求体一次给完，之后只在断开时返回）。
 
@@ -198,6 +205,7 @@ class _AsgiStream:
         await self._disconnect.wait()
         return {"type": "http.disconnect"}
 
+    # bare-collections:allow ASGI `send` 契约入参是内置 dict 消息
     async def _send(self, message: MutableMapping[str, Any]) -> None:
         """把应用写出的每一条消息推进队列（不在这里阻塞，读侧决定节奏）。
 
@@ -332,11 +340,11 @@ class ScriptedStream:
 
     def __init__(
         self,
-        chunks: Sequence[bytes],
+        chunks: Sequence[bytes],  # bare-collections:allow 替身入参，调用方传元组 / 列表均可
         *,
         error: Exception | None = None,
         hold: bool = False,
-        aborts: list[str | None] | None = None,
+        aborts: ConcurrentStableList[str | None] | None = None,
     ) -> None:
         """初始化。
 
@@ -352,7 +360,7 @@ class ScriptedStream:
         self._held = asyncio.Event()
         self._finished = False
         self._aborted = False
-        self.aborts: list[str | None] = [] if aborts is None else aborts
+        self.aborts: ConcurrentStableList[str | None] = ConcurrentStableList() if aborts is None else aborts
 
     @property
     def stream_id(self) -> int:
@@ -453,6 +461,7 @@ class ScriptedRpcTransport:
         self,
         handler: TransportHandler | None = None,
         *,
+        # bare-collections:allow 替身入参，调用方传元组 / 列表均可
         stream_chunks: Sequence[bytes] | Callable[[RpcHttpRequest], Sequence[bytes]] = (),
         stream_error: Exception | None = None,
         stream_hold: bool = False,
@@ -473,10 +482,10 @@ class ScriptedRpcTransport:
         self.stream_hold = stream_hold
         self.open_error = open_error
         self.closed = False
-        self.requests: list[RpcHttpRequest] = []
-        self.open_requests: list[RpcHttpRequest] = []
-        self.aborts: list[str | None] = []
-        self.streams: list[ScriptedStream] = []
+        self.requests: ConcurrentStableList[RpcHttpRequest] = ConcurrentStableList()
+        self.open_requests: ConcurrentStableList[RpcHttpRequest] = ConcurrentStableList()
+        self.aborts: ConcurrentStableList[str | None] = ConcurrentStableList()
+        self.streams: ConcurrentStableList[ScriptedStream] = ConcurrentStableList()
 
     async def send(self, request: RpcHttpRequest) -> RpcHttpResponse:
         """记录请求并交给脚本。

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.msgclient.frame import FrameFlags, FrameType, encode_frame
 from bms_core.msgclient.transport import RpcHttpResponse
 from msgclient_support.rpc_transport import ScriptedRpcTransport
@@ -25,7 +26,7 @@ class FakeClock:
             now_ms: 起始时刻（毫秒）。
         """
         self.current = now_ms
-        self.sleeps: list[int] = []
+        self.sleeps: ConcurrentStableList[int] = ConcurrentStableList()
 
     def now_ms(self) -> int:
         """当前虚拟时刻。
@@ -56,6 +57,7 @@ class FakeClock:
 class FixedJitter:
     """确定性抖动源：按给定序列依次返回；序列用尽后重复最后一个值。"""
 
+    # bare-collections:allow 替身入参沿用只读序列契约，调用方传元组 / 列表均可
     def __init__(self, values: Sequence[int]) -> None:
         """初始化。
 
@@ -63,7 +65,7 @@ class FixedJitter:
             values: 依次返回的整数（至少一个）。
         """
         self.values = tuple(values)
-        self.calls: list[tuple[int, int]] = []
+        self.calls: ConcurrentStableList[tuple[int, int]] = ConcurrentStableList()
 
     def uniform(self, low: int, high: int) -> int:
         """返回序列里的下一个值（记录入参范围供断言）。
@@ -119,16 +121,18 @@ def error_response(
     Returns:
         RpcHttpResponse: 响应。
     """
-    header: dict[str, object] = {
-        "code": code,
-        "message": "injected",
-        "retryable": retryable,
-        "layer": layer,
-        "detail": None,
-        "retry_after_ms": retry_after_ms,
-    }
+    header: ConcurrentStableDict[str, object] = ConcurrentStableDict(
+        {
+            "code": code,
+            "message": "injected",
+            "retryable": retryable,
+            "layer": layer,
+            "detail": None,
+            "retry_after_ms": retry_after_ms,
+        }
+    )
     if category is not None:
-        header["category"] = category
+        header.set("category", category)
     body = encode_frame(frame_type=int(FrameType.ERROR), flags=FrameFlags.RESPONSE, header=header)
     return RpcHttpResponse(status=200, headers=(), body=body, stream_id=1)
 

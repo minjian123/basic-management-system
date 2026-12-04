@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from bms_core.audit.events import build_operation_event
+from bms_core.config.base import BaseConfigSource
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.config import Settings
 from bms_core.core.exceptions import ConfigError
@@ -121,6 +122,7 @@ class TenantPurgeService(BaseFrameworkObject):
         services: ServicesProvider | None = None,
         drop: DropDatabase | None = None,
         clock: Callable[[], datetime] | None = None,
+        config: BaseConfigSource | None = None,
     ) -> None:
         """初始化。
 
@@ -131,6 +133,8 @@ class TenantPurgeService(BaseFrameworkObject):
             services: 服务清单提供者（None 取服务目录已启用服务）。
             drop: 删库执行器（None 走运维通道 `drop_database`，需 `settings`）。
             clock: 时钟（测试注入固定 `now`，不用 sleep）。
+            config: 系统参数取数（保留期）；None 按会话直读平台库 `sys_config`（作业内无请求态）。
+                与 `TenantAdminService.config` 同口径：非空时走该端口，不再读库。
         """
         self._session = session
         self._repo = TenantRegistryRepository(session)
@@ -139,6 +143,7 @@ class TenantPurgeService(BaseFrameworkObject):
         self._services = services
         self._drop = drop
         self._clock = clock if clock is not None else _utc_now
+        self._config = config
 
     async def scan(
         self,
@@ -327,9 +332,14 @@ class TenantPurgeService(BaseFrameworkObject):
     async def _retention_days(self) -> int:
         """取保留期天数（平台库 `sys_config`；缺失 / 非法回落缺省 30）。
 
+        注入 `config` 时走该端口（与 `TenantAdminService` 同口径），否则按会话直读平台库——
+        作业内无请求态，只能按会话读。
+
         Returns:
             int: 保留期天数（恒 > 0）。
         """
+        if self._config is not None:
+            return parse_retention_days(await self._config.get(DELETION_RETENTION_KEY))
         return parse_retention_days(await self._repo.config_value(DELETION_RETENTION_KEY))
 
     def _archive_ready(self) -> bool:

@@ -8,10 +8,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 import pytest
 
-from bms_core.config.models import SysConfig
 from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStableList
 from bms_core.core.exceptions import ConfigError
 from bms_core.models.tenant.tenant import (
@@ -20,7 +20,6 @@ from bms_core.models.tenant.tenant import (
     TENANT_STATUS_SUSPENDED,
 )
 from bms_tenant.domains.tenant.repositories.tenant_registry import TenantRegistryRepository
-from bms_tenant.domains.tenant.services.tenant_admin import DELETION_RETENTION_KEY
 from bms_tenant.domains.tenant.services.tenant_purge import (
     PURGED_EVENT,
     TenantPurgeService,
@@ -55,6 +54,37 @@ class _Settings:
             provider: 归档执行器 provider。
         """
         self.archive_policy = _Archive(provider)
+
+
+class _Config:
+    """系统参数取数桩：返回固定值或回落缺省（与 `TenantAdminService` 用例同形）。
+
+    为什么必须有它：保留期是**平台默认参数**（初始化通道已播种 `is_overridden=false` 行），
+    用例若自己往 `sys_config` 插一行同键，唯一约束含 `deleted_at`（PG 下 NULL 不去重）会留下
+    两行，而取数是 `limit(1)` 无排序——结果不确定且污染同轮其他用例。改走注入端口后，
+    用例不写共享库任何平台默认行。
+    """
+
+    def __init__(self, value: str | None = None) -> None:
+        """初始化。
+
+        Args:
+            value: 参数值（None 表示未配置，回落调用方缺省）。
+        """
+        self._value = value
+
+    async def get(self, key: str, default: str = "") -> str:
+        """取参数值。
+
+        Args:
+            key: 参数键（未使用）。
+            default: 缺省值。
+
+        Returns:
+            str: 参数值。
+        """
+        del key
+        return default if self._value is None else self._value
 
 
 class _DropRecorder:
@@ -106,6 +136,7 @@ class _PurgeCase(TenantSessionCase):
         drop: _DropRecorder | None = None,
         settings: bool = True,
         clock: bool = True,
+        config: str | None = None,
     ) -> TenantPurgeService:
         """构造清理服务。
 
@@ -115,6 +146,7 @@ class _PurgeCase(TenantSessionCase):
             drop: 删库执行器替身（None 走运维通道解析）。
             settings: 是否给应用配置（False 用于验证「既无执行器也无配置」的配置错误）。
             clock: 是否注入固定时钟（False 走真实时钟）。
+            config: 保留期参数值（None 走会话直读平台库，即缺省 30 天）。
 
         Returns:
             TenantPurgeService: 清理服务。
@@ -127,6 +159,7 @@ class _PurgeCase(TenantSessionCase):
             services=lambda: ConcurrentStableList(chosen),
             drop=drop,
             clock=(lambda: _NOW) if clock else None,
+            config=cast("Any", _Config(config)) if config is not None else None,
         )
 
     async def seed_deleted(self, suffix: str, **kwargs: object) -> int:
@@ -197,12 +230,10 @@ class TestScan(_PurgeCase):
         assert outcome.targets[0].version >= 1
 
     async def test_retention_days_from_config(self) -> None:
-        """保留期取平台库系统参数（改配置即时生效）。"""
-        self.session.add(SysConfig(config_key=DELETION_RETENTION_KEY, value="1"))
-        await self.session.commit()
+        """保留期取系统参数端口（注入值即时生效，不写共享库平台默认行）。"""
         tenant_id = await self.seed_deleted("cfg", deletion_requested_at=_NOW)
 
-        await self.service().scan(only_codes=ConcurrentStableList([self.ns.code("cfg")]))
+        await self.service(config="1").scan(only_codes=ConcurrentStableList([self.ns.code("cfg")]))
 
         row = await TenantRegistryRepository(self.session).by_id(tenant_id)
         assert row is not None

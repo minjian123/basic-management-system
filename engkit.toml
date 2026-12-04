@@ -719,6 +719,12 @@ lock_targets = ["platform-global-state"]
 # P5 全局装配状态写入：全系统装配一次后，用例不得改装配结果（dependency_overrides / app.state /
 # 全局 Settings）；含整体赋值、.clear/.update/.pop 与 monkeypatch.setattr。存量只减不增，不留行内豁免。
 state_attr_names = ["state"]
+# P5 宿主判定（2026-12-04 收窄，任务 15_04）：只有这些**应用对象**作为宿主的 `state` 段才算装配态——
+# `app.state.x` / `self.app.state.x` / `request.app.state.x` 命中；`row.state`（ORM 行属性）与
+# `self.state`（测试类自有字段）不属于装配状态。`own_app_factories` 命中的构造赋值
+# （如 `app = build_own_app()`）视为「用例自带独立 app」，《测试规范》§2 第 11 条允许，不判。
+state_roots = ["app"]
+own_app_factories = ["build_own_app", "create_own_app", "own_app", "build_app", "create_app", "FastAPI"]
 override_attrs = ["dependency_overrides"]
 state_methods = ["update", "clear", "pop", "setdefault"]
 setattr_calls = ["setattr", "delattr"]
