@@ -550,6 +550,28 @@ backend-test:
     # 删库重建只允许发生在一次测试运行的最开始，本段正是那一步。管理凭据取 POSTGRES_PASSWORD。
     - uv run python -m ops.test_db drop --engine postgres --scope all --execute
     - uv run python -m ops.test_db create --engine postgres --scope all --execute
+    # 临时诊断（定位 CI 初始化僵局，定案后删除）：确认「建库后库是否真的空」与就绪标记在不在。
+    - |
+      echo "[diag] pwd=$(pwd)"
+      ls -la backend/.cache/test 2>/dev/null || echo "[diag] backend/.cache/test 不存在"
+      uv run python - <<'PY'
+      import os
+      from sqlalchemy import create_engine, text
+      for name, env in (
+          ("platform", "BMS_TEST_DB_URL"),
+          ("tenant", "BMS_TEST_TENANT_DB_URL"),
+          ("archive", "BMS_TEST_ARCHIVE_DB_URL"),
+      ):
+          url = os.environ.get(env, "")
+          try:
+              eng = create_engine(url)
+              with eng.connect() as conn:
+                  count = conn.execute(text("SELECT count(*) FROM pg_tables WHERE schemaname='public'")).scalar()
+              eng.dispose()
+              print(f"[diag] {name} public 表数 = {count}")
+          except Exception as exc:
+              print(f"[diag] {name} 探测失败 {type(exc).__name__}: {str(exc)[:120]}")
+      PY
     - cd "$CI_PROJECT_DIR"
     # 选测 + 覆盖率门禁 + 扩圈（13_01）：与本地预检共用 scripts/tools/preflight/run_selected.py，
     # 推导规则只在 test_selection.py 一处维护；基准不可解析（全 0 / 浅克隆取不到 base SHA）即显式退化全量，
