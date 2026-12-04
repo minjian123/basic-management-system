@@ -30,17 +30,22 @@ class TestHelpContextEndpoint(PlatformCase):
 
         assert response.status_code == 401
 
-    async def test_empty_context_reports_missed(self) -> None:
-        """不带任何定位参数：未命中、无锚点、无文章、分类为清单（内容侧可回空）。"""
+    async def test_empty_context_has_no_anchor_and_consistent_state(self) -> None:
+        """不带任何定位参数：元数据侧无锚点，结论落在「全局级命中」或「未命中」两态之一。
+
+        共享租户库里有他人留下的全局帮助内容（合法业务数据），故不得断言「必然未命中」——
+        这里只钉住不变式：无锚点、层级 ∈ {null, global}、`matched` / `button_visible` /
+        `article` 三者一致、分类与相关为清单。
+        """
         response = await self.http.get(_CONTEXT)
         data = response.json()["data"]
 
         assert response.json()["code"] == 0
-        assert data["matched"] is False
         assert data["anchor_found"] is False
-        assert data["button_visible"] is False
-        assert data["level"] is None
-        assert data["article"] is None
+        assert data["level"] in (None, "global")
+        assert data["matched"] is (data["level"] == "global")
+        assert data["button_visible"] is data["matched"]
+        assert (data["article"] is None) is (data["matched"] is False)
         assert isinstance(data["categories"], list)
         assert isinstance(data["related"], list)
 

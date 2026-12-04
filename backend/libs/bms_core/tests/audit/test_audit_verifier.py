@@ -1,11 +1,13 @@
 """审计链校验可确定分支（Kiwi 3006）。
 
 为什么钉住：链校验是「审计是否被篡改」的判定器，只要有一处口径漂移（字段集合 / 规范化 / 跨月衔接）
-就会出现假完整或假断裂。本文件覆盖**当前数据前提可确定**的分支：台账无月份 → 零记录通过、
-指定月份过滤、链尾取数（空台账）；断裂定位 / 跨月衔接 / 归档尾需要真实月度分片表，
+就会出现假完整或假断裂。本文件覆盖**当前数据前提可确定**的分支：按台账全部活跃月份校验并通过、
+指定月份与台账取交集、链尾取数；断裂定位 / 跨月衔接 / 归档尾需要真实月度分片表，
 而分片表由写入时动态建表（属结构变更初始化通道），故该三块已登记覆盖率待补清单，不写用例。
 
-口径：共享平台库真会话（不建表、不删数据），只读台账与既有分片表。
+口径：共享平台库真会话（不建表、不删数据），只读台账与既有分片表。**台账月份不是空集**——
+初始化通道已预建「当月 + 次月」分片（2026-12-02 起），断言必须与台账实际月份对齐，
+不得再假设「台账没有任何月份」（B6 全仓并行档实测的过期前提）。
 """
 
 # pyright: reportPrivateUsage=false
@@ -42,30 +44,33 @@ class TestChainVerifyOutcome(DbCase):
 
 
 class TestVerifier(DbCase):
-    """链校验：台账为空时的可确定结论。"""
+    """链校验：按台账实际月份得出的可确定结论。"""
 
     async def setup_layer(self) -> None:
         """建校验器（共享平台库真会话 + SHA256 链）。"""
         await super().setup_layer()
         self.verifier = AuditChainVerifier(self.db, Sha256HashChain())
 
-    async def test_empty_ledger_reports_valid_without_records(self) -> None:
-        """台账没有任何月份：返回零记录完整结论（不误报断裂）。"""
+    async def test_verify_covers_all_ledger_months_without_breaking(self) -> None:
+        """台账已预建分片：校验覆盖台账全部活跃月份，且结论为完整（不误报断裂）。"""
+        ledger_months = await self.verifier._repo.active_months(LOG_TYPE_OPERATION)
         outcome = await self.verifier.verify(LOG_TYPE_OPERATION)
+
+        assert outcome.valid is True
+        assert outcome.broken_month is None
+        assert list(outcome.checked_months) == list(ledger_months)
+        assert len(outcome.checked_months) >= 1
+
+    async def test_months_filter_is_intersected_with_ledger(self) -> None:
+        """指定月份与台账取交集：不在台账的月份被忽略（不臆造分片、不误报断裂）。"""
+        outcome = await self.verifier.verify(LOG_TYPE_LOGIN, months=ConcurrentStableList(["199901"]))
 
         assert outcome.valid is True
         assert list(outcome.checked_months) == []
         assert outcome.checked_records == 0
 
-    async def test_months_filter_keeps_valid_when_nothing_registered(self) -> None:
-        """指定月份但台账无该月：仍为零记录完整结论（按交集过滤）。"""
-        outcome = await self.verifier.verify(LOG_TYPE_LOGIN, months=ConcurrentStableList(["202611", "202612"]))
-
-        assert outcome.valid is True
-        assert outcome.checked_records == 0
-
     async def test_tails_before_is_empty_without_shards(self) -> None:
-        """链尾取数：台账为空时返回空映射（不臆造 GENESIS 之外的链尾）。"""
-        tails = await self.verifier._tails_before(LOG_TYPE_OPERATION, "202611")
+        """链尾取数：目标月份之前没有更早分片时返回空映射（不臆造 GENESIS 之外的链尾）。"""
+        tails = await self.verifier._tails_before(LOG_TYPE_OPERATION, "199901")
 
         assert list(tails.items()) == []

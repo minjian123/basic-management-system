@@ -26,6 +26,14 @@ pytestmark = pytest.mark.kiwi_id(3377)
 
 _JOB_TYPE = "file.cleanup_orphans"
 
+_ANCIENT_SECONDS = 10 * 365 * 24 * 3600
+"""本用例行的「过期时刻」往前推十年。
+
+孤儿回收是**全局扫描 + 按过期时间升序 + 单批限量**（`[file].orphan_batch`），共享租户库会
+随并行档累积他人的超期行；用 900 秒这类常规值会让本用例的行排在批次窗口之外，
+表现为「用例自己的行没被处理」。推到十年之前即稳定排在窗口首位，断言只看自己的行。
+"""
+
 
 def _count(output: ConcurrentStableDict[str, object], key: str) -> int:
     """取作业结果里的计数（结果字典的值类型是 `object`，此处统一收窄）。"""
@@ -104,15 +112,17 @@ class TestCleanupOrphansJob(FileDbCase):
             status=FILE_STATUS_UPLOADING,
             upload_id=self.slug("job-orphan-up"),
             total_parts=2,
-            expires_at=expired_at(seconds=900),
+            expires_at=expired_at(seconds=_ANCIENT_SECONDS),
         )
         multipart = _RecordingMultipart()
 
         output, progress = await self._run(multipart=multipart)
         await self.session.refresh(row)
 
-        assert _count(output, "orphaned") >= 1
+        # 回收是全局扫描：并行的其它清理方可能先一步处置同一条行（此时本作业的 UPDATE 命中 0 行，
+        # 计入 failed），故计数不做精确断言——只钉「自己的行最终为 orphan」与「进度已上报」。
         assert row.status == FILE_STATUS_ORPHAN
+        assert _count(output, "scanned") >= 1
         assert progress and progress[-1][1] is not None
 
     async def test_single_failure_isolated(self) -> None:
@@ -123,7 +133,7 @@ class TestCleanupOrphansJob(FileDbCase):
             object_key=f"global/files/test/{self.slug('job-broken')}",
             status=FILE_STATUS_UPLOADING,
             upload_id=self.slug("job-broken-up"),
-            expires_at=expired_at(seconds=900),
+            expires_at=expired_at(seconds=_ANCIENT_SECONDS),
         )
 
         output, _ = await self._run(multipart=_RecordingMultipart(fail=True))

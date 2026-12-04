@@ -75,7 +75,7 @@ class TestRoleBusinessPermissions(PlatformDualDbCase):
         permission_id = await self.create_permission_code(business_id=business_id)
         reader = RoleBusinessPermissions(self.platform_session)
 
-        ids = await reader.permission_ids_of(self.ns.code("sep-biz"))
+        ids = await reader.permission_ids_of(self.slug("sep-biz"))
 
         assert permission_id in ids
 
@@ -83,7 +83,7 @@ class TestRoleBusinessPermissions(PlatformDualDbCase):
         """业务码缺失时回空集（不报错）。"""
         reader = RoleBusinessPermissions(self.platform_session)
 
-        assert not await reader.permission_ids_of(self.ns.code("sep-absent"))
+        assert not await reader.permission_ids_of(self.slug("sep-absent"))
 
     async def test_role_business_helper(self) -> None:
         """`permission_ids()` 等价于按 `role` 业务码取（共享库只做包含性断言）。"""

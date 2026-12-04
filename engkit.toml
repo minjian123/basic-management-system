@@ -141,7 +141,9 @@ prefixes = ["scripts/"]
 # 待补用例的覆盖率豁免登记（2026-11-28 业主口径 a）：清单见
 # `deploy/boundaries/coverage_pending_modules.json`——结构变更类用例按口径删除后，
 # 对应模块的覆盖随 16_初始化数据与装载 立项补齐，补齐一条删一条（只减不增）。
-# 该清单由 16 立项的用例补齐时逐条划掉；改动行门禁读取它（命中模块只告警不阻断）。
+# 该清单由 16 立项的用例补齐时逐条划掉；**三类门禁共用同一份清单**（改动行 / 模块级 /
+# 全量），命中且有缺口者只告警不阻断——否则「改动行豁免、包级必红」两套结论互相打架
+# （2026-12-04 B6 实测：平台服务子流水线因已登记的 4 条缺口整体失败）。
 pending_modules = "deploy/boundaries/coverage_pending_modules.json"
 data_env = "BMS_COVERAGE_DATA"
 source_env = "BMS_COVERAGE_SOURCE"

@@ -27,6 +27,14 @@ pytestmark = pytest.mark.kiwi_id(3370)
 _SCAN_LIMIT = 500
 _CUTOFF_MINUTES = 30
 
+_ANCIENT_MINUTES = 10 * 365 * 24 * 60
+"""本文件行「完成时刻」往前推十年（用于把用例自己的行排到扫描窗口首位）。
+
+过期作业读取是**全局扫描 + 按完成时间升序 + 单批限量**（`limit=_SCAN_LIMIT`），共享平台库会
+随并行档累积往期批次的过期成功作业行；用 90 / 120 分钟这类常规值会让本用例的行落到窗口之外，
+表现为「自己的行读不到」。推到十年之前即稳定排在首位，断言只看自己的行。
+"""
+
 
 def _cutoff() -> datetime:
     """过期判据的截止时刻（当前时间往前 30 分钟）。
@@ -55,9 +63,9 @@ class TestListSucceededBefore(ReportDbCase):
 
     async def test_only_succeeded_rows_before_cutoff(self) -> None:
         """只出「成功终态 + 已完成 + 早于截止」的行：失败态与未到期行都不在内。"""
-        old = await self._seed(suffix="old", minutes_ago=90)
+        old = await self._seed(suffix="old", minutes_ago=_ANCIENT_MINUTES)
         recent = await self._seed(suffix="recent", minutes_ago=1)
-        failed = await self._seed(suffix="failed", minutes_ago=90, status=JOB_STATUS_FAILED)
+        failed = await self._seed(suffix="failed", minutes_ago=_ANCIENT_MINUTES, status=JOB_STATUS_FAILED)
 
         rows = await PrintJobRepository(self.session).list_succeeded_before(
             PRINT_BATCH_JOB_TYPE, _cutoff(), limit=_SCAN_LIMIT
@@ -70,8 +78,8 @@ class TestListSucceededBefore(ReportDbCase):
 
     async def test_ordered_by_finished_at(self) -> None:
         """结果按完成时间升序（先过期的先处理，便于分批推进）。"""
-        early = await self._seed(suffix="early", minutes_ago=180)
-        late = await self._seed(suffix="late", minutes_ago=120)
+        early = await self._seed(suffix="early", minutes_ago=_ANCIENT_MINUTES + 60)
+        late = await self._seed(suffix="late", minutes_ago=_ANCIENT_MINUTES)
 
         rows = await PrintJobRepository(self.session).list_succeeded_before(
             PRINT_BATCH_JOB_TYPE, _cutoff(), limit=_SCAN_LIMIT
@@ -82,8 +90,8 @@ class TestListSucceededBefore(ReportDbCase):
 
     async def test_limit_and_offset_slice_same_window(self) -> None:
         """分页切片与整页读取口径一致（`offset=1&limit=2` 等于整页的第 2、3 条）。"""
-        await self._seed(suffix="p1", minutes_ago=200)
-        await self._seed(suffix="p2", minutes_ago=190)
+        await self._seed(suffix="p1", minutes_ago=_ANCIENT_MINUTES + 60)
+        await self._seed(suffix="p2", minutes_ago=_ANCIENT_MINUTES)
         repository = PrintJobRepository(self.session)
 
         full = await repository.list_succeeded_before(PRINT_BATCH_JOB_TYPE, _cutoff(), limit=5)
@@ -109,7 +117,7 @@ class TestListSucceededBefore(ReportDbCase):
             self.session,
             job_id=job_id,
             result=json.dumps({"items": items}, ensure_ascii=False),
-            finished_at=utc_now() - timedelta(minutes=120),
+            finished_at=utc_now() - timedelta(minutes=_ANCIENT_MINUTES),
         )
 
         rows = await PrintJobRepository(self.session).list_succeeded_before(

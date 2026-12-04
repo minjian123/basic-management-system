@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.exceptions import ConfigError, EventContractError
@@ -32,6 +32,9 @@ from bms_core.testing.case import DbCase
 pytestmark = pytest.mark.kiwi_id(2939)
 
 _TENANT_ID = "1001"
+
+_CLAIM_MARGIN = 50
+"""取待投递时在「当前待投递行数」之上多给的余量（并发写入的他人行）。"""
 
 
 def _now() -> datetime:
@@ -132,17 +135,27 @@ class _StoreCase(DbCase):
         assert row is not None
         return row
 
-    async def claimed_ids(self, *, limit: int = 1000, now: datetime | None = None) -> ConcurrentStableList[str]:
+    async def claimed_ids(self, *, limit: int | None = None, now: datetime | None = None) -> ConcurrentStableList[str]:
         """取本轮待投递命中本用例的事件 ID 集合。
 
+        共享租户库的发件箱会随并行档累积他人的待投递行，而 `claim_pending` 按主键升序
+        只扫描 `limit × 扫描系数` 行——本用例（新写入）的行在表尾，固定上限会扫不到。
+        故先数一遍当前待投递行数，把上限放到「全覆盖」再筛自己的行（断言口径不变）。
+
         Args:
-            limit: 单轮上限（放大到能覆盖共享库遗留行）。
+            limit: 单轮上限（None 表示按当前待投递行数自动放宽）。
             now: 判定时刻。
 
         Returns:
             ConcurrentStableList[str]: 本用例事件 ID（按返回顺序）。
         """
-        records = await self.store.claim_pending(self.db, now=now or _now(), limit=limit)
+        effective = limit
+        if effective is None:
+            pending_total = await self.db.scalar(
+                select(func.count()).select_from(SysOutbox).where(SysOutbox.status == OUTBOX_STATUS_PENDING)
+            )
+            effective = int(pending_total or 0) + _CLAIM_MARGIN
+        records = await self.store.claim_pending(self.db, now=now or _now(), limit=effective)
         return ConcurrentStableList(record.event_id for record in records if self.ns.owns(record.event_id))
 
 
