@@ -489,8 +489,14 @@ backend-test:
   image: $REGISTRY_IMAGE_PREFIX/ci-backend:py314
   variables:
     BMS_ENV: test
-    # 日志降噪：aiosqlite 的 DEBUG 会把单 job 日志放大到数 MB，掩盖失败摘要
+    # 日志降噪：库驱动 DEBUG 会把单 job 日志放大到数 MB，掩盖失败摘要
     BMS_LOG__LEVEL: INFO
+    # 并行档测试库（2026-12-04 B6）：SQLite 档已废止（《测试规范》§2 第 12 条），测试库唯一连
+    # PostgreSQL 三库；与 integration-postgres 共用同一批实例，库名逐字一致（ops/test_db.py
+    # 的 TEST_DATABASES 有单测锁定两处不漂移）。缺这三条时并行档在 worker 启动即拒（实测 #1816）。
+    BMS_TEST_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg
+    BMS_TEST_TENANT_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_t1
+    BMS_TEST_ARCHIVE_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_archive
   rules:
     # 手工触发（web / api）时 changes 恒真 ⇒ 全量触发（选测在 job 内按变更推导）
     # main 分支：共享 / 工作区路径 + 预检脚本变更即触发（服务变更由服务子流水线工程级测试覆盖）
@@ -528,19 +534,17 @@ backend-test:
     # engkit 接入（13_05 / 13_07）：选测执行器与预检入口是薄包装，按锁定 SHA 克隆工具包
     # （片段脚本一处维护）。
     - . scripts/tools/ci/engkit_setup.sh
-    # 测试库隔离（2026-10-12）：runner 工作区复用（`/builds` 跨作业 / 跨流水线保留），而 SQLite 测试库
-    # （`.gitignore` 不入库、git 清理不覆盖）会残留旧 schema；`auto_create` 用 `create_all(checkfirst=True)`
-    # **只补不删**，既有表不会被补列 ⇒ 表现为「no such column」→ 10006 只读降级。
-    # 注意落点：`config*.toml` 的 `sqlite_dir` 为 **`backend/` 上两级**（工作区根 `database/<仓库>/`），
-    # 故须显式清 **仓库上一级**的 `database/bms`，并兜底清仓库内全部 `*.db`。
-    - rm -rf "$CI_PROJECT_DIR/database" "$(dirname "$CI_PROJECT_DIR")/database/bms"
-    - find "$CI_PROJECT_DIR" -name '*.db' -not -path '*/.git/*' -delete
-    - find "$CI_PROJECT_DIR" -name '*.db-journal' -not -path '*/.git/*' -delete
+    # 测试库（2026-12-04）：SQLite 档已废止，不再清 `database/*.db`（那是串行档遗留）；
+    # 并行档对象是 mjbk 的 PostgreSQL 三库，建库幂等（已存在即跳过），结构与数据由测试基座
+    # 的初始化通道就地准备（pytest 进程不建库、不删库）。
     - cd backend
     # `--reinstall`（2026-10-12）：镜像内预置 venv + 持久 uv 缓存下，工作区包（`bms-*`，版本恒为 0.1.0）
     # 会被判为「已满足」而沿用过期产物（源码已改、版本未变）⇒ 运行时模型与当前仓库不一致。
     # 强制按当前工作树重建本地包，避免陈旧模型（如缺 `form_key` 列）。
     - uv sync --frozen --reinstall
+    # 三库存在性（2026-12-04）：integration-postgres / txn-2pc 收尾会 drop 这三库，故本 job 每轮先
+    # 幂等建库（已存在即跳过）；建表 / 播种由测试基座初始化通道就地完成。管理凭据取 POSTGRES_PASSWORD。
+    - uv run python -m ops.test_db create --engine postgres --scope all --execute
     - cd "$CI_PROJECT_DIR"
     # 选测 + 覆盖率门禁 + 扩圈（13_01）：与本地预检共用 scripts/tools/preflight/run_selected.py，
     # 推导规则只在 test_selection.py 一处维护；基准不可解析（全 0 / 浅克隆取不到 base SHA）即显式退化全量，
