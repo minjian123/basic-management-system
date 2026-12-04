@@ -6967,7 +6967,6 @@
         "description": "数据源登记记录响应（与 `DataSourceRecord` 对齐）。",
         "properties": {
           "allowlist": {
-            "default": [],
             "description": "数据权限可匹配字段白名单",
             "items": {
               "type": "string"
@@ -7040,9 +7039,6 @@
             "description": "状态（enabled / disabled）"
           },
           "strategies": {
-            "default": [
-              "select"
-            ],
             "description": "可用策略集合（select / region / match / extension）",
             "items": {
               "$ref": "#/components/schemas/DataSourceStrategy"

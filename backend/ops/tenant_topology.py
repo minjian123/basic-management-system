@@ -74,7 +74,9 @@ async def run(command: str, *, tenant_id: int = 0) -> ConcurrentStableList[Concu
             return ConcurrentStableList(
                 ConcurrentStableDict(
                     {
-                        "tenant_id": row.tenant_id,
+                        # 明细归属列是 `mid`（同库逻辑外键 → sys_tenant.id），表上无 `tenant_id` 列；
+                        # 输出契约仍按 `tenant_id` 命名（与 `/tenant-topologies` 响应同一口径）。
+                        "tenant_id": row.mid,
                         "domain_key": row.domain_key,
                         "unit_key": row.unit_key,
                         "topology_version": version,
