@@ -10320,9 +10320,8 @@ export interface components {
             /**
              * Allowlist
              * @description 数据权限可匹配字段白名单
-             * @default []
              */
-            allowlist: string[];
+            allowlist?: string[];
             /**
              * Cascade
              * @description 是否级联（有无上级字段）
@@ -10371,11 +10370,8 @@ export interface components {
             /**
              * Strategies
              * @description 可用策略集合（select / region / match / extension）
-             * @default [
-             *       "select"
-             *     ]
              */
-            strategies: components["schemas"]["DataSourceStrategy"][];
+            strategies?: components["schemas"]["DataSourceStrategy"][];
         };
         /**
          * DataSourceStatus

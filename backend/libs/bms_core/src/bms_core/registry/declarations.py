@@ -708,6 +708,30 @@ def _jsonable(value: object) -> object:
     return value
 
 
+def _carrier_of(current: RegistrySnapshot, key: str) -> str:
+    """取某业务域在现状里的承载服务标识（缺失返回空串）。
+
+    域归属以承载服务为准：`platform.toml` 的域布局已把每个域登记到其承载服务名下，
+    承载服务再在自己清单里声明同一域属同一件事（与 `products._validate_domains`、
+    `validate_declarations` 同一口径），不算跨产品撞键；承载服务不同才是真冲突。
+
+    Args:
+        current: 注册表现状。
+        key: 域业务键（`domain_key`）。
+
+    Returns:
+        str: 承载服务标识；域未登记返回空串。
+    """
+    return next(
+        (
+            str(getattr(record, "service_key", "") or "")
+            for record in current.of("domains")
+            if declaration_key("domains", record) == key
+        ),
+        "",
+    )
+
+
 def plan_declarations(
     payload: DeclarationPayload, current: RegistrySnapshot
 ) -> tuple[DeclarationPlan, ConcurrentStableList[str]]:
@@ -740,6 +764,13 @@ def plan_declarations(
             incoming.set(key, record)
             existing_owner = current.owner_of(kind, key)
             if existing_owner is not None and existing_owner != payload.product_key:
+                carrier = _carrier_of(current, key) if kind == "domains" else ""
+                if carrier and carrier == str(getattr(record, "service_key", "") or ""):
+                    # 域归属以**承载服务**为准（与 `products._validate_domains`、
+                    # `validate_declarations` 同一口径）：同域 + 同承载服务 = 同一件事，
+                    # 允许承载服务在自己清单里重复声明，判未变、不改别人产品名下的行。
+                    unchanged.add(record)
+                    continue
                 conflicts.add(f"{kind}｜{key}：已被产品 {existing_owner} 注册（跨产品撞键）")
                 continue
             existing_hash = current.hash_of(kind, key)

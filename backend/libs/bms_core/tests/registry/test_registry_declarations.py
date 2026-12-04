@@ -419,6 +419,34 @@ class TestPlan(UnitCase):
         _, conflicts = plan_declarations(_payload(), snapshot)
         assert any("跨产品撞键" in item for item in conflicts)
 
+    async def test_same_domain_same_carrier_is_unchanged(self) -> None:
+        """同域 + 同承载服务（跨产品）判未变：域归属以承载服务为准，不撞键。"""
+        existing = _record("domains", domain_key="notification", service_key="notification")
+        incoming = _record("domains", domain_key="notification", service_key="notification")
+        snapshot = _snapshot(
+            records=ConcurrentStableDict({"domains": ConcurrentStableList([existing])}),
+            owners=ConcurrentStableDict({"domains": ConcurrentStableDict({"notification": "platform"})}),
+        )
+        payload = _payload(product_key="notification", service_key="notification", domains=[incoming])
+        plan, conflicts = plan_declarations(payload, snapshot)
+        assert not len(conflicts)
+        assert [record.domain_key for record in plan.unchanged.get("domains") or ()] == ["notification"]
+        assert not plan.created.get("domains")
+        assert not plan.updated.get("domains")
+        assert not plan.retired.get("domains")
+
+    async def test_same_domain_other_carrier_conflicts(self) -> None:
+        """同域但承载服务不同仍是撞键（两个服务抢同一域）。"""
+        existing = _record("domains", domain_key="notification", service_key="platform")
+        incoming = _record("domains", domain_key="notification", service_key="notification")
+        snapshot = _snapshot(
+            records=ConcurrentStableDict({"domains": ConcurrentStableList([existing])}),
+            owners=ConcurrentStableDict({"domains": ConcurrentStableDict({"notification": "platform"})}),
+        )
+        payload = _payload(product_key="notification", service_key="notification", domains=[incoming])
+        _, conflicts = plan_declarations(payload, snapshot)
+        assert any("跨产品撞键" in item for item in conflicts)
+
 
 class TestServiceAndSeedValidation(UnitCase):
     """服务行前置校验与种子目标表校验。"""
