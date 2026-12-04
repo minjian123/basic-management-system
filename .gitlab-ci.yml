@@ -542,8 +542,13 @@ backend-test:
     # 会被判为「已满足」而沿用过期产物（源码已改、版本未变）⇒ 运行时模型与当前仓库不一致。
     # 强制按当前工作树重建本地包，避免陈旧模型（如缺 `form_key` 列）。
     - uv sync --frozen --reinstall
-    # 三库存在性（2026-12-04）：integration-postgres / txn-2pc 收尾会 drop 这三库，故本 job 每轮先
-    # 幂等建库（已存在即跳过）；建表 / 播种由测试基座初始化通道就地完成。管理凭据取 POSTGRES_PASSWORD。
+    # 初始化三库（2026-12-04）：SQLite 档废止后测试库唯一连 PostgreSQL。CI 没有本地
+    # `.cache/test/*.ready` 版本戳文件，而库侧还留着上一轮结构时，pytest 初始化阶段会按
+    # 「版本戳未知 ≠ 期望」拒绝自动重建（严禁在测试进程里清库）。故本 job 在**跑任何用例之前**
+    # 由初始化通道统一重建到「空库」：drop → create；建表与播种交给 pytest 初始化阶段一次性完成
+    # （所以这里**不跑 migrate**——先建表会让初始化阶段同样撞上「有结构无版本戳」）。
+    # 删库重建只允许发生在一次测试运行的最开始，本段正是那一步。管理凭据取 POSTGRES_PASSWORD。
+    - uv run python -m ops.test_db drop --engine postgres --scope all --execute
     - uv run python -m ops.test_db create --engine postgres --scope all --execute
     - cd "$CI_PROJECT_DIR"
     # 选测 + 覆盖率门禁 + 扩圈（13_01）：与本地预检共用 scripts/tools/preflight/run_selected.py，
