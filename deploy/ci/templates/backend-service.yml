@@ -98,12 +98,14 @@ service-test:
     - |
       if [ "$SERVICE" = "identity" ]; then
         echo "[service-test] identity 依赖平台 RBAC 行 ⇒ 先跑平台全套作前提"
-        uv run pytest -q services/platform/tests
+        uv run pytest -q -n 6 services/platform/tests
       fi
     # 覆盖率采集（13_02）：测试启动插件（backend/bms_testing_plugin.py）在**被测模块导入前**启动采集，
     # 每个进程落一份 `<data-file>.<pid>`；结束后合并并判定「行 + 分支 100%」。
     # 不再用 `pytest --cov`：探针晚于 conftest / 包导入，导入期执行的行会整片漏计（实测全仓 93.36%）。
-    - BMS_COVERAGE_DATA="$CI_PROJECT_DIR/backend/.coverage-service" BMS_COVERAGE_SOURCE="bms_$SERVICE" PYTHONPATH="$CI_PROJECT_DIR/backend" uv run pytest -q -p bms_testing_plugin "services/$SERVICE/tests"
+    # worker 数与父流水线一致（`-n 6`）：`-n auto` 在核多的 runner 上会开更多进程，共享库里
+    # 全表口径的行数/状态竞争随之变剧烈（本轮 #1906 的作业类型同步计数翻转即此）。
+    - BMS_COVERAGE_DATA="$CI_PROJECT_DIR/backend/.coverage-service" BMS_COVERAGE_SOURCE="bms_$SERVICE" PYTHONPATH="$CI_PROJECT_DIR/backend" uv run pytest -q -n 6 -p bms_testing_plugin "services/$SERVICE/tests"
     - uv run python ../scripts/tools/preflight/coverage_gate.py --data-file .coverage-service --out coverage.json --module "bms_$SERVICE" --fail-under 100
   coverage: '/\[coverage\].*percent=(\d+(?:\.\d+)?)/'
 
