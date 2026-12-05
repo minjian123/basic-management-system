@@ -268,10 +268,12 @@ class TestIndex(_AnchorCase):
         try:
             index = await load_help_anchor_index(self.db)
 
-            assert len(index.forms) == 1
+            # `sys_form` / `sys_field` / `sys_button` 都是共享表：索引按**全表**构建，
+            # `len(index.forms)` 是全表计数、必然随他人行漂移（2026-12-05 CI 实测 9 != 1）。
+            # 只断言「自己的表单有锚点」与「孤儿行没有被臆造锚点」（第 85 批口径）。
+            assert f"biz_{self.suffix}" in index.forms
             assert (f"biz_{self.suffix}", "x") not in index.fields
             assert all(key != (f"biz_{self.suffix}", "act_orphan") for key in index.buttons)
-            assert len(index.forms) >= 1
         finally:
             for row in (orphan_form, no_anchor_button, orphan_field, orphan_button):
                 row.soft_delete()

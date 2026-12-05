@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 import pytest
@@ -46,7 +46,12 @@ from tests_support.tenant import RecordingOutbox, seed_tenant
 
 pytestmark = pytest.mark.kiwi_id(3391)
 
-_NOW = datetime(2026, 12, 3, 12, 0, 0)
+_NOW = datetime.now(UTC).replace(tzinfo=None)
+"""用例内时间基准：取**真实 UTC 当前时刻**（naive，与库内 DATETIME 同口径）。
+
+不能用写死的日历常量：服务侧 `_now()` 走真实时钟，固定常量过一段时间就会「保留期内」变「已过期」，
+用例随时间推进必然变红（2026-12-05 CI 实测：写死的 2026-12-03 基准让 `purge_at` 落到过去）。
+"""
 
 
 class _Archive:

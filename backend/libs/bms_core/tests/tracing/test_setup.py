@@ -218,12 +218,17 @@ class TestInstrument(UnitCase):
     """自动埋点：真装真卸与单项失败降级。"""
 
     def test_skips_when_provider_is_not_otel(self) -> None:
-        """非 otel 配置不装任何埋点。"""
+        """非 otel 配置不装任何埋点。
+
+        埋点登记是**进程级全局**状态：宽批并行时别的用例（或装配态应用启动）可能已经装上了，
+        此时「测得为 False」不成立、也不该成立。故断言收敛为「本次调用前后**状态不变**」。
+        """
+        before = SQLAlchemyInstrumentor()._is_instrumented_by_opentelemetry
         app = FastAPI()
 
         instrument_observability(app, _settings(provider="null"))
 
-        assert SQLAlchemyInstrumentor()._is_instrumented_by_opentelemetry is False
+        assert SQLAlchemyInstrumentor()._is_instrumented_by_opentelemetry is before
 
     def test_instruments_and_uninstruments_all_targets(self) -> None:
         """四类埋点真装后补丁登记为真，卸下后恢复原状；缺依赖的 Celery 不阻断。"""

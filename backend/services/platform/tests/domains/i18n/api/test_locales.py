@@ -45,13 +45,20 @@ class TestLocaleListApi(PlatformTenantSessionCase):
         assert [item["deleted_at"] is not None for item in with_deleted.json()["data"]["list"]] == [True]
 
     async def test_enabled_list_contains_new_locale(self) -> None:
-        """启用清单（登录即可读）：新增语言下一次请求即可见，且带排序与默认标记。"""
-        locale = await self.create_locale(suffix="api-enabled", sort=99)
+        """启用清单（登录即可读）：新增语言下一次请求即可见，且带排序与默认标记。
+
+        **必须走写端点造数**（不能直插库）：启用清单走能力域缓存，服务的写路径才会失效
+        「清单 + 语言包」缓存并刷新快照；直插库时缓存里没有这行，并行档下是否可见取决于
+        同进程里谁先读过一次清单（2026-12-05 CI 实测：缓存已被他人预热 → 新行不可见）。
+        """
+        code = self.locale_code("api-enabled")
+        created = await self.http.post(_LOCALE_API, json={"code": code, "name": "启用清单", "sort": 99})
+        assert created.status_code == 200
 
         response = await self.http.get(f"{_LOCALE_API}/enabled")
         items = response.json()["data"]["items"]
 
-        row = next(item for item in items if item["code"] == locale.code)
+        row = next(item for item in items if item["code"] == code)
         assert row["is_default"] is False
         assert row["sort"] == 99
         assert [item["sort"] for item in items] == sorted(item["sort"] for item in items)

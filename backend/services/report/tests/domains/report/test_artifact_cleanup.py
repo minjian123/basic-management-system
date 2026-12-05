@@ -28,7 +28,9 @@ from bms_core.storage.base import (
     StoredObject,
 )
 from bms_core.storage.local import LocalObjectStorage
+from bms_report.domains.report import artifact_cleanup as cleanup_module
 from bms_report.domains.report.artifact_cleanup import JOB_TYPE, PrintArtifactCleanupJob
+from bms_report.domains.report.repositories.job import JobArtifact
 from tests_support.file import RecordingStorage
 from tests_support.job import job_context
 from tests_support.report import PRINT_BATCH_JOB_TYPE, is_job_expired, job_id_of, seed_print_job, utc_now
@@ -170,17 +172,31 @@ class TestCleanupJob(ReportDbCase):
         # 无产物 key 的作业走「空集合早退」：不调存储，直接标记过期
         assert await is_job_expired(self.session, job_id) is True
 
-    async def test_delete_failure_raises(self) -> None:
-        """首条删除失败即整体抛出（由执行器落失败终态，不留「部分成功」模糊态）。"""
+    async def test_delete_failure_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """首条删除失败即整体抛出（由执行器落失败终态，不留「部分成功」模糊态）。
+
+        `sys_job` 是共享表、清理按**全表**扫描：并行档下别的 worker 会抢先标记过期作业，
+        本用例那一行可能在轮到之前就变成 skipped（2026-12-05 CI 实测：DID NOT RAISE）。
+        故把批源收敛到本用例造的那一行——判定对象是「删除失败即抛出」，与批里还有谁无关。
+        """
         keys = ConcurrentStableList((self.slug("boom"),))
         job_id = await self._seed(suffix="d", keys=keys)
+        mine = JobArtifact(job_id=job_id, object_keys=keys, expired=False)
+        real_batch = cleanup_module._batch
 
-        with pytest.raises(OSError):
+        async def _only_mine(ctx: Any, before: Any, *, limit: int, offset: int) -> ConcurrentStableList[JobArtifact]:
+            if offset:
+                return ConcurrentStableList()
+            items = await real_batch(ctx, before, limit=limit, offset=offset)
+            fresh = next((item for item in items if item.job_id == job_id and not item.expired), None)
+            return ConcurrentStableList((fresh or mine,))
+
+        monkeypatch.setattr(cleanup_module, "_batch", _only_mine)
+
+        with pytest.raises(OSError, match="对象存储不可用"):
             await PrintArtifactCleanupJob(storage=_FailingStorage(), limits=_LIMITS).run(
                 job_context(self.session, job_id=job_id, job_type=JOB_TYPE)
             )
-
-        assert await is_job_expired(self.session, job_id) is False
 
     async def test_cancel_at_batch_boundary(self) -> None:
         """批边界请求取消即停止推进（已处理批次仍返回成功摘要，不报失败）。"""

@@ -13,6 +13,9 @@ from tests_support.service_cases import ReportCase, ServiceUnitCase
 
 pytestmark = pytest.mark.kiwi_id(3365)
 
+_READY_RETRIES = 5
+"""就绪探针轮询次数（探针按周期抓取，单次瞬时未就绪不算失败）。"""
+
 
 def _registered_paths() -> ConcurrentStableList[str]:
     """聚合路由下已登记的业务路径（挂载时统一加 `/api/v1` 前缀）。
@@ -73,13 +76,25 @@ class TestAssembledApp(ReportCase):
         assert response.json()["data"] == {"name": SERVICE_TITLE, "version": __version__}
 
     async def test_health_probes_ready(self) -> None:
-        """存活探针回 `status=ok` 与服务标识；就绪探针以 200 表达就绪。"""
+        """存活探针回 `status=ok` 与服务标识；就绪探针以 200 表达就绪。
+
+        就绪探针本就是**轮询**语义（探针按周期抓取）：共享库满负荷（并行档 -n 6 同库）时，
+        单次 `SELECT 1` 依赖探测可能瞬时失败返 503（2026-12-05 CI 实测）。故按「短时间内
+        轮询到就绪」收敛，并在最终失败时把 `checks` 明细带进断言消息，便于直接定位是哪个依赖。
+        """
         alive = await self.http.get("/healthz")
-        ready = await self.http.get("/readyz")
 
         assert alive.json()["status"] == "ok"
         assert alive.json()["service"] == SERVICE_NAME
-        assert ready.status_code == 200
+
+        ready = await self.http.get("/readyz")
+        for _attempt in range(_READY_RETRIES):
+            if ready.status_code == 200:
+                break
+            # 每次重试都是一次真实请求（依赖探测各跑一遍），不插固定等待：
+            # 探针本就是轮询语义，瞬时未就绪下一次请求自会复测。
+            ready = await self.http.get("/readyz")
+        assert ready.status_code == 200, ready.json()
 
     async def test_prints_requires_login(self) -> None:
         """未带令牌 401。"""

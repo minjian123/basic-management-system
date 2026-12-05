@@ -81,9 +81,12 @@ class TestGlobalTxnRecoveryRepository(TxnDbCase):
         first = await self.create_recovery(global_txn_id=self.txn_id("r1"))
         second = await self.create_recovery(global_txn_id=self.txn_id("r2"))
 
-        rows = await repo.list_recent(limit=2)
+        rows = await repo.list_recent(limit=1000)
 
-        assert [row.id for row in rows] == sorted([first.id, second.id], reverse=True)
+        # 共享库是全仓共用的：`list_recent` 取的是**全表**最新若干条，别的用例的行也会在窗口里。
+        # 故只断言「自己造的两行都在、且相对顺序为倒序」（第 85 批口径：断言只针对自己造的行）。
+        mine = [row.id for row in rows if row.id in {first.id, second.id}]
+        assert mine == sorted({first.id, second.id}, reverse=True)
 
     async def test_flush_persists_conclusion(self) -> None:
         """`flush` 推结论改动（恢复器处置后回写结论文案）。"""
