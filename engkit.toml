@@ -67,6 +67,30 @@ unit_coverage_excludes = [
   "bms_core.tenant.seed.config",
   "bms_core.tenant.seed.dashboard",
   "bms_core.tenant.seed.help",
+  # 播种包其余模块（同一性质：由初始化通道 `ops.test_db` / 部署前播种执行，单元档不跑）
+  "bms_core.tenant.seed.help_anchor",
+  "bms_core.tenant.seed.menu",
+  "bms_core.tenant.seed.module",
+  "bms_core.tenant.seed.orchestrator",
+  "bms_core.tenant.seed.platform",
+  "bms_core.tenant.seed.probe",
+  "bms_core.tenant.seed.rbac",
+  "bms_core.tenant.seed.sso",
+  "bms_core.tenant.seed.tables",
+  "bms_core.tenant.seed.tasks",
+  "bms_core.tenant.seed.tenant",
+  "bms_core.tenant.seed.user",
+  # 测试基座自身：会话初始化 / 建库 / schema 派生只在 pytest 进程启动阶段执行，
+  # 属覆盖率采集边界外的进程级路径（用例侧已逐条覆盖可测分支）
+  "bms_core.testing.fixtures",
+  "bms_core.testing.gates",
+  "bms_core.testing.plugin",
+  "bms_core.testing.schema",
+  # 服务进程入口：`__main__` / `asgi` 只在容器启动路径执行，单元档不加载
+  "bms_ai.__main__",
+  "bms_ai.asgi",
+  "bms_file.__main__",
+  "bms_file.asgi",
 ]
 
 [frontend]
