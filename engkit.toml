@@ -41,6 +41,33 @@ coverage_packages = [
   "bms_ai",
   "bms_report",
 ]
+# 单元档判不了的模块（只说明不阻断）：这些路径只在**集成档 / 方言档**被覆盖，
+# 单元档（backend-test）结构上到不了 100% —— 达梦方言与加解密、迁移守卫、种子 CLI / 播种、
+# 跨库锁竞争、库引擎与注册表的同步方言分支、发件箱死信。它们的判定由 `integration-*` /
+# `txn-2pc` / `integration-dm8` 等 job 承担（2026-12-05 CI 首次跑到全量档时实测：bms_core
+# 20 个模块 1930 行缺口，9 个服务包全 100%）。
+unit_coverage_excludes = [
+  "bms_core.application",
+  "bms_core.config.seed",
+  "bms_core.core.objects.auth_results",
+  "bms_core.core.objects.options",
+  "bms_core.core.objects.tally",
+  "bms_core.db.contention",
+  "bms_core.db.dialects.dm_ssl",
+  "bms_core.db.dialects.dm_xa",
+  "bms_core.db.engine",
+  "bms_core.db.health",
+  "bms_core.db.migration_guard",
+  "bms_core.db.null",
+  "bms_core.db.registry",
+  "bms_core.db.unit_of_work",
+  "bms_core.events.dead_letter",
+  "bms_core.tenant.seed.archive",
+  "bms_core.tenant.seed.cli",
+  "bms_core.tenant.seed.config",
+  "bms_core.tenant.seed.dashboard",
+  "bms_core.tenant.seed.help",
+]
 
 [frontend]
 root = "frontend"
