@@ -471,10 +471,13 @@ class TestFactoryAndRegistration(UnitCase):
             lambda key, name, impl: registered.add(f"{key}:{name}:{type(impl).__name__}"),
         )
 
+        # 策略类型清单是**进程级全局**：同批别的用例可能已登记过 4 条，故断言「本次调用前后不变」，
+        # 而不是「清单为空」（2026-12-05 CI 实测：宽批并行时该断言恒红 4 != 0）。
+        before = len(reset_and_types())
         register_rbac_data_scope(Settings())
 
         assert len(registered) == 0
-        assert len(reset_and_types()) == 0
+        assert len(reset_and_types()) == before
 
     async def test_registration_wires_policies_and_factory(self, monkeypatch: Any) -> None:
         """未构建时登记四策略与工厂。"""
