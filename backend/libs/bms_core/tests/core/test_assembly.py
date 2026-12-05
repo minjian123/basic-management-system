@@ -619,7 +619,11 @@ class TestCapabilityFactories(AssemblyCase):
         self.monkeypatch.setitem(cfg.masking.options, "mask_char", "#")
         placeholder = PlaceholderMaskerFactory(cfg).create()
         assert isinstance(placeholder, NullMasker)
-        real = DefaultMaskerFactory(cfg).create()
+        # 真实掩码器的权限检查器按 `[permission]` 解析：装配态置 rbac 时要「进程内已登记数据源」，
+        # 那是环境状态、不该由单测承担（宽批并行时谁先跑决定成败）。本用例只验「工厂能构造出
+        # DefaultMasker 且带上配置的掩码字符」，故用 null 检查器的配置副本（`model_copy`，不改全局）。
+        masker_cfg = cfg.model_copy(update={"permission": cfg.permission.model_copy(update={"provider": "null"})})
+        real = DefaultMaskerFactory(masker_cfg).create()
         assert isinstance(real, DefaultMasker)
         assert real._mask_char == "#"
 
