@@ -423,8 +423,15 @@ class TestRequireSharedDb(_PinnedRootCase):
 
     async def test_rejects_version_mismatch(self) -> None:
         """库已初始化但版本戳不符：拒绝在测试进程里清库，报错给出显式重建入口。"""
-        with pytest.raises(RuntimeError, match="共享库"):
-            fixtures.require_shared_db("platform", version="v1")
+        # 写一个**版本不符**的标记：命中「库是按上一版代码建的」快路径（立刻报错）。
+        # 注意别造成「无标记」——那是「初始化还没跑完」，worker 会等满 `_READY_WAIT_TIMEOUT`。
+        marker = fixtures.test_db_dir() / "platform.ready"
+        marker.write_text("v0", encoding="utf-8")
+        try:
+            with pytest.raises(RuntimeError, match="共享库"):
+                fixtures.require_shared_db("platform", version="v1")
+        finally:
+            marker.unlink(missing_ok=True)
 
 
 class TestPrepareWiring(_PinnedRootCase):
@@ -451,6 +458,75 @@ class TestPrepareWiring(_PinnedRootCase):
         self.monkeypatch.setenv("BMS_TEST_SHARED_DB_MODULE", "json")
         with pytest.raises(RuntimeError, match="缺少共享库准备回调"):
             await asyncio.to_thread(fixtures.prepare_shared_databases, ["platform"])
+
+    async def test_build_order_puts_archive_first(self) -> None:
+        """建库顺序 archive → platform → tenant（平台库准备会连带在归档库落表）。"""
+        seen: ConcurrentStableList[str] = ConcurrentStableList()
+
+        async def _build(name: str, prepare: Any, version: str) -> None:
+            del prepare, version
+            seen.add(name)
+
+        def _not_ready(name: str, version: str) -> bool:
+            del name, version
+            return False
+
+        self.monkeypatch.setattr(fixtures, "_shared_db_ready", _not_ready)
+        self.monkeypatch.setattr(fixtures, "_build_shared_db_under_gate", _build)
+
+        await asyncio.to_thread(fixtures.prepare_shared_databases, ["platform", "tenant", "archive"])
+
+        assert tuple(seen) == ("archive", "platform", "tenant")
+
+    async def test_wait_only_returns_when_ready(self) -> None:
+        """worker 侧：库已就绪即直接返回（不建库、不留初始化锁）。"""
+        lock = fixtures.test_db_dir() / "platform.init.lock"
+        lock.unlink(missing_ok=True)
+
+        def _ready(name: str, version: str) -> bool:
+            del name, version
+            return True
+
+        self.monkeypatch.setattr(fixtures, "_shared_db_ready", _ready)
+
+        built = fixtures.prepare_shared_databases(["platform"], wait_only=True)
+
+        assert tuple(built) == ()
+        assert not lock.exists()
+
+    async def test_wait_only_sleeps_then_returns(self) -> None:
+        """worker 侧：标记稍后才到位——按轮询间隔等一次再返回，同样不建库。"""
+        pending: ConcurrentStableList[bool] = ConcurrentStableList([False, True])
+
+        def _ready(name: str, version: str) -> bool:
+            del name, version
+            return False
+
+        def _marker(name: str, version: str) -> bool:
+            del name, version
+            return pending.pop(0) if pending else True
+
+        self.monkeypatch.setattr(fixtures, "_shared_db_ready", _ready)
+        self.monkeypatch.setattr(fixtures, "_marker_ready", _marker)
+        self.monkeypatch.setattr(fixtures, "_READY_POLL", 0.0)
+
+        built = fixtures.prepare_shared_databases(["platform"], wait_only=True)
+
+        assert tuple(built) == ()
+        assert pending == []
+
+    async def test_wait_only_times_out_without_ready(self) -> None:
+        """worker 侧：一直不就绪即报错（只等不抢锁，绝不接管重建）。"""
+
+        def _not_ready(name: str, version: str) -> bool:
+            del name, version
+            return False
+
+        self.monkeypatch.setattr(fixtures, "_shared_db_ready", _not_ready)
+        self.monkeypatch.setattr(fixtures, "_READY_WAIT_TIMEOUT", 0.0)
+
+        with pytest.raises(RuntimeError, match="未就绪"):
+            fixtures.prepare_shared_databases(["platform"], wait_only=True)
 
     async def test_module_prepare_and_load_prepare_module(self) -> None:
         """准备模块：默认取 `tests_support.shared_db`；环境变量可换；导入失败返回 None。"""
@@ -643,9 +719,15 @@ class TestDialectSwitch(_PinnedRootCase):
             return False
 
         self.monkeypatch.setattr(fixtures, "_postgres_reachable", _unreachable)
+        # 就绪标记先在位（初始化已完成），才轮到连通性判据：报「不可达」而不是「未就绪」
+        marker = fixtures.test_db_dir() / "platform.ready"
+        marker.write_text("v1", encoding="utf-8")
 
-        with pytest.raises(RuntimeError, match="共享库不可达"):
-            fixtures.require_shared_db("platform", version="v1")
+        try:
+            with pytest.raises(RuntimeError, match="共享库不可达"):
+                fixtures.require_shared_db("platform", version="v1")
+        finally:
+            marker.unlink(missing_ok=True)
 
     async def test_init_lock_stale_unremovable_times_out(self) -> None:
         """陈旧锁删不掉（别的进程还开着）：到点失败，绝不在这里空转。"""
@@ -730,6 +812,8 @@ class TestDialectSwitch(_PinnedRootCase):
             return True
 
         self.monkeypatch.setattr(fixtures, "_postgres_reachable", _reachable)
+        # 未就绪时 worker 会先等初始化（等的是标记）；这里把等待上限压到 0，直接走报错分支
+        self.monkeypatch.setattr(fixtures, "_READY_WAIT_TIMEOUT", 0.0)
 
-        with pytest.raises(RuntimeError, match="共享库未初始化"):
+        with pytest.raises(RuntimeError, match="未就绪"):
             fixtures.require_shared_db("platform", version="v1")

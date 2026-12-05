@@ -76,13 +76,13 @@ class TestPrepareTestDir(_PinnedRootCase):
 
 
 class TestCollectionEntry(_PinnedRootCase):
-    """收集完成时的初始化：需要共享库才建，不需要就直接返回。"""
+    """收集阶段收尾：控制器补建漏项，worker 只等不抢锁。"""
 
     async def test_skips_when_no_shared_database_needed(self) -> None:
-        """纯单元会话不为建库多花时间。"""
+        """不收共享库夹具的会话：本钩子不做事（三库底座由会话入口负责）。"""
         called: ConcurrentStableList[Any] = ConcurrentStableList()
 
-        def _record(names: Any) -> None:
+        def _record(names: Any, **_kwargs: Any) -> None:
             called.append(names)
 
         self.monkeypatch.setattr(fixtures, "prepare_shared_databases", _record)
@@ -93,12 +93,12 @@ class TestCollectionEntry(_PinnedRootCase):
 
         assert called == []
 
-    async def test_prepares_needed_databases(self) -> None:
-        """依赖共享库的用例：收集完成即建库（早于任何用例）。"""
-        called: ConcurrentStableList[Any] = ConcurrentStableList()
+    async def test_collection_only_waits_never_builds(self) -> None:
+        """收集完成只校验：一律 `wait_only`（建库在会话入口，worker 绝不抢锁重建）。"""
+        calls: ConcurrentStableList[Any] = ConcurrentStableList()
 
-        def _record(names: Any) -> None:
-            called.append(list(names))
+        def _record(names: Any, **kwargs: Any) -> None:
+            calls.append((list(names), kwargs.get("wait_only")))
 
         self.monkeypatch.setattr(fixtures, "prepare_shared_databases", _record)
 
@@ -106,7 +106,42 @@ class TestCollectionEntry(_PinnedRootCase):
             cast("Any", None), cast("Any", [SimpleNamespace(fixturenames={"shared_platform_db_url"})])
         )
 
-        assert called == [["platform"]]
+        assert calls == [(["platform"], True)]
+
+
+class TestSessionStart(_PinnedRootCase):
+    """会话入口 = 初始化阶段（控制器建三库，worker 不重复建）。"""
+
+    async def test_controller_builds_core_databases(self) -> None:
+        """控制器：会话一开就建三库底座（xdist 下控制器不收集用例，故不能放到收集钩子）。"""
+        calls: ConcurrentStableList[Any] = ConcurrentStableList()
+
+        def _record(names: Any, **_kwargs: Any) -> None:
+            calls.append(tuple(names))
+
+        self.monkeypatch.setattr(fixtures, "prepare_shared_databases", _record)
+        self.monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+        session = cast("Any", SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(dist=None))))
+
+        plugin.pytest_sessionstart(session)  # pyright: ignore[reportPrivateUsage]
+
+        assert calls == [tuple(fixtures.ALL_SHARED_DB_NAMES)]
+        assert session.config.option.dist == "loadgroup"
+
+    async def test_worker_does_not_build(self) -> None:
+        """worker：会话入口不建库（初始化由控制器一次性完成）。"""
+        calls: ConcurrentStableList[Any] = ConcurrentStableList()
+
+        def _record(names: Any, **_kwargs: Any) -> None:
+            calls.append(tuple(names))
+
+        self.monkeypatch.setattr(fixtures, "prepare_shared_databases", _record)
+        self.monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+        session = cast("Any", SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(dist=None))))
+
+        plugin.pytest_sessionstart(session)  # pyright: ignore[reportPrivateUsage]
+
+        assert calls == []
 
 
 class TestConfigureBranches(_PinnedRootCase):

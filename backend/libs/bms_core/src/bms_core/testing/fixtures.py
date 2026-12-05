@@ -23,7 +23,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import NullPool
 
 from bms_core.cache.memory import MemoryCacheRegion
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
+from bms_core.core.concurrent import (
+    ConcurrentStableDict,
+    ConcurrentStableFrozenList,
+    ConcurrentStableList,
+    ConcurrentStableSet,
+)
 from bms_core.core.config import Settings, get_settings
 from bms_core.core.context import (
     current_client_ip,
@@ -43,6 +48,7 @@ from bms_core.testing.namespace import Namespace
 from bms_core.testing.paths import configure_project_root, project_root
 
 __all__ = (
+    "ALL_SHARED_DB_NAMES",
     "TEST_DB_DIALECT_ENV",
     "TEST_DB_DIRNAME",
     "apply_platform_db",
@@ -617,6 +623,20 @@ def isolation_notice() -> str:
 _INIT_TIMEOUT = 10.0
 """共享库初始化等待上限（秒）；超时即红，不做无限等待（2026-11-21 统一收到 10s）。"""
 
+_READY_WAIT_TIMEOUT = 600.0
+"""worker 侧等初始化就绪的上限（秒）：只等标记、不抢锁，故可以给足时间（一次建库数十秒）。"""
+
+ALL_SHARED_DB_NAMES: ConcurrentStableFrozenList[str] = ConcurrentStableFrozenList(("archive", "platform", "tenant"))
+"""共享库的**建库顺序**（`prepare_shared_databases` 按此拓扑排序后执行），archive 必须排第一。
+
+为什么 archive 在前：平台库的准备会连带在归档库里落 `sys_archive_record`（同一份初始化脚本覆盖
+归档库），若先建平台库，轮到归档库时「已有一张表、却还没有就绪标记」会被
+`_require_rebuild_allowed` 判成「有结构但版本戳未知」而拒跑（2026-12-05 实测）。归档库先建好、
+写好标记，平台库后续的幂等建表不再触发该判据。
+
+`tenant_writable`（破坏性用例专用第四库）不在此列：它按夹具闭包按需建，排在上述三库之后。
+"""
+
 _LOCK_STALE = 5.0
 """残留锁判定阈值（秒）：锁文件 mtime 超过该值视为上次进程崩溃。
 
@@ -1098,6 +1118,15 @@ def require_shared_db(name: str, *, version: str) -> str:
     url = shared_db_url(name)
     directory = test_db_dir()
     ready = directory / f"{name}.ready"
+    # worker 可能早于控制器初始化完成就开始跑用例：**标记不存在**时按「等初始化」处理（等的是标记，
+    # 不抢锁、不建库）；标记已在但版本不符属「库是按上一版代码建的」，直接报错（重跑一次即可重建），
+    # 不能在这里干等。
+    try:
+        stamp_now = ready.read_text(encoding="utf-8").strip()
+    except OSError:
+        stamp_now = ""
+    if not stamp_now:
+        _wait_shared_db_ready(name, version)
     if test_db_dialect() == "sqlite":
         database = directory / f"{name}.db"
         if not database.exists():
@@ -1177,8 +1206,12 @@ def needed_shared_databases(items: Iterable[Any]) -> ConcurrentStableList[str]:
     return needed
 
 
-def prepare_shared_databases(names: Iterable[str]) -> ConcurrentStableList[str]:
+def prepare_shared_databases(names: Iterable[str], *, wait_only: bool = False) -> ConcurrentStableList[str]:
     """**初始化阶段**：在跑任何用例之前把共享库建好（每个数据源只建一次，全程持写门）。
+
+    `wait_only=True` 是 **worker 侧**口径：只等就绪标记、绝不抢锁重建。初始化只允许控制器进程
+    做（见 `plugin.pytest_sessionstart`）——worker 抢锁正是「把正在建库的持锁者判成陈旧、抢锁后
+    撞有结构无版本戳」的来源（CI #1819~#1821 实测）。
 
     为什么要单列阶段：建表 + 播种是「读 → 写」的长事务（实测 2.4s），并发用例开跑后再建，
     其它 worker 的门内写会在 SQLite 层撞上这把写锁（`database is locked`），甚至被删库。
@@ -1200,7 +1233,7 @@ def prepare_shared_databases(names: Iterable[str]) -> ConcurrentStableList[str]:
     """
     module = _load_prepare_module()
     built: ConcurrentStableList[str] = ConcurrentStableList()
-    for name in names:
+    for name in sorted(names, key=_build_order):
         attribute = f"prepare_{name}"
         prepare = getattr(module, attribute, None) if module is not None else None
         if prepare is None:
@@ -1211,6 +1244,9 @@ def prepare_shared_databases(names: Iterable[str]) -> ConcurrentStableList[str]:
         version = version_for(prepare, packages=_SCHEMA_SOURCE_PACKAGES)
         if _shared_db_ready(name, version):
             continue
+        if wait_only:
+            _wait_shared_db_ready(name, version)
+            continue
         # 不在这里预删标记：xdist 多个 worker 同时进本函数，预删会删掉别的 worker 刚写好的标记，
         # 随后在锁内判「未就绪」而重建库（并行档 = 清 schema，会毁掉正在跑的用例）。
         # 「标记与库内容不一致」由 `_shared_db_ready` 的库侧判据兜底，重建由 `ensure_shared_db` 锁内完成。
@@ -1218,6 +1254,45 @@ def prepare_shared_databases(names: Iterable[str]) -> ConcurrentStableList[str]:
         asyncio.run(_build_shared_db_under_gate(name, prepare, version))
         built.add(name)
     return built
+
+
+def _build_order(name: str) -> int:
+    """建库顺序键（`ALL_SHARED_DB_NAMES` 里靠前的先建，未列出的最后）。
+
+    Args:
+        name: 逻辑数据源名。
+
+    Returns:
+        int: 排序键（越小越先建）。
+    """
+    order = list(ALL_SHARED_DB_NAMES)
+    return order.index(name) if name in order else len(order)
+
+
+def _wait_shared_db_ready(name: str, version: str) -> None:
+    """worker 侧等待初始化完成（**只等标记、不抢锁、不建库**）。
+
+    初始化由控制器在派生 worker 之前做完（`plugin.pytest_sessionstart`）；worker 到这里时标记通常
+    已在位，本函数几乎立即返回。万一控制器慢/漏建，也只能等或明确报错——绝不接管重建。
+
+    Args:
+        name: 逻辑数据源名。
+        version: 期望版本戳。
+
+    Raises:
+        RuntimeError: 等满 `_READY_WAIT_TIMEOUT` 仍未就绪。
+    """
+    ready = test_db_dir() / f"{name}.ready"
+    deadline = time.monotonic() + _READY_WAIT_TIMEOUT
+    while not _marker_ready(name, version):
+        if time.monotonic() > deadline:
+            listing = sorted(item.name for item in test_db_dir().glob("*"))
+            raise RuntimeError(
+                f"共享库 {name} 未就绪（等满 {_READY_WAIT_TIMEOUT:.0f}s）：初始化阶段应在 worker 派生之前"
+                f"建好三库，worker 侧只校验不重建（并行档多进程抢锁会把持锁者判成陈旧并抢走锁）。"
+                f"标记 {ready} 不存在或版本不符；目录内容 {listing}。"
+            )
+        time.sleep(_READY_POLL)
 
 
 def _shared_db_ready(name: str, version: str) -> bool:

@@ -84,20 +84,16 @@ service-test:
     - uv sync --frozen --reinstall
     - uv run python -m ops.test_db drop --engine postgres --scope all --execute
     - uv run python -m ops.test_db create --engine postgres --scope all --execute
-    # 就绪与前提数据（2026-12-05，三条口径都有 CI 实测背书，改这里请连证据一起看）：
+    # 前提数据（2026-12-05，两条口径都有 CI 实测背书，改这里请连证据一起看）：
     #
     # ① **全程同一 cwd（`backend/`）**：插件把工程根钉在会话起始 cwd，就绪标记落 `<cwd>/.cache/test/`，
     #    共享库目录与配置发现（`config.test.toml`）也随 cwd 变。曾在 `services/<svc>` 下跑，结果
     #    标记对不上（#1849「已有结构但版本戳未知」）+ 缺 `backend/conftest.py` 装配链（#1866 成片 403）。
+    #    库结构由初始化阶段（控制器 `pytest_sessionstart`，早于 worker 派生）一次建好，**不需要预热**。
     #
-    # ② **预热文件与父流水线同源**（父用 `role/test_public.py`）：它把三库结构 + 平台种子建齐。
-    #    单进程预热是必需的——6 个 worker 同时初始化会把「正在建库的持锁者」判成陈旧并抢锁
-    #    （父流水线 #1819~#1821 实测），预热后 `.ready` 已在位，全量各 worker 只校验不重建。
-    #
-    # ③ **RBAC 前提数据必须单独跑一次**：identity 的联邦端点用例依赖角色 / 权限码行，这些行由平台
+    # ② **RBAC 前提数据必须单独跑一次**：identity 的联邦端点用例依赖角色 / 权限码行，这些行由平台
     #    角色域与权限元数据域的用例造出；子流水线只跑本服务时成片 403「缺少权限：open:manage /
     #    sso:bind / idp:manage」（#1866 / #1877 实测 42 条）。父流水线因平台批次先跑不受影响。
-    - uv run pytest -q -n 0 services/platform/tests/domains/role/test_public.py
     - uv run pytest -q services/platform/tests/domains/role services/platform/tests/domains/permission_meta
     # 覆盖率采集（13_02）：测试启动插件（backend/bms_testing_plugin.py）在**被测模块导入前**启动采集，
     # 每个进程落一份 `<data-file>.<pid>`；结束后合并并判定「行 + 分支 100%」。

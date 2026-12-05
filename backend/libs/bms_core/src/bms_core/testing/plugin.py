@@ -284,11 +284,11 @@ def pytest_collection_modifyitems(
     config: pytest.Config,
     items: list[pytest.Item],  # bare-collections:allow - pytest 钩子签名（框架约定）
 ) -> None:
-    """初始化阶段：**在跑任何用例之前**把共享库建好（首个进程建、其余等就绪）。
+    """收集完成后的**校验**（worker 侧）：三库底座的建库已在 `pytest_sessionstart` 完成。
 
-    放在收集完成时：此时才知道本次会话用不用共享库（纯单元测试不该为建库多花数秒）；
-    xdist 下各 worker 都会走到这里，且都还没开始跑用例；幂等由 `_init_lock` 选主 +
-    `.ready` 轮询保证。
+    这里只做「按夹具闭包核对已就绪」，一律 `wait_only`——worker 绝不抢锁重建（worker 抢锁正是
+    「把正在建库的持锁者判成陈旧、抢锁后撞有结构无版本戳」的来源，CI #1819~#1821）。第四库
+    `tenant_writable` 不走初始化：它由自己的夹具在用到时按需建（单库、影响面小）。
 
     Args:
         config: pytest 配置（未使用，保留钩子签名）。
@@ -298,7 +298,7 @@ def pytest_collection_modifyitems(
     needed = fixtures.needed_shared_databases(items)
     if not needed:
         return
-    fixtures.prepare_shared_databases(needed)
+    fixtures.prepare_shared_databases(needed, wait_only=True)
 
 
 _original_session_create: Any = None
@@ -398,16 +398,27 @@ def _restore_session_factory() -> None:
     _original_session_create = None
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_sessionstart(session: pytest.Session) -> None:
-    """会话开始：钉住分组调度模式（`xdist_group` 只在 loadgroup 下生效）。
+    """会话开始（控制器侧，**早于 worker 派生**）：钉分组调度模式 + 建共享库。
 
     为什么不在 `pytest_configure`：xdist 自己的配置钩子会在其后重置 `dist`，这里已过全部
-    配置阶段、早于 worker 派发，赋值才真正生效。
+    配置阶段，赋值才真正生效。
+
+    为什么建库必须在这里（2026-12-05）：xdist 的 `DSession.pytest_sessionstart` 是 `trylast`
+    才 `setup_nodes`，本钩子 `tryfirst` 稳定早于派生。更关键的是 **xdist 下控制器不收集用例**，
+    `pytest_collection_modifyitems` 只会在 worker 里跑——把建库放在那里，就会出现「worker 只等、
+    而没人建」的死锁（实测所有进程 CPU 归零、等到 600s 上限）。所以：控制器在此处建好三库，
+    worker 起来只校验/等待。
+
+    代价：库冷（空库）时连纯单元会话也要付一次建库；库热时只是三次就绪探测（毫秒级）。
 
     Args:
         session: pytest 会话（取 config）。
     """
     session.config.option.dist = "loadgroup"
+    if not _is_xdist_worker(session.config):
+        fixtures.prepare_shared_databases(fixtures.ALL_SHARED_DB_NAMES)
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:

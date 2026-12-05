@@ -550,12 +550,8 @@ backend-test:
     # 删库重建只允许发生在一次测试运行的最开始，本段正是那一步。管理凭据取 POSTGRES_PASSWORD。
     - uv run python -m ops.test_db drop --engine postgres --scope all --execute
     - uv run python -m ops.test_db create --engine postgres --scope all --execute
-    # 单进程预热一次：空库上由初始化阶段建表 + 播种 + 写 `.cache/test/*.ready`。
-    # 为什么必须预热：全量是 `-n 6`，六个 worker 同时走初始化；锁的陈旧阈值（5s）远小于一次
-    # 真实建库耗时（平台库 103 表，CI 上数十秒），等待方会把「正在建库的持锁者」判成陈旧并
-    # 抢锁，随后被「有结构无版本戳」拒绝（2026-12-04 CI #1819~#1821 实测）。预热后 `.ready`
-    # 已在位，全量各 worker 只校验不重建，从根上不再抢锁。
-    - uv run pytest services/platform/tests/domains/role/test_public.py -q -n 0
+    # 不需要预热：初始化阶段在控制器 `pytest_sessionstart`（早于 xdist 派生 worker）一次建好三库，
+    # worker 起来只校验/等待就绪标记（2026-12-05 改；此前的 `-n 0` 预热是绕过 worker 抢锁的方案）。
     - cd "$CI_PROJECT_DIR"
     # 选测 + 覆盖率门禁 + 扩圈（13_01）：与本地预检共用 scripts/tools/preflight/run_selected.py，
     # 推导规则只在 test_selection.py 一处维护；基准不可解析（全 0 / 浅克隆取不到 base SHA）即显式退化全量，
