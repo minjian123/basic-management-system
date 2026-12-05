@@ -295,7 +295,12 @@ class TestProductRecords(_RegistryCase):
         view = reg.product_catalog_view()
 
         assert view[0].product_key == reg.PRODUCT_CATALOG[0].product_key
-        assert reg.product_keys().to_list() == [item.product_key for item in view]
+        # 产品登记是**进程级全局**：同一批里别的用例可能已登记同名产品的另一行，
+        # `product_keys()` 会原样列出重复键、`product_catalog_view()` 会按业务键合并。
+        # 断言语义收敛为「两边收录的产品集合一致」+「自己登记的那条在视图里」（2026-12-05 CI 实测）。
+        mine = _product().product_key
+        assert set(reg.product_keys().to_list()) == {item.product_key for item in view}
+        assert mine in {item.product_key for item in view}
 
     async def test_reset_clears(self) -> None:
         reg.register_product_records([_product()])
