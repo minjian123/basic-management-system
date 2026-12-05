@@ -91,10 +91,15 @@ service-test:
     #    标记对不上（#1849「已有结构但版本戳未知」）+ 缺 `backend/conftest.py` 装配链（#1866 成片 403）。
     #    库结构由初始化阶段（控制器 `pytest_sessionstart`，早于 worker 派生）一次建好，**不需要预热**。
     #
-    # ② **RBAC 前提数据必须单独跑一次**：identity 的联邦端点用例依赖角色 / 权限码行，这些行由平台
-    #    角色域与权限元数据域的用例造出；子流水线只跑本服务时成片 403「缺少权限：open:manage /
-    #    sso:bind / idp:manage」（#1866 / #1877 实测 42 条）。父流水线因平台批次先跑不受影响。
-    - uv run pytest -q services/platform/tests/domains/role services/platform/tests/domains/permission_meta
+    # ② **RBAC 前提数据（仅 identity 需要）**：identity 的联邦端点用例依赖角色 / 权限码行，这些行由
+    #    平台用例造出；子流水线只跑本服务时成片 403「缺少权限：open:manage / sso:bind / idp:manage」
+    #    （#1866 / #1877 实测 42 条）。必须是**平台全套**——只跑 `role` 子目录时，角色分离用例自身
+    #    缺前置数据（业务/产品行）会先红（#1897 实测 2 条）。其余服务不需要这层，故按服务名限定。
+    - |
+      if [ "$SERVICE" = "identity" ]; then
+        echo "[service-test] identity 依赖平台 RBAC 行 ⇒ 先跑平台全套作前提"
+        uv run pytest -q services/platform/tests
+      fi
     # 覆盖率采集（13_02）：测试启动插件（backend/bms_testing_plugin.py）在**被测模块导入前**启动采集，
     # 每个进程落一份 `<data-file>.<pid>`；结束后合并并判定「行 + 分支 100%」。
     # 不再用 `pytest --cov`：探针晚于 conftest / 包导入，导入期执行的行会整片漏计（实测全仓 93.36%）。

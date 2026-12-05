@@ -74,7 +74,13 @@ class TestLedgerShape(_CoverageCase):
         assert ledger.verdict.consistent is True
 
     async def test_groups_are_not_empty_on_shared_library(self) -> None:
-        """不设过滤时按产品 / 模块分组（共享库必然有登记业务码）。"""
+        """不设过滤时按产品 / 模块分组。
+
+        先造一条自己的「业务码 + 动作码 + 权限码」：分组是**全表**口径，空库（刚重建）或
+        他人数据被裁掉时「必然有登记业务码」并不成立（2026-12-05 提交环实测 0 >= 1）。
+        """
+        await self.own_covered_business(suffix="group")
+
         ledger = await self.service().load(as_of=_AS_OF, scope=_scope(), include_reference=True)
 
         assert len(ledger.groups) >= 1
@@ -150,7 +156,11 @@ class TestFilters(_CoverageCase):
             include_reference=False,
         )
 
-        assert len(with_covered.units) >= len(without_covered.units)
+        # 明细是**全表**口径：并行档里别的 worker 会同时增删自己造的覆盖行，两次 load 之间行数
+        # 会变（2026-12-05 实测服务子流水线 11 >= 13 翻转）。超集语义按「集合包含」判才稳。
+        assert {(unit.kind, unit.key) for unit in without_covered.units} <= {
+            (unit.kind, unit.key) for unit in with_covered.units
+        }
         assert all(not unit.covered for unit in without_covered.units)
 
     async def test_scope_is_echoed_back(self) -> None:
