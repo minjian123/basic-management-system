@@ -37,8 +37,17 @@ stages:
 service-test:
   stage: test
   image: $REGISTRY_IMAGE_PREFIX/ci-backend:py314
+  # 三库是**共享对象**（mjbk 上的 PostgreSQL 三库）：九个服务子流水线并行跑，谁先 drop 谁就把
+  # 别人的库清空。按库分组串行（与 integration-* 同一思路），保证「建库 → 预热 → 跑用例」独占。
+  resource_group: bms-test-db
   variables:
     BMS_ENV: test
+    BMS_LOG__LEVEL: INFO
+    # 并行档测试库（2026-12-05 B6）：SQLite 档已废止，测试库唯一连 PostgreSQL 三库；
+    # 缺这三条时并行档在每个 worker 启动即拒（父流水线 #1816 与服务子流水线 #1833 均实测）。
+    BMS_TEST_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg
+    BMS_TEST_TENANT_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_t1
+    BMS_TEST_ARCHIVE_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_archive
   script:
     # engkit 接入（13_05）：与主流水线用同一片段脚本（缺省跟随 engkit main 头，可 `ENGKIT_REV` 钉版本），
     # 一处维护。模板原先自带一套克隆逻辑并把 rev 钉在旧 SHA，导致新版才有的 `engkit.coverage_plugin`
@@ -65,16 +74,19 @@ service-test:
       else
         echo "[service-test] 选测判定失败 ⇒ 保守执行本服务测试"
       fi
-    # 测试库隔离（2026-10-12）：runner 工作区复用下清 **仓库上一级**的 `database/bms`（`sqlite_dir` 的
-    # 实际落点，`backend/` 上两级）+ 仓库内全部 `*.db`，防旧 schema 串用（`create_all(checkfirst=True)`
-    # 只补不删 ⇒ no such column → 10006）。
-    - rm -rf "$CI_PROJECT_DIR/database" "$(dirname "$CI_PROJECT_DIR")/database/bms"
-    - find "$CI_PROJECT_DIR" -name '*.db' -not -path '*/.git/*' -delete
-    - find "$CI_PROJECT_DIR" -name '*.db-journal' -not -path '*/.git/*' -delete
+    # 初始化三库（2026-12-05）：SQLite 档废止后不再清 `database/*.db`；改为在本 job 独占窗口内
+    # drop → create 重建到空库（删库重建只允许发生在一次测试运行的最开始）。子流水线工作区没有
+    # 父流水线写的 `.cache/test/*.ready`，库侧若还留着上一轮结构，pytest 初始化会按「版本戳未知」
+    # 拒绝自动重建（CI #1833 实测）。
     - cd backend
     # `--reinstall`（2026-10-12）：镜像预置 venv + 持久 uv 缓存下，工作区包（版本恒 0.1.0）会被判为
     # 「已满足」而沿用过期产物 ⇒ 运行时模型与当前仓库不一致（同 backend-test 口径）。
     - uv sync --frozen --reinstall
+    - uv run python -m ops.test_db drop --engine postgres --scope all --execute
+    - uv run python -m ops.test_db create --engine postgres --scope all --execute
+    # 单进程预热一次：空库上完成建表 + 播种 + 写 `.cache/test/*.ready`，随后的 `-n 6` 只校验不重建
+    # （多 worker 并发初始化会把「正在建库的持锁者」判成陈旧并抢锁，父流水线 #1819~#1821 实测）。
+    - uv run pytest -q -n 0 "services/$SERVICE/tests/test_main.py"
     - cd "services/$SERVICE"
     # 覆盖率采集（13_02）：测试启动插件（backend/bms_testing_plugin.py）在**被测模块导入前**启动采集，
     # 每个进程落一份 `<data-file>.<pid>`；结束后合并并判定「行 + 分支 100%」。
