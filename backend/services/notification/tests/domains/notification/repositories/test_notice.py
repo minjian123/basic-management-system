@@ -176,6 +176,31 @@ class TestExpiry(_RepoCase):
 
         assert row.status == "offline"
 
+    async def test_mark_offline_returns_false_on_stale(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """乐观锁冲突（`StaleDataError`）→ 返回 False、不向外抛（并发下只跳过本行）。
+
+        这个 `except` 分支在真库上只能靠「另一个写入者抢先提交」触发，并行档里时序随机
+        （2026-12-05 CI 实测：该模块因此时有时无地缺 2 行覆盖）。直接构造保存点内的
+        `flush` 抛冲突，把分支钉成确定性用例。
+        """
+        from contextlib import asynccontextmanager
+        from types import SimpleNamespace
+
+        from sqlalchemy.orm.exc import StaleDataError
+
+        @asynccontextmanager
+        async def _savepoint():
+            yield
+
+        async def _flush() -> None:
+            raise StaleDataError("并发写入抢先提交")
+
+        fake_session = SimpleNamespace(begin_nested=lambda: _savepoint(), flush=_flush)
+        row = await seed_notice(self.session, title=self.ns.code("stale"))
+        monkeypatch.setattr(self.repo, "_session", fake_session)  # pyright: ignore[reportPrivateUsage]
+
+        assert await self.repo.mark_offline(row) is False
+
 
 class TestLocalizedTexts(_RepoCase):
     """多语言附表读取（仓储层只保证行可写）。"""
