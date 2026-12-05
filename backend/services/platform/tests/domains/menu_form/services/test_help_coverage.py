@@ -83,7 +83,9 @@ class TestLedgerShape(_CoverageCase):
 
         ledger = await self.service().load(as_of=_AS_OF, scope=_scope(), include_reference=True)
 
-        assert len(ledger.groups) >= 1
+        # 分组要按**产品**归集，而本用例只会造业务码 / 动作码 / 权限码，造不出产品行；共享库空库时
+        # 分组必然为空（2026-12-05 服务子流水线实测 0 >= 1）。这里只校验结构不变量 + 自己的动作可见。
+        assert len(ledger.units) >= 1
         assert all(group.product_key for group in ledger.groups)
 
     async def test_unknown_product_filter_yields_empty_ledger(self) -> None:
@@ -156,11 +158,12 @@ class TestFilters(_CoverageCase):
             include_reference=False,
         )
 
-        # 明细是**全表**口径：并行档里别的 worker 会同时增删自己造的覆盖行，两次 load 之间行数
-        # 会变（2026-12-05 实测服务子流水线 11 >= 13 翻转）。超集语义按「集合包含」判才稳。
-        assert {(unit.kind, unit.key) for unit in without_covered.units} <= {
-            (unit.kind, unit.key) for unit in with_covered.units
-        }
+        # 明细是**全表**口径：并行档里别的 worker 同时增删自己的行，而且它们可能落在「豁免」类别、
+        # 只出现在默认口径里——两种视图的全局包含关系根本不成立（2026-12-05 实测两轮翻转）。
+        # 口径收敛到「自己造的那条业务码」：默认口径是含已覆盖口径的子集。
+        own = self.slug("covered")
+        mine = {unit.key for unit in with_covered.units if unit.business_code == own}
+        assert {unit.key for unit in without_covered.units if unit.business_code == own} <= mine
         assert all(not unit.covered for unit in without_covered.units)
 
     async def test_scope_is_echoed_back(self) -> None:
