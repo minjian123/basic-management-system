@@ -234,14 +234,30 @@ class TestRecoveryLifecycle(TxnDbCase):
         assert lock.releases == ["lease-1"]
 
     async def test_round_guard_swallows_error(self) -> None:
-        """单轮异常被吸收（下一轮重试），循环不终止。"""
-        poller = PollTransactionRecovery(
-            sessions=opener,
-            lock=ScriptedLock(fail_actions=("acquire", "extend")),
-            driver=RecordingBranchDriver(),
-        )
+        """单轮异常被吸收（下一轮重试），循环不终止。
 
-        await poller._round_guarded()  # pyright: ignore[reportPrivateUsage]
+        直接用替身让 `run_once` 抛错：原实现靠「锁服务故障」间接触发，而该分支是否走到取决于
+        锁实现的内部判定（2026-12-05 CI 实测：`except Exception` 那两行时有时无地缺覆盖）。
+        """
+        poller = PollTransactionRecovery(sessions=opener, lock=ScriptedLock(), driver=RecordingBranchDriver())
+        original = poller.run_once
+
+        async def _boom(**_: object) -> int:
+            """模拟单轮执行失败。
+
+            Args:
+                **_: 透传参数（忽略）。
+
+            Raises:
+                RuntimeError: 恒定抛出（被 `_round_guarded` 吸收）。
+            """
+            raise RuntimeError("单轮失败")
+
+        poller.run_once = _boom  # pyright: ignore[reportAttributeAccessIssue, reportMethodAssignment]
+        try:
+            await poller._round_guarded()  # pyright: ignore[reportPrivateUsage]
+        finally:
+            poller.run_once = original  # pyright: ignore[reportAttributeAccessIssue, reportMethodAssignment]
 
     async def test_round_guard_reraises_cancel(self) -> None:
         """取消异常照常抛出（不被兜底吞掉）。"""
