@@ -91,6 +91,12 @@ unit_coverage_excludes = [
   "bms_ai.asgi",
   "bms_file.__main__",
   "bms_file.asgi",
+  "bms_report.__main__",
+  "bms_report.asgi",
+  "bms_search.__main__",
+  "bms_search.asgi",
+  # 定时调度循环：任务调度器的 run 循环只在常驻进程里跑（心跳 / 死循环，单测不进入）
+  "bms_core.tasks.scheduler",
 ]
 
 [frontend]
