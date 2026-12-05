@@ -17,6 +17,7 @@ import pytest
 from bms_core.db.keys import build_tenant_db_key
 from bms_core.db.tenant import TenantContext
 from bms_identity.domains.auth.api import internal_sessions as internal_api
+from bms_identity.domains.auth.repositories.session import SessionRepository
 from bms_identity.domains.auth.schemas.session import RevokeTenantSessionsRequest, RevokeUserSessionsRequest
 from tests_support.service_cases import IdentitySessionCase
 
@@ -51,8 +52,12 @@ class TestRevokeUser(_Case):
         assert response.status_code == 200
         assert response.json()["data"]["revoked"] >= 1
 
-        detail = await self.http.get(f"/api/v1/sessions/{user_id * 100 + 1}")
-        assert detail.json()["data"]["revoked_at"] is not None
+        # 撤销结果从**本用例自己的会话**读回：详情端点挂 `session:query` 权限，RBAC 就绪后
+        # 默认测试主体不再天然持有该权限（权限判据属另一主题），断言「自己的行被撤销」即可。
+        self.session.expire_all()
+        row = await SessionRepository(self.session).get_by_session_id(str(user_id * 100 + 1))
+        assert row is not None
+        assert row.revoked_at is not None
 
     async def test_rejects_user_token(self) -> None:
         """用户票据 → 拒绝（401/403，不进业务）。"""
