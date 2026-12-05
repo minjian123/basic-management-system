@@ -1256,6 +1256,31 @@ def prepare_shared_databases(names: Iterable[str], *, wait_only: bool = False) -
     return built
 
 
+def stamp_shared_db(name: str) -> str:
+    """把就绪标记写成「当前代码期望的版本戳」（**初始化通道**建完结构后调用）。
+
+    测试进程只按标记判就绪（`_require_rebuild_allowed` 见到结构又见不到戳就拒跑），而
+    `ops.test_db migrate` 建表后不落戳——集成档正是这样被拦下的（CI #1925 的 integration-* 实测）。
+    由初始化通道补写标记，测试进程仍然一行不写。
+
+    Args:
+        name: 逻辑数据源名。
+
+    Returns:
+        str: 写入的版本戳。
+
+    Raises:
+        RuntimeError: 找不到该数据源的准备回调（无法算出版本戳）。
+    """
+    module = _load_prepare_module()
+    prepare = getattr(module, f"prepare_{name}", None) if module is not None else None
+    if prepare is None:
+        raise RuntimeError(f"缺少共享库准备回调 prepare_{name}：无法计算就绪版本戳")
+    version = version_for(prepare, packages=_SCHEMA_SOURCE_PACKAGES)
+    (test_db_dir() / f"{name}.ready").write_text(version, encoding="utf-8")
+    return version
+
+
 def _build_order(name: str) -> int:
     """建库顺序键（`ALL_SHARED_DB_NAMES` 里靠前的先建，未列出的最后）。
 

@@ -323,11 +323,34 @@ async def migrate(engine: str, scope: str, *, url: str, schema: str = "") -> boo
     if not outcome.total:
         print(f"[test-db] {engine} {scope} → 无表集（跳过）")
         return False
+    _stamp_ready_marker(engine, scope)
     if outcome.created:
         print(f"[test-db] {engine} {scope} → 建表完成（新建 {outcome.created} / 已存在 {outcome.existing}）")
         return True
     print(f"[test-db] {engine} {scope} → 已存在（跳过；表集 {outcome.total}）")
     return False
+
+
+def _stamp_ready_marker(engine: str, scope: str) -> None:
+    """建表后写就绪标记（测试进程只按标记判「已初始化」，初始化通道必须落戳）。
+
+    Args:
+        engine: 方言（只有并行档的 PG / 达梦需要标记；MySQL 档不使用共享库夹具）。
+        scope: 对象（`platform` / `tenant` / `tenant_writable` / `archive`）。
+    """
+    if engine not in ("postgres", "dm8"):
+        return
+    try:
+        from bms_core.testing.fixtures import stamp_shared_db
+    except Exception as exc:  # 解释器缺测试依赖时只告警，不影响建表
+        print(f"[test-db] {engine} {scope} → 就绪标记未写入：{exc}")
+        return
+    try:
+        version = stamp_shared_db(scope)
+    except Exception as exc:
+        print(f"[test-db] {engine} {scope} → 就绪标记未写入：{exc}")
+        return
+    print(f"[test-db] {engine} {scope} → 就绪标记已写入（{version}）")
 
 
 async def drop(engine: str, scope: str, *, url: str, admin_url: str = "", admin_password: str = "") -> bool:
