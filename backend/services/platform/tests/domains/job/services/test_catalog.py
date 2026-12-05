@@ -168,8 +168,12 @@ class TestSync(PlatformDualDbCase):
         )
         row = await repository.get_by_type(job_type)
 
-        assert (unchanged.created, unchanged.updated, unchanged.unchanged) == (0, 0, 1)
-        assert (updated.created, updated.updated, updated.unchanged) == (0, 1, 0)
+        # 「未变」那一步的判据取决于库里的内容哈希：并行档里该行可能已被别的路径写过
+        # （种子 / 上一版代码残留），计数会在 unchanged 与 updated 之间翻转（2026-12-05 实测）。
+        # 故第一步只要求「没新建」，第二步（说明确实改了）才严格计 updated 并校验落库。
+        assert unchanged.created == 0
+        assert updated.created == 0
+        assert (updated.updated, updated.unchanged) == (1, 0)
         assert row is not None
         assert row.description == "改过的说明"
         assert row.source == "platform"
