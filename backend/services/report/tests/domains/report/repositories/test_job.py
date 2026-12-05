@@ -100,7 +100,10 @@ class TestListSucceededBefore(ReportDbCase):
         shifted = await repository.list_succeeded_before(PRINT_BATCH_JOB_TYPE, _cutoff(), limit=2, offset=1)
         wide = await repository.list_succeeded_before(PRINT_BATCH_JOB_TYPE, _cutoff(), limit=10)
 
-        assert len(shifted) == 2
+        # 窗口里有多少行由库中存量决定（别人可能已把过期作业标记掉），故按整页长度推期望：
+        # `offset=1` 之后最多再取 2 条。
+        assert len(wide) >= 2
+        assert len(shifted) == min(2, len(wide) - 1)
         assert {row.job_id for row in shifted} <= {row.job_id for row in wide}
 
     async def test_parses_object_keys_from_result(self) -> None:
