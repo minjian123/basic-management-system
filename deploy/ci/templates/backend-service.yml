@@ -84,10 +84,13 @@ service-test:
     - uv sync --frozen --reinstall
     - uv run python -m ops.test_db drop --engine postgres --scope all --execute
     - uv run python -m ops.test_db create --engine postgres --scope all --execute
-    # 单进程预热一次：空库上完成建表 + 播种 + 写 `.cache/test/*.ready`，随后的 `-n 6` 只校验不重建
+    # 单进程预热一次：空库上完成建表 + 播种 + 写就绪标记，随后的 `-n 6` 只校验不重建
     # （多 worker 并发初始化会把「正在建库的持锁者」判成陈旧并抢锁，父流水线 #1819~#1821 实测）。
-    - uv run pytest -q -n 0 "services/$SERVICE/tests/test_main.py"
+    # **必须在与正式跑同一 cwd 下预热**：就绪标记落 `<cwd>/.cache/test/`（插件把工程根钉在会话起始的
+    # cwd），在 backend 下预热、在 services/<svc> 下跑，会读到另一个目录、标记对不上（CI #1849 实测）。
     - cd "services/$SERVICE"
+    # 服务目录的 rootdir 是本服务工程（addopts 不含启动插件），故与正式跑同口径显式 `-p` + `PYTHONPATH`。
+    - PYTHONPATH="$CI_PROJECT_DIR/backend" uv run pytest -q -n 0 -p bms_testing_plugin tests/test_main.py
     # 覆盖率采集（13_02）：测试启动插件（backend/bms_testing_plugin.py）在**被测模块导入前**启动采集，
     # 每个进程落一份 `<data-file>.<pid>`；结束后合并并判定「行 + 分支 100%」。
     # 不再用 `pytest --cov`：探针晚于 conftest / 包导入，导入期执行的行会整片漏计（实测全仓 93.36%）。
