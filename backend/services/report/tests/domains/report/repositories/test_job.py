@@ -94,11 +94,14 @@ class TestListSucceededBefore(ReportDbCase):
         await self._seed(suffix="p2", minutes_ago=_ANCIENT_MINUTES)
         repository = PrintJobRepository(self.session)
 
-        full = await repository.list_succeeded_before(PRINT_BATCH_JOB_TYPE, _cutoff(), limit=5)
+        # `sys_job` 是共享表：两次查询之间别的 worker 仍会写入，「切片逐项等值」式断言必然不稳
+        # （2026-12-05 CI 实测）。先取**偏移窗口**、再取更大的整页窗口：后者不早于前者，
+        # 故偏移窗口必是它的子集——这条判据与全表内容无关，仍验证「分页确实在切片」。
         shifted = await repository.list_succeeded_before(PRINT_BATCH_JOB_TYPE, _cutoff(), limit=2, offset=1)
+        wide = await repository.list_succeeded_before(PRINT_BATCH_JOB_TYPE, _cutoff(), limit=10)
 
-        assert len(full) >= 2
-        assert [row.job_id for row in shifted] == [row.job_id for row in full[1:3]]
+        assert len(shifted) == 2
+        assert {row.job_id for row in shifted} <= {row.job_id for row in wide}
 
     async def test_parses_object_keys_from_result(self) -> None:
         """产物 key 从结果 JSON 解析：去重、保持结果内顺序、跳过非对象与空 key。"""

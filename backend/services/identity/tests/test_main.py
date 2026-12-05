@@ -94,14 +94,24 @@ class TestAssembledApp(IdentityCase):
         assert response.json()["data"] == {"name": SERVICE_TITLE, "version": __version__}
 
     async def test_health_probes_ready(self) -> None:
-        """`/healthz` 与 `/readyz` 由基座挂载且返回成功（探针豁免统一响应包裹）。"""
+        """`/healthz` 与 `/readyz` 由基座挂载（探针豁免统一响应包裹）。
+
+        就绪判据不能写死 200：`redis` 是**外部可选依赖**（CI 的 backend-test 不带 Redis 实例，
+        实测 `RedisUnavailableError` 让聚合判 down）。故断言「本服务自有依赖（库 / 服务目录）就绪」
+        与「状态码与自报检查一致」，外部依赖按实际可达情况如实反映。
+        """
         alive = await self.http.get("/healthz")
         ready = await self.http.get("/readyz")
 
         assert alive.status_code == 200
         assert alive.json()["status"] == "ok"
         assert alive.json()["service"] == SERVICE_NAME
-        assert ready.status_code == 200
+
+        body = ready.json()
+        checks = body["checks"]
+        assert checks["database"]["ok"] is True
+        assert checks["catalog"]["ok"] is True
+        assert ready.status_code == (200 if all(item["ok"] for item in checks.values()) else 503)
 
     async def test_sessions_require_login(self) -> None:
         """未带令牌访问受保护业务面一律 401（模块级 `require_auth`）。"""
