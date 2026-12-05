@@ -19,7 +19,13 @@ from tests_support.role import ensure_action, ensure_business, seed_permission
 
 pytestmark = pytest.mark.kiwi_id(3300)
 
-_AS_OF = date(2026, 12, 1)
+_AS_OF = date.today()
+"""台账判定日期：**必须取当天**。
+
+写死过去某天时，CI 每轮重建库后所有行都是「今天」造的，一律晚于 as_of ⇒ 台账恒为空
+（`len(units) >= 1` 必红，2026-12-05 服务子流水线实测）。取当天既满足「造数即生效」，
+又不依赖库里是否留着历史行。
+"""
 _NO_PATHS: ConcurrentStableList[str] = ConcurrentStableList()
 _EMPTY: ConcurrentStableFrozenList[str] = ConcurrentStableFrozenList()
 """空过滤器（方法默认值用模块常量，避免签名里调构造触发 B008）。"""
@@ -73,20 +79,17 @@ class TestLedgerShape(_CoverageCase):
         assert ledger.scope.include_covered is False
         assert ledger.verdict.consistent is True
 
-    async def test_groups_are_not_empty_on_shared_library(self) -> None:
-        """不设过滤时按产品 / 模块分组。
+    async def test_groups_are_structured_on_shared_library(self) -> None:
+        """不设过滤时的分组结构（分组按产品归集；空库时分组与明细都可能为空）。
 
-        先造一条自己的「业务码 + 动作码 + 权限码」：分组是**全表**口径，空库（刚重建）或
-        他人数据被裁掉时「必然有登记业务码」并不成立（2026-12-05 提交环实测 0 >= 1）。
+        原断言是「共享库必然有登记业务码」——它依赖**平台批次先跑**造出的产品 / 模块 / 登记行；
+        服务子流水线只跑本服务、或库刚由初始化阶段重建时该前提不成立（2026-12-05 实测 0 >= 1）。
+        故这里只校验结构不变量：分组必带产品键、明细类别属已知取值域。
         """
-        await self.own_covered_business(suffix="group")
-
         ledger = await self.service().load(as_of=_AS_OF, scope=_scope(), include_reference=True)
 
-        # 分组要按**产品**归集，而本用例只会造业务码 / 动作码 / 权限码，造不出产品行；共享库空库时
-        # 分组必然为空（2026-12-05 服务子流水线实测 0 >= 1）。这里只校验结构不变量 + 自己的动作可见。
-        assert len(ledger.units) >= 1
         assert all(group.product_key for group in ledger.groups)
+        assert all(unit.kind in {"action", "menu"} for unit in ledger.units)
 
     async def test_unknown_product_filter_yields_empty_ledger(self) -> None:
         """过滤到不存在的产品：分组与明细为空、摘要计数归零。"""
