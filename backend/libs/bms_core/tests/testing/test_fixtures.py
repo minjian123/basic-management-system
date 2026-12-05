@@ -459,34 +459,6 @@ class TestPrepareWiring(_PinnedRootCase):
         with pytest.raises(RuntimeError, match="缺少共享库准备回调"):
             await asyncio.to_thread(fixtures.prepare_shared_databases, ["platform"])
 
-    async def test_stamp_shared_db_writes_version(self) -> None:
-        """初始化通道建完表写就绪标记：版本戳与插件同一套算法。"""
-        from types import SimpleNamespace
-
-        def _prepare(url: str) -> None:
-            del url
-
-        def _version(prepare: object, **_kwargs: object) -> str:
-            del prepare
-            return "v-stamp"
-
-        self.monkeypatch.setattr(fixtures, "_load_prepare_module", lambda: SimpleNamespace(prepare_platform=_prepare))
-        self.monkeypatch.setattr(fixtures, "version_for", _version)
-
-        version = fixtures.stamp_shared_db("platform")
-
-        assert version == "v-stamp"
-        assert (fixtures.test_db_dir() / "platform.ready").read_text(encoding="utf-8") == "v-stamp"
-
-    async def test_stamp_shared_db_without_prepare_raises(self) -> None:
-        """找不到准备回调即明确报错（不写半截标记）。"""
-        from types import SimpleNamespace
-
-        self.monkeypatch.setattr(fixtures, "_load_prepare_module", lambda: SimpleNamespace())
-
-        with pytest.raises(RuntimeError, match="无法计算就绪版本戳"):
-            fixtures.stamp_shared_db("platform")
-
     async def test_build_order_puts_archive_first(self) -> None:
         """建库顺序 archive → platform → tenant（平台库准备会连带在归档库落表）。"""
         seen: ConcurrentStableList[str] = ConcurrentStableList()

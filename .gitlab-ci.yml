@@ -1194,12 +1194,15 @@ e2e-playwright:
       exists:
         - deploy/ci/verify/db
   script:
-    # 真库阶段：建库 / 建模式（幂等）→ 按对象建表（幂等）→ 集成用例 → 失败先导 dump 再清理
+    # 真库阶段：**重建到空库** → 集成用例（建表 + 播种由 pytest 初始化阶段完成）→ 失败先导 dump 再清理
+    # 为什么不再 create + migrate：测试基座只按 `.cache/test/*.ready` 判「已初始化」，而 migrate 只建表、
+    # 不播种、也不落戳——先建表会让初始化阶段撞「有结构无版本戳」而拒跑（CI #1925 四个重验证 job 实测）；
+    # 若给 migrate 补戳又等于把**没播种的空壳库**宣告为可用（推送环 6591 例里 75 红 34 错实测）。
     - cd backend
     - uv sync --frozen
     - uv run python -m ops.test_db plan --engine "$DB_DIALECT"
+    - uv run python -m ops.test_db drop --engine "$DB_DIALECT" --execute
     - uv run python -m ops.test_db create --engine "$DB_DIALECT" --execute
-    - uv run python -m ops.test_db migrate --engine "$DB_DIALECT" --execute
     - |
       if uv run pytest libs/bms_core/tests/integration -k "$DB_DIALECT" -v; then
         uv run python -m ops.test_db drop --engine "$DB_DIALECT" --execute || true
