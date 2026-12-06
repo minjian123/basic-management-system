@@ -492,6 +492,19 @@ class TestPrepareWiring(_PinnedRootCase):
 
         assert tuple(built) == ()
 
+    async def test_wait_only_skips_database_without_url(self) -> None:
+        """worker 侧：某库没配连接串时**不进入等待**（否则白等满超时，整场被判失败）。"""
+
+        def _no_url(name: str) -> str:
+            del name
+            raise ConfigError("缺少 BMS_TEST_ARCHIVE_DB_URL")
+
+        self.monkeypatch.setattr(fixtures, "shared_db_url", _no_url)
+
+        built = await asyncio.to_thread(fixtures.prepare_shared_databases, ["archive"], wait_only=True)
+
+        assert tuple(built) == ()
+
     async def test_build_order_puts_archive_first(self) -> None:
         """建库顺序 archive → platform → tenant（平台库准备会连带在归档库落表）。"""
         seen: ConcurrentStableList[str] = ConcurrentStableList()

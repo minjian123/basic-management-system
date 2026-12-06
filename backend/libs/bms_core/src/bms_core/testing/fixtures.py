@@ -1256,6 +1256,13 @@ def prepare_shared_databases(names: Iterable[str], *, wait_only: bool = False) -
         if already_ready:
             continue
         if wait_only:
+            try:
+                shared_db_url(name)
+            except ConfigError:
+                # 与建库侧同一口径：该库没配连接串（如 txn-2pc 无归档 / 租户库）就**不进入等待**，
+                # 否则 worker 会白等满超时（600s）后把整场判失败（CI #1966 实测）。
+                print(f"[bms_testing_plugin] 初始化阶段：跳过共享库 {name}（未配置连接串）", flush=True)
+                continue
             _wait_shared_db_ready(name, version)
             continue
         # 不在这里预删标记：xdist 多个 worker 同时进本函数，预删会删掉别的 worker 刚写好的标记，
