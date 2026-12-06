@@ -1231,9 +1231,11 @@ txn-2pc:
     BMS_ENV: test
     BMS_TEST_MYSQL_URL: mysql+pymysql://bms_test:$MYSQL_TEST_PASSWORD@192.168.0.107:3306/bms_test_mysql
     BMS_TEST_PG_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg
-    # 平台库（账本三表在平台库）走 PG：让**初始化阶段**按本档建表播种，
-    # `services/txn/tests/integration` 的平台库会话才有表可读写（租户库 / 归档库不配即跳过）。
+    # 三库（平台 / 租户 / 归档）都走 PG：用例基类的夹具链会取租户库连接串，缺任一条整批 ERROR
+    # （CI #1976 实测）；让**初始化阶段**按本档建表播种，账本三表与租户库表才都有。
     BMS_TEST_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg
+    BMS_TEST_TENANT_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_t1
+    BMS_TEST_ARCHIVE_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_archive
     # 达梦档（2026-10-18 纳入）：同步驱动串；测试库以 SYSDBA 承载（见 integration-dm8 注释）
     BMS_TEST_DM_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_DM
   before_script:
@@ -1260,12 +1262,12 @@ txn-2pc:
     # `ops.test_db` 走**异步**引擎，而本 job 的 2PC 用例变量是**同步**驱动串（`mysql+pymysql` /
     # `postgresql+psycopg`，后者本身异步可用）⇒ MySQL 建库前把驱动段换成 `mysql+aiomysql`。
     # `--scope platform`：2PC 只涉平台侧两库，不建本 job 用不到的租户库（避免「未配置连接串」计失败）。
-    # **先 drop 再 create**：`BMS_TEST_DB_URL` 让初始化阶段来建平台库表，若上一轮遗留了「有结构无戳」
-    # 的库，初始化阶段会按「结构变更必须重建」拒绝整场（CI #1956 实测）——先清成空库再交给初始化。
-    - uv run python -m ops.test_db drop --engine postgres --scope platform --execute
+    # **先 drop 再 create**：三库由初始化阶段建表播种，若上一轮遗留了「有结构无戳」的库，
+    # 初始化阶段会按「结构变更必须重建」拒绝整场（CI #1956 实测）——先清成空库再交给初始化。
+    - uv run python -m ops.test_db drop --engine postgres --execute
+    - uv run python -m ops.test_db create --engine postgres --execute
     - MYSQL_ASYNC_URL="$(printf '%s' "$BMS_TEST_MYSQL_URL" | sed -E 's#^mysql\+pymysql#mysql+aiomysql#')"
     - uv run python -m ops.test_db create --engine mysql --scope platform --url "$MYSQL_ASYNC_URL" --execute
-    - uv run python -m ops.test_db create --engine postgres --scope platform --url "$BMS_TEST_PG_URL" --execute
     # 达梦档（2026-10-18 纳入）：测试模式建出后同一用例文件的 `dm8` 参数即可跑（缺库自动 skip）
     - uv run python -m ops.test_db create --engine dm8 --scope platform --url "$BMS_TEST_DM_URL" --execute
     # 单库 / 跨库 2PC 真库用例（真 XA 分支执行器 + 真引擎）+ **TM 真库档**（恢复器在真库账本上
