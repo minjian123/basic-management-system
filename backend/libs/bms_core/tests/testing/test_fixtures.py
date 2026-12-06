@@ -459,6 +459,19 @@ class TestPrepareWiring(_PinnedRootCase):
         with pytest.raises(RuntimeError, match="缺少共享库准备回调"):
             await asyncio.to_thread(fixtures.prepare_shared_databases, ["platform"])
 
+    async def test_skips_database_without_url(self) -> None:
+        """某库没配连接串：初始化跳过它并提示（不整场崩溃，用到它的用例另行明确报错）。"""
+
+        def _no_url(name: str, version: str) -> bool:
+            del name, version
+            raise ConfigError("缺少 BMS_TEST_ARCHIVE_DB_URL")
+
+        self.monkeypatch.setattr(fixtures, "_shared_db_ready", _no_url)
+
+        built = await asyncio.to_thread(fixtures.prepare_shared_databases, ["archive"])
+
+        assert tuple(built) == ()
+
     async def test_build_order_puts_archive_first(self) -> None:
         """建库顺序 archive → platform → tenant（平台库准备会连带在归档库落表）。"""
         seen: ConcurrentStableList[str] = ConcurrentStableList()

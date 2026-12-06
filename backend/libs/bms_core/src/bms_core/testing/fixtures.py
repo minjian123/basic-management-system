@@ -1241,8 +1241,15 @@ def prepare_shared_databases(names: Iterable[str], *, wait_only: bool = False) -
                 f"缺少共享库准备回调 {attribute}：初始化阶段无法建库。"
                 "请在工程根提供 tests_support/shared_db.py（或设置 BMS_TEST_SHARED_DB_MODULE）。"
             )
-        version = version_for(prepare, packages=_SCHEMA_SOURCE_PACKAGES)
-        if _shared_db_ready(name, version):
+        try:
+            version = version_for(prepare, packages=_SCHEMA_SOURCE_PACKAGES)
+            already_ready = _shared_db_ready(name, version)
+        except ConfigError:
+            # 该库没配连接串（如 txn-2pc 只配 MySQL / PG / 达梦三档，无归档库）：初始化跳过它，
+            # 真正用到该库的用例仍会在 `require_shared_db` 拿到同一句明确报错。
+            print(f"[bms_testing_plugin] 初始化阶段：跳过共享库 {name}（未配置连接串）", flush=True)
+            continue
+        if already_ready:
             continue
         if wait_only:
             _wait_shared_db_ready(name, version)
