@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import select, true
 
 from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStableList
 from bms_core.db.session import DbSession
@@ -32,7 +32,7 @@ async def load_help_default_locale(session: DbSession) -> str:
         str: 默认语言标识（标准形态）。
     """
     statement = select(SysI18nLocale.code).where(
-        SysI18nLocale.is_default.is_(True),
+        SysI18nLocale.is_default == true(),
         SysI18nLocale.deleted_at.is_(None),
     )
     code = (await session.execute(statement)).scalars().first()

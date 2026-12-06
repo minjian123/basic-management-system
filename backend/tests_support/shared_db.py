@@ -23,8 +23,6 @@ from __future__ import annotations
 
 import asyncio
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from bms_core.db.bootstrap import apply_metadata_schema
 from bms_core.testing import shared_db as base_shared_db
 from bms_core.testing.shared_db import (
@@ -251,56 +249,43 @@ def _seed_test_subject(url: str) -> None:
         url: 租户库连接串。
     """
     from sqlalchemy import select
-    from sqlalchemy.ext.asyncio import async_sessionmaker
 
-    from bms_core.db.sqlite import create_async_engine
     from bms_core.models.platform.user import SysUser
 
     async def _run() -> None:
-        engine = create_async_engine(url)
-        try:
-            factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
-            async with factory() as session:
-                existing = (
-                    await session.execute(select(SysUser.id).where(SysUser.id == int(TEST_SUBJECT)))
-                ).scalar_one_or_none()
-                if existing is None:
-                    session.add(
-                        SysUser(
-                            id=int(TEST_SUBJECT),
-                            username=TEST_SUBJECT,
-                            name="测试主体",
-                            password_hash="x",
-                            status="enabled",
-                        )
+        # 按方言开会话（达梦等仅同步方言没有异步驱动，直连 `create_async_engine` 会报
+        # 「requires an async driver」——`integration-dm8` 初始化阶段实测）
+        async with base_shared_db.open_shared_session(url) as session:
+            existing = (
+                await session.execute(select(SysUser.id).where(SysUser.id == int(TEST_SUBJECT)))
+            ).scalar_one_or_none()
+            if existing is None:
+                session.add(
+                    SysUser(
+                        id=int(TEST_SUBJECT),
+                        username=TEST_SUBJECT,
+                        name="测试主体",
+                        password_hash="x",
+                        status="enabled",
                     )
-                    await session.commit()
-        finally:
-            await engine.dispose()
+                )
+                await session.commit()
 
     asyncio.run(_run())
 
 
 def _seed_i18n(url: str) -> None:
-    """准备期播种语言清单与语言包（单进程执行，幂等）。
+    """准备期播种语言清单与语言包（单进程执行，幂等；按方言开会话）。
 
     Args:
         url: 租户库连接串。
     """
-    from sqlalchemy.ext.asyncio import async_sessionmaker
-
-    from bms_core.db.sqlite import create_async_engine
     from bms_core.i18n.seed import seed_i18n_in_session
 
     async def _run() -> None:
-        engine = create_async_engine(url)
-        try:
-            factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
-            async with factory() as session:
-                await seed_i18n_in_session(session)
-                await session.commit()
-        finally:
-            await engine.dispose()
+        async with base_shared_db.open_shared_session(url) as session:
+            await seed_i18n_in_session(session)
+            await session.commit()
 
     asyncio.run(_run())
 

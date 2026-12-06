@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, select, update
+from sqlalchemy import false, func, select, update
 
 from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
 from bms_core.repositories.base_db_repository import BaseDbRepository
@@ -90,7 +90,7 @@ class NotificationRepository(BaseDbRepository[SysNotification]):
             .select_from(SysNotification)
             .where(
                 SysNotification.user_id == user_id,
-                SysNotification.is_read.is_(False),
+                SysNotification.is_read == false(),
                 SysNotification.deleted_at.is_(None),
             )
         )
@@ -110,7 +110,7 @@ class NotificationRepository(BaseDbRepository[SysNotification]):
             .where(
                 SysNotification.user_id == user_id,
                 SysNotification.id.in_(list(ids)),
-                SysNotification.is_read.is_(False),
+                SysNotification.is_read == false(),
                 SysNotification.deleted_at.is_(None),
             )
             .values(is_read=True)
@@ -127,7 +127,7 @@ class NotificationRepository(BaseDbRepository[SysNotification]):
             update(SysNotification)
             .where(
                 SysNotification.user_id == user_id,
-                SysNotification.is_read.is_(False),
+                SysNotification.is_read == false(),
                 SysNotification.deleted_at.is_(None),
             )
             .values(is_read=True)

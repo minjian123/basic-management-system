@@ -18,6 +18,7 @@ from decimal import Decimal
 from typing import Any, cast
 
 import pytest
+from dmSQLAlchemy.dmpython import DMDialect_dmPython  # pyright: ignore[reportMissingTypeStubs]
 from sqlalchemy import Text, delete
 from sqlalchemy.dialects import postgresql, sqlite
 
@@ -146,6 +147,16 @@ class TestSnowflakeType(UnitCase):
         padded = cast("str", column_type.process_bind_param(7, sqlite.dialect()))
         assert (len(padded), padded.endswith("7")) == (SQLITE_PADDED_WIDTH, True)
         assert column_type.process_bind_param("7", postgresql.dialect()) == 7
+
+    async def test_bind_returns_decimal_for_dm(self) -> None:
+        """达梦按 `Decimal` 绑定（`dmPython` 以 Python int 绑 `DECIMAL(38,0)` 会破坏解释器内存）。"""
+        column_type = SnowflakeId()
+        dialect = DMDialect_dmPython()
+        assert dialect.name == "dm"
+        bound = column_type.process_bind_param(7, dialect)
+        assert isinstance(bound, Decimal)
+        assert bound == Decimal(7)
+        assert column_type.process_bind_param(None, dialect) is None
 
     async def test_result_value_normalizes_to_int(self) -> None:
         """读回统一转 int（int / Decimal / 补零文本）。"""

@@ -1319,13 +1319,14 @@ integration-dm8:
     DUMP_PORT: "5236"
     DUMP_USER: SYSDBA
     DUMP_PASSWORD: $DM8_SYSDBA_PASSWORD
-  # dmPython 对 Python 3.14 兼容性为阶段一验证项；**实测已失败**：初始化阶段播种插入即
-  # `Fatal Python error: Segmentation fault`（栈在 `dmPython` + SQLAlchemy 取 lastrowid），
-  # 与代码无关、重试无效。按既定口径整体回退 3.13 镜像后再启用。
-  # 回退前的过渡口径：**手动触发**（`when: manual` 不阻塞流水线、不计失败），避免「非用例原因」
-  # 把全量流水线长期钉在红；镜像回退就绪后删掉这两行即自动进入每轮全量。
-  when: manual
-  allow_failure: true
+  # dmPython 段错误（2026-12-06 已解决，故本档恢复**自动执行**）：
+  # py3.14 轮子（2.5.38 / 2.6.1 均实测）以 Python int 绑定超出 2^63 的 `DECIMAL(38,0)` 会破坏
+  # 解释器内存——ORM 单行插入后紧接着的下一条语句即 `Fatal Python error: Segmentation fault`
+  # （初始化阶段播种种子租户即崩）。根因在绑定类型，与代码逻辑无关，**不需回退 3.13 镜像**
+  # （仓内 `requires-python >= 3.14`，回退镜像本就不成立）；基座已改为达梦按 `Decimal` 绑定
+  # （`models/base.py::SnowflakeId.process_bind_param`）。
+  # 另：达梦把唯一约束里的 NULL 视为相等，建表通道已跳过含可空列的唯一约束
+  # （`db/bootstrap.py::_dm_safe_metadata`），两处实测结论见《数据库设计 · 方言特性 · DM8》。
 
 # ---- 镜像构建推 Registry（5050，insecure 已配置于 mjbk daemon.json）----
 # runner 挂载宿主 docker.sock，job 直接用宿主 daemon 构建，无需 dind。

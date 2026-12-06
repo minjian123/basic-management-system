@@ -14,12 +14,11 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import delete, select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.pool import NullPool
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
 from bms_core.core.objects import BaseValueObject
 from bms_core.models.platform.form_design import DDL_STATUS_PENDING, SysFieldExt
+from bms_core.testing import shared_db as base_shared_db
 
 SCRIPT_RECORD_NAME = "form_design_script.json"
 """初始化阶段落盘的实际脚本文件名（落会话测试库目录）。"""
@@ -123,54 +122,50 @@ async def apply_changes(url: str) -> None:
         verify_applied,
     )
 
-    engine = create_async_engine(url, poolclass=NullPool)
-    factory = async_sessionmaker(engine, expire_on_commit=False)
-    try:
-        async with factory() as session:
-            for change in CHANGES:
-                await session.execute(
-                    delete(SysFieldExt).where(
-                        SysFieldExt.form_code == change.form_code,
-                        SysFieldExt.field_key == change.field_key,
-                    )
+    # 按方言开会话（达梦等仅同步方言没有异步驱动；`integration-dm8` 初始化阶段实测）
+    async with base_shared_db.open_shared_session(url) as session:
+        for change in CHANGES:
+            await session.execute(
+                delete(SysFieldExt).where(
+                    SysFieldExt.form_code == change.form_code,
+                    SysFieldExt.field_key == change.field_key,
                 )
-                session.add(
-                    SysFieldExt(
-                        form_code=change.form_code,
-                        field_key=change.field_key,
-                        name=change.name,
-                        type=change.type,
-                        option_set_key=None,
-                        column_name=f"ext_{change.field_key}",
-                        table_name=change.table,
-                        ddl_status=DDL_STATUS_PENDING,
-                        sort=0,
-                        status="enabled",
-                    )
-                )
-            await session.commit()
-            declared: ConcurrentStableSet[tuple[str, str]] = ConcurrentStableSet(
-                (change.form_code, change.field_key) for change in CHANGES
             )
-            statement = (
-                select(SysFieldExt)
-                .where(SysFieldExt.ddl_status == DDL_STATUS_PENDING, SysFieldExt.deleted_at.is_(None))
-                .order_by(SysFieldExt.id)
-            )
-            fetched = (await session.execute(statement)).scalars().all()
-            fields = ConcurrentStableList(item for item in fetched if (item.form_code, item.field_key) in declared)
-            tables: ConcurrentStableSet[str] = ConcurrentStableSet(change.table for change in CHANGES)
-            present = await existing_columns(session, tables)
-            script = build_script(fields, present, dialect=session.get_bind().dialect)
-            applied = await apply_script(session, script)
-            if applied.executed != script_statements(script):
-                raise RuntimeError(
-                    f"初始化补列：执行语句与生成脚本不一致（执行 {len(applied.executed)} 条 / "
-                    f"生成 {len(script_statements(script))} 条）"
+            session.add(
+                SysFieldExt(
+                    form_code=change.form_code,
+                    field_key=change.field_key,
+                    name=change.name,
+                    type=change.type,
+                    option_set_key=None,
+                    column_name=f"ext_{change.field_key}",
+                    table_name=change.table,
+                    ddl_status=DDL_STATUS_PENDING,
+                    sort=0,
+                    status="enabled",
                 )
-            missing = await verify_applied(session, script)
-            if missing:
-                raise RuntimeError(f"初始化补列：脚本声明的列未生效：{list(missing)}")
-            write_script_record(script, applied.executed)
-    finally:
-        await engine.dispose()
+            )
+        await session.commit()
+        declared: ConcurrentStableSet[tuple[str, str]] = ConcurrentStableSet(
+            (change.form_code, change.field_key) for change in CHANGES
+        )
+        statement = (
+            select(SysFieldExt)
+            .where(SysFieldExt.ddl_status == DDL_STATUS_PENDING, SysFieldExt.deleted_at.is_(None))
+            .order_by(SysFieldExt.id)
+        )
+        fetched = (await session.execute(statement)).scalars().all()
+        fields = ConcurrentStableList(item for item in fetched if (item.form_code, item.field_key) in declared)
+        tables: ConcurrentStableSet[str] = ConcurrentStableSet(change.table for change in CHANGES)
+        present = await existing_columns(session, tables)
+        script = build_script(fields, present, dialect=session.get_bind().dialect)
+        applied = await apply_script(session, script)
+        if applied.executed != script_statements(script):
+            raise RuntimeError(
+                f"初始化补列：执行语句与生成脚本不一致（执行 {len(applied.executed)} 条 / "
+                f"生成 {len(script_statements(script))} 条）"
+            )
+        missing = await verify_applied(session, script)
+        if missing:
+            raise RuntimeError(f"初始化补列：脚本声明的列未生效：{list(missing)}")
+        write_script_record(script, applied.executed)

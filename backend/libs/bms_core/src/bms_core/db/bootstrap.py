@@ -22,7 +22,7 @@ import asyncio
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import Connection, MetaData, create_engine, inspect
+from sqlalchemy import Connection, MetaData, UniqueConstraint, create_engine, inspect
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
@@ -161,6 +161,58 @@ async def _apply_async(url: str, metadata: MetaData) -> tuple[int, int]:
     return len(metadata.tables) - len(existing), len(existing)
 
 
+def _dm_safe_metadata(metadata: MetaData) -> MetaData:
+    """达梦建表集副本：去掉「含可空列的唯一约束 / 唯一索引」。
+
+    为什么：达梦把唯一约束里的 NULL 视为**相等**，PostgreSQL 视为互不相等（2026-12-06 实测，
+    见《数据库设计 · 方言特性 · DM8》）。本仓「软删唯一」一律写成 `UNIQUE(业务列, deleted_at)`，
+    活动行 `deleted_at IS NULL`——在 PostgreSQL 上等价于不生效，在达梦上却退化为「业务列全表
+    唯一」：`form_key` 这类全表同值列直接变成「每表只允许一条活动行」，播种第二个种子租户即撞
+    `-6602 Violate unique constraint`（CI `integration-dm8` 实测）。
+
+    故达梦建表时不建这类约束，使两库的**实际**约束效果一致；模型与 PostgreSQL / MySQL 的 DDL
+    一律不动（约束与索引定义仍以模型为唯一来源，差异只体现在达梦的建表通道）。
+
+    Args:
+        metadata: 原始建表集元数据（**不被修改**，可安全传入 `Base.metadata`）。
+
+    Returns:
+        MetaData: 去掉上述约束后的副本（表名与其余约束保持不变）。
+    """
+    copied = MetaData(naming_convention=metadata.naming_convention)
+    for table in metadata.tables.values():
+        table.to_metadata(copied)
+    skipped = 0
+    for table in copied.tables.values():
+        for constraint in list(table.constraints):
+            if isinstance(constraint, UniqueConstraint) and any(column.nullable for column in constraint.columns):
+                table.constraints.discard(constraint)
+                skipped += 1
+        for index in list(table.indexes):
+            if index.unique and any(column.nullable for column in index.columns):
+                table.indexes.discard(index)
+                skipped += 1
+    if skipped:
+        logger.info("schema_dm_skip_nullable_unique", skipped=skipped)
+    return copied
+
+
+def _prepare_sync_metadata(url: str, metadata: MetaData) -> MetaData:
+    """同步建表前按方言准备建表集（达梦去掉含可空列的唯一约束；其余方言原样返回）。
+
+    独立成纯函数（不建连、不改入参），既让同步建表两条路径（`apply_metadata_schema` 与
+    `apply_domains_schema` → `_apply_sync`）共用同一处判定，也让该判定可脱离真库单测。
+
+    Args:
+        url: 目标连接串（禁止写入日志）。
+        metadata: 建表集元数据。
+
+    Returns:
+        MetaData: 建表实际使用的元数据（非达梦即原对象）。
+    """
+    return _dm_safe_metadata(metadata) if is_sync_only_url(url) else metadata
+
+
 def _apply_sync(url: str, metadata: MetaData, schema: str) -> tuple[int, int]:
     """同步驱动建表（达梦等；建表前切换会话模式；返回（新建数, 已存在数））。
 
@@ -176,6 +228,7 @@ def _apply_sync(url: str, metadata: MetaData, schema: str) -> tuple[int, int]:
     try:
         with engine.connect() as connection:
             apply_session_schema(connection, schema)
+            metadata = _prepare_sync_metadata(url, metadata)
             existing = _existing_tables(connection, metadata, schema)
             # 只建**自算的缺失表**：不依赖方言 `create_all(checkfirst=True)` 的 `has_table`——
             # 达梦方言不认会话 `SET SCHEMA` 后的当前模式（03_DM8 实测），会对已存在表重复 CREATE。

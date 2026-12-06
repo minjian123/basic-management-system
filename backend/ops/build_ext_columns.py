@@ -23,6 +23,7 @@ uv run python -m ops.build_ext_columns --url "sqlite+aiosqlite:///./bms_platform
 """
 
 import argparse
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 
@@ -42,6 +43,7 @@ from bms_core.core.exceptions import ConfigError
 from bms_core.core.objects import BaseValueObject
 from bms_core.db.engine import EngineFactory
 from bms_core.db.keys import build_platform_db_key, build_tenant_db_key
+from bms_core.db.sync import DbSession, SyncSession
 from bms_core.db.tenant_source import TENANT_SERVICE_KEY
 from bms_core.fieldtype.mapping import ext_column_type
 from bms_core.formdesign.identifier import validate_column_name, validate_table_name
@@ -159,20 +161,23 @@ def build_script(
 
 
 async def _existing_columns(
-    session: AsyncSession, tables: ConcurrentStableSet[str]
+    session: DbSession, tables: ConcurrentStableSet[str]
 ) -> ConcurrentStableDict[str, ConcurrentStableFrozenList[str]]:
     """探测目标表现有列（只读库，不执行 DDL）。
 
+    **按方言开会话**（`DbSession`）：异步驱动 → `AsyncSession`（经 `run_sync` 拿同步连接）；
+    达梦等仅同步方言 → `SyncSession` 门面（直接在其阻塞会话上探测，线程池执行）。
+
     Args:
-        session: 异步会话。
+        session: 会话（异步会话或同步门面）。
         tables: 目标表名集合。
 
     Returns:
         ConcurrentStableDict[str, ConcurrentStableFrozenList[str]]: 表名 → 小写列名。
     """
 
-    def _collect(sync_session: Any) -> ConcurrentStableDict[str, ConcurrentStableFrozenList[str]]:
-        inspector = inspect(sync_session.get_bind())
+    def _collect(bind: Any) -> ConcurrentStableDict[str, ConcurrentStableFrozenList[str]]:
+        inspector = inspect(bind)
         result: ConcurrentStableDict[str, ConcurrentStableFrozenList[str]] = ConcurrentStableDict()
         for table in tables:
             columns: ConcurrentStableList[str]
@@ -183,10 +188,12 @@ async def _existing_columns(
             result.set(table, ConcurrentStableFrozenList(columns))
         return result
 
-    return await session.run_sync(_collect)
+    if isinstance(session, SyncSession):
+        return await asyncio.to_thread(_collect, session.get_bind())
+    return await session.run_sync(lambda sync_session: _collect(sync_session.get_bind()))
 
 
-async def apply_script(session: AsyncSession, entries: ConcurrentStableList[ScriptEntry]) -> AppliedScript:
+async def apply_script(session: DbSession, entries: ConcurrentStableList[ScriptEntry]) -> AppliedScript:
     """执行迁移脚本并回写字段状态（单条失败置 `failed`、不中断其它字段）。
 
     只接受生成段产出的 `ScriptEntry`（单一来源），并返回实际执行的语句清单，
@@ -258,7 +265,7 @@ def script_statements(script: ConcurrentStableList[ScriptEntry]) -> ConcurrentSt
 
 
 async def existing_columns(
-    session: AsyncSession, tables: ConcurrentStableSet[str]
+    session: DbSession, tables: ConcurrentStableSet[str]
 ) -> ConcurrentStableDict[str, ConcurrentStableFrozenList[str]]:
     """探测目标表现有列（公开入口；供初始化阶段生成脚本用）。
 
@@ -272,7 +279,7 @@ async def existing_columns(
     return await _existing_columns(session, tables)
 
 
-async def verify_applied(session: AsyncSession, script: ConcurrentStableList[ScriptEntry]) -> ConcurrentStableList[str]:
+async def verify_applied(session: DbSession, script: ConcurrentStableList[ScriptEntry]) -> ConcurrentStableList[str]:
     """回读库结构，返回脚本声明但**未生效**的列（空表示已全部生效）。
 
     Args:

@@ -159,19 +159,28 @@ class SnowflakeId(TypeDecorator[int]):
         return super().load_dialect_impl(dialect)
 
     def process_bind_param(self, value: object, dialect: Dialect) -> object:
-        """落库：规整为整数；SQLite 转 38 位补零文本。
+        """落库：规整为整数；SQLite 转 38 位补零文本；达梦转 `Decimal`。
 
         Args:
             value: 绑定值。
             dialect: 目标方言。
 
         Returns:
-            object: 绑定值（`int` 或补零 `str`）。
+            object: 绑定值（`int` / 补零 `str` / 达梦 `Decimal`）。
         """
         number = _coerce_snowflake(value)
         if number is None:
             return None
-        return str(number).zfill(SQLITE_PADDED_WIDTH) if dialect.name == "sqlite" else number
+        if dialect.name == "sqlite":
+            return str(number).zfill(SQLITE_PADDED_WIDTH)
+        if dialect.name.startswith("dm"):
+            # 达梦必须按 `Decimal` 绑定（实测：`dmPython` 2.5.38 / 2.6.1 的 py3.14 轮子
+            # 以 Python `int`（超出 2^63）绑定 `DECIMAL(38,0)` 会破坏解释器内存——ORM 单行
+            # 插入后紧接着的下一条语句即 `Fatal Python error: Segmentation fault`，CI 的
+            # `integration-dm8` 初始化阶段播种租户即在此崩；改 `Decimal` 后同路径全绿）。
+            # 读回仍统一为 `int`（见 `process_result_value`），对外类型不变。
+            return Decimal(number)
+        return number
 
     def process_result_value(self, value: object, dialect: Dialect) -> int | None:
         """读回：`int` / `Decimal` / 补零文本统一转整数。

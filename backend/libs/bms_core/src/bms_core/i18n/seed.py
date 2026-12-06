@@ -15,7 +15,7 @@ import argparse
 import asyncio
 import os
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenDict, ConcurrentStableList
@@ -286,7 +286,7 @@ async def _ensure_single_default(session: DbSession) -> None:
         (
             await session.execute(
                 select(SysI18nLocale).where(
-                    SysI18nLocale.is_default.is_(True),
+                    SysI18nLocale.is_default == true(),
                     SysI18nLocale.deleted_at.is_(None),
                 )
             )

@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import cast
 
-from sqlalchemy import Select, case, func, select
+from sqlalchemy import Select, case, func, select, true
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -264,7 +264,7 @@ class NoticeRepository(BaseDbRepository[SysNotice]):
                 cast("ColumnElement[object]", SysNotice.is_top.desc()),
                 cast(
                     "ColumnElement[object]",
-                    case((SysNotice.is_top.is_(True), SysNotice.updated_at), else_=SysNotice.publish_at).desc(),
+                    case((SysNotice.is_top == true(), SysNotice.updated_at), else_=SysNotice.publish_at).desc(),
                 ),
                 cast("ColumnElement[object]", SysNotice.id.desc()),
             )

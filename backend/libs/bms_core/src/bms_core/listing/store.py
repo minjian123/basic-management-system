@@ -10,7 +10,7 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, true
 from sqlalchemy.orm.exc import StaleDataError
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
@@ -177,7 +177,7 @@ class SqlQuerySchemeStore(BaseQuerySchemeStore):
                 stmt = select(SysQueryScheme).where(
                     SysQueryScheme.target == target.value,
                     SysQueryScheme.scope == scope,
-                    SysQueryScheme.is_default.is_(True),
+                    SysQueryScheme.is_default == true(),
                     SysQueryScheme.status == "enabled",
                     SysQueryScheme.deleted_at.is_(None),
                 )

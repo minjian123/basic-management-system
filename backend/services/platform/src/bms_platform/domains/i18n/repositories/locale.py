@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import CursorResult, func, or_, select, update
+from sqlalchemy import CursorResult, func, or_, select, true, update
 
 from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
 from bms_core.models.platform.i18n import SysI18nLocale, SysI18nMessage
@@ -142,7 +142,7 @@ class LocaleRepository(BaseDbRepository[SysI18nLocale]):
             exclude_id: 保持不受影响的主键（None 表示清全部）。
             now: 当前时刻（UTC naive）。
         """
-        statement = update(SysI18nLocale).where(SysI18nLocale.is_default.is_(True))
+        statement = update(SysI18nLocale).where(SysI18nLocale.is_default == true())
         if exclude_id is not None:
             statement = statement.where(SysI18nLocale.id != exclude_id)
         await self._session.execute(statement.values(is_default=False, updated_at=now))
