@@ -28,7 +28,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
-from bms_core.testing import rwlock
 
 PERF_ROOT_NAME = "perf"
 """测量产物根目录名（`<backend>/.cache/perf`）。
@@ -237,7 +236,16 @@ def parse_counts(text: str) -> ConcurrentStableDict[str, int]:
         ConcurrentStableDict[str, int]: 计数（缺省为 0）。
     """
     counts: ConcurrentStableDict[str, int] = ConcurrentStableDict()
-    for key in ("passed", "failed", "error", "errors", "skipped", "deselected", "xfailed", "xpassed"):
+    for key in (
+        "passed",
+        "failed",
+        "error",
+        "errors",
+        "skipped",
+        "deselected",
+        "xfailed",
+        "xpassed",
+    ):
         counts.set(key, 0)
     tail = ""
     for line in reversed(text.splitlines()):
@@ -268,7 +276,11 @@ def _kill_tree(pid: int) -> None:
 
 
 def _batch_env(
-    run_dir: Path, *, coverage: bool, source_modules: ConcurrentStableList[str], repo_root: Path
+    run_dir: Path,
+    *,
+    coverage: bool,
+    source_modules: ConcurrentStableList[str],
+    repo_root: Path,
 ) -> dict[str, str]:  # bare-collections:allow - subprocess 的 env 参数按内置 dict[str, str] 组装
     """构造单批子进程环境。
 
@@ -327,6 +339,31 @@ def _lock_pid(path: Path) -> int | None:
         return None
 
 
+def _pid_alive(pid: int) -> bool:
+    """进程号是否仍在（判断陈旧的会话锁文件）。
+
+    本体原先借 `bms_core.testing.rwlock` 的私有函数；门锁体系退场后该模块已删，
+    本工具自持一份最小实现（只判存活，不做权限 / 信号语义）。
+
+    Args:
+        pid: 进程号。
+
+    Returns:
+        bool: 存活返回 True。
+    """
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
 @contextlib.contextmanager
 def session_lock(backend: Path) -> Iterator[None]:
     """会话级互斥：同一时刻只允许一个测量会话（两轮并发会互相删共享测试库）。
@@ -350,7 +387,7 @@ def session_lock(backend: Path) -> Iterator[None]:
             break
         except FileExistsError:
             pid = _lock_pid(path)
-            if pid is not None and rwlock._pid_alive(pid):
+            if pid is not None and _pid_alive(pid):
                 raise TimeoutError(f"测量会话互斥：{path}（进程 {pid} 仍在运行）") from None
             with contextlib.suppress(OSError):
                 path.unlink()

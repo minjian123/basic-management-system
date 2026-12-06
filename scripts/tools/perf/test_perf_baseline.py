@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""全量耗时测量入口（13_08 T1）：分批耗时 / 最慢项 / 锁与写微基准。
+"""全量耗时测量入口（13_08 T1）：分批耗时 / 最慢项 / 写库微基准。
 
 用法（在 `bms` 仓根，必须用仓内 venv 的解释器）::
 
@@ -13,7 +13,7 @@
 
 - 分批全量跑：显式 `.py` 文件清单、按字符预算 6000 分批、**批间串行**（守卫不拦、也不需要逃生开关）；
 - 最慢项：随脚本的微型 pytest 插件按 setup / call / teardown 三段落 JSONL，与任务书 §2.2 同口径；
-- 微基准：SQLite 文件库 + `NullPool`，六项各 N 次，出平均 / p50 / p95；
+- 微基准：SQLite 文件库 + `NullPool`，两项各 N 次（冷连接建表写一行 / 温热连接写一行），出平均 / p50 / p95；
 - 基线：`deploy/perf/test_perf_baseline.json`（入库、可 diff），只存本次实测，历史数字留在实施记录。
 
 退出码：`0` 测量完成；`1` `--fail-over` 判定超阈值；`2` 参数 / 环境错误；`3` 批执行中断（超时等）。
@@ -53,7 +53,10 @@ _SCHEMA_VERSION = 1
 """基线 schema 版本（字段增删时递增）。"""
 
 
-def render_table(headers: ConcurrentStableList[str], rows: ConcurrentStableList[ConcurrentStableList[str]]) -> str:
+def render_table(
+    headers: ConcurrentStableList[str],
+    rows: ConcurrentStableList[ConcurrentStableList[str]],
+) -> str:
     """渲染 markdown 表（终端与文档都直接可读，也不需要按中文宽度补空格）。
 
     Args:
@@ -71,7 +74,9 @@ def render_table(headers: ConcurrentStableList[str], rows: ConcurrentStableList[
     return "\n".join(lines)
 
 
-def load_engine_config(repo_root: Path) -> tuple[ConcurrentStableList[str], ConcurrentStableList[str]]:
+def load_engine_config(
+    repo_root: Path,
+) -> tuple[ConcurrentStableList[str], ConcurrentStableList[str]]:
     """读 `engkit.toml` 的工程清单与覆盖率采集范围。
 
     Args:
@@ -115,7 +120,9 @@ def latest_run_dir(backend: Path) -> Path | None:
     return directories[-1] if directories else None
 
 
-def _batch_payload(report: perf_runner.BatchReport) -> ConcurrentStableDict[str, object]:
+def _batch_payload(
+    report: perf_runner.BatchReport,
+) -> ConcurrentStableDict[str, object]:
     """把分批结果转成基线 JSON 的 `batch` 段。
 
     Args:
@@ -159,7 +166,7 @@ def _micro_payload(
     """把微基准结果转成基线 JSON 的 `micro` 段。
 
     Args:
-        results: 六项结果。
+        results: 两项结果。
 
     Returns:
         ConcurrentStableList[ConcurrentStableDict[str, object]]: `micro` 段。
@@ -209,7 +216,15 @@ def _print_batch_table(report: perf_runner.BatchReport) -> None:
         )
     rows.add(
         ConcurrentStableList(
-            ["合计", str(report.files), str(passed), str(failed), str(skipped), f"{report.total_seconds:.1f}", "—"]
+            [
+                "合计",
+                str(report.files),
+                str(passed),
+                str(failed),
+                str(skipped),
+                f"{report.total_seconds:.1f}",
+                "—",
+            ]
         )
     )
     print("\n### 分批耗时（每批含一次会话建库的固定成本）\n")
@@ -233,10 +248,10 @@ def _print_slow_table(report: perf_runner.SlowReport) -> None:
 
 
 def _print_micro_table(results: ConcurrentStableList[perf_micro.MicroResult]) -> None:
-    """打印「锁与写微基准」表。
+    """打印「写库微基准」表。
 
     Args:
-        results: 六项结果。
+        results: 两项结果。
     """
     headers: ConcurrentStableList[str] = ConcurrentStableList(["项目", "次数", "平均(ms)", "p50(ms)", "p95(ms)"])
     rows: ConcurrentStableList[ConcurrentStableList[str]] = ConcurrentStableList()
@@ -252,7 +267,7 @@ def _print_micro_table(results: ConcurrentStableList[perf_micro.MicroResult]) ->
                 ]
             )
         )
-    print("\n### 锁与写微基准（SQLite 文件库 + NullPool）\n")
+    print("\n### 写库微基准（SQLite 文件库 + NullPool）\n")
     print(render_table(headers, rows))
 
 
@@ -300,10 +315,16 @@ def run_self_test() -> int:
     batches = perf_runner.pack_paths(ConcurrentStableList(["a" * 10 + ".py", "b" * 10 + ".py"]), 12)
     check("超预算切两批", len(batches) == 2)
     batches = perf_runner.pack_paths(ConcurrentStableList(["a.py", "b.py", "c.py"]), 1000)
-    check("预算足够保序", [item for batch in batches for item in batch] == ["a.py", "b.py", "c.py"])
+    check(
+        "预算足够保序",
+        [item for batch in batches for item in batch] == ["a.py", "b.py", "c.py"],
+    )
 
     counts = perf_runner.parse_counts("1556 passed, 9 failed, 12 skipped in 15.00s")
-    check("摘要解析", counts.get("passed") == 1556 and counts.get("failed") == 9 and counts.get("skipped") == 12)
+    check(
+        "摘要解析",
+        counts.get("passed") == 1556 and counts.get("failed") == 9 and counts.get("skipped") == 12,
+    )
     counts = perf_runner.parse_counts("no tests ran in 3.41s")
     check("空摘要归零", counts.get("passed") == 0 and counts.get("failed") == 0)
 
@@ -321,7 +342,10 @@ def run_self_test() -> int:
     rows = perf_baseline.compare_metrics(current, base)
     by_name = {row.name: row for row in rows}
     check("对比：涨幅", by_name["全量耗时(s)"].delta_pct == 10.0)
-    check("对比：新增项无基线", by_name["新增指标"].baseline is None and by_name["新增指标"].delta_pct is None)
+    check(
+        "对比：新增项无基线",
+        by_name["新增指标"].baseline is None and by_name["新增指标"].delta_pct is None,
+    )
     check("对比：基线独有项保留", "消失指标" in by_name)
     zero_base: ConcurrentStableDict[str, float] = ConcurrentStableDict()
     zero_base.set("全量耗时(s)", 0.0)
@@ -334,7 +358,10 @@ def run_self_test() -> int:
     check("表格列数一致", all(line.count("|") == 3 for line in table.splitlines()))
 
     fingerprint = perf_baseline.environment_fingerprint(_REPO_ROOT)
-    check("环境指纹齐全", all(key in fingerprint for key in ("cpu", "logical_cores", "os", "python", "commit")))
+    check(
+        "环境指纹齐全",
+        all(key in fingerprint for key in ("cpu", "logical_cores", "os", "python", "commit")),
+    )
 
     if checks:
         print("[自测] 失败：" + "、".join(checks))
@@ -374,7 +401,7 @@ def _run_command(args: argparse.Namespace, repo_root: Path) -> int:
             # 微基准先跑：全量跑完机器处在 IO / CPU 高位，微基准会被拖慢约 1.7 倍（实测），
             # 放在前面才与任务书 §2.3 的空闲机口径可比。
             if args.command in ("all", "micro"):
-                print(f"[perf] 微基准：六项，各 {args.micro_count} 次")
+                print(f"[perf] 微基准：两项，各 {args.micro_count} 次")
                 micro = perf_micro.run_micro_sync(backend, args.micro_count)
             if args.command in ("all", "batch"):
                 run_dir = perf_runner.perf_root(backend) / time.strftime("%Y%m%d-%H%M%S")
@@ -394,10 +421,16 @@ def _run_command(args: argparse.Namespace, repo_root: Path) -> int:
                 if run_dir is None:
                     run_dir = latest_run_dir(backend)
                 if run_dir is None or not run_dir.is_dir():
-                    print("[perf] 未找到运行目录：请先跑一次 batch，或用 --run-dir 指定", file=sys.stderr)
+                    print(
+                        "[perf] 未找到运行目录：请先跑一次 batch，或用 --run-dir 指定",
+                        file=sys.stderr,
+                    )
                     return 2
     except TimeoutError:
-        print("[perf] 已有测量会话在跑（.cache/perf/session.lock）；同一时刻只允许一个", file=sys.stderr)
+        print(
+            "[perf] 已有测量会话在跑（.cache/perf/session.lock）；同一时刻只允许一个",
+            file=sys.stderr,
+        )
         return 2
 
     if report is not None:
@@ -453,7 +486,10 @@ def _run_command(args: argparse.Namespace, repo_root: Path) -> int:
 
     if args.save:
         if payload is None or report is None or not micro:
-            print("[perf] --save 需要同时具备分批与微基准结果（请用 all）", file=sys.stderr)
+            print(
+                "[perf] --save 需要同时具备分批与微基准结果（请用 all）",
+                file=sys.stderr,
+            )
             return 2
         perf_baseline.save_payload(payload, baseline_path)
         print(f"\n[perf] 基线已写入：{baseline_path}")
@@ -461,7 +497,8 @@ def _run_command(args: argparse.Namespace, repo_root: Path) -> int:
     exit_code = 3 if report is not None and report.interrupted else 0
     if payload is not None and base_payload is not None:
         rows = perf_baseline.compare_metrics(
-            perf_baseline.collect_metrics(payload), perf_baseline.collect_metrics(base_payload)
+            perf_baseline.collect_metrics(payload),
+            perf_baseline.collect_metrics(base_payload),
         )
         worst = _print_comparison(rows, baseline_path)
         if args.fail_over is not None and worst > args.fail_over:
@@ -482,16 +519,24 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
     Returns:
         int: 退出码。
     """
-    parser = argparse.ArgumentParser(description="全量耗时测量：分批耗时 / 最慢项 / 锁与写微基准")
+    parser = argparse.ArgumentParser(description="全量耗时测量：分批耗时 / 最慢项 / 写库微基准")
     parser.add_argument("command", nargs="?", default="all", choices=("all", "batch", "slow", "micro"))
     parser.add_argument("--root", default="", help="仓库根（缺省由脚本位置推出）")
     parser.add_argument("--jobs", default="auto", help="并行档位：auto / off / 正整数")
-    parser.add_argument("--coverage", action="store_true", help="按 engkit 采集插件采覆盖率（不用 --cov）")
+    parser.add_argument(
+        "--coverage",
+        action="store_true",
+        help="按 engkit 采集插件采覆盖率（不用 --cov）",
+    )
     parser.add_argument("--batch-budget", type=int, default=perf_runner.DEFAULT_BATCH_BUDGET)
     parser.add_argument("--timeout", type=float, default=None, help="单批超时秒数（超时杀进程树）")
     parser.add_argument("--top", type=int, default=20, help="最慢项条数")
     parser.add_argument("--micro-count", type=int, default=perf_micro.DEFAULT_COUNT)
-    parser.add_argument("--baseline", default="", help="基线文件（缺省 deploy/perf/test_perf_baseline.json）")
+    parser.add_argument(
+        "--baseline",
+        default="",
+        help="基线文件（缺省 deploy/perf/test_perf_baseline.json）",
+    )
     parser.add_argument("--no-compare", action="store_true", help="不与基线对比")
     parser.add_argument("--fail-over", type=float, default=None, help="任一指标涨幅超该百分比即返回 1")
     parser.add_argument("--save", action="store_true", help="把本次结果写入基线（需 all）")

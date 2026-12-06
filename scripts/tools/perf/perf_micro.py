@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""锁与写微基准（13_08 T1）：六项，各跑 N 次，出平均 / p50 / p95。
+"""写库微基准（2026-12-06 缩编）：两项，各跑 N 次，出平均 / p50 / p95。
 
-口径见详细设计 §13.4。**六项分两类**：
+**为什么从六项缩到两项**：原六项里三项量的是**已退场机制**——文件读写门（`bms_core.testing.locks`）、
+`gate_scope` 写门取放、操作系统原生锁（`rwlock` 私有后端）。门锁体系 2026-11-30 整体删除（测试并发
+改由 PostgreSQL 行锁与事务隔离承担，见《测试规范》§2 第 9 / 12 条），这些 API 不复存在，硬凑「等价
+实现」只会把旧口径的假相等写进基线。
 
-- **实现无关的历史口径**（与任务书 §2.3 逐格可比）：只取放文件写锁、建表 + 写一行 + 提交（不持锁 /
-  持写门）、已有表上 `BEGIN IMMEDIATE` + 写一行；
-- **当前实现的入口成本**：`gate_scope` 写门取放（含任务级持有登记与快照落盘）、操作系统原生锁取放
-  （对照实施记录 §2.1 的 0.003ms）。
+现行口径只保留与**平台真实写入路径**有关的两个粒度：
 
-`BEGIN IMMEDIATE` 已从 `bms_core` 删除（详细记录 §2.16：互斥只由门提供），故第 4 项直接对 SQLite
-执行，量的是「SQLite 写事务本身」而不是某个已不存在的 API。门名固定 `perf-micro`，不碰 `platform` /
-`tenant` 的真实门记账与持有者快照。
+- `write_cold_connection`：冷连接（`NullPool`）建表 + 写一行 + 提交——含建连、DDL、fsync；
+- `write_warm_connection`：复用同一连接写一行——同一库上的**纯写入**成本（与冷连接之差即连接开销）。
 """
 
 from __future__ import annotations
@@ -25,16 +24,10 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from bms_core.core.concurrent import ConcurrentStableList
-from bms_core.testing import rwlock
-from bms_core.testing.gates import close_gates, gate_scope
-from bms_core.testing.locks import file_lock
 from bms_core.testing.paths import configure_project_root
 
 DEFAULT_COUNT = 200
 """每项微基准的采样次数（与任务书 §2.3 一致）。"""
-
-GATE_NAME = "perf-micro"
-"""微基准专用门名（不碰 `platform` / `tenant` 的真实门）。"""
 
 
 @dataclass(frozen=True)
@@ -140,122 +133,61 @@ async def _create_and_insert(url: str, table: str) -> float:
     return time.perf_counter() - started
 
 
-async def _measure_file_lock(count: int) -> ConcurrentStableList[float]:
-    """#1 只取放文件写锁（无争用）。"""
-    samples: ConcurrentStableList[float] = ConcurrentStableList()
-    for _ in range(count):
-        started = time.perf_counter()
-        with file_lock("perf-micro-file-lock"):
-            pass
-        samples.add(time.perf_counter() - started)
-    return samples
-
-
-async def _measure_write(count: int, url: str, prefix: str, *, gated: bool) -> ConcurrentStableList[float]:
-    """#2 / #3 建表 + 写一行 + 提交（不持锁 / 持写门）。"""
+async def _measure_write_cold(count: int, url: str, prefix: str) -> ConcurrentStableList[float]:
+    """#1 冷连接：建表 + 写一行 + 提交（每次新建引擎与连接）。"""
     samples: ConcurrentStableList[float] = ConcurrentStableList()
     for index in range(count):
-        table = f"{prefix}_{index}"
-        if gated:
-            async with gate_scope(GATE_NAME, read_only=False):
-                samples.add(await _create_and_insert(url, table))
-        else:
-            samples.add(await _create_and_insert(url, table))
+        samples.add(await _create_and_insert(url, f"{prefix}_{index}"))
     return samples
 
 
-async def _measure_begin_immediate(count: int, url: str) -> ConcurrentStableList[float]:
-    """#4 已有表上 `BEGIN IMMEDIATE` + 写一行。"""
-    engine = create_async_engine(url, poolclass=NullPool, isolation_level="AUTOCOMMIT")
+async def _measure_write_warm(count: int, url: str, table: str) -> ConcurrentStableList[float]:
+    """#2 温热连接：建一次表，复用同一连接逐次写一行（纯写入成本）。"""
     samples: ConcurrentStableList[float] = ConcurrentStableList()
+    engine = create_async_engine(url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:
-            await connection.exec_driver_sql("CREATE TABLE t4 (id INTEGER PRIMARY KEY, v TEXT)")
-        for _ in range(count):
-            started = time.perf_counter()
-            async with engine.connect() as connection:
-                await connection.exec_driver_sql("BEGIN IMMEDIATE")
-                await connection.exec_driver_sql("INSERT INTO t4 (v) VALUES ('x')")
-                await connection.exec_driver_sql("COMMIT")
-            samples.add(time.perf_counter() - started)
+            await connection.exec_driver_sql(f"CREATE TABLE {table} (id INTEGER PRIMARY KEY, v TEXT)")
+            await connection.commit()
+            for _ in range(count):
+                started = time.perf_counter()
+                await connection.exec_driver_sql(f"INSERT INTO {table} (v) VALUES ('x')")
+                await connection.commit()
+                samples.add(time.perf_counter() - started)
     finally:
         await engine.dispose()
     return samples
 
 
-async def _measure_gate_cycle(count: int) -> ConcurrentStableList[float]:
-    """#5 写门取放（`gate_scope`，含记账）。"""
-    samples: ConcurrentStableList[float] = ConcurrentStableList()
-    for _ in range(count):
-        started = time.perf_counter()
-        async with gate_scope(GATE_NAME, read_only=False):
-            pass
-        samples.add(time.perf_counter() - started)
-    return samples
-
-
-async def _measure_os_lock(count: int, workdir: Path) -> ConcurrentStableList[float]:
-    """#6 只取放操作系统原生锁（门实现的最底层）。"""
-    # 私有入口：要量的是「OS 锁本身」，走公开的 DbGate 会把任务记账与快照落盘一起算进来（那是 #5）。
-    backend = rwlock._make_backend(workdir / "raw-os.lock")
-    samples: ConcurrentStableList[float] = ConcurrentStableList()
-    try:
-        for _ in range(count):
-            started = time.perf_counter()
-            acquired = backend.try_acquire(write=True)
-            backend.release()
-            samples.add(time.perf_counter() - started)
-            if not acquired:
-                raise RuntimeError("原生锁在无争用场景下未能取得独占锁")
-    finally:
-        backend.close()
-    return samples
-
-
 async def run_micro(backend: Path, count: int = DEFAULT_COUNT) -> ConcurrentStableList[MicroResult]:
-    """跑完六项微基准。
+    """跑完两项微基准。
 
     Args:
-        backend: `backend/` 目录（门文件与微基准库落其 `.cache/test/`）。
+        backend: `backend/` 目录（微基准库落其 `.cache/perf/micro/`）。
         count: 每项采样次数。
 
     Returns:
-        ConcurrentStableList[MicroResult]: 六项结果（固定顺序）。
+        ConcurrentStableList[MicroResult]: 两项结果（固定顺序：冷连接、温热连接）。
     """
     configure_project_root(str(backend))
     workdir = _tidy(backend / ".cache" / "perf" / "micro")
-    # 每项一个独立库文件：#2/#3 各建 200 张表，共用库会把后续项的 fsync 成本推高（实测 #4 从 3.3ms 涨到 7.5ms）。
-    urls = {
-        name: f"sqlite+aiosqlite:///{(workdir / f'{name}.db').as_posix()}" for name in ("no_gate", "gated", "begin")
-    }
+    # 两项各用一个独立库文件：冷连接项每轮建 200 张表，共用库会把它自己的 fsync 成本推高到温热项上。
+    urls = {name: f"sqlite+aiosqlite:///{(workdir / f'{name}.db').as_posix()}" for name in ("cold", "warm")}
     results: ConcurrentStableList[MicroResult] = ConcurrentStableList()
-    try:
-        results.add(summarize("file_lock", "只取放文件写锁（无争用）", await _measure_file_lock(count)))
-        results.add(
-            summarize(
-                "write_no_gate",
-                "建表 + 写一行 + 提交（不持锁）",
-                await _measure_write(count, urls["no_gate"], "t2", gated=False),
-            )
+    results.add(
+        summarize(
+            "write_cold_connection",
+            "冷连接：建表 + 写一行 + 提交",
+            await _measure_write_cold(count, urls["cold"], "t1"),
         )
-        results.add(
-            summarize(
-                "write_gate",
-                "建表 + 写一行 + 提交（持写门）",
-                await _measure_write(count, urls["gated"], "t3", gated=True),
-            )
+    )
+    results.add(
+        summarize(
+            "write_warm_connection",
+            "温热连接：复用连接写一行 + 提交",
+            await _measure_write_warm(count, urls["warm"], "t2"),
         )
-        results.add(
-            summarize(
-                "begin_immediate",
-                "已有表上 BEGIN IMMEDIATE + 写一行",
-                await _measure_begin_immediate(count, urls["begin"]),
-            )
-        )
-        results.add(summarize("gate_cycle", "写门取放（gate_scope，含记账）", await _measure_gate_cycle(count)))
-        results.add(summarize("os_lock", "只取放操作系统原生锁", await _measure_os_lock(count, workdir)))
-    finally:
-        close_gates()
+    )
     return results
 
 
@@ -267,6 +199,6 @@ def run_micro_sync(backend: Path, count: int = DEFAULT_COUNT) -> ConcurrentStabl
         count: 每项采样次数。
 
     Returns:
-        ConcurrentStableList[MicroResult]: 六项结果。
+        ConcurrentStableList[MicroResult]: 两项结果。
     """
     return asyncio.run(run_micro(backend, count))

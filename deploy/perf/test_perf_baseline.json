@@ -255,52 +255,20 @@
   },
   "micro": [
     {
-      "key": "file_lock",
-      "label": "只取放文件写锁（无争用）",
+      "key": "write_cold_connection",
+      "label": "冷连接：建表 + 写一行 + 提交",
       "count": 200,
-      "avg_ms": 0.328,
-      "p50_ms": 0.316,
-      "p95_ms": 0.407
+      "avg_ms": 7.856,
+      "p50_ms": 7.752,
+      "p95_ms": 8.624
     },
     {
-      "key": "write_no_gate",
-      "label": "建表 + 写一行 + 提交（不持锁）",
+      "key": "write_warm_connection",
+      "label": "温热连接：复用连接写一行 + 提交",
       "count": 200,
-      "avg_ms": 8.023,
-      "p50_ms": 7.827,
-      "p95_ms": 8.845
-    },
-    {
-      "key": "write_gate",
-      "label": "建表 + 写一行 + 提交（持写门）",
-      "count": 200,
-      "avg_ms": 10.323,
-      "p50_ms": 7.983,
-      "p95_ms": 20.19
-    },
-    {
-      "key": "begin_immediate",
-      "label": "已有表上 BEGIN IMMEDIATE + 写一行",
-      "count": 200,
-      "avg_ms": 6.479,
-      "p50_ms": 5.429,
-      "p95_ms": 12.436
-    },
-    {
-      "key": "gate_cycle",
-      "label": "写门取放（gate_scope，含记账）",
-      "count": 200,
-      "avg_ms": 2.405,
-      "p50_ms": 2.19,
-      "p95_ms": 5.37
-    },
-    {
-      "key": "os_lock",
-      "label": "只取放操作系统原生锁",
-      "count": 200,
-      "avg_ms": 0.006,
-      "p50_ms": 0.006,
-      "p95_ms": 0.006
+      "avg_ms": 3.39,
+      "p50_ms": 3.373,
+      "p95_ms": 3.728
     }
   ]
 }

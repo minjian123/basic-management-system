@@ -1,6 +1,8 @@
 # perf — 全量耗时测量（13_08 T1）
 
-> 分批全量跑 / 最慢项 / 锁与写微基准的可复跑资产，产出三张表 + 基线 JSON。口径见任务 13_08 详细设计 §13。
+> 分批全量跑 / 最慢项 / 写库微基准的可复跑资产，产出三张表 + 基线 JSON。口径见任务 13_08 详细设计 §13。
+>
+> **2026-12-06 缩编**：门锁体系（文件读写门 / `gate_scope` / OS 原生锁）整体退场后，微基准从六项缩到两项（冷连接写 / 温热连接写），与那些已删 API 绑定的四项一并删除；`bms_core/testing/gates.py` 空壳同步删除。基线 `micro` 段按缩编后的两项重测刷新，其余段仍为最后一次全量实测。
 
 ## 为什么要有它
 
@@ -23,7 +25,7 @@ backend\.venv\Scripts\python.exe scripts\tools\perf\test_perf_baseline.py --self
 | `all`（缺省） | 分批全量跑 + 最慢项 + 微基准，一次出三张表 |
 | `batch` | 只跑分批（阶段记录仍落盘，`slow` 可复用） |
 | `slow` | 从运行目录复算最慢项（不重跑用例） |
-| `micro` | 只跑六项锁与写微基准 |
+| `micro` | 只跑两项写库微基准 |
 
 常用参数：`--jobs auto|off|N`、`--batch-budget 6000`、`--timeout 秒`、`--top N`、`--micro-count N`、`--coverage`、`--save`、`--baseline <文件>`、`--no-compare`、`--fail-over <百分比>`、`--run-dir <目录>`。
 
@@ -33,7 +35,7 @@ backend\.venv\Scripts\python.exe scripts\tools\perf\test_perf_baseline.py --self
 | --- | --- |
 | 分批耗时 | 每批 = 显式 `.py` 文件清单起一次独立 pytest 会话；**每批含一次会话建库的固定成本**（约 3.4s），不扣除 |
 | 最慢项 | 按阶段计：setup / call / teardown 各算一条（与任务书 §2.2「最慢项几乎全在 setup」同口径），附各阶段合计与 ≥1s 段数 |
-| 锁与写微基准 | 六项：原 §2.3 四项（文件写锁取放 / 建表写一行不持锁 / 持写门 / `BEGIN IMMEDIATE`）+ 当前实现两项（`gate_scope` 写门取放含记账、OS 原生锁取放）；各 N 次，p50 / p95 用最近秩法 |
+| 写库微基准 | 两项（2026-12-06 缩编）：`write_cold_connection`（冷连接建表 + 写一行 + 提交）/ `write_warm_connection`（复用连接写一行 + 提交）；各 N 次，p50 / p95 用最近秩法。原六项里与文件门 / `gate_scope` / OS 原生锁绑定的四项随门锁体系退场一并删除（硬凑等价实现会把旧口径的假相等写进基线） |
 
 ## 守卫合规（重要）
 
