@@ -21,15 +21,16 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from bms_core.db.sync import DbSession, create_sync_engine
 from bms_core.testing.transaction import write_session
 
 __all__ = [
     "shared_archive_url",
+    "shared_dialect_session",
     "shared_engine",
     "shared_platform_url",
     "shared_session",
@@ -125,16 +126,38 @@ def shared_sync_engine(url: str, **kwargs: object) -> Engine:
     """按共享库连接串建**同步**引擎（异步驱动名归一为同步驱动）。
 
     同步门面（`SyncSession`）路径的用例需要同步引擎；与 `shared_session` 一样，
-    直连共享库只允许经本模块。
+    直连共享库只允许经本模块。驱动归一与达梦客户端自检统一走
+    `bms_core.db.sync.create_sync_engine`（本模块原先只剥 `+aiosqlite`，`mysql+aiomysql`
+    仍会以异步方言建同步引擎而 `MissingGreenlet`，达梦则无异步驱动可用）。
 
     Args:
-        url: 共享库连接串（可为 `sqlite+aiosqlite:///…`）。
+        url: 共享库连接串（可为 `sqlite+aiosqlite:///…` / `mysql+aiomysql://…`）。
         **kwargs: 传给 `create_engine` 的关键字参数。
 
     Returns:
         Engine: 同步引擎（调用方负责 `dispose`）。
     """
-    return create_engine(url.replace("+aiosqlite", ""), **kwargs)
+    return create_sync_engine(url, **kwargs)
+
+
+@asynccontextmanager
+async def shared_dialect_session(url: str) -> AsyncGenerator[DbSession]:
+    """共享库**按方言**会话（异步会话 / 同步门面），供真库方言集成用例使用。
+
+    口径与运行期同源（`bms_core.testing.shared_db.open_shared_session`）：有异步驱动的方言
+    产 `AsyncSession`，仅同步方言（达梦）产 `SyncSession`。用例因此不需要自己判断方言、
+    也不需要自建引擎。
+
+    Args:
+        url: 共享库连接串。
+
+    Yields:
+        DbSession: 会话（`execute` / `add` / `flush` / `commit` 同形）。
+    """
+    from bms_core.testing.shared_db import open_shared_session
+
+    async with open_shared_session(url) as session:
+        yield session
 
 
 @asynccontextmanager

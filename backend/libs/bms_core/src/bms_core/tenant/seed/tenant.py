@@ -36,6 +36,7 @@ from bms_core.core.config import get_settings
 from bms_core.core.objects import BaseValueObject
 from bms_core.db.engine import EngineFactory
 from bms_core.db.keys import build_platform_db_key
+from bms_core.db.sync import DbSession
 from bms_core.db.tenant_source import TENANT_SERVICE_KEY
 from bms_core.tenant.seed.contract import ExpectedRow
 
@@ -128,13 +129,14 @@ def resolve_url(url: str = "", *, service: str = TENANT_SERVICE_KEY) -> str:
     return EngineFactory(settings, allow_cross_service=True).resolved_url(build_platform_db_key(service))
 
 
-async def seed_tenants_entry(session: AsyncSession, args: ConcurrentStableDict[str, object]) -> None:
-    """XA 分支入口（07B `02_03`）：在分支会话内幂等写入种子租户。
+async def seed_tenants_entry(session: DbSession, args: ConcurrentStableDict[str, object]) -> None:
+    """XA 分支入口 / 测试初始化通道（07B `02_03`）：在给定会话内幂等写入种子租户。
 
     **与 `seed_tenants(url)` 的分工**：那个是内部单步（自建 engine，排障用）；本入口不建连接。
+    会话类型为 `DbSession`：达梦等仅同步方言由同步门面 `SyncSession` 承载。
 
     Args:
-        session: 已绑定 XA 分支连接的会话。
+        session: 已绑定连接的会话（异步会话或同步门面）。
         args: 分支参数（本种子不消费）。
     """
     del args

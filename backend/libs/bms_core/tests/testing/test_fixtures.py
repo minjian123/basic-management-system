@@ -31,6 +31,8 @@ from bms_core.testing.namespace import Namespace
 pytestmark = [
     pytest.mark.kiwi_id(2583),
     pytest.mark.own_db("被测对象即建库 / 会话助手；探针库自造且用完即删", scope="create"),
+    # 探测引擎的方言分流要按连接串断言（只构造引擎、不建连）：按窄标记放行连接串字面量。
+    pytest.mark.dialect_literal("方言能力：探测引擎按连接串分流，不建库不建连"),
 ]
 
 
@@ -472,6 +474,24 @@ class TestPrepareWiring(_PinnedRootCase):
 
         assert tuple(built) == ()
 
+    async def test_skips_database_when_build_reports_missing_url(self) -> None:
+        """实建阶段才解析连接串：此时缺连接串同样只跳过该库（txn-2pc 无归档 / 租户库）。"""
+
+        def _not_ready(name: str, version: str) -> bool:
+            del name, version
+            return False
+
+        async def _build(name: str, prepare: Any, version: str) -> None:
+            del name, prepare, version
+            raise ConfigError("并行档缺少 BMS_TEST_TENANT_DB_URL")
+
+        self.monkeypatch.setattr(fixtures, "_shared_db_ready", _not_ready)
+        self.monkeypatch.setattr(fixtures, "_build_shared_db_under_gate", _build)
+
+        built = await asyncio.to_thread(fixtures.prepare_shared_databases, ["tenant"])
+
+        assert tuple(built) == ()
+
     async def test_build_order_puts_archive_first(self) -> None:
         """建库顺序 archive → platform → tenant（平台库准备会连带在归档库落表）。"""
         seen: ConcurrentStableList[str] = ConcurrentStableList()
@@ -717,10 +737,30 @@ class TestDialectSwitch(_PinnedRootCase):
 
     async def test_probes_return_false_on_bad_targets(self) -> None:
         """探测函数对非法连接串 / 不可达目标一律返回 False，不抛错。"""
-        assert fixtures._postgres_reachable("not a url") is False  # pyright: ignore[reportPrivateUsage]
-        assert fixtures._postgres_reachable("postgresql+psycopg://u:p@127.0.0.1:1/db") is False  # pyright: ignore[reportPrivateUsage]
+        assert fixtures._shared_db_reachable("not a url") is False  # pyright: ignore[reportPrivateUsage]
+        assert fixtures._shared_db_reachable("postgresql+psycopg://u:p@127.0.0.1:1/db") is False  # pyright: ignore[reportPrivateUsage]
         assert fixtures._postgres_has_tables("not a url") is False  # pyright: ignore[reportPrivateUsage]
         assert fixtures._postgres_has_tables("postgresql+psycopg://u:p@127.0.0.1:1/db") is False  # pyright: ignore[reportPrivateUsage]
+
+    async def test_probe_engine_dialects(self) -> None:
+        """探测引擎按方言分流：PG / MySQL 带连接超时，达梦不带超时，其它方言即拒。"""
+        seen: ConcurrentStableList[tuple[str, object]] = ConcurrentStableList()
+
+        def _fake_create(url: str, **kwargs: object) -> Any:
+            seen.add((url, kwargs.get("connect_args")))
+            return SimpleNamespace(dispose=lambda: None)
+
+        self.monkeypatch.setattr(fixtures, "create_sync_engine", _fake_create)
+
+        fixtures._probe_engine("postgresql+psycopg://u:p@h/db")  # pyright: ignore[reportPrivateUsage]
+        fixtures._probe_engine("mysql+aiomysql://u:p@h/db")  # pyright: ignore[reportPrivateUsage]
+        fixtures._probe_engine("dm+dmPython://SYSDBA:p@h:5236/DB")  # pyright: ignore[reportPrivateUsage]
+
+        assert seen[0][1] == {"connect_timeout": 3}
+        assert seen[1][1] == {"connect_timeout": 3}
+        assert seen[2][1] is None
+        with pytest.raises(ValueError, match="不支持的方言"):
+            fixtures._probe_engine("sqlite://")  # pyright: ignore[reportPrivateUsage]
 
     async def test_require_shared_db_reports_unreachable_postgres(self) -> None:
         """并行档连不上库：明确报「不可达」并要求先建库，不等用例超时。"""
@@ -731,7 +771,7 @@ class TestDialectSwitch(_PinnedRootCase):
             del url
             return False
 
-        self.monkeypatch.setattr(fixtures, "_postgres_reachable", _unreachable)
+        self.monkeypatch.setattr(fixtures, "_shared_db_reachable", _unreachable)
         # 就绪标记先在位（初始化已完成），才轮到连通性判据：报「不可达」而不是「未就绪」
         marker = fixtures.test_db_dir() / "platform.ready"
         marker.write_text("v1", encoding="utf-8")
@@ -824,7 +864,7 @@ class TestDialectSwitch(_PinnedRootCase):
             del url
             return True
 
-        self.monkeypatch.setattr(fixtures, "_postgres_reachable", _reachable)
+        self.monkeypatch.setattr(fixtures, "_shared_db_reachable", _reachable)
         # 未就绪时 worker 会先等初始化（等的是标记）；这里把等待上限压到 0，直接走报错分支
         self.monkeypatch.setattr(fixtures, "_READY_WAIT_TIMEOUT", 0.0)
 

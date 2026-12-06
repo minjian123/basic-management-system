@@ -25,11 +25,13 @@ import asyncio
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from bms_core.db.bootstrap import apply_metadata_schema
 from bms_core.testing import shared_db as base_shared_db
 from bms_core.testing.shared_db import (
     SEED_TENANT_IDS,
     align_seed_tenant_ids,
     default_model_modules,
+    open_shared_session,
     tenant_metadata,
 )
 from tests_support.auth import TEST_SUBJECT
@@ -90,9 +92,6 @@ def _register_local_declarations(url: str) -> None:
     Args:
         url: 共享平台库连接串。
     """
-    from sqlalchemy.ext.asyncio import async_sessionmaker
-
-    from bms_core.db.sqlite import create_async_engine
     from bms_platform.domains.platform_registry.services.declaration_bootstrap import (
         local_declaration_payloads,
     )
@@ -101,16 +100,11 @@ def _register_local_declarations(url: str) -> None:
     )
 
     async def _run() -> None:
-        engine = create_async_engine(url)
-        try:
-            factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
-            async with factory() as session:
-                service = DeclarationRegistryService(session)
-                for payload in local_declaration_payloads("platform"):
-                    await service.register(payload)
-                await session.commit()
-        finally:
-            await engine.dispose()
+        async with open_shared_session(url) as session:
+            service = DeclarationRegistryService(session)
+            for payload in local_declaration_payloads("platform"):
+                await service.register(payload)
+            await session.commit()
 
     asyncio.run(_run())
 
@@ -118,17 +112,18 @@ def _register_local_declarations(url: str) -> None:
 def _ensure_ext_probe_table(url: str) -> None:
     """建自建字段补列用例的探针表（只存在于测试库；生产不建）。
 
+    方言无关：表结构经 SQLAlchemy `Table` 声明后交给 `apply_metadata_schema` 建，
+    不再写 `CREATE TABLE IF NOT EXISTS` 原生 SQL（达梦不支持该语法，且异步驱动串无法
+    直接建同步引擎）。
+
     Args:
         url: 共享平台库连接串。
     """
-    from sqlalchemy import create_engine, text
+    from sqlalchemy import Column, Integer, MetaData, Table
 
-    engine = create_engine(url.replace("+aiosqlite", ""))
-    try:
-        with engine.begin() as connection:
-            connection.execute(text("CREATE TABLE IF NOT EXISTS biz_ext_probe (id INTEGER PRIMARY KEY)"))
-    finally:
-        engine.dispose()
+    metadata = MetaData()
+    Table("biz_ext_probe", metadata, Column("id", Integer, primary_key=True))
+    apply_metadata_schema(url, metadata, target="test_ext_probe")
 
 
 def _ensure_audit_shards(url: str) -> None:
@@ -144,26 +139,23 @@ def _ensure_audit_shards(url: str) -> None:
     """
     from datetime import UTC, datetime
 
-    from sqlalchemy import create_engine, select
-    from sqlalchemy.orm import Session
+    from sqlalchemy import MetaData, select
 
     from bms_core.audit.shards import LOGIC_TABLES, build_shard_table, month_key, month_shift, shard_table_name
     from bms_core.models.platform.log import SHARD_STATUS_ACTIVE, SysAuditShard
 
     current = month_key(datetime.now(UTC).replace(tzinfo=None))
     months = (current, month_shift(current, 1))
-    engine = create_engine(url.replace("+aiosqlite", ""))
-    try:
-        with engine.begin() as connection:
-            for log_type in LOGIC_TABLES:
-                for month in months:
-                    table = build_shard_table(log_type, shard_table_name(log_type, month))
-                    table.create(connection, checkfirst=True)
-        with Session(engine) as session, session.begin():
-            existing = {
-                (row.log_type, row.shard_month)
-                for row in session.scalars(select(SysAuditShard).where(SysAuditShard.deleted_at.is_(None)))
-            }
+    metadata = MetaData()
+    for log_type in LOGIC_TABLES:
+        for month in months:
+            build_shard_table(log_type, shard_table_name(log_type, month)).to_metadata(metadata)
+    apply_metadata_schema(url, metadata, target="test_audit_shards")
+
+    async def _seed_rows() -> None:
+        async with open_shared_session(url) as session:
+            statement = select(SysAuditShard).where(SysAuditShard.deleted_at.is_(None))
+            existing = {(row.log_type, row.shard_month) for row in (await session.execute(statement)).scalars()}
             for log_type in LOGIC_TABLES:
                 for month in months:
                     if (log_type, month) in existing:
@@ -176,8 +168,9 @@ def _ensure_audit_shards(url: str) -> None:
                             status=SHARD_STATUS_ACTIVE,
                         )
                     )
-    finally:
-        engine.dispose()
+            await session.commit()
+
+    asyncio.run(_seed_rows())
 
 
 async def prepare_platform_async(url: str) -> None:

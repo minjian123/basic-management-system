@@ -7,6 +7,8 @@
   `delete` / `get_bind` 不产生 IO）外，全部经 `asyncio.to_thread` 执行，协程语义与
   `AsyncSession` 对齐，使达梦在异步应用内可跑（会话入口 `session_scope` 按方言分流）。
 - **`sync_session_scope`**：由同步引擎开会话 → 让出 `SyncSession` → 关闭。
+- **`create_sync_engine`**：按连接串建同步引擎的唯一出口（换同步驱动 + 达梦客户端自检），
+  运行期 `EngineFactory.create_sync` 与测试初始化通道共用。
 - **退役条件**：达梦官方若提供异步方言驱动，本模块整体退役（改走 `AsyncSession` 路径）。
 - 会话类型口径与登记见《后端基类清单》「数据访问与多租户基座」节。
 """
@@ -16,7 +18,7 @@ from collections.abc import AsyncGenerator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
-from sqlalchemy import Connection, Engine, Result
+from sqlalchemy import Connection, Engine, Result, create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -70,6 +72,41 @@ def to_sync_driver_url(url: str) -> str:
     if sync_driver is None:
         return url
     return parsed.set(drivername=f"{backend}+{sync_driver}").render_as_string(hide_password=False)
+
+
+def twophase_url(url: str) -> str:
+    """把连接串归一为**支持两阶段**的方言串（达梦 → `dmxa+dmPython`；其余原样返回）。
+
+    达梦原生方言不接 `DBMS_XA`，两阶段必须走自定义 XA 方言；运行期取键（`db/engine.py`）与
+    真库两阶段用例（`tests/integration`）共用本函数，避免两处各写一份归一规则。
+
+    Args:
+        url: 数据库连接串。
+
+    Returns:
+        str: 归一后的连接串（非达梦原样返回）。
+    """
+    parsed = make_url(url)
+    if parsed.get_backend_name() == "dm":
+        return parsed.set(drivername="dmxa+dmPython").render_as_string(hide_password=False)
+    return url
+
+
+def create_sync_engine(url: str, **kwargs: Any) -> Engine:
+    """按连接串建同步引擎（**按连接串建同步引擎的唯一出口**：先换同后端同步驱动）。
+
+    用途：测试初始化通道与测试专用模型建表（`bms_core.testing.shared_db` /
+    `tests_support.widget_model` / 真库两阶段用例），让「连接串 → 同步引擎」只在一处定义。
+    运行期取引擎仍走 `EngineFactory.create_sync`（它还带副本路由与客户端自检）。
+
+    Args:
+        url: 数据库连接串（可为异步驱动串，如 `mysql+aiomysql`）。
+        **kwargs: 传给 `sqlalchemy.create_engine` 的关键字参数。
+
+    Returns:
+        Engine: 同步引擎（**不建连**；调用方负责 `dispose`）。
+    """
+    return create_engine(to_sync_driver_url(url), **kwargs)
 
 
 class _SyncTransaction(BaseFrameworkObject):

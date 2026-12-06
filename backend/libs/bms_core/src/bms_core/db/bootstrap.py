@@ -115,17 +115,21 @@ def _is_async_url(url: str) -> bool:
     return make_url(url).get_driver_name() in _ASYNC_DRIVERS
 
 
-def _existing_tables(connection: Connection, metadata: MetaData) -> ConcurrentStableSet[str]:
+def _existing_tables(connection: Connection, metadata: MetaData, schema: str = "") -> ConcurrentStableSet[str]:
     """取目标库中该建表集的已存在表名（建表前统计用）。
+
+    **达梦必须显式给 `schema`**：方言不认会话 `SET SCHEMA` 后的当前模式（03_DM8 实测），
+    不传模式时 `inspect` 只看登录用户的默认模式，会把已建好的表判成缺失、再 CREATE 撞「已存在」。
 
     Args:
         connection: 同步连接（异步路径经 `run_sync` 传入）。
         metadata: 建表集元数据。
+        schema: 目标模式名（空串表示按连接默认模式判定）。
 
     Returns:
         ConcurrentStableSet[str]: 已存在的表名集合。
     """
-    present = set(inspect(connection).get_table_names())
+    present = set(inspect(connection).get_table_names(schema=schema or None))
     return ConcurrentStableSet(name for name in metadata.tables if name in present)
 
 
@@ -172,7 +176,7 @@ def _apply_sync(url: str, metadata: MetaData, schema: str) -> tuple[int, int]:
     try:
         with engine.connect() as connection:
             apply_session_schema(connection, schema)
-            existing = _existing_tables(connection, metadata)
+            existing = _existing_tables(connection, metadata, schema)
             # 只建**自算的缺失表**：不依赖方言 `create_all(checkfirst=True)` 的 `has_table`——
             # 达梦方言不认会话 `SET SCHEMA` 后的当前模式（03_DM8 实测），会对已存在表重复 CREATE。
             missing = [table for name, table in metadata.tables.items() if name not in existing]
@@ -181,6 +185,36 @@ def _apply_sync(url: str, metadata: MetaData, schema: str) -> tuple[int, int]:
     finally:
         engine.dispose()
     return len(metadata.tables) - len(existing), len(existing)
+
+
+def apply_metadata_schema(url: str, metadata: MetaData, *, target: str = "", schema: str = "") -> SchemaOutcome:
+    """对**任意建表集**幂等建表（方言无关；同步出口，供测试初始化通道与测试专用模型建表复用）。
+
+    与 `apply_domains_schema` 同一分流口径（异步驱动 → 异步引擎逐表建；其余 → 同步引擎，
+    达梦建表前切到目标模式），区别只在于表集由调用方给出，不从域布局派生。因此它是
+    「表集不来自域布局」的唯一建表出口：`bms_core.testing.shared_db`（测试库准备集）与
+    `tests_support.widget_model`（测试专用模型）都走这里，不再各写一份建表实现。
+
+    **同步函数**：异步驱动分支内部 `asyncio.run`，故不得在有运行中事件循环的线程里直接调用
+    （异步调用方经 `asyncio.to_thread`）。
+
+    Args:
+        url: 目标连接串（含密码；禁止写入日志）。
+        metadata: 建表集元数据。
+        target: 结果标签（日志与统计用；缺省取脱敏连接串）。
+        schema: 达梦目标模式名（空串表示取连接串 `database` 段）。
+
+    Returns:
+        SchemaOutcome: 建表结果（表集空返回全 0，不建连）。
+    """
+    label = target or make_url(url).render_as_string(hide_password=True)
+    if not metadata.tables:
+        return SchemaOutcome(target=label, total=0, created=0, existing=0)
+    if _is_async_url(url):
+        created, existing = asyncio.run(_apply_async(url, metadata))
+    else:
+        created, existing = _apply_sync(url, metadata, schema or default_schema_of(url))
+    return SchemaOutcome(target=label, total=len(metadata.tables), created=created, existing=existing)
 
 
 def domains_metadata(domains: Iterable[str], datasource: str, *, include_infrastructure: bool = True) -> MetaData:

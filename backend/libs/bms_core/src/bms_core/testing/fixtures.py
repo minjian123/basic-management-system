@@ -42,6 +42,7 @@ from bms_core.core.context import (
 from bms_core.core.exceptions import ConfigError
 from bms_core.core.id import MAX_WORKER_ID, id_generator
 from bms_core.db.sqlite import create_async_engine, sqlite_busy_timeout_seconds
+from bms_core.db.sync import SYNC_ONLY_DIALECTS, create_sync_engine
 from bms_core.permission.cache import reset_permission_cache_store
 from bms_core.testing import namespace as namespace_module
 from bms_core.testing.namespace import Namespace
@@ -1134,7 +1135,7 @@ def require_shared_db(name: str, *, version: str) -> str:
                 f"共享库文件缺失：{database}。初始化阶段没跑到（须先建库、后跑用例）；"
                 "请从工程根启动 pytest，或检查控制器是否加载了 bms_core.testing.plugin。"
             )
-    elif not _postgres_reachable(url):
+    elif not _shared_db_reachable(url):
         raise RuntimeError(
             f"共享库不可达：{make_url(url).render_as_string(hide_password=True)}。"
             "并行档须先按 ops/test_db.py 建库（create / migrate），并确认 BMS_TEST_DB_URL 系列变量正确。"
@@ -1153,11 +1154,14 @@ def require_shared_db(name: str, *, version: str) -> str:
     return url
 
 
-def _postgres_reachable(url: str) -> bool:
-    """并行档连通性探测（`SELECT 1`）：库被删或网络不可达时给明确报错，而不是等用例里超时。
+def _shared_db_reachable(url: str) -> bool:
+    """共享库连通性探测（`SELECT 1`，**方言无关**）：库被删或网络不可达时给明确报错，不等用例超时。
+
+    三库真库档（MySQL / 达梦）同样要探测：CI 的 integration-* 档每轮 drop → create 空库，
+    库被删时必须在这里就报清楚，而不是让用例成片超时。
 
     Args:
-        url: PostgreSQL 连接串。
+        url: 共享库连接串（PostgreSQL / MySQL / 达梦）。
 
     Returns:
         bool: 能连上返回 True。
@@ -1258,7 +1262,13 @@ def prepare_shared_databases(names: Iterable[str], *, wait_only: bool = False) -
         # 随后在锁内判「未就绪」而重建库（并行档 = 清 schema，会毁掉正在跑的用例）。
         # 「标记与库内容不一致」由 `_shared_db_ready` 的库侧判据兜底，重建由 `ensure_shared_db` 锁内完成。
         print(f"[bms_testing_plugin] 初始化阶段：建共享库 {name}（先建库、后跑用例）", flush=True)
-        asyncio.run(_build_shared_db_under_gate(name, prepare, version))
+        try:
+            asyncio.run(_build_shared_db_under_gate(name, prepare, version))
+        except ConfigError:
+            # 该库没配连接串（如 txn-2pc 只配 MySQL / PG / 达梦三档，无归档库 / 租户库）：
+            # 实建阶段才解析连接串，同样在这里跳过并打印；用到该库的用例另行明确报错。
+            print(f"[bms_testing_plugin] 初始化阶段：跳过共享库 {name}（未配置连接串）", flush=True)
+            continue
         built.add(name)
     return built
 
@@ -1345,6 +1355,9 @@ def _marker_ready(name: str, version: str) -> bool:
         return False
 
 
+_PROBE_TIMEOUT_BACKENDS = frozenset({"postgresql", "mysql"})
+"""接受 `connect_args={"connect_timeout": ...}` 的探测方言（达梦驱动不接受该参数）。"""
+
 _POSTGRES_PROBE_TIMEOUT = 3
 """探测连接上限（秒）：目标不可达时必须在数秒内失败，**绝不允许挂住整个测试会话**。
 
@@ -1354,7 +1367,7 @@ _POSTGRES_PROBE_TIMEOUT = 3
 
 
 def _probe_engine(url: str) -> Any:
-    """建探测用同步引擎（仅 PostgreSQL，带连接超时）。**不开池**，用完即断。
+    """建探测用同步引擎（按方言带超时）。**不开池**，用完即断。
 
     Args:
         url: 连接串。
@@ -1363,14 +1376,16 @@ def _probe_engine(url: str) -> Any:
         Any: 同步引擎。
 
     Raises:
-        ValueError: 连接串不是 PostgreSQL（探测只服务并行档）。
+        ValueError: 连接串方言不在探测支持面内（探测只服务真库档）。
     """
-    from sqlalchemy import create_engine
-
     parsed = make_url(url)
-    if parsed.get_backend_name() != "postgresql":
-        raise ValueError(f"探测只支持 PostgreSQL：{parsed.drivername}")
-    return create_engine(url, poolclass=NullPool, connect_args={"connect_timeout": _POSTGRES_PROBE_TIMEOUT})
+    backend = parsed.get_backend_name()
+    if backend in _PROBE_TIMEOUT_BACKENDS:
+        return create_sync_engine(url, poolclass=NullPool, connect_args={"connect_timeout": _POSTGRES_PROBE_TIMEOUT})
+    if backend in SYNC_ONLY_DIALECTS:
+        # 达梦驱动不接受 `connect_timeout`：只建引擎，超时由驱动自身承担。
+        return create_sync_engine(url, poolclass=NullPool)
+    raise ValueError(f"探测不支持的方言：{parsed.drivername}")
 
 
 def _postgres_has_tables(url: str) -> bool:

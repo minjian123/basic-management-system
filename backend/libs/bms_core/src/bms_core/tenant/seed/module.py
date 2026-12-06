@@ -35,6 +35,7 @@ from bms_core.core.concurrent import (
     ConcurrentStableList,
 )
 from bms_core.db.keys import PLATFORM_SERVICE_KEY
+from bms_core.db.sync import DbSession
 from bms_core.models.platform.catalog import SysModule, SysProduct
 from bms_core.registry.products import load_product_manifests
 from bms_core.services.module_registry import (
@@ -181,14 +182,15 @@ async def seed_modules(url: str) -> tuple[int, int]:
     return created, updated
 
 
-async def seed_modules_entry(session: AsyncSession, args: ConcurrentStableDict[str, object]) -> None:
-    """XA 分支入口（07B `02_03`）：在编排器传入的分支会话内幂等 upsert 服务目录与产品档案。
+async def seed_modules_entry(session: DbSession, args: ConcurrentStableDict[str, object]) -> None:
+    """XA 分支入口 / 测试初始化通道（07B `02_03`）：在给定会话内幂等 upsert 服务目录与产品档案。
 
     **与 `seed_modules(url)` 的分工**：那个是内部单步（自建 engine，排障用）；本入口不建连接，
-    写入自动并入 XA 分支事务（由执行器统一 flush + prepare）。
+    写入并入调用方会话的事务（XA 分支由执行器统一 flush + prepare；测试初始化通道自行 commit）。
+    会话类型为 `DbSession`：达梦等仅同步方言由同步门面 `SyncSession` 承载。
 
     Args:
-        session: 已绑定 XA 分支连接的会话。
+        session: 已绑定连接的会话（异步会话或同步门面）。
         args: 分支参数（本种子不消费）。
     """
     del args
@@ -197,7 +199,7 @@ async def seed_modules_entry(session: AsyncSession, args: ConcurrentStableDict[s
     await _upsert_products(session)
 
 
-async def _upsert_modules(session: AsyncSession) -> tuple[int, int]:
+async def _upsert_modules(session: DbSession) -> tuple[int, int]:
     """按 `module_key` 幂等 upsert 服务目录（既有行仅差异赋值）。
 
     Args:
@@ -226,7 +228,7 @@ async def _upsert_modules(session: AsyncSession) -> tuple[int, int]:
     return created, updated
 
 
-async def _upsert_products(session: AsyncSession) -> tuple[int, int]:
+async def _upsert_products(session: DbSession) -> tuple[int, int]:
     """按 `product_key` 幂等 upsert 产品档案（既有行仅差异赋值）。
 
     Args:

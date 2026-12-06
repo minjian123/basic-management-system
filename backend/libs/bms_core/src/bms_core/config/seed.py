@@ -11,12 +11,12 @@
 from dataclasses import dataclass
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from bms_core.config.models import SysConfig
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseValueObject
+from bms_core.db.sync import DbSession
 
 __all__ = ["DEFAULT_FILE_WHITELIST", "PLATFORM_CONFIG_DEFAULTS", "SeedConfig", "seed_configs"]
 
@@ -132,11 +132,11 @@ PLATFORM_CONFIG_DEFAULTS: ConcurrentStableList[SeedConfig] = ConcurrentStableLis
 """平台默认参数项（验证码场景策略与渠道开关 + 密码 / 账号策略；后续模块键顺延追加）。"""
 
 
-async def seed_configs(session: AsyncSession) -> int:
+async def seed_configs(session: DbSession) -> int:
     """幂等写入平台默认参数（返回新增行数；未覆盖行按清单刷新，已覆盖行不动）。
 
     Args:
-        session: 租户库会话（调用方负责引擎与租户）。
+        session: 租户库会话（异步会话或同步门面；调用方负责引擎与租户）。
 
     Returns:
         int: 新增行数（刷新条数只记日志，不改变返回值语义）。

@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import asyncio
 import importlib
-from collections.abc import Iterable
+from collections.abc import AsyncGenerator, Iterable
+from contextlib import asynccontextmanager
 from typing import cast
 
 from sqlalchemy import MetaData, Table, select, update
@@ -28,20 +29,28 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.pool import NullPool
 
 from bms_core.config.seed import seed_configs
-from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.exceptions import ConfigError
-from bms_core.db.bootstrap import domains_metadata
-from bms_core.db.migration import BASE_MODEL_MODULES, COMMON_MODEL_MODULES, DATASOURCE_TENANT, known_domains
+from bms_core.db.bootstrap import apply_metadata_schema, default_schema_of, domains_metadata
+from bms_core.db.migration import (
+    BASE_MODEL_MODULES,
+    COMMON_MODEL_MODULES,
+    DATASOURCE_TENANT,
+    apply_session_schema,
+    known_domains,
+)
 from bms_core.db.sqlite import create_async_engine, sqlite_busy_timeout_seconds
+from bms_core.db.sync import DbSession, SyncSession, create_sync_engine, is_sync_only_url
 from bms_core.models.base import Base
 from bms_core.models.ownership import SysTableOwnership
 from bms_core.services.table_registry import table_ownership_view
-from bms_core.tenant.seed.tenant import seed_tenants
+from bms_core.tenant.seed.tenant import seed_tenants_entry
 
 __all__ = [
     "SEED_TENANT_IDS",
     "align_seed_tenant_ids",
     "default_model_modules",
+    "open_shared_session",
     "prepare_platform",
     "prepare_platform_async",
     "prepare_tenant",
@@ -120,7 +129,7 @@ async def prepare_platform_async(
     await create_tables(url, Base.metadata)
     targets = tuple(seed_tenant_ids)
     if targets:
-        await seed_tenants(url)
+        await _seed_tenants(url)
         await align_seed_tenant_ids(url, targets)
     await seed_table_ownership(url)
     if seed_catalog:
@@ -166,12 +175,20 @@ async def prepare_tenant_async(
 
 
 async def create_tables(url: str, metadata: MetaData) -> None:
-    """幂等建表并设置写锁等待上限（`busy_timeout`）。
+    """幂等建表（方言无关）并设置写锁等待上限（`busy_timeout`）。
+
+    **仅同步方言分流**（达梦 `dm` / `dmxa`）：它没有异步驱动，`create_async_engine` 会直接报
+    「requires an async driver」，故走 `db/bootstrap.py::apply_metadata_schema` 的同步路径
+    （与 `ops.init_schema` 同一建表口径，建表前切到连接串 `database` 段的模式）。
+    其余方言（PostgreSQL / MySQL / SQLite 异步驱动）保持原异步路径不变。
 
     Args:
         url: 目标库连接串。
         metadata: 建表集元数据。
     """
+    if is_sync_only_url(url):
+        await asyncio.to_thread(apply_metadata_schema, url, metadata, target="test_shared_db")
+        return
     engine = create_async_engine(url, poolclass=NullPool)
     try:
         async with engine.begin() as connection:
@@ -179,6 +196,64 @@ async def create_tables(url: str, metadata: MetaData) -> None:
         await enable_concurrency(engine)
     finally:
         await engine.dispose()
+
+
+@asynccontextmanager
+async def open_shared_session(url: str) -> AsyncGenerator[DbSession]:
+    """按方言打开共享库会话（测试侧**唯一**的按方言开会话入口）。
+
+    异步驱动（`postgresql+psycopg` / `mysql+aiomysql` / `sqlite+aiosqlite`）→ `AsyncSession`；
+    仅同步方言（达梦 `dm` / `dmxa`）→ 同步门面 `SyncSession`（单连接 + 会话切到目标模式）。
+
+    为什么需要它：测试库准备集与真库集成用例原先一律 `create_async_engine`，而达梦只有同步
+    驱动（`dmPython`），初始化阶段与用例都会直接报「requires an async driver」。这里的判定
+    与运行期同源（`db/sync.py` 的仅同步方言 + `SyncSession`），不另立一套方言分支。
+
+    同步分支的事务边界：会话绑在**单连接**上（`join_transaction_mode="create_savepoint"`），
+    会话 `commit()` 释放保存点、由本函数在正常退出时提交外层连接（异常则回滚），从而与异步
+    分支保持「`commit()` 即落库」的同形语义。
+
+    Args:
+        url: 共享库连接串。
+
+    Yields:
+        DbSession: 异步会话或同步会话门面（`execute` / `add` / `flush` / `commit` 同形）。
+    """
+    if not is_sync_only_url(url):
+        engine = create_async_engine(url, poolclass=NullPool)
+        maker: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            async with maker() as session:
+                yield session
+        finally:
+            await engine.dispose()
+        return
+    sync_engine = create_sync_engine(url, poolclass=NullPool)
+    connection = await asyncio.to_thread(sync_engine.connect)
+    session = SyncSession(sync_engine, bind=connection)
+    try:
+        await asyncio.to_thread(apply_session_schema, connection, default_schema_of(url))
+        try:
+            yield session
+        except BaseException:
+            await asyncio.to_thread(connection.rollback)
+            raise
+        await asyncio.to_thread(connection.commit)
+    finally:
+        await session.close()
+        await asyncio.to_thread(connection.close)
+        await asyncio.to_thread(sync_engine.dispose)
+
+
+async def _seed_tenants(url: str) -> None:
+    """写入种子租户（按方言开会话；幂等）。
+
+    Args:
+        url: 共享平台库连接串。
+    """
+    async with open_shared_session(url) as session:
+        await seed_tenants_entry(session, ConcurrentStableDict())
+        await session.commit()
 
 
 async def enable_concurrency(engine: AsyncEngine) -> None:
@@ -254,21 +329,17 @@ async def align_seed_tenant_ids(url: str, seed_tenant_ids: Iterable[tuple[str, i
     from bms_core.models.tenant.tenant import SysTenant
     from bms_core.models.tenant.tenant_database import SysTenantDatabase
 
-    engine = create_async_engine(url, poolclass=NullPool)
-    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
-    try:
-        async with factory() as session:
-            for code, tenant_id in targets:
-                current = await session.scalar(select(SysTenant.id).where(SysTenant.code == code))
-                if current is None:
-                    continue
-                await session.execute(
-                    update(SysTenantDatabase).where(SysTenantDatabase.mid == current).values(mid=tenant_id)
-                )
-                await session.execute(update(SysTenant).where(SysTenant.code == code).values(id=tenant_id))
-            await session.commit()
-    finally:
-        await engine.dispose()
+    async with open_shared_session(url) as session:
+        for code, tenant_id in targets:
+            statement = select(SysTenant.id).where(SysTenant.code == code)
+            current = (await session.execute(statement)).scalar()
+            if current is None:
+                continue
+            await session.execute(
+                update(SysTenantDatabase).where(SysTenantDatabase.mid == current).values(mid=tenant_id)
+            )
+            await session.execute(update(SysTenant).where(SysTenant.code == code).values(id=tenant_id))
+        await session.commit()
 
 
 async def _seed_catalog(url: str) -> None:
@@ -277,9 +348,11 @@ async def _seed_catalog(url: str) -> None:
     Args:
         url: 共享平台库连接串。
     """
-    from bms_core.tenant.seed.module import seed_modules
+    from bms_core.tenant.seed.module import seed_modules_entry
 
-    await seed_modules(url)
+    async with open_shared_session(url) as session:
+        await seed_modules_entry(session, ConcurrentStableDict())
+        await session.commit()
 
 
 async def seed_table_ownership(url: str) -> None:
@@ -288,29 +361,25 @@ async def seed_table_ownership(url: str) -> None:
     Args:
         url: 共享平台库连接串。
     """
-    engine = create_async_engine(url, poolclass=NullPool)
-    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
-    try:
-        async with engine.begin() as connection:
-            await connection.run_sync(cast("Table", SysTableOwnership.__table__).create, checkfirst=True)
-        async with factory() as session:
-            existing = await session.scalar(select(SysTableOwnership.table_name))
-            if existing is not None:
-                return
-            for record in table_ownership_view():
-                session.add(
-                    SysTableOwnership(
-                        table_name=record.table_name,
-                        owner=record.owner,
-                        domain=record.domain,
-                        datasource=record.datasource,
-                        status=record.status,
-                        note=record.note,
-                    )
+    seed_metadata = MetaData()
+    cast("Table", SysTableOwnership.__table__).to_metadata(seed_metadata)  # pyright: ignore[reportAttributeAccessIssue]
+    await create_tables(url, seed_metadata)
+    async with open_shared_session(url) as session:
+        existing = (await session.execute(select(SysTableOwnership.table_name))).scalar()
+        if existing is not None:
+            return
+        for record in table_ownership_view():
+            session.add(
+                SysTableOwnership(
+                    table_name=record.table_name,
+                    owner=record.owner,
+                    domain=record.domain,
+                    datasource=record.datasource,
+                    status=record.status,
+                    note=record.note,
                 )
-            await session.commit()
-    finally:
-        await engine.dispose()
+            )
+        await session.commit()
 
 
 async def _seed_configs(url: str) -> None:
@@ -319,11 +388,6 @@ async def _seed_configs(url: str) -> None:
     Args:
         url: 共享租户库连接串。
     """
-    engine = create_async_engine(url, poolclass=NullPool)
-    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
-    try:
-        async with factory() as session:
-            await seed_configs(session)
-            await session.commit()
-    finally:
-        await engine.dispose()
+    async with open_shared_session(url) as session:
+        await seed_configs(session)
+        await session.commit()

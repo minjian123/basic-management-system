@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from typing import cast
 
-from sqlalchemy import String, Table, UniqueConstraint, create_engine
+from sqlalchemy import MetaData, String, Table, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
+from bms_core.db.bootstrap import apply_metadata_schema
 from bms_core.models.base import BaseModel
 
 
@@ -27,11 +28,13 @@ class Widget(BaseModel):
 def ensure_widget_table(url: str) -> None:
     """在给定库建 `widget` 表（幂等；同步，供初始化阶段调用）。
 
+    **方言无关**：经 `bms_core.db.bootstrap.apply_metadata_schema` 的异步 / 同步分流建表。
+    原先只把 `+aiosqlite` 剥掉再用同步 `create_engine`，于是 `mysql+aiomysql` 仍是异步方言
+    （建连即 `MissingGreenlet`），达梦则根本没有异步驱动（CI #1946 实测三档皆红）。
+
     Args:
-        url: 数据库连接串（可为 `sqlite+aiosqlite:///…`）。
+        url: 数据库连接串（可为异步驱动串，也可为达梦同步驱动串）。
     """
-    engine = create_engine(url.replace("+aiosqlite", ""))
-    try:
-        cast("Table", Widget.__table__).create(engine, checkfirst=True)
-    finally:
-        engine.dispose()
+    metadata = MetaData()
+    cast("Table", Widget.__table__).to_metadata(metadata)  # pyright: ignore[reportAttributeAccessIssue]
+    apply_metadata_schema(url, metadata, target="test_widget")

@@ -1203,8 +1203,10 @@ e2e-playwright:
     - uv run python -m ops.test_db plan --engine "$DB_DIALECT"
     - uv run python -m ops.test_db drop --engine "$DB_DIALECT" --execute
     - uv run python -m ops.test_db create --engine "$DB_DIALECT" --execute
+    # `-n 0`：真库档**串行**跑——同一套库被多 worker 同时跑时，各 worker 的应用装配会并发往
+    # 平台库写拓扑 / 作业目录行，MySQL 上实测 `1213 Deadlock`（整档判红，不是用例问题）。
     - |
-      if uv run pytest libs/bms_core/tests/integration -k "$DB_DIALECT" -v; then
+      if uv run pytest libs/bms_core/tests/integration -k "$DB_DIALECT" -n 0 -v; then
         uv run python -m ops.test_db drop --engine "$DB_DIALECT" --execute || true
         exit 0
       fi
@@ -1229,6 +1231,9 @@ txn-2pc:
     BMS_ENV: test
     BMS_TEST_MYSQL_URL: mysql+pymysql://bms_test:$MYSQL_TEST_PASSWORD@192.168.0.107:3306/bms_test_mysql
     BMS_TEST_PG_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg
+    # 平台库（账本三表在平台库）走 PG：让**初始化阶段**按本档建表播种，
+    # `services/txn/tests/integration` 的平台库会话才有表可读写（租户库 / 归档库不配即跳过）。
+    BMS_TEST_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg
     # 达梦档（2026-10-18 纳入）：同步驱动串；测试库以 SYSDBA 承载（见 integration-dm8 注释）
     BMS_TEST_DM_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_DM
   before_script:
@@ -1260,9 +1265,10 @@ txn-2pc:
     - uv run python -m ops.test_db create --engine postgres --scope platform --url "$BMS_TEST_PG_URL" --execute
     # 达梦档（2026-10-18 纳入）：测试模式建出后同一用例文件的 `dm8` 参数即可跑（缺库自动 skip）
     - uv run python -m ops.test_db create --engine dm8 --scope platform --url "$BMS_TEST_DM_URL" --execute
-    # 单库 / 跨库 2PC 真库用例 + **TM 端到端真库用例**（真 XA 分支执行器 + 协调器：全票提交 / 单分支否决 /
-    # 决定点前·后崩溃注入 / 幂等重放；`services/txn/tests/integration`，2026-10-18 纳入）
-    - uv run pytest libs/bms_core/tests/integration/test_cross_db_2pc.py services/txn/tests/integration -v
+    # 单库 / 跨库 2PC 真库用例（真 XA 分支执行器 + 真引擎）+ **TM 真库档**（恢复器在真库账本上
+    # 完成一轮对账；`services/txn/tests/integration`）。
+    # `-n 0`：真库档串行——多 worker 并发装配会同时往平台库写拓扑行，MySQL 上实测 `1213 Deadlock`。
+    - uv run pytest libs/bms_core/tests/integration/test_cross_db_2pc.py services/txn/tests/integration -n 0 -v
 
 integration-mysql:
   <<: *integration-base
