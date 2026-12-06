@@ -12,6 +12,7 @@ import asyncio
 import os
 
 from sqlalchemy import Column, Engine, MetaData, String, Table, func, select
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
@@ -67,10 +68,17 @@ def dialect_url(dialect: str) -> str:
 def ensure_probe_table(url: str) -> None:
     """在目标库建探针表（幂等；方言无关，达梦走同步路径并切模式）。
 
+    **并发档容错**：多个 worker 同时 `setup_layer` 会一起建同一张表，PostgreSQL 在系统目录上
+    报唯一冲突（`pg_type_typname_nsp_index`）、达梦报「对象已存在」；这属于「另一个 worker 抢先
+    建好」，不是失败——真存在性由后续插入 / 查询暴露。
+
     Args:
         url: 真库连接串（可为异步驱动串 / 达梦同步驱动串）。
     """
-    apply_metadata_schema(twophase_url(url), _METADATA, target=f"test_{PROBE_TABLE}")
+    try:
+        apply_metadata_schema(twophase_url(url), _METADATA, target=f"test_{PROBE_TABLE}")
+    except (IntegrityError, ProgrammingError) as exc:
+        print(f"[xa_probe] 探针表已由并发 worker 建好：{type(exc).__name__}", flush=True)
 
 
 async def write_probe_row(session: DbSession, args: ConcurrentStableDict[str, object]) -> None:

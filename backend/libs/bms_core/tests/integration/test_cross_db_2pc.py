@@ -4,7 +4,9 @@
 - 探针表由 `tests_support.xa_probe` 在 job 建好的空库里建（**用例不写 DDL**）；
 - 分支走**真实** `XaTransactionParticipant` + 真同步引擎：验证 `PREPARE → COMMIT` 落库、
   `PREPARE → ROLLBACK` 不留痕、两库同笔全局事务全票提交；
-- 达梦连接串由 `db/sync.py::twophase_url` 归一为 `dmxa`（两阶段经 `DBMS_XA`，与运行期同源）。
+- 达梦连接串由 `db/sync.py::twophase_url` 归一为 `dmxa`（两阶段经 `DBMS_XA`，与运行期同源）；
+- **悬挂分支必清**：用例中途失败若留下已 `PREPARE` 未决的分支，会一直持有该库的元数据锁，
+  把下一个 job 的 `DROP DATABASE` 卡死（实测 CI 卡住 20 分钟），故清理阶段统一回滚。
 """
 
 from __future__ import annotations
@@ -54,13 +56,20 @@ class _CrossDbCases(FlowCase):
         if not urls:
             pytest.skip("未配置任何真库连接串（BMS_TEST_MYSQL_URL / BMS_TEST_PG_URL / BMS_TEST_DM_URL）")
         self.urls = urls
+        self.prepared: ConcurrentStableDict[str, str] = ConcurrentStableDict()
         self.provider = xa_probe.ProbeEngineProvider(urls)
         handlers = BranchHandlerRegistry()
         handlers.register(PROBE_OP, xa_probe.write_probe_row)
         self.participant = XaTransactionParticipant(self.provider, handlers)
 
     async def cleanup_layer(self) -> None:
-        """释放分支专用同步引擎（随后执行基类清理）。"""
+        """回滚仍处于已准备态的分支（防悬挂锁）并释放同步引擎，随后执行基类清理。"""
+        for xid, dialect in list(self.prepared.items()):
+            try:
+                await self.participant.rollback_branch(xid=xid, db_key=dialect)
+            except Exception:  # 清理阶段吞掉：悬挂分支可能已被库侧清理 / 库已删
+                continue
+            self.prepared.pop(xid, None)
         self.provider.dispose()
         await super().cleanup_layer()
 
@@ -70,31 +79,44 @@ class _CrossDbCases(FlowCase):
             [BranchOp(op=PROBE_OP, args=ConcurrentStableFrozenDict({"xid": xid, "note": note}))]
         )
 
+    async def _prepare(self, dialect: str, *, xid: str) -> str:
+        """在指定方言库上执行分支并断言已准备（登记到清理清单）。"""
+        state = await self.participant.execute_branch(xid=xid, db_key=dialect, ops=self._ops(xid=xid, note=dialect))
+        assert state == BRANCH_PREPARED
+        self.prepared.set(xid, dialect)
+        return state
+
+    async def _commit(self, dialect: str, *, xid: str) -> None:
+        """提交已准备分支（从清理清单移除）。"""
+        await self.participant.commit_branch(xid=xid, db_key=dialect)
+        self.prepared.pop(xid, None)
+
+    async def _rollback(self, dialect: str, *, xid: str) -> None:
+        """回滚已准备分支（从清理清单移除）。"""
+        await self.participant.rollback_branch(xid=xid, db_key=dialect)
+        self.prepared.pop(xid, None)
+
     async def test_branch_prepare_then_commit_persists(self) -> None:
         """三库各自：PREPARE 后未提交不可见，COMMIT 后落库一行。"""
         for dialect in self.urls:
             url = self.urls[dialect]
-            global_txn_id = _global_txn_id()
-            xid = build_branch_xid(global_txn_id, "b1")
+            xid = build_branch_xid(_global_txn_id(), "b1")
 
-            state = await self.participant.execute_branch(xid=xid, db_key=dialect, ops=self._ops(xid=xid, note=dialect))
-            assert state == BRANCH_PREPARED
+            await self._prepare(dialect, xid=xid)
             assert await xa_probe.probe_row_count(url, xid=xid) == 0
 
-            await self.participant.commit_branch(xid=xid, db_key=dialect)
+            await self._commit(dialect, xid=xid)
             assert await xa_probe.probe_row_count(url, xid=xid) == 1
 
     async def test_branch_prepare_then_rollback_discards(self) -> None:
         """三库各自：PREPARE 后 ROLLBACK（决定点前否决）不留痕。"""
         for dialect in self.urls:
             url = self.urls[dialect]
-            global_txn_id = _global_txn_id()
-            xid = build_branch_xid(global_txn_id, "b1")
+            xid = build_branch_xid(_global_txn_id(), "b1")
 
-            state = await self.participant.execute_branch(xid=xid, db_key=dialect, ops=self._ops(xid=xid, note=dialect))
-            assert state == BRANCH_PREPARED
+            await self._prepare(dialect, xid=xid)
+            await self._rollback(dialect, xid=xid)
 
-            await self.participant.rollback_branch(xid=xid, db_key=dialect)
             assert await xa_probe.probe_row_count(url, xid=xid) == 0
 
     async def test_two_databases_all_vote_commit(self) -> None:
@@ -109,12 +131,9 @@ class _CrossDbCases(FlowCase):
             for index, dialect in enumerate((first, second)):
                 xid = build_branch_xid(global_txn_id, f"b{index + 1}")
                 xids.set(dialect, xid)
-                state = await self.participant.execute_branch(
-                    xid=xid, db_key=dialect, ops=self._ops(xid=xid, note=dialect)
-                )
-                assert state == BRANCH_PREPARED
+                await self._prepare(dialect, xid=xid)
             for dialect, xid in xids.items():
-                await self.participant.commit_branch(xid=xid, db_key=dialect)
+                await self._commit(dialect, xid=xid)
             for dialect, xid in xids.items():
                 assert await xa_probe.probe_row_count(self.urls[dialect], xid=xid) == 1
         if not exercised:
@@ -130,17 +149,12 @@ class _CrossDbCases(FlowCase):
         prepared = build_branch_xid(global_txn_id, "b1")
         vetoed = build_branch_xid(global_txn_id, "b2")
 
-        assert (
-            await self.participant.execute_branch(xid=prepared, db_key=first, ops=self._ops(xid=prepared, note=first))
-            == BRANCH_PREPARED
-        )
-        assert (
-            await self.participant.execute_branch(xid=vetoed, db_key=second, ops=self._ops(xid=vetoed, note=second))
-            == BRANCH_PREPARED
-        )
-
-        await self.participant.rollback_branch(xid=vetoed, db_key=second)
-        await self.participant.rollback_branch(xid=prepared, db_key=first)
+        await self._prepare(first, xid=prepared)
+        try:
+            await self._prepare(second, xid=vetoed)
+        finally:
+            await self._rollback(second, xid=vetoed)
+            await self._rollback(first, xid=prepared)
 
         assert await xa_probe.probe_row_count(self.urls[first], xid=prepared) == 0
         assert await xa_probe.probe_row_count(self.urls[second], xid=vetoed) == 0
