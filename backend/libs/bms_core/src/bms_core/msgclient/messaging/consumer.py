@@ -63,8 +63,12 @@ MAX_FETCH_MESSAGES = 100
 MAX_WAIT_LIMIT_MS = 60_000
 """长轮询上限（与服务端 `SUBSCRIBE_MAX_WAIT_LIMIT_MS` 同值）。"""
 
-_HEARTBEAT_INTERVAL_RATIO = 0.6
-"""心跳间隔占服务端间隔的比例（留抖动余量，避免卡在会话超时边界）。"""
+_HEARTBEAT_INTERVAL_RATIO = 1.0
+"""心跳间隔占服务端间隔的比例。
+
+取 1.0（严格按服务端建议间隔发）：服务端会话超时是心跳间隔的 3 倍，漏掉两次心跳才会被判失效，
+冗余足够；再压到 0.6 只会让心跳请求量凭空多 67%，在消费组规模变大时白烧 CPU 与连接。
+"""
 
 _MIN_HEARTBEAT_INTERVAL_MS = 1_000
 """心跳间隔下限（服务端给得再小也不低于 1 秒，避免打成紧循环）。"""
@@ -444,7 +448,7 @@ class MsgConsumer(BaseFrameworkObject):
         return assignment
 
     def heartbeat_delay_ms(self) -> int:
-        """心跳间隔（取服务端给的间隔 × 0.6，下限 1 秒）。
+        """心跳间隔（取服务端给的间隔，下限 1 秒）。
 
         Returns:
             int: 毫秒。

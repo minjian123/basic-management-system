@@ -538,7 +538,11 @@ def _rewrite_headers(scope: Scope, *, drops: ConcurrentStableSet[str], sets: Con
 
 
 def _request_domain(scope: Scope) -> str:
-    """请求的业务域标签（路由模板 / 原始路径的域段，归属不明回落 `unknown`）。
+    """请求的业务域标签（内部接口路径的域段，判不出时回退路由模板；归属不明回落 `unknown`）。
+
+    **优先取原始请求路径**：路由模板相对挂载点（如 msg 的 `/msg/consume`），不含
+    `/api/v1` 前缀，直接拿模板判域会把整类产品的请求全打成 `unknown`；原始路径是内部
+    接口形态的唯一稳定来源。非 API 形态的路径（静态资源等）交给模板兜底。
 
     Args:
         scope: ASGI 作用域。
@@ -546,9 +550,12 @@ def _request_domain(scope: Scope) -> str:
     Returns:
         str: 业务域标识或 `unknown`。
     """
+    path = str(scope.get("path", ""))
+    domain = domain_of_path(path) if path.startswith(f"{API_PREFIX}/") else UNKNOWN_DOMAIN
+    if domain != UNKNOWN_DOMAIN:
+        return domain
     route = scope.get("route")
-    path = str(getattr(route, "path", "") or scope.get("path", ""))
-    return domain_of_path(path)
+    return domain_of_path(str(getattr(route, "path", "") or path))
 
 
 def _request_unit(scope: Scope) -> str:

@@ -775,6 +775,51 @@ class TestRequestLoggingMiddleware(UnitCase):
         assert len(downstream.scopes) == 1
 
 
+class TestRequestDomainLabel(UnitCase):
+    """业务域标签：优先按原始请求路径判域，路由模板只在判不出时兜底。"""
+
+    async def test_prefers_raw_api_path_over_route_template(self) -> None:
+        """路由模板相对挂载点（`/msg/consume`）时，仍按原始路径 `/api/v1/msg/...` 判域。"""
+        seen = ConcurrentStableList[str]()
+
+        def fake(path: str) -> str:
+            seen.add(path)
+            return "msg" if path == "/api/v1/msg/consume" else mw_module.UNKNOWN_DOMAIN
+
+        self.monkeypatch.setattr(mw_module, "domain_of_path", fake)
+        scope = _scope(path="/api/v1/msg/consume", route_path="/msg/consume")
+        assert mw_module._request_domain(scope) == "msg"
+        assert seen == ConcurrentStableList(["/api/v1/msg/consume"])
+
+    async def test_falls_back_to_route_template_when_raw_path_unknown(self) -> None:
+        """原始路径判不出域时回退路由模板（模板里带域段的场景）。"""
+
+        def fake(path: str) -> str:
+            return "msg" if path == "/msg/consume" else mw_module.UNKNOWN_DOMAIN
+
+        self.monkeypatch.setattr(mw_module, "domain_of_path", fake)
+        scope = _scope(path="/api/v1/unknown/consume", route_path="/msg/consume")
+        assert mw_module._request_domain(scope) == "msg"
+
+    async def test_non_api_path_skips_raw_path(self) -> None:
+        """非 `/api/v1` 前缀的原始路径不参与判域，直接用路由模板。"""
+        seen = ConcurrentStableList[str]()
+
+        def fake(path: str) -> str:
+            seen.add(path)
+            return "site" if path == "/site/app" else mw_module.UNKNOWN_DOMAIN
+
+        self.monkeypatch.setattr(mw_module, "domain_of_path", fake)
+        scope = _scope(path="/static/app.js", route_path="/site/app")
+        assert mw_module._request_domain(scope) == "site"
+        assert seen == ConcurrentStableList(["/site/app"])
+
+    async def test_unknown_without_route_template(self) -> None:
+        """既非 API 形态也无路由模板时回落 `unknown`。"""
+        self.monkeypatch.setattr(mw_module, "domain_of_path", lambda path: mw_module.UNKNOWN_DOMAIN)
+        assert mw_module._request_domain(_scope(path="/static/app.js")) == mw_module.UNKNOWN_DOMAIN
+
+
 def _scope_probe_scope(scope: Any) -> Any:
     """在作用域上补 `app.state`（日志中间件只读它取指标）。
 

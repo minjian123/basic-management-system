@@ -546,17 +546,17 @@ class TestMessageParsing(UnitCase):
 class TestHeartbeat(UnitCase):
     """心跳：间隔口径、单次心跳、循环容错。"""
 
-    async def test_delay_defaults_to_six_seconds(self) -> None:
+    async def test_delay_defaults_to_server_interval(self) -> None:
         consumer = _consumer(_Transport())
 
-        assert consumer.heartbeat_delay_ms() == 6_000
+        assert consumer.heartbeat_delay_ms() == 10_000
 
     async def test_delay_follows_server_interval(self) -> None:
         clock = _ParkingClock()
         consumer = _consumer(_Transport(_ok(_assignment(heartbeat_interval_ms=5000))), clock=clock)
         await consumer.join()
 
-        assert consumer.heartbeat_delay_ms() == 3_000
+        assert consumer.heartbeat_delay_ms() == 5_000
         await consumer.close()
 
     async def test_delay_has_floor(self) -> None:
