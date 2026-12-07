@@ -83,7 +83,6 @@ unit_coverage_excludes = [
   # 测试基座自身：会话初始化 / 建库 / schema 派生只在 pytest 进程启动阶段执行，
   # 属覆盖率采集边界外的进程级路径（用例侧已逐条覆盖可测分支）
   "bms_core.testing.fixtures",
-  "bms_core.testing.gates",
   "bms_core.testing.plugin",
   "bms_core.testing.schema",
   # 服务进程入口：`__main__` / `asgi` 只在容器启动路径执行，单元档不加载
