@@ -41,7 +41,7 @@ from bms_core.db.keys import (
     resolve_db_key,
 )
 from bms_core.db.sqlite import create_async_engine as create_sqlite_engine
-from bms_core.db.sync import SYNC_ONLY_DIALECTS, to_sync_driver_url
+from bms_core.db.sync import SYNC_ONLY_DIALECTS, dm_connect_args, to_sync_driver_url
 
 _SQLITE = "sqlite"
 _CONNECT_TIMEOUT_DIALECTS = frozenset({"mysql", "postgresql"})
@@ -198,7 +198,9 @@ class EngineFactory(BaseDbFactory[str | None, AsyncEngine]):
         dialect = _dialect_name(url)
         if dialect in SYNC_ONLY_DIALECTS:
             _ensure_dm_ssl(dialect)
-        engine = sqlalchemy.create_engine(to_sync_driver_url(url), pool_pre_ping=True)
+        engine = sqlalchemy.create_engine(
+            to_sync_driver_url(url), pool_pre_ping=True, connect_args=dm_connect_args(url)
+        )
         self._sync_engines.set((key.raw, role), engine)
         return engine
 

@@ -30,6 +30,12 @@ from bms_core.core.objects import BaseFrameworkObject
 SYNC_ONLY_DIALECTS: ConcurrentStableSet[str] = ConcurrentStableSet({"dm", "dmxa"})
 """无异步方言、仅同步驱动的方言（达梦 `dm` / `dmxa`）。"""
 
+DM_CLIENT_CODE_KEY = "local_code"
+"""达梦客户端编码的连接参数名（`dmPython.connect(local_code=…)`）。"""
+
+DM_CLIENT_UTF8 = 1
+"""达梦客户端 UTF-8 编码取值（`local_code=1`；缺省按系统本地编码，Windows 为 GBK）。"""
+
 ASYNC_TO_SYNC_DRIVERS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
     {
         "aiomysql": "pymysql",
@@ -92,12 +98,33 @@ def twophase_url(url: str) -> str:
     return url
 
 
+def dm_connect_args(url: str) -> ConcurrentStableDict[str, int]:
+    """达梦客户端连接参数（**强制 UTF-8**）：仅达梦方言返回参数，其余空表。
+
+    为什么必须显式给：`dmPython` 缺省按**系统本地编码**编解码字符串参数——Windows 是 GBK，
+    写入非 GBK 字符（如 `↔`、emoji）时直接 `UnicodeEncodeError: 'gbk' codec`；连接参数
+    `local_code=1` 把客户端编码固定为 UTF-8（Linux 默认即 UTF-8，显式传无副作用）。
+    缺省的 GBK 不是「本机特有」：Windows 上的部署同样会坏在非 GBK 字符上，故统一在平台侧给。
+
+    Args:
+        url: 数据库连接串。
+
+    Returns:
+        ConcurrentStableDict[str, int]: `connect_args` 片段（非达梦为空表）。
+    """
+    if make_url(url).get_backend_name() not in SYNC_ONLY_DIALECTS:
+        return ConcurrentStableDict[str, int]()
+    return ConcurrentStableDict[str, int]({DM_CLIENT_CODE_KEY: DM_CLIENT_UTF8})
+
+
 def create_sync_engine(url: str, **kwargs: Any) -> Engine:
     """按连接串建同步引擎（**按连接串建同步引擎的唯一出口**：先换同后端同步驱动）。
 
     用途：测试初始化通道与测试专用模型建表（`bms_core.testing.shared_db` /
     `tests_support.widget_model` / 真库两阶段用例），让「连接串 → 同步引擎」只在一处定义。
     运行期取引擎仍走 `EngineFactory.create_sync`（它还带副本路由与客户端自检）。
+
+    达梦的连接参数（客户端 UTF-8）在这里与调用方传入的 `connect_args` 合并，避免调用方各自记得。
 
     Args:
         url: 数据库连接串（可为异步驱动串，如 `mysql+aiomysql`）。
@@ -106,6 +133,10 @@ def create_sync_engine(url: str, **kwargs: Any) -> Engine:
     Returns:
         Engine: 同步引擎（**不建连**；调用方负责 `dispose`）。
     """
+    connect_args = ConcurrentStableDict[str, Any](kwargs.pop("connect_args", None) or {})
+    connect_args.update(dm_connect_args(url))
+    if connect_args:
+        kwargs["connect_args"] = connect_args
     return create_engine(to_sync_driver_url(url), **kwargs)
 
 
