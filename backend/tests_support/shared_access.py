@@ -13,28 +13,35 @@
 口径（2026-11-27 跨进程读写门退场后）：
 
 - 不再取门、不做读写升级；共享库并发由 PostgreSQL 事务隔离与行锁承担（《测试规范》§2 第 12 条）；
-- 写会话退出**不自动提交**：辅助函数按需 `await session.commit()`（与原 `async_sessionmaker` 口径一致）。
+- 写会话退出**不自动提交**：辅助函数按需 `await session.commit()`（与原 `async_sessionmaker` 口径一致）；
+- **库目录反射**（`shared_table_names` / `shared_column_names`）复用会话**当前连接**：达梦的模式是会话级
+  `SET SCHEMA`，另开连接反射不到测试模式。
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+import asyncio
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 
-from sqlalchemy.engine import Engine
+from sqlalchemy import inspect
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from bms_core.db.sync import DbSession, create_sync_engine
+from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.db.sync import DbSession, SyncSession, create_sync_engine
 from bms_core.testing.transaction import write_session
 
 __all__ = [
     "shared_archive_url",
+    "shared_column_names",
     "shared_dialect_session",
     "shared_engine",
     "shared_platform_url",
     "shared_session",
     "shared_sync_engine",
+    "shared_table_names",
     "shared_tenant_url",
     "shared_transaction_session",
 ]
@@ -183,3 +190,49 @@ async def shared_transaction_session(url: str) -> AsyncGenerator[AsyncSession]:
                 await session.rollback()
     finally:
         await engine.dispose()
+
+
+async def _reflect[Reflected](session: DbSession, probe: Callable[[Connection], Reflected]) -> Reflected:
+    """在会话**当前连接**上做一次库目录反射（异步会话 / 同步门面统一入口）。
+
+    为什么必须复用会话连接：达梦的模式是「会话级 `SET SCHEMA`」，另开连接反射会看不到测试模式；
+    同步分支因此取 `SyncSession.raw` 的当前连接（门面已声明该逃生口），不新建引擎。
+
+    Args:
+        session: 共享库会话（`AsyncSession` 或 `SyncSession` 门面）。
+        probe: 以阻塞连接为入参的反射动作（`inspect(...).get_table_names()` 等）。
+
+    Returns:
+        Reflected: 反射动作的返回值。
+    """
+    if isinstance(session, SyncSession):
+        return await asyncio.to_thread(lambda: probe(session.raw.connection()))
+    connection = await session.connection()
+    return await connection.run_sync(probe)
+
+
+async def shared_table_names(session: DbSession) -> ConcurrentStableList[str]:
+    """读共享库已建表名（按方言反射；用于「标识符小写」这类目录级方言断言）。
+
+    Args:
+        session: 共享库会话。
+
+    Returns:
+        ConcurrentStableList[str]: 表名（方言反射口径，达梦等折叠为大写库内目录时由方言层还原）。
+    """
+    names = await _reflect(session, lambda connection: inspect(connection).get_table_names())
+    return ConcurrentStableList(names)
+
+
+async def shared_column_names(session: DbSession, table_name: str) -> ConcurrentStableList[str]:
+    """读某表的列名（按方言反射）。
+
+    Args:
+        session: 共享库会话。
+        table_name: 表名（小写写法）。
+
+    Returns:
+        ConcurrentStableList[str]: 列名（反射口径）。
+    """
+    columns = await _reflect(session, lambda connection: inspect(connection).get_columns(table_name))
+    return ConcurrentStableList(column["name"] for column in columns)
