@@ -116,8 +116,9 @@ class TestPostgresRealDbVariance(_DialectVarianceCases):
 
 
 class TestDm8RealDbVariance(_DialectVarianceCases):
-    """达梦 DM8 真库差异档（`-k dm8`）：区分大小写、不忽略尾部空格；Oracle 兼容口径下空串即 NULL；DATETIME 无小数秒。"""
+    """达梦 DM8 真库差异档（`-k dm8`）：区分大小写；空格填充比较判等；空串不落 NULL；DATETIME 保留微秒。"""
 
     dialect = "dm"
     uppercase_code_hits = 0
-    empty_string_stored_as_null = True
+    trailing_space_hits = 1
+    datetime_keeps_microseconds = True
