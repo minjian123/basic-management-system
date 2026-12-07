@@ -3,28 +3,31 @@
 口径：
 - **不自建库、不自建引擎**：三库由 CI 的 `ops.test_db` 建空库、由**初始化阶段**建表播种，
   本模块只经 `tests_support.shared_access.shared_dialect_session`（按方言开会话）读写；
-- **断言只看初始化产物或纯参数求值**（种子租户 / 表归属登记 / 服务目录 / 归档数据行表 /
-  大整数字面量），全程只读：不写行、不删行、不改结构；
-- 三档（MySQL / PostgreSQL / 达梦）跑**同一套断言**：差异由调用方的**期望表**声明（如大小写命中数），
-  这里不按方言分支；
+- **只读或「事务内写入后回滚」**：分页 / 主键映射 / 大小写读初始化产物与纯参数求值；
+  日期 / 字符串 / 布尔在租户库 `sys_config` 上插一行探针、同事务内读回、随即 `rollback`，
+  **库内不留痕**（与基础套「写入后回滚不留痕」同款路径），不建表、不改结构、不提交；
+- 三档（MySQL / PostgreSQL / 达梦）跑**同一套断言**：差异由调用方的**期望表**声明
+  （大小写命中数 / 微秒是否保留 / 空串是否落 NULL / 尾部空格是否判等），这里不按方言分支；
 - 两套断言：**基础套**（建表播种后真连真读写，`test_real_db_dialect.py`）与**方言差异套**
-  （分页 / 主键映射 / 大小写三维，`test_real_db_dialect_variance.py`），后者只读。
+  （`test_real_db_dialect_variance.py`：第一批分页 / 主键映射 / 大小写，第二批日期 / 字符串 / 布尔）。
 """
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from decimal import Decimal
 from itertools import pairwise
 from typing import Any
 
 import pytest
-from sqlalchemy import Numeric, cast, func, literal, select
+from sqlalchemy import Integer, Numeric, cast, false, func, literal, select
 from sqlalchemy.engine import make_url
 
 from bms_core.config.models import SysConfig
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.exceptions import ConfigError
 from bms_core.db.sync import DbSession
+from bms_core.models.base import utc_now
 from bms_core.models.ownership import SysTableOwnership
 from bms_core.models.platform.archive import SysArchiveRecord
 from bms_core.models.platform.catalog import SysModule
@@ -41,12 +44,20 @@ from tests_support.shared_access import (
 __all__ = [
     "BIG_INTEGER_PROBE",
     "PAGINATION_PAGE_SIZE",
+    "PROBE_CHAR_COUNT",
+    "PROBE_KEY_PREFIX",
+    "PROBE_TEXT",
     "SEED_CODE_AND_ID",
+    "TRAILING_SPACE_QUERY",
+    "TRAILING_SPACE_REMARK",
     "UPPERCASE_SEED_CODE",
     "assert_archive_table_ready",
     "assert_big_integer_precision_roundtrip",
+    "assert_boolean_roundtrip_and_literal",
     "assert_catalog_seeded",
     "assert_code_lookup_case_semantics",
+    "assert_datetime_readback_in_utc",
+    "assert_datetime_window_filter",
     "assert_identifiers_reflect_lowercase",
     "assert_ordered_pagination",
     "assert_pagination_out_of_range_is_empty",
@@ -54,6 +65,8 @@ __all__ = [
     "assert_pagination_pages_join_in_stable_order",
     "assert_primary_key_reads_as_integer",
     "assert_seed_tenants",
+    "assert_string_char_length_semantics",
+    "assert_string_space_and_empty",
     "assert_table_ownership_seeded",
     "assert_write_rollback_leaves_no_row",
     "ensure_dialect",
@@ -70,6 +83,21 @@ BIG_INTEGER_PROBE = 2**125
 
 UPPERCASE_SEED_CODE = "DEMO"
 """种子租户 `demo` 的大写写法（大小写比较语义探针）。"""
+
+PROBE_KEY_PREFIX = "test.real_db.variance."
+"""方言差异套探针行的键前缀（用例命名空间；行在事务内回滚、不落库）。"""
+
+PROBE_CHAR_COUNT = 255
+"""`VARCHAR(255)` 按字符计长的探针长度：255 个汉字（765 字节）+ 1 个 4 字节 emoji 仍在限内。"""
+
+PROBE_TEXT = "汉" * (PROBE_CHAR_COUNT - 1) + "😀"
+"""按字符计长探针：255 个字符（含 1 个 4 字节 emoji），按字节限长的列会装不下。"""
+
+TRAILING_SPACE_REMARK = "probe"
+"""尾部空格探针的落库值（比较时补两个尾部空格）。"""
+
+TRAILING_SPACE_QUERY = "probe  "
+"""尾部空格探针的查询值（PAD SPACE 排序规则下与落库值判等）。"""
 
 
 async def _platform_count(model: Any) -> int:
@@ -305,3 +333,137 @@ async def assert_identifiers_reflect_lowercase() -> None:
     assert [name for name in tables if name.lower() == table_name] == [table_name], "表名出现大写变体"
     assert "id" in columns
     assert "code" in columns
+
+
+async def _insert_probe(
+    session: DbSession,
+    *,
+    suffix: str,
+    value: str,
+    remark: str,
+    overridden: bool = False,
+) -> str:
+    """在租户库 `sys_config` 上插一行探针（调用方负责 `rollback`，库内不留痕）。
+
+    为什么落在 `sys_config`：它同时具备布尔（`is_overridden`）、文本（`value` / `remark`）、
+    审计时间（`created_at`）三类列，且基础套已在该表上验证过「写入后回滚不留痕」；
+    键与 `form_key` 都按用例命名空间派生，不与他人行相撞。
+
+    Args:
+        session: 共享租户库会话。
+        suffix: 探针键后缀（与 `PROBE_KEY_PREFIX` 组成命名空间内的唯一键）。
+        value: `value` 列取值（TEXT）。
+        remark: `remark` 列取值（`VARCHAR(255)`）。
+        overridden: `is_overridden` 列取值（布尔）。
+
+    Returns:
+        str: 探针键（供同事务内按键回读）。
+    """
+    key = f"{PROBE_KEY_PREFIX}{suffix}"
+    session.add(SysConfig(config_key=key, form_key=key, value=value, remark=remark, is_overridden=overridden))
+    await session.flush()
+    session.expire_all()
+    return key
+
+
+async def assert_datetime_readback_in_utc(*, keeps_microseconds: bool) -> None:
+    """日期维度：审计时间读回 naive UTC，秒以下精度按方言期望（保留 / 截断）。
+
+    Args:
+        keeps_microseconds: 本方言是否保留微秒（期望表声明，断言内不判方言）。
+    """
+    async with shared_dialect_session(shared_tenant_url()) as session:
+        key = await _insert_probe(session, suffix="datetime", value="1", remark="日期探针")
+        statement = select(SysConfig.created_at).where(SysConfig.config_key == key)
+        stored = (await session.execute(statement)).scalar_one()
+        await session.rollback()
+    assert isinstance(stored, datetime), f"时间列读回类型应为 datetime，实际 {type(stored).__name__}"
+    assert stored.tzinfo is None, "时间列应按 UTC naive 存储（不带时区）"
+    assert abs((utc_now() - stored).total_seconds()) < 600, "落库时间偏离 UTC 当前时间过远（疑按本地时区写入）"
+    if keeps_microseconds:
+        assert stored.microsecond > 0, "本方言应保留微秒"
+    else:
+        assert stored.microsecond == 0, "本方言默认 DATETIME 无小数秒，微秒应被丢弃"
+
+
+async def assert_datetime_window_filter() -> None:
+    """日期维度：参数化时间窗（绑定 datetime 上下界）命中自己造的行。"""
+    started = utc_now()
+    async with shared_dialect_session(shared_tenant_url()) as session:
+        key = await _insert_probe(session, suffix="datetime_window", value="1", remark="时间窗探针")
+        statement = (
+            select(func.count())
+            .select_from(SysConfig)
+            .where(
+                SysConfig.config_key == key,
+                SysConfig.created_at >= started - timedelta(minutes=5),
+                SysConfig.created_at <= started + timedelta(minutes=5),
+            )
+        )
+        hits = int((await session.execute(statement)).scalar() or 0)
+        await session.rollback()
+    assert hits == 1
+
+
+async def assert_string_char_length_semantics() -> None:
+    """字符串维度：`VARCHAR(255)` 按**字符**计长（255 字符含 4 字节 emoji，读回等值）。"""
+    async with shared_dialect_session(shared_tenant_url()) as session:
+        key = await _insert_probe(session, suffix="char_length", value="1", remark=PROBE_TEXT)
+        statement = select(SysConfig.remark).where(SysConfig.config_key == key)
+        stored = (await session.execute(statement)).scalar_one()
+        await session.rollback()
+    assert isinstance(stored, str), f"长文本读回类型应为 str，实际 {type(stored).__name__}"
+    assert stored == PROBE_TEXT, "长文本读回与写入不一致（截断或字符集不支 4 字节字符）"
+    assert len(stored) == PROBE_CHAR_COUNT
+
+
+async def assert_string_space_and_empty(*, trailing_space_hits: int, empty_stored_as_null: bool) -> None:
+    """字符串维度：尾部空格比较语义与空串 / NULL 区分（两者均按方言期望表）。
+
+    Args:
+        trailing_space_hits: `'probe'` 与 `'probe  '` 判等时的命中数（PAD SPACE 排序规则下为 1）。
+        empty_stored_as_null: 空串是否落为 NULL（Oracle 兼容口径为 True）。
+    """
+    async with shared_dialect_session(shared_tenant_url()) as session:
+        key = await _insert_probe(session, suffix="space", value="", remark=TRAILING_SPACE_REMARK)
+        padded = (
+            select(func.count())
+            .select_from(SysConfig)
+            .where(SysConfig.config_key == key, SysConfig.remark == TRAILING_SPACE_QUERY)
+        )
+        hits = int((await session.execute(padded)).scalar() or 0)
+        stored = (await session.execute(select(SysConfig.value).where(SysConfig.config_key == key))).scalar_one()
+        await session.rollback()
+    assert hits == trailing_space_hits
+    if empty_stored_as_null:
+        assert stored is None, "本方言把空串按 NULL 存储"
+    else:
+        assert stored == "", "本方言把空串与 NULL 区分存储"
+
+
+async def assert_boolean_roundtrip_and_literal() -> None:
+    """布尔维度：列往返读回 `bool`，字面量读回 `True`，真值转整数为 `1`（小整数等价表达）。"""
+    async with shared_dialect_session(shared_tenant_url()) as session:
+        key = await _insert_probe(session, suffix="boolean", value="1", remark="布尔探针", overridden=True)
+        stored = (
+            await session.execute(select(SysConfig.is_overridden).where(SysConfig.config_key == key))
+        ).scalar_one()
+        false_hits = int(
+            (
+                await session.execute(
+                    select(func.count())
+                    .select_from(SysConfig)
+                    .where(SysConfig.config_key == key, SysConfig.is_overridden == false())
+                )
+            ).scalar()
+            or 0
+        )
+        integer_value = (
+            await session.execute(select(cast(SysConfig.is_overridden, Integer)).where(SysConfig.config_key == key))
+        ).scalar_one()
+        literal_value = (await session.execute(select(literal(True)))).scalar()
+        await session.rollback()
+    assert stored is True, f"布尔列读回应为 True，实际 {stored!r}"
+    assert false_hits == 0
+    assert integer_value == 1, "布尔真值应等价于整数 1"
+    assert literal_value is True, "布尔字面量读回应由 ORM 层归一为 True"
