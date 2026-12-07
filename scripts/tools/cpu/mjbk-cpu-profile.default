@@ -1,0 +1,5 @@
+# mjbk 开机默认 CPU 档位（由 mjbk-cpu-profile.service 套用）
+# 可选值：quiet（静音，关睿频 2.2 GHz + 25 W）/ balanced（平衡，3.0 GHz + 35 W）/
+#         performance（性能，出厂默认 4.1 GHz + 45 W）
+# 临时切换：sudo mjbk_cpu_profile.sh apply quiet
+DEFAULT_PROFILE=balanced
