@@ -19,7 +19,7 @@
 
 | 逻辑类型（设计侧写法） | MySQL 8 落点 | 结论 |
 | --- | --- | --- |
-| `DECIMAL(38,0)`（主键 / 雪花 ID 列 / 字典字段绑定 `id`） | DECIMAL(38,0) | DDL 编译实测（2026-11-01）；真库读写待验（随 test 环境切换复核） |
+| `DECIMAL(38,0)`（主键 / 雪花 ID 列 / 字典字段绑定 `id`） | DECIMAL(38,0) | DDL 编译实测（2026-11-01）；**真库读写实测**（2026-12-07 方言差异档，见第 8 节） |
 | `DATETIME`（各 `*_at`） | DATETIME | 实测 |
 | `INT` / `SMALLINT` | INTEGER / SMALLINT | 实测 |
 | `VARCHAR(n)` | VARCHAR(n)（长度以字符计） | 实测 |
@@ -96,6 +96,7 @@
 | 2026-10-06 | 两阶段事务（XA） | 单库 `prepare→commit` 生效、`rollback`（未 prepare）与 `prepare→rollback` 均未落库；**异步 API 无 `begin_twophase`** | 分布式事务能力实测（探针库 `xa_probe`，跑完已清理） |
 | 2026-10-21 | 字典字段绑定 id 类型承载（探针表 `tmp_dict_probe`） | `dict` 列 `BIGINT`、`dict_multi` 列 `TEXT`（id 数组 JSON 文本）：`2^53+1` 大整数往返无精度丢失、`json.loads` 数组往返一致；列类型反射 `BIGINT` / `TEXT`；探针表已清理 | 02-14 实施记录「三库实测」 |
 | 2026-11-01 | 雪花 ID 宽化（126 位 / `DECIMAL(38,0)`） | DDL 编译实测通过；真库读写随 test 环境切换复核（待验） | 03_05 实施记录 |
+| 2026-12-07 | 方言差异档首批三维（分页 / 主键映射 / 大小写，Kiwi 3513） | `LIMIT/OFFSET` 首页 / 末页 / 越界边界与跨页衔接一致，并列值按主键稳定序；雪花宽列 `DECIMAL(38,0)` 的 2^125 参数化求值往返不丢精度、读回不退化为字符串，种子主键读回 `int`（1001 / 2002）；**默认排序规则不区分大小写**——`code = 'DEMO'` 命中种子行 `demo`；表名 / 列名经方言反射为小写 | CI `integration-mysql`（`test_real_db_dialect_variance.py` 7 例 + 基础套 6 例，13 passed） |
 | 待验 | 字符集与 emoji 写入、`lower_case_table_names` 变更影响、前缀索引选择性、主从只读路由、JSON 检索、XA 崩溃恢复（`XA RECOVER`） | — | — |
 
 > 数据库设计 · 与《[数据库开发规范](../../../规范/数据库开发规范.md)》「表与字段口径」至「数据库设计文档体系」各节配套
