@@ -13,6 +13,7 @@
 边界：
 
 - 本文只覆盖「单卡 8GB + 30GB 内存、跑 35B-A3B MoE」这一档；更大模型/多卡见 Strata 官方 `docs/MULTI_GPU.md`。
+- 2026-12-08 起 mjw 的本地模型统一由本服务承载；原 LM Studio（`qwen3-vl-8b` 识图、`hy-mt2` 翻译）随系统更换停用，相关工具改指本服务（视觉需 `--vision on`）或开发机 mjpc 的 llama.cpp（8080）。
 - 服务默认**仅内网**（ufw 放行 `192.168.0.0/24` 的 8085/tcp），不对外网暴露。
 - 模型与引擎体积大（模型 32GB + 派生 23GB + 引擎 718MB），磁盘预留 ≥ 80GB。
 
@@ -275,10 +276,10 @@ curl -s http://192.168.0.114:8085/v1/models -H "Authorization: Bearer $KEY"
 
 | 客户端 | 配置位置 | 登记内容 |
 | --- | --- | --- |
-| opencode（v2） | `%USERPROFILE%\.config\opencode\opencode.json` | 提供方 `strata-mjw`（`@opencode/ai/providers/openai-compatible`，`baseURL` 到 8085，模型 `qwen4-35b-a3b`，上下文 131072 / 输出 32768）；`opencode run -m strata-mjw/qwen4-35b-a3b` 实测可用 |
-| DSH（deepseek-harness） | `~\.dsh\profiles\desktop\cordis.patch.yml` 的 `llm-pi-ai` 条目 + `~\.dsh\.credentials.yaml` 的 `refs.STRATA_MJW_API_KEY` | 提供方 `strata-mjw`（`api: openai-completions`，`baseURL` 到 8085，模型 `qwen4-35b-a3b`）；**改路由结构需完全退出 DSH 再启动**，否则只在下次冷启动出现 |
+| opencode（v2） | `%USERPROFILE%\.config\opencode\opencode.json` | 提供方 `strata-mjw`（`@opencode/ai/providers/openai-compatible`，`baseURL` 到 8085）登记三档模型：`qwen4-35b-a3b`（128K / 输出 32768）、`qwen4-35b-a3b-256k`（262144）、`qwen4-35b-a3b-512k`（524288）；`opencode run -m strata-mjw/qwen4-35b-a3b` 实测可用 |
+| DSH（deepseek-harness） | `~\.dsh\profiles\desktop\cordis.patch.yml` 的 `llm-pi-ai` 条目 + `~\.dsh\.credentials.yaml` 的 `refs.STRATA_MJW_API_KEY` | 提供方 `strata-mjw`（`api: openai-completions`，`baseURL` 到 8085）同样三档：`qwen4-35b-a3b`（131072）、`qwen4-35b-a3b-256k`（262144）、`qwen4-35b-a3b-512k`（524288），`maxTokens` 均 32768；**改路由结构需完全退出 DSH 再启动**，否则只在下次冷启动出现 |
 
-> 两处配置都在用户目录、不入库（含 API Key）。切上下文档位后要同步改客户端的 `limit.context` / `contextWindow`（128K 档填 131072，512K 档填 524288），否则客户端会按旧窗口截断或拒绝长请求。
+> 两处配置都在用户目录、不入库（含 API Key）。**档位对应关系**：服务端 `--context` 切到哪档，客户端就选对应的 `-256k` / `-512k` 模型条目（128K 用基础条目）；服务端仍是 128K 时选大档条目，超过 128K 的请求会被服务端拒绝。切换顺序固定为「先切服务端 → 再换客户端模型」。
 
 ## 9. 排障 <a id="trouble"></a>
 
