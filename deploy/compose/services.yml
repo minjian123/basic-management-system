@@ -18,6 +18,10 @@ x-service-env: &service-env
   # 跨服务强一致（种子 XA 分支依赖）：provider=xa 启用；恢复器实现单独选型（当前仅 null）
   BMS_TRANSACTION_MANAGER__PROVIDER: ${BMS_TRANSACTION_MANAGER__PROVIDER:-xa}
   BMS_TRANSACTION_MANAGER__TRANSACTION_RECOVERY: ${BMS_TRANSACTION_MANAGER__TRANSACTION_RECOVERY:-null}
+  # 语言清单 / 翻译实现：i18n 表属「platform 服务租户库」，只有 platform 进程可读自己的库；
+  # 其余服务置空走种子清单（本服务租户库没有 i18n 表，配 sql/db 会在取词时查库报缺表）
+  BMS_LOCALE_REGISTRY__PROVIDER: ${BMS_LOCALE_REGISTRY__PROVIDER:-}
+  BMS_TRANSLATOR__PROVIDER: ${BMS_TRANSLATOR__PROVIDER:-}
   # 运行库（MySQL 每服务库；URL 模板占位 {service} / {tenant}，密码经环境变量注入）
   BMS_DATABASE__PLATFORM__URL_TEMPLATE: ${BMS_DATABASE__PLATFORM__URL_TEMPLATE:?}
   BMS_DATABASE__PLATFORM__PASSWORD: ${BMS_DATABASE__PLATFORM__PASSWORD:?}
@@ -80,6 +84,9 @@ services:
     environment:
       <<: *service-env
       BMS_APP__WORKER_ID: ${BMS_WORKER_ID_PLATFORM:-11}
+      # 语言清单 / 翻译：i18n 表在 platform 服务租户库，仅本进程直读（其余服务置空走种子清单）
+      BMS_LOCALE_REGISTRY__PROVIDER: "sql"
+      BMS_TRANSLATOR__PROVIDER: "db"
       # 消费组：platform 的审计链 / 作业投影由 event-worker 消费，本进程只装载声明
       BMS_EVENT_CONSUMER__HOST: worker
 
