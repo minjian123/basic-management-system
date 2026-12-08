@@ -219,6 +219,28 @@ strata engine calibrate --profile launch-ud-iq4_xs-128k --apply-result ~/tune-re
 
 评审返回 `settings: {}`（无可改进项），`--apply-result` 只会把已生效的 `--spec-min-p 0.5` 显式写进配置。结论：**保持默认专家分层即可，不必再调**；下次想再验证只需重复 `--measure` → `--review-result`。
 
+### 5.0.1 512K 档定向测试：三项参数均无收益 <a id="calibrate-512k"></a>
+
+`engine calibrate` 扫的是解码相关参数（worker 数、专家分层、换出阈值、min-p），对 512K 的真正瓶颈（内存余量与预填吞吐）不敏感，故改用定向 A/B：每组重启到 `mjw-512k`，冷读 15 万 token（唯一系统提示强制 `cache_n=0`）后再同上下文解码。
+
+| 项 | 候选值 | 预填（15 万 token） | 解码 | 内存最低点 |
+| --- | --- | ---: | ---: | ---: |
+| `kv-resident` | 20480（现状） | 1668.8 tok/s | 69.4 | 3920 MiB |
+| | 16384 | 1666.0 tok/s | 75.0 | 3827 MiB |
+| `conversation-cache-mib` | 2304（现状） | 1665.3 tok/s | 91.7（3 次均值） | 3807 MiB |
+| | 4608 | 1667.4 tok/s | 92.3（3 次均值） | **3437 MiB** |
+| `prefill`（45 万 token） | 4096（现状） | 1260.6 tok/s | 71.4 | 3930 MiB |
+| | 8192 | 1258.5 tok/s | 66.6 | 3864 MiB |
+
+结论与取舍：
+
+- **`kv-resident` 保持 20480**：16384 预填无差别，但 KV 显存窗口变小后更多块要走内存读，长上下文纯亏。
+- **`conversation-cache-mib` 保持 2304**：4608 不预分配、也不挤占页缓存（`Cached` 与专家命中率两次完全一致），但实打实少 370 MiB 余量，且 46 万 token 快照约 5.9 GiB，4608 仍装不下——花钱买不到能力。
+- **`prefill` 保持 4096**：8192 差异 0.2%，预填受限于专家流式带宽（SSD/PCIe），与块大小无关。
+- 45 万 token 满载时可用内存稳定在 3.8–3.9 GiB，守卫下限 2560 MiB，无渐进增长。
+
+另记一条测试方法上的坑：`strata launch --restart` 是**先停旧引擎再起新引擎**，旧引擎在关闭期间仍会应答 `/v1/models`（报上一档的 `max_model_len`）。若据此判断"已就绪"就往里发大会话请求，会打到正在关闭的旧引擎上、预填到一半被掐断（日志 `prompt ... (cancelled)`）。正确判据是等 `/v1/models` 报**目标档位的长度**（512K 为 524288、256K 为 262144）且 engine pid 稳定若干秒后再发请求。
+
 ### 5.1 前缀复用与会话缓存（避免「每轮重填」） <a id="cache-reuse"></a>
 
 引擎按**前缀**复用 KV：只有新 prompt 与当前 slot 缓存的 token 逐位一致到某处，才复用到该位置。mjw 256K 档实测：
@@ -233,7 +255,9 @@ strata engine calibrate --profile launch-ud-iq4_xs-128k --apply-result ~/tune-re
 - 任何**插入请求**（另一个会话、客户端每轮自动发的标题 / 摘要 / 翻译）都要占用 slot；引擎会尝试把当前会话的 KV 快照 **parked**（停放）进会话缓存，等原会话回来再恢复。
 - 停放预算 = `--conversation-cache-mib`（默认 2304 MiB）。快照放不下就**直接丢弃**，日志为
   `conversation cache: skip parking (snapshot 2000 MiB exceeds available budget)`，下一句就是全量重填。
-- 快照大小经验值 ≈ **13 MiB / 1000 token**：10 万 token ≈ 1.3 GiB，15 万 token ≈ 2 GiB；因此 512 MiB 只够 4 万 token 以内的会话。
+- 快照大小经验值 ≈ **13 MiB / 1000 token**：10 万 token ≈ 1.3 GiB，15 万 token ≈ 2 GiB；因此 512 MiB 只够 4 万 token 以内的会话。按此换算，2304 MiB 约可停放 **15–17 万 token** 的会话，4608 MiB 约 **30–35 万 token**；46 万 token 需约 **5.9 GiB**，加到 4608 仍装不下（实测见 [5.0.1](#calibrate-512k)）。
+- 「预算」只是上限、**不预分配**：2304 与 4608 两组的页缓存峰值和专家命中率完全一致，加大预算不拖慢解码，只是把可用内存余量从 3807 MiB 压到 3437 MiB。
+- 只有**被别的请求打断**时才需要停放；同一会话连续追加不需要任何快照，因此「到什么长度就必须重填」只在插入请求存在时成立。
 - `--save-preset` 会保留上一次的启动参数：从 512K 实验切回 256K 时若不带 `--set conversation-cache-mib=2304`，预设仍留 512 MiB，表现就是「每轮都重填」。
 
 对策：
