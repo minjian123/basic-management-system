@@ -97,6 +97,7 @@
 | 2026-10-21 | 字典字段绑定 id 类型承载（探针表 `tmp_dict_probe`） | `dict` 列 `BIGINT`、`dict_multi` 列 `TEXT`（id 数组 JSON 文本）：`2^53+1` 大整数往返无精度丢失、`json.loads` 数组往返一致；列类型反射 `BIGINT` / `TEXT`；探针表已清理 | 02-14 实施记录「三库实测」 |
 | 2026-11-01 | 雪花 ID 宽化（126 位 / `DECIMAL(38,0)`） | DDL 编译实测通过；真库读写随 test 环境切换复核（待验） | 03_05 实施记录 |
 | 2026-12-07 | 方言差异档首批三维（分页 / 主键映射 / 大小写，Kiwi 3513） | `LIMIT/OFFSET` 首页 / 末页 / 越界边界与跨页衔接一致，并列值按主键稳定序；雪花宽列 `DECIMAL(38,0)` 的 2^125 参数化求值往返不丢精度、读回不退化为字符串，种子主键读回 `int`（1001 / 2002）；**默认排序规则不区分大小写**——`code = 'DEMO'` 命中种子行 `demo`；表名 / 列名经方言反射为小写 | CI `integration-mysql`（`test_real_db_dialect_variance.py` 7 例 + 基础套 6 例，13 passed） |
-| 待验 | 字符集与 emoji 写入、`lower_case_table_names` 变更影响、前缀索引选择性、主从只读路由、JSON 检索、XA 崩溃恢复（`XA RECOVER`） | — | — |
+| 2026-12-08 | 方言差异档第二批（日期 / 字符串 / 布尔；租户库 `sys_config` 事务内探针，Kiwi 3513） | `DATETIME` 无小数秒 → 微秒被丢弃（写后回读 `microsecond == 0`）；`VARCHAR(255)` **按字符**计长（255 字符含 4 字节 emoji 读回等值）；排序规则 `utf8mb4_general_ci` 为 **PAD SPACE**——`'probe'` 与 `'probe  '` 判等；空串与 NULL **区分**（空串读回仍是空串）；布尔列写 `True` 读回 `bool`、字面量读回 `True`、真值转整数为 `1` | CI `integration-mysql`（18 例全通过）+ 本机 MySQL 档 18 例 |
+| 待验 | `lower_case_table_names` 变更影响、前缀索引选择性、主从只读路由、JSON 检索、XA 崩溃恢复（`XA RECOVER`） | — | — |
 
 > 数据库设计 · 与《[数据库开发规范](../../../规范/数据库开发规范.md)》「表与字段口径」至「数据库设计文档体系」各节配套
