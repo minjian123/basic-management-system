@@ -17,6 +17,7 @@ uv run python -m ops.seed_platform --only seed-menu     # 只跑指定种子
 """
 
 import argparse
+import asyncio
 import json
 import os
 import sys
@@ -26,6 +27,7 @@ from collections.abc import Mapping
 from typing import Any, NoReturn, cast
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.db.keys import PLATFORM_SERVICE_KEY
 from bms_core.tenant.seed.orchestrator import EXIT_USAGE
 
 __all__ = ["build_parser", "main", "render_report"]
@@ -136,6 +138,49 @@ def render_report(payload: object) -> str:
     return "\n".join(lines)
 
 
+def _authorization() -> str:
+    """自签短时服务 JWT（编排端点为双模鉴权，部署态没有用户会话，只能走服务身份）。
+
+    密钥由部署环境注入（`BMS_SERVICE_TOKEN__KEYS` / `BMS_SERVICE_TOKEN__ACTIVE_KID`），CLI 在
+    platform 容器内运行即具备签发能力；**不静默降级为无凭证**——签不出来就明确失败，否则只会拿到
+    一个看不出原因的 401。
+
+    Returns:
+        str: `Authorization` 头取值（`Bearer <jwt>`）。
+
+    Raises:
+        RuntimeError: 未配置服务令牌实现 / 签发失败（`10001` 配置错误等）。
+    """
+    try:
+        from bms_core.core.config import Settings
+        from bms_core.oauth.jwt import JwtServiceTokenIssuer
+        from bms_core.oauth.keys import TokenKey
+        from bms_core.oauth.token import DEFAULT_SERVICE_TOKEN_ISSUER, ServiceTokenSpec
+
+        config = Settings().service_token
+        if not config.provider:
+            raise RuntimeError("服务令牌实现未配置（[service_token].provider 为空）")
+        keys: ConcurrentStableList[TokenKey] = ConcurrentStableList(
+            TokenKey(
+                kid=kid,
+                algorithm=entry.algorithm,
+                public_key=entry.public_key,
+                private_key=entry.private_key,
+            )
+            for kid, entry in config.keys.items()
+        )
+        issuer = JwtServiceTokenIssuer(
+            issuer=config.issuer or DEFAULT_SERVICE_TOKEN_ISSUER,
+            keys=keys,
+            active_kid=config.active_kid,
+            ttl=config.ttl_seconds,
+        )
+        token = asyncio.run(issuer.issue(ServiceTokenSpec(service=PLATFORM_SERVICE_KEY)))
+    except Exception as exc:  # 签发链路的任何失败都归一为「无法鉴权」并保留原因
+        raise RuntimeError(f"种子编排需要服务身份，但服务令牌签发失败：{exc}") from exc
+    return f"Bearer {token.access_token}"
+
+
 def _call(base_url: str, body: ConcurrentStableDict[str, Any]) -> ConcurrentStableDict[str, Any]:
     """调用编排端点并返回 `data`。
 
@@ -152,7 +197,7 @@ def _call(base_url: str, body: ConcurrentStableDict[str, Any]) -> ConcurrentStab
     request = urllib.request.Request(
         f"{base_url}{ORCHESTRATE_PATH}",
         data=json.dumps(dict(body)).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "Authorization": _authorization()},
         method="POST",
     )
     try:
