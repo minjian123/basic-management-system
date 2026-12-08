@@ -978,7 +978,11 @@ def _ensure_app_user(profile: Profile, deploy_dir: Path, env: ConcurrentStableDi
     sql = (
         f"CREATE USER IF NOT EXISTS '{user}'@'%' IDENTIFIED BY '{literal}'; "
         f"ALTER USER '{user}'@'%' IDENTIFIED BY '{literal}'; "
-        f"GRANT ALL PRIVILEGES ON `{profile.db_grant_pattern}`.* TO '{user}'@'%'; FLUSH PRIVILEGES;"
+        f"GRANT ALL PRIVILEGES ON `{profile.db_grant_pattern}`.* TO '{user}'@'%'; "
+        # 两阶段分支的连接用完即断、提交 / 回滚由**新连接**驱动，故参与方必须能列出**其他会话**
+        # 的悬挂分支；MySQL 8.0.30 起 `XA RECOVER` 需全局 `XA_RECOVER_ADMIN`，缺则只看到本会话
+        # （恒为空）或直接 1401 XAER_RMERR，TM 分支核验 / 回滚全线失败（2026-12-08 mjbk 实测）。
+        f"GRANT XA_RECOVER_ADMIN ON *.* TO '{user}'@'%'; FLUSH PRIVILEGES;"
     )
     _compose(
         profile,
