@@ -142,7 +142,7 @@ strata launch --stop --preset mjw-lan      # 停止
 
 模型标签与家族：`--family qwen4-35b-a3b`（该家族尺寸含 `UD-IQ4_XS`、`UD-Q4_K_XL`、`Q2_0`、`IQ3_XXS` 等）；`--family qwen` 是另一个更大的模型（Qwen3.8-Flash-Next，94GB 级），两者 **UD-IQ4_XS 同名但不能混放**。
 
-### 4.1 上下文档位（128K / 256K 实测） <a id="tiers"></a>
+### 4.1 上下文档位（128K / 256K / 512K 实测） <a id="tiers"></a>
 
 模型标注原生上下文 1M；Strata 0.2.28 起启动时提示「512K 超过模型训练上限 256K，需要 rope scaling（实验性）」，本机以 128K / 256K 为稳跑区间，实际档位由 `--context` 与 KV 放置方式决定。本机两种档位的实测（同一台 mjw、同一组用例、256 token 生成）：
 
@@ -150,40 +150,41 @@ strata launch --stop --preset mjw-lan      # 停止
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | **128K（日常默认）** | 131,072 | **119.4 / 98.2 tok/s** | 2248 tok/s（6.2K 提示词） | 1626 | 23–24 / 30 GB | 7.3 / 8.2 GiB |
 | **256K（长文档）** | 262,144 | 87.6 / 85.0 tok/s | **2434 tok/s**（11.4K 提示词） | 1506 | **25 / 30 GB**（可用 5 GB） | 7.3 / 8.2 GiB |
-| **512K（纯 headless，本机上限）** | 524,288 | 64.9 tok/s（486K 上下文时） | 2292 tok/s 冷读；986 tok/s 含复用 | 1273 | 28 / 30 GB（可用 2.7 GB） | 7.3 / 8.2 GiB |
+| **512K（长任务，本机上限）** | 524,288 | 71.4 tok/s（451K 上下文时） | 1260 tok/s 冷读 45 万 token；1251–1751 tok/s 含复用 | — | 27.4 / 30.7 GB（可用 **3.9 GB**） | 7.3 / 8.2 GiB |
 
-结论：**256K 能稳跑但解码慢 15–27%**（KV 常驻内存挤占专家缓存槽位，路由多走 PCIe / 内存），预填反而略快。日常对话 / 代码用 128K，需要一次喂 >100K 文档时临时切 256K。512K / 800K 需改为 `--kv k8v4 --set kv-resident=20480`（KV 4bit V + 锁内存）。
+结论：**256K 能稳跑但解码慢 15–27%**（KV 常驻内存挤占专家缓存槽位，路由多走 PCIe / 内存），预填反而略快。日常对话 / 代码用 256K，需要一次喂 >10 万 token 文档时切 512K。512K / 800K 需改为 `--kv k8v4 --set kv-resident=20480`（KV 4bit V + 锁内存）；512K 的会话缓存保持默认 2304 MiB 即可（实测余量足够）。
 
 > **2026-12-08 升级复测（0.2.29 / 引擎 0.1.77）**：256K 档解码升至 **101.3 / 109.6 tok/s**（短问答 / 代码，各 3 次，`temperature 0`、256 token），比升级前的 87.6 / 85.0 高 16% / 29%；预填持平（44K 提示词 1863.8 tok/s，升级前 1861.4），内存 23 / 30 GB（比升级前少用约 2 GB）。提升应来自引擎升级 + MTP 草稿层按 Qwen 新版重建，投机解码接受率变高（实测 136/192 = 71%、163/179 = 91%）。128K 档本次未重测，上面的档位取舍结论仍按升级前数据。
 
 ### 4.2 512K 上限实测（纯命令行） <a id="max-context"></a>
 
-mjw 只跑这一个模型、且**关掉桌面**（`sudo systemctl set-default multi-user.target` + `systemctl stop gdm`，恢复图形界面用 `graphical.target`）时，实测可把上下文填到 486K 而不 OOM：
+mjw 只跑这一个模型、且**关掉桌面**（`sudo systemctl set-default multi-user.target` + `systemctl stop gdm`，恢复图形界面用 `graphical.target`）时，0.2.29 / 引擎 0.1.77 实测可把上下文填到 **45 万 token 并正常回答**（2026-12-08 复测，`--context 512k --kv k8v4 --set kv-resident=20480 --set conversation-cache-mib=2304`）：
 
-| 填到 | 预填 | 解码 | 可用内存 | swap |
-| --- | ---: | ---: | ---: | ---: |
-| 186,514 token | 1615 tok/s | — | 2754 MiB | 0 |
-| 373,000 token | 2292 tok/s | — | 2718 MiB | 0 |
-| 486,515 token | 986 tok/s（36 万复用） | 64.9 tok/s | 2701 MiB | 0 |
+| 场景 | 实际 token | 预填 | 解码 | 可用内存 | swap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 冷读（唯一系统提示，`cache_n=0`） | 451,636 | 358 s（1260 tok/s） | — | 3.95 GB | 1.8 GB |
+| 满上下文问答（同上再生成） | 451,642 | 359 s（1257 tok/s） | **71.4 tok/s** | 3.93 GB | 1.8 GB |
+| 分级加压（15/30/45 万字符，含前缀复用） | 87K / 92K / 97K 增量 | 1751 / 1440 / 1251 tok/s | — | 3.3 GB | 1.7 GB |
 
 前提与做法：
 
 - `--kv k8v4`（4bit V）+ `--set kv-resident=20480`（KV 锁内存）；
-- `--set conversation-cache-mib=512`（默认 2304，降到 512 可多腾出约 1.8 GiB）；
-- 桌面临时让位：`multi-user.target` 后 `MemAvailable` 从约 2.1 GiB 升到 3.2–4.6 GiB；
-- 486K 时内存几乎不涨（KV 按常驻窗口分配），瓶颈是**可用内存**而不是显存。
+- 会话缓存保持默认 `--conversation-cache-mib=2304`：升级后 256K 档内存占用从 25 GB 降到 23 GB，512K 不再需要砍到 512 MiB；
+- 切换前先清 swap（`sudo swapoff -a && sudo swapon -a`）：加载后引擎会自己换出一部分专家页，带旧 swap 进来会拖慢预填；
+- 45 万 token 时内存几乎不涨（KV 按常驻窗口分配），瓶颈是**可用内存**而不是显存；
+- 代价：解码 71.4 tok/s 约为 256K 档（101–110）的 65–70%，适合"读长文 / 整库审查"这类批量任务，不适合逐句交互。
 
-800K / 1M 档位（k8v4 需 6.2 / 7.8 GiB）在本机不可行：即便纯 headless 也只剩 3–4.6 GiB，会触发换页甚至 OOM。
-
+800K / 1M 档位（k8v4 需 6.2 / 7.8 GiB）在本机仍不可行：即便纯 headless 也只剩 3–4 GB，会触发换页甚至 OOM。
 
 切换用仓库脚本（读 `deploy/.env` 的 `MJW_IP` / `MJW_SSH_USER`，SSH 免密）：
 
 ```bash
-python3 scripts/tools/strata/切换上下文.py 256k   # 切 256K（会重启服务并保存预设 mjw-lan）
-python3 scripts/tools/strata/切换上下文.py 128k   # 切回 128K
+python3 scripts/tools/strata/切换上下文.py 256k   # 切 256K（日常交互，预设 mjw-lan）
+python3 scripts/tools/strata/切换上下文.py 512k   # 切 512K（长任务，预设 mjw-512k）
+python3 scripts/tools/strata/切换上下文.py 128k   # 更省内存的一档
 ```
 
-脚本完成四步：下发 `strata launch --context <档位> --save-preset mjw-lan --restart` → 读取 API Key → 用 `/v1/models` 回读 `max_model_len` 确认生效 → **收尾内存**（`vm.swappiness=10` 并持久化；可用内存 > 换出量 + 2 GiB 时清一次 swap）。
+脚本完成四步：下发 `strata launch --context <档位> --save-preset <预设> --restart` → 读取 API Key → 用 `/v1/models` 回读 `max_model_len` 确认生效 → **收尾内存**（`vm.swappiness=10` 并持久化；可用内存 > 换出量 + 2 GiB 时清一次 swap）。512k 档默认写入独立预设 `mjw-512k`，不会覆盖 256K 的 `mjw-lan`。
 
 > 为什么要收尾 swap：256K 档位曾把内存顶满，部分专家页被换到 SSD；切回 128K 后这些页仍留在 swap 里，一旦被访问就从 SSD 换回内存，是解码掉速的隐形来源。实测清理后 `swap used 0B`、`swappiness=10`，服务上下文与专家槽位（131072 / 1626）不受影响。
 
