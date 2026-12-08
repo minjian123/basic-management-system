@@ -1,6 +1,6 @@
 # Strata 部署使用说明
 
-> mjw 本地推理服务：Strata 0.2.28 + Qwen4-35B-A3B（UD-IQ4_XS，8G 显存 + 30G 内存）
+> mjw 本地推理服务：Strata 0.2.29 + Qwen4-35B-A3B（UD-IQ4_XS，8G 显存 + 30G 内存）
 
 [文档首页](../../../文档首页.md) › [资料](../../) › [开发服务器](../linux/开发服务器部署使用说明总览.md) › linux › Strata 部署使用说明
 
@@ -8,14 +8,14 @@
 
 本文记录 **mjw（Ubuntu 26.04 LTS 桌面版，RTX 3070 Laptop 8GB / 30GB 内存）** 上用 Strata 跑 Qwen4-35B-A3B 的部署、调优与实测数据，供本机复用与同档硬件（8GB 显存笔记本）参考。
 
-参考来源：[wiseaser/qwen4-35b-on-8gb-vram-80toks](https://github.com/wiseaser/qwen4-35b-on-8gb-vram-80toks)（RTX 3060 8G + 32G 内存，引擎 0.1.74，日常 ~70 tok/s、峰值 87.1、预填 1483）；本文用当前最新版 Strata 0.2.28 复现并调优，实际更快。
+参考来源：[wiseaser/qwen4-35b-on-8gb-vram-80toks](https://github.com/wiseaser/qwen4-35b-on-8gb-vram-80toks)（RTX 3060 8G + 32G 内存，引擎 0.1.74，日常 ~70 tok/s、峰值 87.1、预填 1483）；本文按 Strata 0.2.28 复现并调优，2026-12-08 升级到 0.2.29（Control 0.1.77）+ 引擎 0.1.77 后复测正常。
 
 边界：
 
 - 本文只覆盖「单卡 8GB + 30GB 内存、跑 35B-A3B MoE」这一档；更大模型/多卡见 Strata 官方 `docs/MULTI_GPU.md`。
 - 2026-12-08 起 mjw 的本地模型统一由本服务承载；原 LM Studio（`qwen3-vl-8b` 识图、`hy-mt2` 翻译）随系统更换停用，相关工具改指本服务（视觉需 `--vision on`）或开发机 mjpc 的 llama.cpp（8080）。
 - 服务默认**仅内网**（ufw 放行 `192.168.0.0/24` 的 8085/tcp），不对外网暴露。
-- 模型与引擎体积大（模型 32GB + 派生 23GB + 引擎 718MB），磁盘预留 ≥ 80GB。
+- 模型与引擎体积大（模型 32GB + 派生 23GB + 引擎 1.2GB），磁盘预留 ≥ 80GB。
 
 ## 2. 版本矩阵 <a id="versions"></a>
 
@@ -24,15 +24,15 @@
 | 系统 | Ubuntu 26.04 LTS（resolute），内核 7.0.0-48 | GNOME 桌面 |
 | 显卡驱动 | NVIDIA 620.73.04（CUDA UMD 13.5） | CUDA 13 引擎要求驱动 ≥ 580.65 |
 | CUDA 工具包 | 13.1（`/usr/local/cuda-13.1`） | 仅装编译子集：`cuda-nvcc` / `cuda-cudart-dev` / `cuda-libraries-dev` / `cuda-cccl`；引擎运行时不依赖它（包内自带 `libcudart.so.13` 等） |
-| Strata 终端 | 0.2.28（Terminal 0.1.76） | 自带 Python 3.12.15 |
-| 推理引擎 | `q4-lite` 0.1.76（cuda13 变体） | 718MB，装在 `~/.local/share/strata/components/shapes/q4_lite/engine/` |
+| Strata 终端 | 0.2.29（Control 0.1.77） | 自带 Python 3.12.15，装于 `~/.local/share/strata/components/control/` |
+| 推理引擎 | `q4_lite` 0.1.77（cuda13 变体） | 1.2GB，装在 `~/.local/share/strata/components/shapes/q4_lite/engine/0.1.77-linux-x86_64-cuda-cuda13/`（旧版 0.1.76 保留供回滚，615MB） |
 | 模型 | **Qwen4-35B-A3B UD-IQ4_XS**（Unsloth，35B-A3B MoE，40 层 + PLE 查表） | 两片共 32GB；MTP 草稿层 Q8_0（2.0GB）+ 视觉投影 BF16（0.9GB） |
 
 ## 3. 安装步骤 <a id="install"></a>
 
 ```mermaid
 flowchart TD
-    A["安装 Strata 终端（install.sh）"] --> B["取 q4-lite cuda13 引擎包（718MB）"]
+    A["安装 Strata 终端（install.sh）"] --> B["取 q4_lite cuda13 引擎包（1.2GB）"]
     B --> C["模型按钉住 revision 下载两片 GGUF（32GB）"]
     C --> D["放到 Strata-data/models/qwen4-35b-a3b"]
     D --> E["strata launch --plan 确认 Nothing to download"]
@@ -61,13 +61,15 @@ STRATA_FEED=https://gh-proxy.com/https://github.com/Niko1221/Strata/releases/lat
 `strata launch` 会从 feed 里**绝对 URL**（github.com）拉引擎，慢到 1 小时；正确做法是预置：
 
 ```bash
-# feed 里 shape=q4_lite、variant=cuda13 的包，718MB，SHA 见 strata-feed.json
+# feed 里 shape=q4_lite、variant=cuda13 的包，当前 0.1.77 约 1.2GB，SHA 见 strata-feed.json
 aria2c -x16 -s16 -k 4M -o engine.tar.gz \
-  'https://gh-proxy.com/https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-q4-lite-0.1.76-linux-x86_64-cuda-cuda13.tar.gz'
-sha256sum engine.tar.gz   # 应为 f65d423d202d4ead1e09ed7b69e6042dce4de8c92457bc2752f106c1ff018f8e
-mkdir -p ~/.local/share/strata/components/shapes/q4_lite/engine/strata-q4-lite-0.1.76-linux-x86_64-cuda-cuda13
-tar -xzf engine.tar.gz -C ~/.local/share/strata/components/shapes/q4_lite/engine/strata-q4-lite-0.1.76-linux-x86_64-cuda-cuda13
+  'https://gh-proxy.com/https://github.com/Niko1221/Strata/releases/download/v0.2.29/strata-q4-lite-0.1.77-linux-x86_64-cuda-cuda13.tar.gz'
+sha256sum engine.tar.gz   # 与 feed 中该包的 sha256 比对（版本换代后 SHA 会变，勿沿用旧值）
+mkdir -p ~/.local/share/strata/components/shapes/q4_lite/engine/0.1.77-linux-x86_64-cuda-cuda13
+tar -xzf engine.tar.gz -C ~/.local/share/strata/components/shapes/q4_lite/engine/0.1.77-linux-x86_64-cuda-cuda13
 ```
+
+> 现在更省事的做法是直接 `strata update`（走已配置的 feed 镜像，自带下载、签名校验、测试启动与回滚保留）：实测 Control 0.1.76 → 0.1.77 全程约 1 分钟。手工装只在网络受限时用。
 
 也可把已校验的完整包顶到 `~/.local/share/strata/components/.updates/partial/f65d423d202d4ead.part`，让 Strata 自己校验并安装（会做 SHA 校验后再解压）。
 
@@ -102,12 +104,19 @@ aria2c -x16 -s16 "https://hf-mirror.com/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/
 
 ```
 ~/.local/share/strata/
-├── terminal/0.1.76/                     # 终端本体（自带 Python）
-├── components/shapes/q4_lite/engine/    # 引擎 718MB
+├── components/
+│   ├── control/0.1.77/                       # 终端/Control 本体（自带 Python），355MB
+│   └── shapes/q4_lite/engine/
+│       ├── 0.1.77-linux-x86_64-cuda-cuda13/  # 当前引擎，1.2GB
+│       └── strata-q4-lite-0.1.76-…/          # 旧引擎，615MB（升级保留，可回滚）
+├── terminal/0.1.76/                          # 旧版终端残留，升级后不再使用
 └── Strata-data/
-    ├── models/qwen4-35b-a3b/            # 模型 32GB + 派生（trunk40 / expert-profile / pack）
-    └── packs/qwen4-35b-a3b-ud-iq4_xs/   # 打包好的 dense 张量
+    ├── models/qwen4-35b-a3b/                 # 模型 32GB + 派生（trunk40 / expert-profile / pack）
+    └── packs/qwen4-35b-a3b-ud-iq4_xs/        # 打包好的 dense 张量
 ```
+
+> 0.2.29 起终端本体改称 **Control** 并落在 `components/control/<ver>/`；`terminal/<ver>/` 仅保留旧版，
+> `~/.local/bin/strata` 启动器优先用 Control。升级后旧引擎目录会保留供 `strata components rollback` 回滚。
 
 首次启动会额外生成约 **23GB** 派生文件，磁盘峰值需 ≥ 80GB 空闲。
 
@@ -135,7 +144,7 @@ strata launch --stop --preset mjw-lan      # 停止
 
 ### 4.1 上下文档位（128K / 256K 实测） <a id="tiers"></a>
 
-模型标注原生上下文 1M；Strata 0.2.28 启动时提示「512K 超过模型训练上限 256K，需要 rope scaling（实验性）」，本机以 128K / 256K 为稳跑区间，实际档位由 `--context` 与 KV 放置方式决定。本机两种档位的实测（同一台 mjw、同一组用例、256 token 生成）：
+模型标注原生上下文 1M；Strata 0.2.28 起启动时提示「512K 超过模型训练上限 256K，需要 rope scaling（实验性）」，本机以 128K / 256K 为稳跑区间，实际档位由 `--context` 与 KV 放置方式决定。本机两种档位的实测（同一台 mjw、同一组用例、256 token 生成）：
 
 | 档位 | `max_model_len` | 解码（短问答 / 代码） | 预填 | 专家缓存槽位 | 内存占用 | 显存 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -144,6 +153,8 @@ strata launch --stop --preset mjw-lan      # 停止
 | **512K（纯 headless，本机上限）** | 524,288 | 64.9 tok/s（486K 上下文时） | 2292 tok/s 冷读；986 tok/s 含复用 | 1273 | 28 / 30 GB（可用 2.7 GB） | 7.3 / 8.2 GiB |
 
 结论：**256K 能稳跑但解码慢 15–27%**（KV 常驻内存挤占专家缓存槽位，路由多走 PCIe / 内存），预填反而略快。日常对话 / 代码用 128K，需要一次喂 >100K 文档时临时切 256K。512K / 800K 需改为 `--kv k8v4 --set kv-resident=20480`（KV 4bit V + 锁内存）。
+
+> **2026-12-08 升级复测（0.2.29 / 引擎 0.1.77）**：256K 档解码升至 **101.3 / 109.6 tok/s**（短问答 / 代码，各 3 次，`temperature 0`、256 token），比升级前的 87.6 / 85.0 高 16% / 29%；预填持平（44K 提示词 1863.8 tok/s，升级前 1861.4），内存 23 / 30 GB（比升级前少用约 2 GB）。提升应来自引擎升级 + MTP 草稿层按 Qwen 新版重建，投机解码接受率变高（实测 136/192 = 71%、163/179 = 91%）。128K 档本次未重测，上面的档位取舍结论仍按升级前数据。
 
 ### 4.2 512K 上限实测（纯命令行） <a id="max-context"></a>
 
@@ -189,8 +200,23 @@ strata engine calibrate --profile launch-ud-iq4_xs-128k --apply-result ~/tune-re
 ```
 
 - 测量约 15–30 分钟，需独占 GPU（会提示「机器可能卡顿 1–3 分钟」，属专家装入内存）。
+- `--profile` 取「`launch-` + 预设名」：本机日常预设是 `mjw-lan`，对应 `--profile launch-mjw-lan`（早期 128K 档留下的 `ud-iq4_xs-128k` 则对应 `launch-ud-iq4_xs-128k`）；写错名字会报 `profile '…' is not saved`。
 - 应用前会做冒烟测试；回滚证据写在 `~/.local/state/strata/launch/.strata-calibration-backups/`。
 - 调优结果只对**同一模型 + 同一上下文**生效，换上下文会丢弃。
+
+### 5.0 实测：当前参数已是最优（2026-12-08 复测） <a id="calibrate-result"></a>
+
+升级到 0.2.29 / 引擎 0.1.77 后对 `launch-mjw-lan`（256K）重跑一遍完整测量，五组扫描结果：
+
+| 维度 | 最佳候选 | 结果（tok/s） |
+| --- | --- | ---: |
+| CPU worker 数 | 7 workers | 97.4 |
+| 专家分层策略 | **引擎默认** | **100.3** |
+| 换出阈值（pcie） | 0.2 | 97.1 |
+| 投机解码 min-p | 0.7 | 97.6（噪声内） |
+| 专家换出频率适配 | default | 100.3 |
+
+评审返回 `settings: {}`（无可改进项），`--apply-result` 只会把已生效的 `--spec-min-p 0.5` 显式写进配置。结论：**保持默认专家分层即可，不必再调**；下次想再验证只需重复 `--measure` → `--review-result`。
 
 ### 5.1 前缀复用与会话缓存（避免「每轮重填」） <a id="cache-reuse"></a>
 
