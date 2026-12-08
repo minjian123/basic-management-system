@@ -27,6 +27,7 @@ from collections.abc import Mapping
 from typing import Any, NoReturn, cast
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.core.serialization import normalize_collections
 from bms_core.db.keys import PLATFORM_SERVICE_KEY
 from bms_core.tenant.seed.orchestrator import EXIT_USAGE
 
@@ -107,7 +108,7 @@ def render_report(payload: object) -> str:
     Returns:
         str: 渲染后的文本。
     """
-    data: Any = cast("Any", payload) if isinstance(payload, dict) else {}
+    data: Any = cast("Any", payload) if isinstance(payload, Mapping) else {}
     reports: Any = data.get("reports") or []
     errors: Any = data.get("errors") or []
     conflicts: Any = data.get("conflicts") or []
@@ -243,7 +244,7 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
         # 属参数错误而非执行失败：映射为 64（详设 §3.11），与「执行失败退 2」区分。
         return EXIT_USAGE if "HTTP 400" in str(exc) else 2
     if args.json:
-        print(json.dumps(data, ensure_ascii=False, indent=2))
+        print(json.dumps(normalize_collections(data), ensure_ascii=False, indent=2))
     else:
         print(render_report(data))
     return int(data.get("exitCode", 0))
