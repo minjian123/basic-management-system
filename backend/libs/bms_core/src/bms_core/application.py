@@ -98,8 +98,10 @@ from bms_core.servicecall.base import BaseServiceClient
 from bms_core.services.module_registry import (
     ModuleRecord,
     ModuleRegistry,
+    ProductRouteRecord,
     enabled_service_keys,
     injected_service_records,
+    product_routes_view,
     register_service_records,
     service_catalog_view,
     validate_catalog,
@@ -226,6 +228,7 @@ async def _validate_service_catalog(app: FastAPI) -> None:
         records,
         service_key=identity.name,
         contract_version=identity.contract_version,
+        routes=_scope_product_routes(records),
         own_keys=own_keys,
     )
     if errors:
@@ -252,6 +255,28 @@ def _scope_catalog(
     return ConcurrentStableList(
         record for record in records if not record.product_key or record.product_key == product_key
     )
+
+
+def _scope_product_routes(
+    records: ConcurrentStableList[ModuleRecord],
+) -> ConcurrentStableList[ProductRouteRecord]:
+    """取数面内的产品级路由：只保留目标服务在当前作用域目录内的记录。
+
+    口径同 `_scope_catalog`（07B `04_02`）：路由属声明方所有。平台进程的作用域目录只含平台自身行，
+    别的产品的路由不该拿本进程的目录去判「目标服务未登记」；产品进程只判本产品路由——否则任一产品
+    注册产品级路由后，平台重启即报 `X → x：目标服务未登记`（2026-12-08 mjbk 实测：msg 注册
+    `msg/msg → msg` 后平台启动进入崩溃重启循环）。
+
+    Args:
+        records: 已按作用域过滤的目录行（`_scope_catalog` 的结果）。
+
+    Returns:
+        ConcurrentStableList[ProductRouteRecord]: 作用域内的路由（插入序）。
+    """
+    scope: ConcurrentStableSet[str] = ConcurrentStableSet(
+        record.service_key for record in records if record.service_key is not None
+    )
+    return ConcurrentStableList(route for route in product_routes_view() if route.service_key in scope)
 
 
 async def _validate_capability_usages(app: FastAPI) -> None:

@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from bms_core.application import _scope_product_routes
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
 from bms_core.services import module_registry as reg
 from bms_core.services.module_registry import (
@@ -536,3 +537,42 @@ class TestValidateCatalog(UnitCase):
         )
 
         assert any("主版本不兼容" in item for item in errors)
+
+
+class TestScopeProductRoutes(UnitCase):
+    """产品级路由取数面过滤（2026-12-08 回归：msg 注册后平台启动崩溃重启）。
+
+    `_scope_catalog` 把别的产品的服务行划出平台进程的对账面，路由若不跟着划，平台就会拿
+    「不在目录里的目标服务」报「目标服务未登记」而拒启——目录与路由必须同一把尺子。
+    """
+
+    def test_platform_scope_drops_other_product_routes(self) -> None:
+        """平台作用域（只含平台行）看不到别的产品路由；本产品作用域内保留。"""
+        platform_row = _module(
+            module_key="sys",
+            service_key="platform",
+            product_key=None,
+            service_group=ServiceGroup.FOUNDATION,
+            table_prefix="sys_",
+            event_domain="sys",
+        )
+        msg_row = _module(module_key="msg", service_key="msg", product_key="msg")
+        route = _route(product_key="msg", domain="msg", service_key="msg")
+        reg.register_product_routes(ConcurrentStableList([route]))
+        try:
+            platform_only: ConcurrentStableList[ModuleRecord] = ConcurrentStableList([platform_row])
+            assert _scope_product_routes(platform_only).to_list() == []
+            both: ConcurrentStableList[ModuleRecord] = ConcurrentStableList([platform_row, msg_row])
+            assert _scope_product_routes(both).to_list() == [route]
+        finally:
+            reg.reset_product_routes()
+
+    def test_record_without_service_key_not_in_scope(self) -> None:
+        """目录行没有服务键时不进入作用域集合（空键不与路由误匹配）。"""
+        route = _route()
+        reg.register_product_routes(ConcurrentStableList([route]))
+        try:
+            no_key: ConcurrentStableList[ModuleRecord] = ConcurrentStableList([_module(service_key=None)])
+            assert _scope_product_routes(no_key).to_list() == []
+        finally:
+            reg.reset_product_routes()
