@@ -1,7 +1,4 @@
 @echo off
 chcp 65001 >nul
-title 远程唤醒开发服务器 mjw
-rem 双击入口：调用 wake_mjw.py（仓库根目录执行）
-cd /d "%~dp0..\..\.."
-python "scripts\tools\winrm\wake_mjw.py"
-pause
+rem 历史路径转发（兼容层）：mjw 已换成 Ubuntu，电源控制改走 scripts\tools\ssh\
+call "%~dp0..\ssh\唤醒mjw.bat" %*

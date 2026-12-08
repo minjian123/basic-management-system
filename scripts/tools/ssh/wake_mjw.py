@@ -1,12 +1,12 @@
-"""远程唤醒开发服务器 mjw（Wake-on-LAN，Windows/WinRM 通道）。
+"""远程唤醒本地模型机 mjw（Wake-on-LAN）。
 
 用法:
-    python wake_mjw.py                 # 默认参数唤醒并等待 WinRM 就绪（IP/MAC 从 deploy/.env 读取）
-    python wake_mjw.py --timeout 180   # 自定义等待超时
+    python wake_mjw.py                  # 默认参数唤醒并等待 SSH 就绪（IP 从 deploy/.env 的 MJW_IP 读取）
+    python wake_mjw.py --timeout 60     # 自定义等待超时
+    python wake_mjw.py --host <mjw-IP> --mac B0-25-AA-40-57-CC
 
-与 mjbk（SSH 22 端口）不同，mjw 走 WinRM，就绪判据为 5985 端口可连。
-已实测（2026-09-06）：mjw 从 S3 睡眠与 S5 关机状态均可被魔术包唤醒。
-依赖：仅 Python 标准库（UDP 发魔术包 + 轮询端口）。
+服务端已开启网卡 WOL（`ethtool -s enp4s0 wol g` + NetworkManager 连接设置 `wake-on-lan magic` 持久化），
+就绪判据为 SSH（22 端口）可连。
 """
 
 import argparse
@@ -57,11 +57,11 @@ def send_wol(mac: str, host: str) -> None:
             s.sendto(packet, (target, 9))
 
 
-def wait_winrm_ready(host: str, timeout: int) -> bool:
+def wait_ssh_ready(host: str, timeout: int) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
-            with socket.create_connection((host, 5985), timeout=2):
+            with socket.create_connection((host, 22), timeout=2):
                 return True
         except OSError:
             time.sleep(1)
@@ -70,11 +70,13 @@ def wait_winrm_ready(host: str, timeout: int) -> bool:
 
 def main() -> int:
     env = load_env(ENV_FILE)
-    parser = argparse.ArgumentParser(description="远程唤醒开发服务器 mjw（Wake-on-LAN）")
-    parser.add_argument("--host", default=env.get("MJW_IP", ""), help="服务器 IP（默认取 deploy/.env 的 MJW_IP）")
-    parser.add_argument("--mac", default=env.get("MJW_WOL_MAC", DEFAULT_MAC), help="网卡 MAC（默认取 MJW_WOL_MAC）")
+    default_host = env.get("MJW_IP", "")
+    default_mac = env.get("MJW_WOL_MAC", DEFAULT_MAC)
+    parser = argparse.ArgumentParser(description="远程唤醒本地模型机 mjw（Wake-on-LAN）")
+    parser.add_argument("--host", default=default_host, help="服务器 IP（默认取 deploy/.env 的 MJW_IP）")
+    parser.add_argument("--mac", default=default_mac, help=f"服务器网卡 MAC（默认 {default_mac}）")
     parser.add_argument(
-        "--timeout", type=int, default=DEFAULT_TIMEOUT, help=f"等待 WinRM 就绪超时秒数（默认 {DEFAULT_TIMEOUT}）"
+        "--timeout", type=int, default=DEFAULT_TIMEOUT, help=f"等待就绪超时秒数（默认 {DEFAULT_TIMEOUT}）"
     )
     args = parser.parse_args()
     if not args.host:
@@ -82,13 +84,14 @@ def main() -> int:
 
     print(f"[1/2] 发送魔术包唤醒 {args.host}（{args.mac}）...")
     send_wol(args.mac, args.host)
-    print(f"魔术包已发送，等待 WinRM 就绪（最多 {args.timeout} 秒）...")
-    if wait_winrm_ready(args.host, args.timeout):
-        print("[完成] 开发服务器已就绪，WinRM 端口 5985 可连。")
+    print(f"魔术包已发送，等待 SSH 就绪（最多 {args.timeout} 秒）...")
+    if wait_ssh_ready(args.host, args.timeout):
+        print(f"[完成] 本地模型机已就绪，可以 SSH 连接 {args.host}。")
         return 0
     print("[失败] 等待超时，服务器未就绪。请检查：")
-    print("    1. 服务器电源线、网线已连接，交换机端口正常")
-    print("    2. mjw 是否处于睡眠/关机状态、BIOS 中 WOL 是否开启")
+    print("    1. 服务器电源线与网线已连接、交换机端口正常")
+    print("    2. 网卡 WOL 已开启：ssh 后执行 `sudo ethtool enp4s0 | grep Wake-on` 应为 `g`")
+    print("    3. 若刚整体断电，BIOS 的 Power On By LAN / Wake-on-LAN 需为 Enabled")
     return 1
 
 

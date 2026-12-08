@@ -14,7 +14,7 @@ mjpc 是同机双系统：Ubuntu 侧跑的是**源码版** dsh（`node apps/cli/
 | 项 | 桌面版（本文档） | 源码版 |
 | --- | --- | --- |
 | 典型机器 | mjpc Windows 侧 | mjpc Ubuntu 侧、mjw |
-| 部署文档 | 本文档 | 《[deepseek_harness部署使用说明](../linux/deepseek_harness部署使用说明.md)》（Linux/mjpc）、[deepseek_harnessWindows部署使用说明](../../开发服务器/windows/deepseek_harnessWindows部署使用说明.md)（mjw） |
+| 部署文档 | 本文档 | 《[deepseek_harness部署使用说明](../linux/deepseek_harness部署使用说明.md)》（Linux/mjpc、mjw 现用）、[deepseek_harnessWindows部署使用说明](../../开发服务器/windows/deepseek_harnessWindows部署使用说明.md)（mjw Windows 时期存档） |
 | 安装方式 | 安装包（`DeepSeek Harness.exe`） | `git clone` + `pnpm install` + `pnpm run build` |
 | profile 目录 | `~/.dsh/profiles/desktop/` | `~/.dsh/profiles/web/` |
 | 插件管理 | 应用内 in-process 插件管理器（设置 → 插件） | `dsh plugin --profile web add <pkg>`（转发 pnpm） |

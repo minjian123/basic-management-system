@@ -430,6 +430,8 @@ node apps/cli/lib/bin.js plugin --profile web add dsh-undo-savepoint@0.4.9
 > 2026-09-10 已在 mjw（Windows 11）完成 DSH 安装（commit `b2e3b2a0`，与本文档 mjpc 环境一致），
 > **部署实录已独立成文**：《[deepseek_harnessWindows部署使用说明](../../开发服务器/windows/deepseek_harnessWindows部署使用说明.md)》
 > ——含 pnpm 证书坑修复、install/build、桌面启停入口、web 仅绑 127.0.0.1（官方禁止 `--host 0.0.0.0`）、计划任务长命令执行法及 Windows 排障。mjw 侧通用能力（插件 bundle 等）仍以本文档第 8 节为准。
+>
+> **注意（2026-12-08）**：mjw 已由 Windows 11 更换为 Ubuntu 26.04 LTS 桌面版，上文 Windows 安装与实录转为存档；mjw 现在按本文档的 Linux 口径安装即可（SSH 登录，mjpc 公钥已免密）。
 
 ---
 

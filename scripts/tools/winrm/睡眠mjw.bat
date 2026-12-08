@@ -1,7 +1,4 @@
 @echo off
 chcp 65001 >nul
-title 远程让开发服务器 mjw 进入睡眠
-rem 双击入口：调用 sleep_mjw.py（需要 pywinrm，建议用 venv 的 python 运行）
-cd /d "%~dp0..\..\.."
-python "scripts\tools\winrm\sleep_mjw.py"
-pause
+rem 历史路径转发（兼容层）：mjw 已换成 Ubuntu，电源控制改走 scripts\tools\ssh\
+call "%~dp0..\ssh\睡眠mjw.bat" %*

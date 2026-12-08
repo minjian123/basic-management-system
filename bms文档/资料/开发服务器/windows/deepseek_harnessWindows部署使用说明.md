@@ -1,5 +1,7 @@
 # deepseek_harness Windows 部署使用说明
 
+> **已存档（2026-12-08）**：mjw 已由 Windows 11 更换为 Ubuntu 26.04 LTS 桌面版，本文的 Windows 部署形态（计划任务、`cmd` 启停入口、WinRM 交互法）不再适用于现机；mjw 若要跑 DSH，按《[deepseek_harness部署使用说明](../../AI/linux/deepseek_harness部署使用说明.md)》的 Linux 口径执行。本文仅作备查。
+
 > mjw（Windows 11 开发服务器）上 DeepSeek Harness（DSH）的部署、启停、访问与排障实录
 > 对应 Linux/mjpc 版部署说明（安装主体、插件扩展等通用内容）见《[deepseek_harness部署使用说明](../../AI/linux/deepseek_harness部署使用说明.md)》
 > **本文档讲的是源码版**（`pnpm dsh web`）；桌面版（Electron 客户端）形态不同，见《[deepseek_harnessWindows桌面版部署使用说明](../../AI/windows/deepseek_harnessWindows桌面版部署使用说明.md)》
