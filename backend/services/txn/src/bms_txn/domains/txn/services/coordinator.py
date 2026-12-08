@@ -297,12 +297,7 @@ class TransactionCoordinator(BaseFrameworkObject):
             message: 失败原因。
         """
         async with self._uow.begin():
-            row = await self._branches.get_branch(global_txn_id, branch_id)
-            if row is None:
-                return
-            row.retry_count = row.retry_count + 1
-            row.last_error = message[:512]
-            await self._branches.flush()
+            await self._branches.record_error(global_txn_id, branch_id, message)
 
     async def _drive(self, global_txn_id: str, *, commit: bool) -> None:
         """驱动全部分支到指定终态（幂等：已确认分支跳过）。

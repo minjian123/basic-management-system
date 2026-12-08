@@ -77,8 +77,8 @@ after = []
 description = "服务目录与产品档案（sys_module + sys_product）"
 
 [seeds.tables]
-sys_module = "module_key"
-sys_product = "product_key"
+sys_module = "code"
+sys_product = "code"
 
 [[seeds]]
 name = "seed-tables"

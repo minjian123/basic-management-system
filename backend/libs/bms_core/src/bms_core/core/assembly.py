@@ -307,6 +307,11 @@ class PluginWiring(BaseValueObject):
     state_attr: str | None
     """`app.state` 属性名；`None` 表示仅预热（无应用状态落点）。"""
 
+    provider_field: str = "provider"
+    """实现选择字段名（缺省 `provider`；同分区内按能力分字段时显式指定，如
+    `[transaction_manager].transaction_recovery`——管理器 / 参与方 / 恢复器同区，恢复器实现名
+    走独立字段，否则 `provider=xa` 会把只注册了 `null` 的恢复器一起解析成 `xa` 而拒启）。"""
+
 
 PLUGIN_WIRINGS: ConcurrentStableList[PluginWiring] = ConcurrentStableList(
     (
@@ -414,7 +419,13 @@ PLUGIN_WIRINGS: ConcurrentStableList[PluginWiring] = ConcurrentStableList(
         PluginWiring(
             TRANSACTION_PARTICIPANT_KEY, BaseTransactionParticipant, "transaction_manager", "transaction_participant"
         ),
-        PluginWiring(TRANSACTION_RECOVERY_KEY, BaseTransactionRecovery, "transaction_manager", "transaction_recovery"),
+        PluginWiring(
+            TRANSACTION_RECOVERY_KEY,
+            BaseTransactionRecovery,
+            "transaction_manager",
+            "transaction_recovery",
+            "transaction_recovery",
+        ),
     )
 )
 
@@ -2154,7 +2165,8 @@ async def assemble_plugins(
         selection = getattr(settings, wiring.settings_section, None)
         # 能力选择分区约定为 `PluginSelection`；「连接参数 + 实现选择」同区的分区（如 `[redis]`）
         # 直接携带 `provider` 字段（鸭子类型读取，缺省空串 → 解析到 `null`）。
-        provider = getattr(selection, "provider", "") if selection is not None else ""
+        # 同分区内按能力分字段（如事务恢复器）时读 `wiring.provider_field` 指定的字段。
+        provider = getattr(selection, wiring.provider_field, "") if selection is not None else ""
         instance = _resolve_or_reject(wiring, provider)
         await _setup_or_reject(wiring, provider, instance)
         if isinstance(instance, BaseAsyncResource):

@@ -67,7 +67,9 @@ def expected_rows() -> ConcurrentStableList[ExpectedRow]:
         rows.add(
             ExpectedRow(
                 table="sys_module",
-                key=ConcurrentStableFrozenDict({"module_key": seed.module_key}),
+                # 自然键列是 `code`（明细列重构后表上无 `module_key` 列；预检按列名拼 where，
+                # 写旧列名会退化成「无 where + 取第一行」，报出全表错位的假冲突）
+                key=ConcurrentStableFrozenDict({"code": seed.module_key}),
                 values=ConcurrentStableFrozenDict(
                     {
                         "name": seed.name,
@@ -81,7 +83,8 @@ def expected_rows() -> ConcurrentStableList[ExpectedRow]:
         rows.add(
             ExpectedRow(
                 table="sys_product",
-                key=ConcurrentStableFrozenDict({"product_key": product.product_key}),
+                # 同上：自然键列是 `code`（表上无 `product_key` 列）
+                key=ConcurrentStableFrozenDict({"code": product.product_key}),
                 values=ConcurrentStableFrozenDict({"name": product.name}),
             )
         )

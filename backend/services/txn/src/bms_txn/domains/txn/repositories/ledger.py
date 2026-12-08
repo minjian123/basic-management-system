@@ -148,6 +148,35 @@ class GlobalTxnBranchRepository(BaseDbRepository[GlobalTxnBranch]):
         """落库当前会话变更。"""
         await self._session.flush()
 
+    async def record_error(self, global_txn_id: str, branch_id: str, message: str) -> None:
+        """记录分支驱动失败原因（**原子 UPDATE**，不校验受影响行数）。
+
+        为什么不用 ORM 属性改再 flush：分支行可能在驱动期间被并发清理 / 重放删除，
+        ORM flush 的行数校验会抛 `StaleDataError` 把「记录辅助信息」升级成事务失败
+        （2026-12-08 mjbk 种子实测：回滚阶段因此把整笔编排判为 503）。错误文案属辅助信息，
+        行不在即无事可记。
+
+        Args:
+            global_txn_id: 全局事务标识。
+            branch_id: 分支标识。
+            message: 失败原因（截断 512）。
+        """
+        from sqlalchemy import update
+
+        statement = (
+            update(GlobalTxnBranch)
+            .where(
+                GlobalTxnBranch.global_txn_id == global_txn_id,
+                GlobalTxnBranch.branch_id == branch_id,
+                GlobalTxnBranch.deleted_at.is_(None),
+            )
+            .values(
+                retry_count=GlobalTxnBranch.retry_count + 1,
+                last_error=message[:512],
+            )
+        )
+        await self._session.execute(statement)
+
     async def list_by_txn(self, global_txn_id: str) -> ConcurrentStableList[GlobalTxnBranch]:
         """取某全局事务的全部分支（按主键升序，稳定顺序）。
 
