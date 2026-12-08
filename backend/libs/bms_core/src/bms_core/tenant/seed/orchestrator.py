@@ -719,6 +719,8 @@ async def execute_plan(
         for index, item in enumerate(plan):
             ops = build_branch_ops(item, tenant=tenant)
             target_service = item.record.service
+            if target_service and target_service != caller_service and service_client is None:
+                raise ParamError(f"跨服务种子缺少服务间调用客户端（{target_service}）：无法在声明方进程执行")
             if service_client is not None and target_service and target_service != caller_service:
                 state, stats = await _run_remote_branch(
                     service_client,

@@ -27,6 +27,7 @@ from bms_core.tenant.seed.orchestrator import (
     EXIT_PRECHECK,
     SeedBranchRunner,
     SeedEngineProvider,
+    SeedPlanItem,
     SeedReport,
     SeedTransactionManager,
     build_plan,
@@ -184,8 +185,13 @@ class SeedOrchestrationService(BaseFrameworkObject):
                 warnings=ConcurrentStableFrozenList(warnings),
             )
         # 数据冲突预检（详设 §3.5）：结构就绪之后、事务之前只读比对，一次看全全部冲突。
+        # 只预检**本服务**计划项：别的单元（如 tenant）的库在 platform 进程里连只读查库也会被
+        # 单元守卫拒（10008），其冲突由远程分支在执行时按本服务引擎自行暴露。
         if self._engines is not None:
-            conflicts = await precheck_conflicts(plan, engines=self._engines)
+            local_plan: ConcurrentStableList[SeedPlanItem] = ConcurrentStableList(
+                item for item in plan if not item.record.service or item.record.service == self._caller
+            )
+            conflicts = await precheck_conflicts(local_plan, engines=self._engines)
             if conflicts:
                 self._logger.error("seed_conflicts_found", count=len(conflicts))
                 return SeedOrchestrationResult(
