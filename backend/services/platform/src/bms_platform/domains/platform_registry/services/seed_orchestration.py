@@ -13,12 +13,14 @@ from typing import cast
 from bms_core.core.concurrent import (
     ConcurrentStableFrozenList,
     ConcurrentStableList,
+    ConcurrentStableSet,
 )
 from bms_core.core.config import get_settings
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseDataContract, BaseFrameworkObject
 from bms_core.registry.products import load_product_manifests
 from bms_core.services.module_registry import SeedRecord, seed_catalog_view
+from bms_core.services.service_contract import service_enabled
 from bms_core.tenant.seed.orchestrator import (
     DEFAULT_TIMEOUT_SECONDS,
     EXIT_CONFLICT,
@@ -152,6 +154,24 @@ class SeedOrchestrationService(BaseFrameworkObject):
             skip=ConcurrentStableList(request.skip),
             require=require,
         )
+        # 产品种子只在**本实例服务目录已启用**时才能经服务间调用执行（独立部署、未接入本实例
+        # 拓扑的产品服务调用必报「未登记或未启用」）。未启用的显式报告为 skipped，不静默丢弃。
+        disabled = ConcurrentStableList(
+            record for record in selected if record.service and not service_enabled(record.service)
+        )
+        if disabled:
+            disabled_names = ConcurrentStableSet(record.name for record in disabled)
+            selected = ConcurrentStableList(record for record in selected if record.name not in disabled_names)
+            self._logger.info("seed_product_skipped", count=len(disabled))
+        skipped_reports = ConcurrentStableFrozenList(
+            SeedReport(
+                name=record.name,
+                source=record.source,
+                status="skipped",
+                note="产品服务未在本实例服务目录启用（独立部署 / 未接入本拓扑）",
+            )
+            for record in disabled
+        )
         precheck = precheck_seeds(selected)
         if precheck.errors:
             self._logger.error("seed_precheck_failed", count=len(precheck.errors))
@@ -167,11 +187,13 @@ class SeedOrchestrationService(BaseFrameworkObject):
         plan = build_plan(selected, tenant=tenant, require=require)
         if request.dry_run:
             self._logger.info("seed_dry_run", count=len(plan), tenant=tenant)
+            planned: ConcurrentStableList[SeedReport] = ConcurrentStableList(
+                SeedReport(name=item.record.name, source=item.record.source, status="planned") for item in plan
+            )
+            planned.extend(skipped_reports)
             return SeedOrchestrationResult(
                 exit_code=EXIT_OK,
-                reports=ConcurrentStableFrozenList(
-                    SeedReport(name=item.record.name, source=item.record.source, status="planned") for item in plan
-                ),
+                reports=ConcurrentStableFrozenList(planned),
                 warnings=ConcurrentStableFrozenList(warnings),
             )
         # 结构前置阶段（07B `02_03`）：种子依赖表结构就绪，先幂等建表再播种。
@@ -208,9 +230,11 @@ class SeedOrchestrationService(BaseFrameworkObject):
             manager=self._manager,
             service_client=self._client,
         )
-        exit_code = EXIT_OK if all(report.status in ("ok", "skipped") for report in reports) else EXIT_EXECUTE
+        merged: ConcurrentStableList[SeedReport] = ConcurrentStableList(reports)
+        merged.extend(skipped_reports)
+        exit_code = EXIT_OK if all(report.status in ("ok", "skipped") for report in merged) else EXIT_EXECUTE
         return SeedOrchestrationResult(
             exit_code=exit_code,
-            reports=reports,
+            reports=ConcurrentStableFrozenList(merged),
             warnings=ConcurrentStableFrozenList(warnings),
         )

@@ -176,6 +176,11 @@ class _RecordingRunner:
         return self.branch_state, BranchStats(created=self.created)
 
 
+def _enabled_except_product(key: str) -> bool:
+    """服务目录启用判定替身：除产品服务外均视为启用。"""
+    return key != "product-offline"
+
+
 class _OrchestrationCase(PlatformDbCase):
     """种子目录保存-恢复、自造种子登记与收尾清理。"""
 
@@ -269,6 +274,18 @@ class TestDryRun(_OrchestrationCase):
         assert result.exit_code == EXIT_OK
         assert [report.status for report in result.reports] == ["planned"]
         assert list(manager.calls) == []
+
+    async def test_dry_run_lists_disabled_product_as_skipped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """试运行也把未启用的产品种子标为 skipped（不静默丢失）。"""
+        monkeypatch.setattr(module, "service_enabled", _enabled_except_product)
+        self.register_seed(self.probe_seed(service="product-offline"))
+
+        result = await self.service().orchestrate(
+            SeedOrchestrationRequest(only=ConcurrentStableList((self.seed_name,)), dry_run=True)
+        )
+
+        assert result.exit_code == EXIT_OK
+        assert [(report.name, report.status) for report in result.reports] == [(self.seed_name, "skipped")]
 
     async def test_unknown_seed_rejected(self) -> None:
         """`--only` 引用不存在的种子即参数错误（10001）。"""
@@ -406,6 +423,29 @@ class TestExecute(_OrchestrationCase):
         assert result.reports[0].created == 3
         assert list(manager.calls) == ["begin", "commit"]
         assert list(runner.calls) == ["xid-0:platform_platform:1"]
+
+    async def test_disabled_product_seed_is_skipped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """产品种子所属服务未在本实例启用：显式报告 skipped，不进事务。"""
+
+        async def _ok_structure(plan: object, *, tenant: str) -> ConcurrentStableList[str]:
+            """结构就绪成功。"""
+            del plan, tenant
+            return ConcurrentStableList()
+
+        monkeypatch.setattr(module, "ensure_structure", _ok_structure)
+        monkeypatch.setattr(module, "service_enabled", _enabled_except_product)
+        manager = _RecordingManager()
+        runner = _RecordingRunner()
+        self.register_seed(self.probe_seed(service="product-offline"))
+
+        result = await self.service(manager=manager, participant=runner).orchestrate(
+            SeedOrchestrationRequest(only=ConcurrentStableList((self.seed_name,)))
+        )
+
+        assert result.exit_code == EXIT_OK
+        assert [(report.name, report.status) for report in result.reports] == [(self.seed_name, "skipped")]
+        assert list(manager.calls) == []
+        assert list(runner.calls) == []
 
     async def test_branch_not_prepared_rolls_back(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """分支未就绪：整体回滚、退出码 2，失败项标注根因。"""
