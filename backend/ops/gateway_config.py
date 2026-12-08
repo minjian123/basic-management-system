@@ -16,7 +16,7 @@
 
 - 清单模式（缺省，CI 零依赖）：拓扑取**域登记面**派生的默认拓扑（域 → 承载服务，全部启用）——
   与改造前的生成物逐字一致；
-- 注册表模式（`--from-registry`）：增读平台库 `sys_tenant_topology` 的**默认租户**（`tenant_id = 0`）
+- 注册表模式（`--from-registry`）：增读平台库 `sys_tenant_topology` 的**默认租户**（`mid = 0`）
   当前版本行，部署态权威；
 - 边缘路由是全局的（APISIX 路由不按租户分流），故**只有默认拓扑参与生成**：其它租户把某域迁到别的
   单元时本命令**只告警不失败**（该情形需按租户路由，属开放项）。
@@ -294,17 +294,17 @@ def load_registries_from_db(url: str) -> ConcurrentStableList[str]:
 
 
 _DEFAULT_TOPOLOGY_SQL = (
-    "SELECT domain_key, unit_key, status FROM sys_tenant_topology WHERE tenant_id = :tenant "
+    "SELECT domain_key, unit_key, status FROM sys_tenant_topology WHERE mid = :tenant "
     "AND deleted_at IS NULL AND topology_version = ("
-    "SELECT MAX(topology_version) FROM sys_tenant_topology WHERE tenant_id = :tenant AND deleted_at IS NULL)"
+    "SELECT MAX(topology_version) FROM sys_tenant_topology WHERE mid = :tenant AND deleted_at IS NULL)"
 )
-"""默认租户当前版本拓扑行的查询（`tenant_id = 0` 为平台级默认拓扑）。"""
+"""默认租户当前版本拓扑行的查询（`mid = 0` 为平台级默认拓扑）。"""
 
 _TENANT_DEVIATION_SQL = (
-    "SELECT t.tenant_id, t.domain_key, t.unit_key FROM sys_tenant_topology t WHERE t.tenant_id <> :tenant "
+    "SELECT t.mid, t.domain_key, t.unit_key FROM sys_tenant_topology t WHERE t.mid <> :tenant "
     "AND t.deleted_at IS NULL AND t.topology_version = ("
     "SELECT MAX(x.topology_version) FROM sys_tenant_topology x "
-    "WHERE x.tenant_id = t.tenant_id AND x.deleted_at IS NULL)"
+    "WHERE x.mid = t.mid AND x.deleted_at IS NULL)"
 )
 """其它租户当前版本拓扑行（用于「边缘路由只用默认拓扑」的偏离告警）。"""
 
@@ -365,7 +365,7 @@ def load_topology_from_db(
     rows, warnings = asyncio.run(_read())
     topology = route_targets_from_rows(rows)
     if not topology:
-        warnings.add("平台默认拓扑为空（sys_tenant_topology 无 tenant_id=0 行）：退回域登记面派生的默认拓扑")
+        warnings.add("平台默认拓扑为空（sys_tenant_topology 无 mid=0 行）：退回域登记面派生的默认拓扑")
         topology = default_route_topology()
     return topology, warnings
 

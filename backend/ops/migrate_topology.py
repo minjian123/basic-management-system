@@ -398,9 +398,9 @@ async def _topology_rows(tenant_id: int) -> ConcurrentStableDict[str, str]:
     """
     rows = await _query_platform(
         "SELECT domain_key, unit_key FROM sys_tenant_topology "
-        "WHERE tenant_id = :tenant_id AND deleted_at IS NULL "
+        "WHERE mid = :tenant_id AND deleted_at IS NULL "
         "AND topology_version = (SELECT MAX(topology_version) FROM sys_tenant_topology "
-        "WHERE tenant_id = :tenant_id AND deleted_at IS NULL)",
+        "WHERE mid = :tenant_id AND deleted_at IS NULL)",
         ConcurrentStableDict({"tenant_id": _id_param(tenant_id)}),
     )
     return ConcurrentStableDict((str(row[0]), str(row[1])) for row in rows)
