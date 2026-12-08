@@ -136,7 +136,7 @@ sys_tenant = "code"
 
 [[seeds]]
 name = "seed-config"
-service = "tenant"
+service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "ops.seed_config"
 entry = "seed_configs_entry"
@@ -148,7 +148,7 @@ sys_config = "config_key"
 
 [[seeds]]
 name = "seed-i18n"
-service = "tenant"
+service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "ops.seed_i18n"
 entry = "seed_i18n_entry"
