@@ -670,6 +670,7 @@ async def execute_plan(
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     branch_runner: SeedBranchRunner | None = None,
     manager: SeedTransactionManager | None = None,
+    service_client: object | None = None,
 ) -> ConcurrentStableFrozenList[SeedReport]:
     """在**一个 XA 全局事务**内串行执行全部种子，统一提交或整体回滚。
 
@@ -687,6 +688,8 @@ async def execute_plan(
         timeout_seconds: 全局事务超时。
         branch_runner: 分支执行器（参与方；须具备 `execute_branch_with_stats`）。
         manager: 事务管理器（须具备 `begin` / `commit` / `rollback`）。
+        service_client: 服务间调用客户端（拆分部署下**跨服务种子**经它转发给声明方进程执行；
+            缺省 None 时全部按本地分支执行——单进程 / 单测口径）。
 
     Returns:
         ConcurrentStableFrozenList[SeedReport]: 逐项报告（失败时全部标「已回滚」）。
@@ -715,12 +718,22 @@ async def execute_plan(
     try:
         for index, item in enumerate(plan):
             ops = build_branch_ops(item, tenant=tenant)
-            state, stats = await _run_branch(
-                branch_runner,
-                xid=xid_of.get(item.branch_id) or "",
-                db_key=item.db_key,
-                ops=ops,
-            )
+            target_service = item.record.service
+            if service_client is not None and target_service and target_service != caller_service:
+                state, stats = await _run_remote_branch(
+                    service_client,
+                    service=target_service,
+                    xid=xid_of.get(item.branch_id) or "",
+                    db_key=item.db_key,
+                    ops=ops,
+                )
+            else:
+                state, stats = await _run_branch(
+                    branch_runner,
+                    xid=xid_of.get(item.branch_id) or "",
+                    db_key=item.db_key,
+                    ops=ops,
+                )
             if state != BRANCH_PREPARED:
                 failed_index = index
                 failure_note = f"分支未就绪（{state}）"
@@ -773,6 +786,58 @@ async def _run_branch(
         raw_state: str = await plain(xid=xid, db_key=db_key, ops=payload)
         return str(raw_state), BranchStats()
     raise ParamError("分支执行器既未实现 execute_branch_with_stats，也未实现 execute_branch")
+
+
+BRANCHES_PATH = "/api/v1/txn/branches"
+"""参与端点路径（`build_branch_router` 挂载口径；拆分部署下跨服务种子经它转发）。"""
+
+
+async def _run_remote_branch(
+    client: object,
+    *,
+    service: str,
+    xid: str,
+    db_key: str,
+    ops: ConcurrentStableFrozenList[BranchOp],
+) -> tuple[str, BranchStats]:
+    """调目标服务的参与端点执行分支（种子在**声明方进程**内 prepare，绕开单元守卫）。
+
+    拆分部署下每条种子只能在声明它的服务进程里执行（库键归属该单元）；发起方（platform 编排）
+    对非本服务的分支改为远程调用，由目标服务在自己的引擎上 `XA_START → 写 → XA_END → XA_PREPARE`，
+    提交 / 回滚仍由 TM 统一驱动（MySQL XA 的 `xid` 全局可见，见 `transaction/xa.py`）。
+
+    Args:
+        client: 服务间调用客户端（须具备 `call`）。
+        service: 目标服务标识（种子声明的执行服务键）。
+        xid: 分支事务标识（TM 已分配）。
+        db_key: 目标库键。
+        ops: 分支操作清单。
+
+    Returns:
+        tuple[str, BranchStats]: （分支状态, 逐项统计——远端不回报统计，按 0 处理）。
+
+    Raises:
+        ParamError: 远端不可用 / 响应非法 / 分支未 prepared。
+    """
+    from bms_core.servicecall.base import BaseServiceClient, ServiceRequest
+
+    items: ConcurrentStableList[object] = ConcurrentStableList()
+    for op in ops:
+        items.add(ConcurrentStableDict({"op": op.op, "args": dict(op.args)}))
+    body: ConcurrentStableFrozenDict[str, object] = ConcurrentStableFrozenDict(
+        {"xid": xid, "db_key": db_key, "ops": list(items)}
+    )
+    caller = cast("BaseServiceClient", client)
+    response = await caller.call(ServiceRequest(service=service, method="POST", path=BRANCHES_PATH, json_body=body))
+    raw = response.payload()
+    if response.status_code >= 400 or not isinstance(raw, dict):
+        raise ParamError(f"远程种子分支执行失败（{service}）：HTTP {response.status_code}")
+    payload = cast("ConcurrentStableDict[str, object]", raw)
+    data = payload.get("data")
+    state = str(cast("ConcurrentStableDict[str, object]", data).get("state", "")) if isinstance(data, dict) else ""
+    if state != BRANCH_PREPARED:
+        raise ParamError(f"远程种子分支未就绪（{service}）：{state or '无状态'}")
+    return state, BranchStats()
 
 
 def _first_unfinished(reports: ConcurrentStableList[SeedReport]) -> int:

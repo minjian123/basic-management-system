@@ -66,6 +66,7 @@ async def orchestrate_seeds(
         manager=get_transaction_manager(request),
         participant=participant,
         engines=cast("EngineRegistry", request.app.state.engine_registry),
+        service_client=cast("object", getattr(request.app.state, "service_client", None)),
     )
     result = await service.orchestrate(
         SeedOrchestrationRequest(

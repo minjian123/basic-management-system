@@ -6,6 +6,7 @@
 
 from bms_core.api.base import mount_service_routers
 from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.transaction.api import build_branch_router
 from bms_txn.domains.txn.api import ledger
 
-api_router = mount_service_routers(ConcurrentStableList([ledger.router]))
+api_router = mount_service_routers(ConcurrentStableList([ledger.router, build_branch_router()]))

@@ -6,6 +6,7 @@
 
 from bms_core.api.base import mount_service_routers
 from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.transaction.api import build_branch_router
 from bms_tenant.domains.tenant.api import (
     membership,
     tenant,
@@ -22,6 +23,7 @@ api_router = mount_service_routers(
             membership.router,
             tenant_admin.router,
             tenant_internal.router,
+            build_branch_router(),
         ]
     )
 )

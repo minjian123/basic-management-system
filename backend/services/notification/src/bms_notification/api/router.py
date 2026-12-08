@@ -6,6 +6,7 @@
 
 from bms_core.api.base import mount_service_routers
 from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.transaction.api import build_branch_router
 from bms_notification.domains.notification.api import internal_send, mail, notice, notification, sms
 
 api_router = mount_service_routers(
@@ -18,6 +19,7 @@ api_router = mount_service_routers(
             mail.router,
             sms.router,
             internal_send.router,
+            build_branch_router(),
         ]
     )
 )

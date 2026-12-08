@@ -117,7 +117,9 @@ from bms_core.services.table_registry import (
 from bms_core.tenant.db import register_db_tenant_self_service
 from bms_core.tenant.membership import build_tenant_membership_store
 from bms_core.tenant.membership_remote import register_remote_tenant_membership_store
+from bms_core.tenant.seed.handlers import register_service_seed_handlers
 from bms_core.tracing.setup import setup_observability
+from bms_core.transaction.base import BranchHandlerRegistry
 from bms_core.workerid.base import BaseWorkerIdRegistry
 from bms_core.workerid.lease import ensure_worker_id_ready
 
@@ -876,6 +878,14 @@ class BaseServiceApplicationFactory(BaseApplicationFactory):
         # 事件消费组声明（01_01）：各服务自持、基座装配期统一合并装载（无进程级注册表）；
         # 空声明不产生任何副作用，未覆写钩子的服务行为与改造前一致
         app.state.event_consumer_records = ConcurrentStableList(self.event_consumer_records())
+        # XA 分支处理器（07B `02_03`）：服务已自建注册表（如 platform 的用户 / 角色编排）则复用，
+        # 否则新建；随后统一登记**本服务声明的种子**——拆分部署下跨服务种子由编排转发到声明方
+        # 进程执行（platform 进程不能替 tenant 写 platform_tenant 库，单元守卫 10008 拒）。
+        branch_handlers = getattr(app.state, "branch_handlers", None)
+        if not isinstance(branch_handlers, BranchHandlerRegistry):
+            branch_handlers = BranchHandlerRegistry()
+            app.state.branch_handlers = branch_handlers
+        register_service_seed_handlers(branch_handlers, service_key=settings.app.service)
         app.state.settings = settings
         app.state.startup_complete = False
 

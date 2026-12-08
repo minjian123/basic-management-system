@@ -6,6 +6,7 @@
 
 from bms_core.api.base import mount_service_routers
 from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.transaction.api import build_branch_router
 from bms_identity.domains.auth.api import (
     auth,
     captcha,
@@ -34,6 +35,7 @@ api_router = mount_service_routers(
             users.router,
             oidc.router,
             clients.router,
+            build_branch_router(),
         ]
     )
 )

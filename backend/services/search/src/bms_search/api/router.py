@@ -6,6 +6,7 @@
 
 from bms_core.api.base import mount_service_routers
 from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.transaction.api import build_branch_router
 from bms_search.domains.search.api import search
 
-api_router = mount_service_routers(ConcurrentStableList([search.router]))
+api_router = mount_service_routers(ConcurrentStableList([search.router, build_branch_router()]))

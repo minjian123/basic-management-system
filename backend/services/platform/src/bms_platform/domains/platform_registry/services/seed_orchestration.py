@@ -100,6 +100,7 @@ class SeedOrchestrationService(BaseFrameworkObject):
         manager: object | None = None,
         participant: object | None = None,
         engines: object | None = None,
+        service_client: object | None = None,
     ) -> None:
         """初始化。
 
@@ -111,11 +112,13 @@ class SeedOrchestrationService(BaseFrameworkObject):
             manager: 事务管理器（缺省由端点注入）。
             participant: 事务参与方（缺省由端点注入）。
             engines: 引擎注册表（冲突预检只读查库用；缺省由端点注入）。
+            service_client: 服务间调用客户端（拆分部署下跨服务种子转发给声明方进程执行）。
         """
         self._caller = caller_service
         self._manager: SeedTransactionManager | None = cast("SeedTransactionManager | None", manager)
         self._participant: SeedBranchRunner | None = cast("SeedBranchRunner | None", participant)
         self._engines: SeedEngineProvider | None = cast("SeedEngineProvider | None", engines)
+        self._client = service_client
         self._logger = get_logger("bms")
 
     def _load_records(self) -> ConcurrentStableList[SeedRecord]:
@@ -197,6 +200,7 @@ class SeedOrchestrationService(BaseFrameworkObject):
             timeout_seconds=request.timeout_seconds,
             branch_runner=self._participant,
             manager=self._manager,
+            service_client=self._client,
         )
         exit_code = EXIT_OK if all(report.status in ("ok", "skipped") for report in reports) else EXIT_EXECUTE
         return SeedOrchestrationResult(
