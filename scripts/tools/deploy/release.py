@@ -1141,10 +1141,20 @@ def cmd_seed(
     args = ConcurrentStableList(["python", "-m", "ops.seed_platform", "--tenant", tenant])
     if dry_run:
         args.update(["--dry-run"])
+    image = _run_image_of(profile, "ops.seed_platform")
+    # 一次性容器里的回环是它自己，必须显式指向**运行中的**平台服务（compose 网络内按服务名寻址）；
+    # 不经此注入时 CLI 走缺省 `http://127.0.0.1:8000`，必然 `Connection refused`（2026-12-08 实测）。
+    extra_env = ConcurrentStableDict({"BMS_SEED_ORCHESTRATE_URL": f"http://{image}:8000"})
     # 编排的业务退出码（0 成功 / 1 冲突 / 2 执行失败 / 3 前置错误）须原样透出，
     # 故关闭「非零即抛」——否则调用方拿到的是异常而非可区分的退出码。
     code = _compose_run(
-        profile, deploy_dir, env, _run_image_of(profile, "ops.seed_platform"), args, raise_on_error=False
+        profile,
+        deploy_dir,
+        env,
+        image,
+        args,
+        extra_env=extra_env,
+        raise_on_error=False,
     )
     if code != 0:
         print(f"[seed] 编排未通过（退出码 {code}）：整体已回滚，无脏数据", file=sys.stderr)
