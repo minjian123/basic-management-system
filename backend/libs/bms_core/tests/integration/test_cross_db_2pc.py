@@ -18,6 +18,7 @@ import pytest
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenDict, ConcurrentStableList
 from bms_core.testing.case import FlowCase
 from bms_core.transaction.base import (
+    BRANCH_ACTIVE,
     BRANCH_PREPARED,
     BranchHandlerRegistry,
     BranchOp,
@@ -30,6 +31,9 @@ pytestmark = [pytest.mark.kiwi_id(3511), pytest.mark.integration]
 
 PROBE_OP = "probe_write"
 """分支处理器键（`tests_support.xa_probe.write_probe_row`）。"""
+
+FAIL_OP = "probe_write_then_fail"
+"""失败分支处理器键（先写后抛，验证异常清理不留中间态）。"""
 
 CROSS_DB_PAIRS = (("mysql", "postgres"), ("dm8", "postgres"))
 """跨库组合：MySQL × PG、达梦 × PG（同一笔全局事务内的两个真库分支）。"""
@@ -60,6 +64,7 @@ class _CrossDbCases(FlowCase):
         self.provider = xa_probe.ProbeEngineProvider(urls)
         handlers = BranchHandlerRegistry()
         handlers.register(PROBE_OP, xa_probe.write_probe_row)
+        handlers.register(FAIL_OP, xa_probe.write_probe_row_then_fail)
         self.participant = XaTransactionParticipant(self.provider, handlers)
 
     async def cleanup_layer(self) -> None:
@@ -117,6 +122,20 @@ class _CrossDbCases(FlowCase):
             await self._prepare(dialect, xid=xid)
             await self._rollback(dialect, xid=xid)
 
+            assert await xa_probe.probe_row_count(url, xid=xid) == 0
+
+    async def test_handler_failure_leaves_no_dangling_branch(self) -> None:
+        """处理器抛异常：分支当场终止（悬挂清单查不到本分支），业务行不可见。"""
+        for dialect, url in self.urls.items():
+            xid = build_branch_xid(_global_txn_id(), "b1")
+            ops = ConcurrentStableList(
+                (BranchOp(op=FAIL_OP, args=ConcurrentStableFrozenDict({"xid": xid, "note": dialect})),)
+            )
+
+            with pytest.raises(RuntimeError, match="分支处理器故意失败"):
+                await self.participant.execute_branch(xid=xid, db_key=dialect, ops=ops)
+
+            assert await self.participant.branch_state(xid=xid, db_key=dialect) == BRANCH_ACTIVE
             assert await xa_probe.probe_row_count(url, xid=xid) == 0
 
     async def test_two_databases_all_vote_commit(self) -> None:
