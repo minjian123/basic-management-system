@@ -135,7 +135,7 @@ strata launch --stop --preset mjw-lan      # 停止
 
 ### 4.1 上下文档位（128K / 256K 实测） <a id="tiers"></a>
 
-模型原生训练上下文 1M，实际档位由 `--context` 与 KV 放置方式决定；本机两种档位的实测（同一台 mjw、同一组用例、256 token 生成）：
+模型标注原生上下文 1M；Strata 0.2.28 启动时提示「512K 超过模型训练上限 256K，需要 rope scaling（实验性）」，本机以 128K / 256K 为稳跑区间，实际档位由 `--context` 与 KV 放置方式决定。本机两种档位的实测（同一台 mjw、同一组用例、256 token 生成）：
 
 | 档位 | `max_model_len` | 解码（短问答 / 代码） | 预填 | 专家缓存槽位 | 内存占用 | 显存 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -191,6 +191,29 @@ strata engine calibrate --profile launch-ud-iq4_xs-128k --apply-result ~/tune-re
 - 测量约 15–30 分钟，需独占 GPU（会提示「机器可能卡顿 1–3 分钟」，属专家装入内存）。
 - 应用前会做冒烟测试；回滚证据写在 `~/.local/state/strata/launch/.strata-calibration-backups/`。
 - 调优结果只对**同一模型 + 同一上下文**生效，换上下文会丢弃。
+
+### 5.1 前缀复用与会话缓存（避免「每轮重填」） <a id="cache-reuse"></a>
+
+引擎按**前缀**复用 KV：只有新 prompt 与当前 slot 缓存的 token 逐位一致到某处，才复用到该位置。mjw 256K 档实测：
+
+| 场景 | 引擎日志 | 耗时 |
+| --- | --- | --- |
+| 追加式对话（只在末尾加消息） | `prompt 159144 tokens = 159095 reused + 49 read` | **0.3 s** |
+| 前缀被改动（系统提示改字、历史被重写） | `prompt ... = 0 reused + N read` | 15 万 token ≈ **114 s**（1367 tok/s） |
+
+关键限制（`--parallel 1`，单 slot）：
+
+- 任何**插入请求**（另一个会话、客户端每轮自动发的标题 / 摘要 / 翻译）都要占用 slot；引擎会尝试把当前会话的 KV 快照 **parked**（停放）进会话缓存，等原会话回来再恢复。
+- 停放预算 = `--conversation-cache-mib`（默认 2304 MiB）。快照放不下就**直接丢弃**，日志为
+  `conversation cache: skip parking (snapshot 2000 MiB exceeds available budget)`，下一句就是全量重填。
+- 快照大小经验值 ≈ **13 MiB / 1000 token**：10 万 token ≈ 1.3 GiB，15 万 token ≈ 2 GiB；因此 512 MiB 只够 4 万 token 以内的会话。
+- `--save-preset` 会保留上一次的启动参数：从 512K 实验切回 256K 时若不带 `--set conversation-cache-mib=2304`，预设仍留 512 MiB，表现就是「每轮都重填」。
+
+对策：
+
+1. 会话缓存预算 ≥ 最大会话快照（本项目 256K 档统一设 2304 MiB，切换脚本已显式回写）；
+2. 客户端的自动辅助请求（会话标题、翻译、摘要）尽量走云端模型，不要打到同一端点——DSH 的 `session/title-llm-request` 默认就走当前会话模型，每轮一次；
+3. 判断命中：引擎日志看 `reused` 数；出现 `skip parking` 即预算不足，出现 `0 reused` 即前缀被改动或快照已被丢弃。
 
 ## 6. 实测数据 <a id="bench"></a>
 
