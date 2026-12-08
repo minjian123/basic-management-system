@@ -11,9 +11,8 @@ llama.cpp 是 C/C++ 实现的本地大模型推理引擎，自带 `llama-server`
 [opencode](https://opencode.ai) 与 dsh（DeepSeek Harness，见《[deepseek_harness部署使用说明](deepseek_harness部署使用说明.md)》）的本地模型后端，
 全程离线、免费、无 API Key（dsh 侧需配一个占位 key，见 5.4 节）。
 
-与 LM Studio 的关系：opencode 的 `llamacpp` 提供商接本机 `llama-server`（端口 **8080**）；
-另有 `lmstudio-mjw` 提供商接 **mjw** 的 LM Studio（`<mjw-IP>:1234`，模型 `qwen3-vl-8b-instruct-abliterated-v2`），
-登记在**全局** `~/.config/opencode/opencode.jsonc`（不入库，token 走环境变量 `LMSTUDIO_MJW_API_KEY`）。本文只讲 llama.cpp 这一条链路。
+opencode 的 `llamacpp` 提供商接本机 `llama-server`（端口 **8080**），登记在全局
+`~/.config/opencode/opencode.jsonc`（不入库）。本文只讲 llama.cpp 这一条链路。
 
 核心特点：
 
@@ -247,7 +246,7 @@ curl -s http://127.0.0.1:8080/v1/chat/completions \
 }
 ```
 
-> 本地推理走 `llamacpp`（8080）；mjw 的多模态走全局配置里的 `lmstudio-mjw` 提供商（`<mjw-IP>:1234`，需 mjw 开机且 LM Studio 已加载模型）。
+> 本地推理走 `llamacpp`（8080）；mjw 上的本地推理是另一套服务（Strata，8085，见《[Strata部署使用说明](../../开发服务器/linux/Strata部署使用说明.md)》），与本文链路互不相干。
 > opencode 的模型 id 只是**调用端名称**（lamacpp 服务端 `/v1/models` 恒返回当前加载的 GGUF 全路径），
 > 实际切换靠服务端脚本（第 3.3 节）；`models` 注册的多个别名对应同一个 8080 服务，当前加载哪个即提供哪个的响应。
 > 注意注册的 `limit.context` 为 262144，而服务端实际 `-c 153600`（150K）：超出服务端上限的请求会被拒绝，长任务请控制上下文。

@@ -24,6 +24,7 @@
 | `tools/observability/` | 可观测部署辅助（`render_alertmanager.py` 从 `deploy/.env` 渲染配置；产物不入库） |
 | `tools/wol/` | 开发服务器电源控制（远程唤醒 / 睡眠 / 关机 mjbk，睡眠含 RTC 定时唤醒；关机为破坏性操作；Python 单一实现 + `.sh` 薄包装） |
 | `tools/ssh/` | mjw 电源控制（WOL 唤醒并等待 SSH 就绪 / 睡眠 / 关机；SSH 公钥免密 + sudo 免密，Python 单一实现 + `.sh` / `.bat` 薄包装） |
+| `tools/strata/` | mjw 上 Strata 推理服务的上下文档位切换（`切换上下文`：128k / 256k / 512k / 800k，改预设并重启，回读 `/v1/models` 校验；收尾降 `vm.swappiness` 并清 swap，避免换出页拖慢解码） |
 | `tools/winrm/` | **兼容层**：mjw 已换 Ubuntu，电源入口改走 `tools/ssh/`，本目录仅保留转发同名脚本（桌面旧入口更新后可删除） |
 | `tools/defect/` | 缺陷工具链（REPRO 复现包自动上报 / AI 修复 / 一键复现） |
 | `tools/backup/` | 开发服务器备份脚本（版本管理源；`backup_daily` Python 单一实现 + `.sh` 薄包装，部署须两文件成对） |

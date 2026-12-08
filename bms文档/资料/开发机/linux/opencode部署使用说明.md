@@ -236,13 +236,13 @@ grep -E "main window visible|background service ready" "$D/main.log"
 ```text
 ~/.config/opencode/opencode.jsonc              # 全局：permissions + providers（zhipu / siliconflow / commandcode）
 ~/.config/opencode/opencode.json               # 全局：plugins（用户级插件）
-~/develop/bizs/.opencode/opencode.json         # bizs 工作区：lmstudio + llamacpp（MCP mjw-vision 已于 2026-10-16 退役）
-~/develop/cws/.opencode/opencode.json          # cws 工作区：lmstudio + llamacpp + MCP mjw-vision（本次退役仅改 bizs，cws 同步与否由 cw 侧决定）
-~/develop/bms_other/.opencode/opencode.json    # bms_other：lmstudio + MCP multimodal-local
+~/develop/bizs/.opencode/opencode.json         # bizs 工作区：llamacpp（MCP mjw-vision 已于 2026-10-16 退役）
+~/develop/cws/.opencode/opencode.json          # cws 工作区：llamacpp + MCP mjw-vision（本次退役仅改 bizs，cws 同步与否由 cw 侧决定）
+~/develop/bms_other/.opencode/opencode.json    # bms_other：MCP multimodal-local
 ~/develop/cfsx/opencode.json                   # cfsx：shell（Windows Git bash）+ instructions
 ~/story/jt/opencode.json                       # story/jt：instructions + commands
 ~/story/cfsx/opencode.json                     # story/cfsx：shell + instructions
-~/story/yszl/.opencode/opencode.json           # story/yszl：lmstudio + llamacpp（多模型）
+~/story/yszl/.opencode/opencode.json           # story/yszl：llamacpp（多模型）
 ```
 
 > 项目级配置中含 Windows 侧取值（如 `shell: "C:\\Program Files\\Git\\bin\\bash.exe"`、`D:/Develop/...` 的 MCP 命令），迁移后这些**只适用于对应平台**；v1 无法直接读取 v2 原生字段，若其他机器仍在用 v1，请先在 v1 侧确认再拉取这些改动。

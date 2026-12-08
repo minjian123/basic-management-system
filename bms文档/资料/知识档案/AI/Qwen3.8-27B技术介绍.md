@@ -25,7 +25,7 @@
 | 上下文 | 262,144 tokens 原生，YaRN 可外推至 1,000,000 tokens |
 | 许可 | Apache-2.0，可自由下载、部署、商用 |
 | 权重 | BF16 约 55.6GB（18 个 safetensors 分片）；社区量化包约 18GB；官方另提供 FP8 权重 |
-| 生态 | Transformers、vLLM、SGLang、TokenSpeed 官方接入；LM Studio、Ollama 直接可用 |
+| 生态 | Transformers、vLLM、SGLang、TokenSpeed 官方接入；Ollama 直接可用 |
 
 ## 2. 核心概念与原理 <a id="principles"></a>
 
@@ -110,7 +110,7 @@ flowchart LR
 
 ## 5. 在本项目中的用途 <a id="usage"></a>
 
-- **本地多模态工具链（主用途）**：作为本机 LM Studio 的本地模型，经《》的 MCP 工具暴露能力——原型评审识图、文档图/图表/公式图理解、日志与配置整理、主模型交叉检查；全部推理在本机，数据不出机器。
+- **本地多模态工具链（主用途）**：作为本机推理服务（当前为 Strata + Qwen4-35B-A3B，见《Strata部署使用说明》）的本地模型，经 MCP 工具暴露能力——原型评审识图、文档图/图表/公式图理解、日志与配置整理、主模型交叉检查；全部推理在本机，数据不出机器。
 - **LLM 适配层候选**：Qwen 系是本项目  LLM 适配层的模型候选（外部 API 或 vLLM/Ollama 自托管，均 OpenAI 兼容），本模型可作私有化端点（见《[LLM 适配层技术介绍](../后端核心/LLM适配层技术介绍.md)》）。
 - **OCR 复杂场景切换**：本项目阶段十七 OCR 默认 PaddleOCR，复杂版面/公式可切换多模态模型（平台《项目规划说明》「后端核心」节），本模型是该路径的本地引擎候选（见《[PaddleOCR 技术介绍](../后端核心/PaddleOCR技术介绍.md)》选型对比）。
 - **边界**：本项目业务运行时不依赖本模型；它服务本地 AI 工具链（助手多模态能力与模型交叉检查），与业务 AI 链路分离。
@@ -127,7 +127,6 @@ flowchart LR
 
 | 路径 | 适用 | 说明 |
 | --- | --- | --- |
-| LM Studio（本项目本地路径） | 本地助手多模态工具链 | 下载量化权重，启用本地服务（默认 `127.0.0.1:1234`，OpenAI 兼容）；把模型设为常驻内存避免冷加载 |
 | Ollama | 本地快速体验 | 标准包约 18GB，一条命令拉起 |
 | vLLM / SGLang / TokenSpeed | 服务化、高吞吐 | 官方 recipe；可下载官方 FP8 权重 |
 
@@ -136,7 +135,7 @@ flowchart LR
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://127.0.0.1:1234/v1", api_key="local")
+client = OpenAI(base_url="http://127.0.0.1:8080/v1", api_key="local")
 
 resp = client.chat.completions.create(
     model="qwen/qwen3.8-27b",
@@ -168,7 +167,7 @@ print(resp.choices[0].message.content)
 - **上下文 ≠ 显存**：262K 上下文是理论值；本地高分辨率截图的图像 token、KV 缓存都吃显存，多图输入建议不超过 2 张（本项目实测的保守值）。
 - **YaRN 是静态缩放**：外推到 1M 上下文可能影响短文本表现，确需长文才启用；`factor` 按典型长度调整（如典型 512K 用 2.0）。
 - **视频吃 token**：支持小时级视频，但视频 token 量大；官方默认视频预处理参数偏保守，小时级视频可把 `longest_edge` 设为 `469,762,048`（约 224k 视频 token）提高采样帧率。
-- **采样参数分模式**：思考模式 temperature=1.0/top_p=0.95；非思考 temperature=0.7/top_p=0.80/presence_penalty=1.5。LM Studio 等框架对部分参数支持不一，工具链已有「400 报错后去掉参数重试」的兜底。
+- **采样参数分模式**：思考模式 temperature=1.0/top_p=0.95；非思考 temperature=0.7/top_p=0.80/presence_penalty=1.5。部分推理框架对参数支持不一，工具链已有「400 报错后去掉参数重试」的兜底。
 - **低思考强度不一定更快**：多轮 agent 任务中思考过少可能失败重试更多，总耗时反而上升（官方提示）。
 - **评测成绩是厂商自报**：跨模型对比仅作选型参考，实际效果以本项目场景实测为准。
 - **版本与制品区分**：BF16 原版、官方 FP8、Ollama/MLX 量化包、社区 GGUF 不是同一制品，精度、上下文默认值、工具支持可能不同，记录实际使用的制品与参数。
@@ -182,14 +181,12 @@ print(resp.choices[0].message.content)
 | 通义千问官网 | https://qwen.ai/ | 系列发布与博客 |
 | vLLM 官方 recipe | https://recipes.vllm.ai/Qwen/Qwen3.8-27B | vLLM 部署配方 |
 | SGLang Cookbook | https://docs.sglang.io/cookbook/autoregressive/Qwen/Qwen3.8-27B | SGLang 部署配方 |
-| LM Studio | https://lmstudio.ai/ | 本地量化模型管理（本项目本地路径） |
 | Ollama 模型库 | https://ollama.com/ | 本地快速上手（约 18GB 量化包） |
 
 ## 9. 项目内关联文档 <a id="related"></a>
 
 | 文档 | 说明 |
 | --- | --- |
-| 《》 | 本模型的主要使用方：LM Studio + MCP 工具链、场景模板与能力清单 |
 | 《[LLM 适配层技术介绍](../后端核心/LLM适配层技术介绍.md)》 | Qwen 系作为适配层模型候选、私有化部署路径 |
 | 《[PaddleOCR 技术介绍](../后端核心/PaddleOCR技术介绍.md)》 | OCR 复杂场景可切换多模态模型的选型背景 |
 | 平台《项目规划说明》 | AI 能力（阶段十七）、技术栈与许可约定 |
@@ -197,3 +194,4 @@ print(resp.choices[0].message.content)
 ---
 
 > 依《[文档生成规范](../../../规范/文档生成规范.md)》编写
+

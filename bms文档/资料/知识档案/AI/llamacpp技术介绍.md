@@ -11,7 +11,7 @@
 **llama.cpp** 是用 C/C++ 实现的**大模型推理引擎**（无强制第三方依赖），自带底层张量库 **ggml** 与
 OpenAI 兼容的 HTTP 服务 **llama-server**。它的主张是「轻量、跨平台、量化友好」：能在纯 CPU 上跑大模型，
 也可卸载到 CUDA / Metal / Vulkan 等 GPU 后端，原生使用 **GGUF** 量化格式，是本地离线推理的事实标准之一。
-Ollama、LM Studio 等上层工具都构建在 llama.cpp 之上。
+Ollama 等上层工具都构建在 llama.cpp 之上。
 
 本项目中的角色：
 
@@ -28,7 +28,7 @@ Ollama、LM Studio 等上层工具都构建在 llama.cpp 之上。
 | 量化 | k-quants（Q8_0 / Q6_K / Q5_K_M / **Q4_K_M** / Q3…） |
 | 许可 | MIT |
 | 本机版本 | 0.3.0-dev（build 87，commit `9d81721`，CUDA `sm_89`，源码运行） |
-| 生态 | Ollama、LM Studio 基于它；官方另有 Python 绑定 `llama-cpp-python` |
+| 生态 | Ollama 基于它；官方另有 Python 绑定 `llama-cpp-python` |
 
 ## 2. 核心概念与原理 <a id="principles"></a>
 
@@ -105,8 +105,6 @@ flowchart TB
 
 - **本地推理后端（主用途）**：以 `llama-server` 跑 Qwen3.8-27B，接 opencode 的 `llamacpp` 提供商（8080），
   为 AI 助手提供本地多模态能力（识图、界面评审、文档理解、交叉检查），数据不出机器。部署细节见《[llamacpp部署使用说明](../../AI/linux/llamacpp部署使用说明.md)》。
-- **与 LM Studio 的关系**：opencode 另有一个 `lmstudio` 提供商（1234）；两者都基于 llama.cpp 生态，
-  但本项目实际推理走 `llamacpp`（llama.cpp 源码 + `llama-server`，8080）。
 - **LLM 适配层候选**：OpenAI 兼容端点，可作为本项目  LLM 适配层的自托管选项（见《[LLM 适配层技术介绍](../后端核心/LLM适配层技术介绍.md)》）。
 - **边界**：服务本地 AI 工具链（助手能力与模型交叉检查），与本项目业务运行时 AI 链路分离。
 
@@ -166,7 +164,6 @@ curl -s http://127.0.0.1:8080/v1/chat/completions \
 | k-quants（量化） | https://github.com/ggml-org/llama.cpp/pull/2167 | 混合量化（Q4_K_M 等）的设计与动机 |
 | llama-cpp-python | https://github.com/germanml/llama-cpp-python | Python 绑定（若以库方式调用） |
 | Ollama（基于 llama.cpp） | https://ollama.com/ | 易用封装，本地快速上手 |
-| LM Studio（基于 llama.cpp） | https://lmstudio.ai/ | GUI 封装（本项目 opencode 另一 provider） |
 
 ## 9. 项目内关联文档 <a id="related"></a>
 

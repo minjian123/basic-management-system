@@ -242,9 +242,8 @@ DSH_START_SKIP_UPDATE=1 bash ~/.local/bin/dsh-web-start.sh            # 启动 d
 
 ### 8.1 免费视觉 dsh-free-vision（web profile bundle，当前装有） <a id="plugins-free-vision"></a>
 
-在 web 会话内提供**识图工具 `image_understand`**：把 mjw 机器上 LM Studio 的
-`qwen3-vl-8b-instruct-abliterated-v2`（多模态识图模型，服务与鉴权见《[LM Studio 模型服务使用说明](../windows/LM Studio模型服务使用说明.md)》）
-接为本地识图能力，图片不上云。
+在 web 会话内提供**识图工具 `image_understand`**：原接 mjw 上的本地多模态识图模型（`qwen3-vl-8b-instruct-abliterated-v2`），
+图片不上云。**2026-12-08 起该服务随 mjw 换系统下线**，工具暂不可用；恢复时把 `~/.dsh/free-vision.json` 的服务地址与模型指向新的本地视觉服务即可。
 
 | 项 | 值 |
 | --- | --- |
