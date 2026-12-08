@@ -51,13 +51,16 @@ echo "swappiness=$(cat /proc/sys/vm/swappiness)"
 free -h | tail -2
 """
 
-# 档位 → 额外启动参数：>256K 需要 4bit V 的 KV 并锁进内存（见官方「Context tiers」表）
+# 档位 → 额外启动参数：>256K 需要 4bit V 的 KV 并锁进内存（见官方「Context tiers」表）。
+# 注意：`--save-preset` 会把上一次的参数留在预设里（如 512K 的 k8v4 / kv-resident=20480 /
+# conversation-cache-mib=512），切回小档时必须显式回写会话缓存预算，否则 512 MiB 装不下
+# 十几万 token 会话的快照（约 2 GiB），任何插入请求都会把主会话 KV 丢掉、下一轮全量重填。
 TIER_EXTRA_ARGS: ConcurrentStableDict[str, ConcurrentStableList[str]] = ConcurrentStableDict(
     {
-        "32k": ConcurrentStableList(),
-        "64k": ConcurrentStableList(),
-        "128k": ConcurrentStableList(),
-        "256k": ConcurrentStableList(),
+        "32k": ConcurrentStableList(("--set", "conversation-cache-mib=2304")),
+        "64k": ConcurrentStableList(("--set", "conversation-cache-mib=2304")),
+        "128k": ConcurrentStableList(("--set", "conversation-cache-mib=2304")),
+        "256k": ConcurrentStableList(("--set", "conversation-cache-mib=2304")),
         "512k": ConcurrentStableList(
             ("--kv", "k8v4", "--set", "kv-resident=20480", "--set", "conversation-cache-mib=512")
         ),
