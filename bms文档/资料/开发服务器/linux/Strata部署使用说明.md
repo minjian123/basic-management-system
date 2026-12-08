@@ -268,7 +268,7 @@ curl -s http://192.168.0.114:8085/v1/models -H "Authorization: Bearer $KEY"
 | --- | --- |
 | OpenAI 兼容 | `http://192.168.0.114:8085/v1` |
 | Anthropic 兼容 | `http://192.168.0.114:8085`（Claude Code 填 `ANTHROPIC_BASE_URL`，结尾不带 `/v1`） |
-| 模型名 | `qwen4-35b-a3b`（`/v1/models` 报 `qwen4-35b-a3b-ud-iq4_xs`），上下文 131072 |
+| 模型名 | `qwen4-35b-a3b`（`/v1/models` 报 `qwen4-35b-a3b-ud-iq4_xs`），上下文按档位 131072 / 262144 / 524288（见 8.1） |
 
 免开防火墙的替代接法（仅本机转发）：`ssh -L 8085:127.0.0.1:8085 minjian@192.168.0.114`。
 
@@ -280,6 +280,17 @@ curl -s http://192.168.0.114:8085/v1/models -H "Authorization: Bearer $KEY"
 | DSH（deepseek-harness） | `~\.dsh\profiles\desktop\cordis.patch.yml` 的 `llm-pi-ai` 条目 + `~\.dsh\.credentials.yaml` 的 `refs.STRATA_MJW_API_KEY` | 提供方 `strata-mjw`（`api: openai-completions`，`baseURL` 到 8085）同样三档：`qwen4-35b-a3b`（131072）、`qwen4-35b-a3b-256k`（262144）、`qwen4-35b-a3b-512k`（524288），`maxTokens` 均 32768；**改路由结构需完全退出 DSH 再启动**，否则只在下次冷启动出现 |
 
 > 两处配置都在用户目录、不入库（含 API Key）。**档位对应关系**：服务端 `--context` 切到哪档，客户端就选对应的 `-256k` / `-512k` 模型条目（128K 用基础条目）；服务端仍是 128K 时选大档条目，超过 128K 的请求会被服务端拒绝。切换顺序固定为「先切服务端 → 再换客户端模型」。
+
+### 8.2 思考强度（reasoning_effort） <a id="clients-effort"></a>
+
+服务端原样透传 OpenAI 兼容字段 `reasoning_effort`，实测接受 `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`（`none` 与 `minimal` 实测思考 token 为 0，其余为正），非法值返回 400。两个客户端都已登记可选的思考档位：
+
+| 客户端 | 入口 | 说明 |
+| --- | --- | --- |
+| opencode | `#变体` 后缀或模型选择器：`strata-mjw/qwen4-35b-a3b-256k#high` | 由模型 `capabilities.reasoning.effort` 生成 `minimal/low/medium/high/xhigh/max` 六个变体，另加显式 `off` 变体（映射 `reasoning_effort: none`）；模型默认 `medium`（`settings.reasoningEffort`）。未知变体直接报 `Variant unavailable` |
+| DSH | GUI 模型选择器的思考档位 | 每个模型 `reasoningEfforts` 声明 `off/minimal/low/medium/high/xhigh/max` 七档，provider 级 `reasoning: medium` 为默认 |
+
+> `reasoningEffort` 属模型 `settings`（与 `body` 同级），不写在 `capabilities` 里；思考 token 计入输出预算，长思考任务要给足 `maxTokens`；日常问答用 `off` / `minimal` 更快。
 
 ## 9. 排障 <a id="trouble"></a>
 
