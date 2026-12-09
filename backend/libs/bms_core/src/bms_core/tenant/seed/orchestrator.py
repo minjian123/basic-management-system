@@ -35,6 +35,7 @@ from bms_core.tenant.seed.contract import ExpectedRow
 from bms_core.transaction.base import (
     BRANCH_PREPARED,
     MAX_BRANCH_ID_LENGTH,
+    TXN_COMMITTED,
     BranchOp,
     BranchSpec,
     BranchStats,
@@ -48,12 +49,15 @@ __all__ = [
     "EXIT_PRECHECK",
     "EXIT_USAGE",
     "ExpectedRow",
+    "SeedBranch",
     "SeedPlanItem",
     "SeedReport",
     "branch_id_of",
+    "build_group_ops",
     "detect_cycles",
     "expand_db_key",
     "expected_rows_of",
+    "group_plan",
     "precheck_conflicts",
     "precheck_seeds",
     "select_seeds",
@@ -175,6 +179,26 @@ class SeedPlanItem(BaseDataContract):
 
     db_key: str
     """展开后的目标库键。"""
+
+
+@dataclass
+class SeedBranch(BaseDataContract):
+    """分支执行单元：**相邻**同（执行服务, 库键）的种子合并为一次分支请求。
+
+    合并后同一分支内按计划顺序执行——同库后置种子能看见前置种子的未提交写入（XA 分支之间不可见）。
+    """
+
+    branch_id: str
+    """XA 分支标识（取组内首项，单种子分支与计划项一致）。"""
+
+    service: str
+    """执行服务键（组内相同）。"""
+
+    db_key: str
+    """展开后的目标库键（组内相同）。"""
+
+    items: ConcurrentStableFrozenList[SeedPlanItem]
+    """组内计划项（按计划顺序）。"""
 
 
 @dataclass
@@ -631,16 +655,56 @@ def _source_of(record: SeedRecord) -> str:
 
 
 def build_branch_specs(plan: ConcurrentStableList[SeedPlanItem]) -> ConcurrentStableList[BranchSpec]:
-    """按计划派生 XA 分支声明（每种子一分支）。
+    """按计划派生 XA 分支声明（**相邻同库种子合并为一个分支**）.
+
+    为什么要合并：一个分支＝一条连接，`XA_PREPARE` 后写入**对其他连接不可见**；同一库上的后置种子
+    （如 `seed-platform-role` 建角色、`seed-platform-grant` 读角色授权）若各开一个分支，后者看不到
+    前者的未提交行（2026-12-08 mjbk 实测：授权种子报「角色不存在」）。合并后同一分支内按计划顺序
+    执行，连接与事务一致，依赖可见。
 
     Args:
         plan: 编排计划。
 
     Returns:
-        ConcurrentStableList[BranchSpec]: 分支声明（顺序与计划一致）。
+        ConcurrentStableList[BranchSpec]: 分支声明（顺序与计划一致；按相邻库键合并）。
     """
     return ConcurrentStableList(
-        BranchSpec(branch_id=item.branch_id, service=item.record.service, db_key=item.db_key) for item in plan
+        BranchSpec(branch_id=branch.branch_id, service=branch.service, db_key=branch.db_key)
+        for branch in group_plan(plan)
+    )
+
+
+def group_plan(plan: ConcurrentStableList[SeedPlanItem]) -> ConcurrentStableList[SeedBranch]:
+    """把计划按**相邻**（执行服务, 库键）合并为分支执行单元。
+
+    只合并相邻项（不重排）：拓扑顺序保持不变，跨库依赖仍由计划顺序保证；同库种子需在声明中
+    相邻（`after` 只约束先后，不保证相邻，故声明侧应把同库种子排在一起）。
+
+    Args:
+        plan: 编排计划（已按依赖排序）。
+
+    Returns:
+        ConcurrentStableList[SeedBranch]: 分支执行单元（插入序）。
+    """
+    groups: ConcurrentStableList[SeedBranch] = ConcurrentStableList()
+    current: ConcurrentStableList[SeedPlanItem] = ConcurrentStableList()
+    for item in plan:
+        if current and (current[-1].record.service != item.record.service or current[-1].db_key != item.db_key):
+            groups.add(_to_branch(current))
+            current = ConcurrentStableList()
+        current.add(item)
+    if current:
+        groups.add(_to_branch(current))
+    return groups
+
+
+def _to_branch(items: ConcurrentStableList[SeedPlanItem]) -> SeedBranch:
+    """把一组相邻同库计划项收成分支执行单元（分支标识取组内首项，保持单种子分支标识不变）。"""
+    return SeedBranch(
+        branch_id=items[0].branch_id,
+        service=items[0].record.service,
+        db_key=items[0].db_key,
+        items=ConcurrentStableFrozenList(items),
     )
 
 
@@ -660,6 +724,22 @@ def build_branch_ops(item: SeedPlanItem, *, tenant: str) -> ConcurrentStableFroz
     frozen: ConcurrentStableFrozenDict[str, object] = ConcurrentStableFrozenDict(payload)
     op = BranchOp(op=item.record.op or item.record.name, args=frozen)
     return ConcurrentStableFrozenList((op,))
+
+
+def build_group_ops(branch: SeedBranch, *, tenant: str) -> ConcurrentStableFrozenList[BranchOp]:
+    """构造分支执行单元的操作清单（同库多个种子按计划顺序一次请求执行）。
+
+    Args:
+        branch: 分支执行单元。
+        tenant: 目标租户。
+
+    Returns:
+        ConcurrentStableFrozenList[BranchOp]: 按计划顺序的操作清单。
+    """
+    ops: ConcurrentStableList[BranchOp] = ConcurrentStableList()
+    for item in branch.items:
+        ops.extend(build_branch_ops(item, tenant=tenant))
+    return ConcurrentStableFrozenList(ops)
 
 
 async def execute_plan(
@@ -713,40 +793,54 @@ async def execute_plan(
     xid_of: ConcurrentStableDict[str, str] = ConcurrentStableDict()
     for branch in txn.branches:
         xid_of.set(branch.branch_id, branch.xid)
+    position: ConcurrentStableDict[str, int] = ConcurrentStableDict()
+    for index, item in enumerate(plan):
+        position.set(item.record.name, index)
     failed_index: int = -1
     failure_note: str = ""
     try:
-        for index, item in enumerate(plan):
-            ops = build_branch_ops(item, tenant=tenant)
-            target_service = item.record.service
+        for branch in group_plan(plan):
+            ops = build_group_ops(branch, tenant=tenant)
+            target_service = branch.service
+            if target_service and target_service != caller_service and service_client is None:
+                raise ParamError(f"跨服务种子缺少服务间调用客户端（{target_service}）：无法在声明方进程执行")
             if service_client is not None and target_service and target_service != caller_service:
                 state, stats = await _run_remote_branch(
                     service_client,
                     service=target_service,
-                    xid=xid_of.get(item.branch_id) or "",
-                    db_key=item.db_key,
+                    xid=xid_of.get(branch.branch_id) or "",
+                    db_key=branch.db_key,
                     ops=ops,
                 )
             else:
                 state, stats = await _run_branch(
                     branch_runner,
-                    xid=xid_of.get(item.branch_id) or "",
-                    db_key=item.db_key,
+                    xid=xid_of.get(branch.branch_id) or "",
+                    db_key=branch.db_key,
                     ops=ops,
                 )
             if state != BRANCH_PREPARED:
-                failed_index = index
+                first = branch.items[0]
+                failed_index = position.get(first.record.name) or 0
                 failure_note = f"分支未就绪（{state}）"
-                logger.error("seed_branch_rejected", seed=item.record.name, state=state)
+                logger.error("seed_branch_rejected", seed=first.record.name, state=state)
                 break
-            reports[index].status = "prepared"
-            reports[index].created = stats.created
-            reports[index].updated = stats.updated
-            reports[index].skipped = stats.skipped
+            # 单种子分支带统计；合并分支由执行器按单 op 采集，多 op 时为空（统计仍以报告 0 呈现）
+            for item in branch.items:
+                reports[position.get(item.record.name) or 0].status = "prepared"
+            first_report = reports[position.get(branch.items[0].record.name) or 0]
+            first_report.created = stats.created
+            first_report.updated = stats.updated
+            first_report.skipped = stats.skipped
         if failed_index >= 0:
             await manager.rollback(txn.global_txn_id)
             return _rolled_back(reports, failed_index=failed_index, note=failure_note)
-        await manager.commit(txn.global_txn_id)
+        committed = await manager.commit(txn.global_txn_id)
+        # 提交**必须校验终态**：TM 在决定点前会把「未就绪 / 已回滚」的分支按幂等回滚，
+        # 全局仍可能回 200；不看 state 就会把「分支全回滚、零数据落库」报成成功
+        # （2026-12-09 mjbk 实测：16 条全 ok，但库中一行未落、XA RECOVER 残留悬挂）。
+        if committed.state != TXN_COMMITTED:
+            raise ParamError(f"全局事务未提交（state={committed.state}）：分支已回滚或未就绪，零数据落库")
     except Exception as exc:
         logger.error("seed_orchestration_failed", detail=f"{type(exc).__name__}: {exc}")
         await manager.rollback(txn.global_txn_id)

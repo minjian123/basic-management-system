@@ -1,6 +1,7 @@
 """服务公开契约：启用服务枚举、快照渲染与契约校验（纯函数，不依赖任何服务包）。
 
-- `enabled_service_records` / `service_enabled`：服务目录（`SERVICE_CATALOG`）视图。
+- `enabled_service_records` / `service_enabled` / `service_state`：服务目录视图（前者只含平台服务，
+  后两者按**合并视图**判定可调用性，含注册通道投影的产品服务行，07B `02_07`）。
 - `render_contract_json`：公开契约（OpenAPI）确定性 JSON（同输入同文本，供 Git 比对与零漂移校验）。
 - `validate_contract`：结构 + 契约版本校验（`info.version` 须等于服务目录登记的契约版本）。
 
@@ -14,7 +15,13 @@ from typing import cast
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
 from bms_core.core.serialization import normalize_collections
-from bms_core.services.module_registry import SERVICE_CATALOG, ModuleRecord, ModuleStatus, ServiceGroup
+from bms_core.services.module_registry import (
+    SERVICE_CATALOG,
+    ModuleRecord,
+    ModuleStatus,
+    ServiceGroup,
+    service_catalog_view,
+)
 
 __all__ = [
     "BASELINE_DIR",
@@ -30,6 +37,7 @@ __all__ = [
     "route_coverage_gaps",
     "service_enabled",
     "service_route_sets",
+    "service_state",
     "validate_contract",
 ]
 
@@ -70,8 +78,27 @@ def enabled_service_records() -> ConcurrentStableList[ModuleRecord]:
     )
 
 
+def service_state(service_key: str) -> str:
+    """目标服务在**可调用目录**中的状态（服务间调用寻址与种子下发的判定依据）。
+
+    取数口径是**合并视图** `service_catalog_view()`（平台常量 + 注册通道投影的产品行）：
+    产品服务经注册通道登记后与平台服务同等可寻址（07B `02_07`，架构 38 §7.1）。
+
+    Args:
+        service_key: 服务标识。
+
+    Returns:
+        str: `enabled`（已登记且启用）/ `disabled`（已登记但未启用）/ `unregistered`（目录无该服务）。
+    """
+    for record in service_catalog_view():
+        if record.service_key != service_key:
+            continue
+        return "enabled" if record.status == ModuleStatus.ENABLED else "disabled"
+    return "unregistered"
+
+
 def service_enabled(service_key: str) -> bool:
-    """目标服务是否在服务目录登记且启用（服务间调用寻址前置校验）。
+    """目标服务是否在可调用目录登记且启用（服务间调用寻址前置校验）。
 
     Args:
         service_key: 服务标识。
@@ -79,9 +106,7 @@ def service_enabled(service_key: str) -> bool:
     Returns:
         bool: 已登记且启用 True。
     """
-    return any(
-        record.service_key == service_key and record.status == ModuleStatus.ENABLED for record in SERVICE_CATALOG
-    )
+    return service_state(service_key) == "enabled"
 
 
 def render_contract_json(openapi: ConcurrentStableDict[str, object]) -> str:

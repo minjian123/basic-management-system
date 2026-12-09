@@ -98,6 +98,7 @@ from bms_core.services.module_registry import (
     register_product_routes,
     register_seed_records,
     register_service_records,
+    validate_seed_record,
 )
 from bms_core.transaction.base import MAX_BRANCH_ID_LENGTH
 
@@ -1503,7 +1504,7 @@ def _check_seed_entry(
 
 
 def _check_seed_declaration(record: SeedRecord, *, manifest: ProductManifest, label: str) -> ConcurrentStableList[str]:
-    """校验种子声明的新增字段（07B `02_03`）：`service` / `db_key` / 名称前缀。
+    """校验种子声明的自持要素（07B `02_03` / `02_07`）：判据委托单一实现。
 
     Args:
         record: 种子记录。
@@ -1513,18 +1514,7 @@ def _check_seed_declaration(record: SeedRecord, *, manifest: ProductManifest, la
     Returns:
         ConcurrentStableList[str]: 错误明细。
     """
-    errors: ConcurrentStableList[str] = ConcurrentStableList()
-    prefix = f"{label}｜种子 {record.name}"
-    if not record.service:
-        errors.add(f"{prefix}：缺少执行服务声明（service）")
-    if not record.db_key:
-        errors.add(f"{prefix}：缺少分支目标库声明（db_key）")
-    elif not (record.db_key.startswith("platform_") or record.db_key.startswith("tenant_")):
-        errors.add(f"{prefix}：db_key 形态非法（{record.db_key}；须以 platform_ / tenant_ 开头）")
-    product_key = manifest.product_key
-    if product_key and product_key != "platform" and not record.name.startswith(f"{product_key}-"):
-        errors.add(f'{prefix}：产品种子名须以 "{product_key}-" 开头')
-    return errors
+    return validate_seed_record(record, label=label, product_key=manifest.product_key)
 
 
 def _validate_collaboration_names(

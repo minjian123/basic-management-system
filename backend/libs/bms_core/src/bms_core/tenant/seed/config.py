@@ -87,7 +87,7 @@ def expected_rows() -> ConcurrentStableList[ExpectedRow]:
         rows.add(
             ExpectedRow(
                 table="sys_config",
-                key=ConcurrentStableFrozenDict({"config_key": seed.config_key}),
+                key=ConcurrentStableFrozenDict({"code": seed.config_key}),
                 values=ConcurrentStableFrozenDict({"value": seed.value}),
             )
         )

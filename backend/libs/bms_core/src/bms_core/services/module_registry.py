@@ -1350,6 +1350,77 @@ def validate_module_record(module: ModuleRecord, product_keys: ConcurrentStableS
     return errors
 
 
+def seed_target_unit(record: SeedRecord) -> str:
+    """取种子声明目标库的**归属单元**（07B `02_07`）。
+
+    口径：**写哪个库就归哪个单元执行**——全限定键取服务段（`platform_platform` → `platform`），
+    相对键（`platform` / `tenant_{tenant}`）归属声明里的执行服务自身。库名与归属解析的统一入口是
+    `bms_core/db/keys.py::parse_db_key`，本函数只回答「这个库键属于哪个单元」。
+
+    Args:
+        record: 种子记录（须已声明 `db_key`）。
+
+    Returns:
+        str: 归属单元标识（服务键）。
+
+    Raises:
+        ConfigError: 库键形态非法（非 `platform*` / `tenant*`）。
+    """
+    from bms_core.db.keys import parse_db_key
+
+    key = parse_db_key(record.db_key)
+    return key.service or record.service
+
+
+def validate_seed_record(record: SeedRecord, *, label: str = "", product_key: str = "") -> ConcurrentStableList[str]:
+    """校验单条种子声明的自持要素（**单一实现**，07B `02_07`）。
+
+    离线装载（`registry/products.py::_check_seed_declaration`）与注册期前置校验
+    （`registry/declarations.py::validate_declared_seeds`）共用本函数——与
+    `validate_module_record` 同一纪律：判据只写一处，两个调用点不各写一套。
+
+    判据（任一不满足即拒）：
+
+    1. `service` 非空（执行服务键）；
+    2. `db_key` 非空；
+    3. `db_key` 形态合法（`bms_core/db/keys.py` 口径；允许 `{tenant}` 占位）；
+    4. `db_key` 的归属单元 == `service`——**写平台库的种子由平台执行、写产品库的种子由产品执行**，
+       错配在装载期即拒（否则产品进程既解析不到别单元库、也过不了单元守卫 10008）；
+    5. 产品种子名须带产品前缀（`{product_key}-`）。
+
+    Args:
+        record: 种子记录。
+        label: 声明方标识（错误定位用，如清单文件名 / 产品键）。
+        product_key: 声明方产品键（空表示不判产品名前缀）。
+
+    Returns:
+        ConcurrentStableList[str]: 非法明细（空表示通过）。
+    """
+    from bms_core.core.exceptions import ConfigError
+    from bms_core.db.keys import PLATFORM_SERVICE_KEY
+
+    errors: ConcurrentStableList[str] = ConcurrentStableList()
+    prefix = f"{label}｜种子 {record.name}" if label else f"种子 {record.name}"
+    if not record.service:
+        errors.add(f"{prefix}：缺少执行服务声明（service）")
+    if not record.db_key:
+        errors.add(f"{prefix}：缺少分支目标库声明（db_key）")
+    elif record.service:
+        try:
+            unit = seed_target_unit(record)
+        except ConfigError as exc:
+            errors.add(f"{prefix}：分支目标库形态非法（{record.db_key}）：{exc}")
+        else:
+            if unit != record.service:
+                errors.add(
+                    f"{prefix}：分支目标库归属单元与执行服务不一致（库键 {record.db_key} 归单元 {unit}，"
+                    f"执行服务 {record.service}）——写平台库的种子须由平台执行，写产品库的种子由产品执行"
+                )
+    if product_key and product_key != PLATFORM_SERVICE_KEY and not record.name.startswith(f"{product_key}-"):
+        errors.add(f'{prefix}：产品种子名须以 "{product_key}-" 开头')
+    return errors
+
+
 class ModuleRegistry(BaseFrameworkObject):
     """服务目录与注册要素校验 / 清单查询（离线）。"""
 

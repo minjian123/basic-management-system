@@ -11,6 +11,21 @@
 实测：`XA_RECOVER` 随即为空、业务写入永不落地）。故 `prepare()` 后必须**先关底层 DBAPI 连接**
 （`connection.connection.dbapi_connection.close()`）再让 SQLAlchemy 收尾——连接一断，服务器侧已 PREPARE
 分支保留，提交 / 回滚由**新连接**经 `dialect.do_*_twophase(..., recover=True)` 完成。
+
+**失败清理顺序（2026-12-08 mjbk 实测修正）**：handler 抛异常时，连接上的 XA 分支必须**当场终止**，
+不能等 `Connection.close()` 兜底——内层 `session.close()` 只回滚 SAVEPOINT，随后对已变状态的连接调
+`Connection.rollback()` 可能不真正发出 `XA END / XA ROLLBACK`；带残留 XA 状态的连接一旦回池，后续
+`XA RECOVER` 会报 `1401 XAER_RMERR`，TM 的 `branch_state` 全线 503、已 PREPARE 分支无人回收（实测：
+种子连续失败并留下 9 条悬挂分支）。故固定顺序为：
+
+1. 会话先 `rollback()`（只释放 SAVEPOINT，不动外层两阶段事务）；
+2. 显式 `TwoPhaseTransaction.rollback()`（未准备态由方言发 `XA END` + `XA ROLLBACK`）；
+3. 任一步失败 ⇒ 判定连接不可信，`invalidate()` **丢弃不回池**；
+4. 连接释放后用**新连接**按 `XA RECOVER` 对账，仍列出本分支则驱动回滚并复核（有限次重试）；
+5. 清理结果不影响原始异常上抛。
+
+**TM 回滚端点同口径**：`rollback_branch` 在状态查询 / 驱动失败时走同一套「列举 → 驱动 → 复核」，
+仍清理不掉才上抛（交 TM 恢复器继续对账），不把「查不了」当成「已回滚」。
 """
 
 from __future__ import annotations
@@ -30,6 +45,7 @@ from bms_core.core.concurrent import (
 from bms_core.core.config import Settings
 from bms_core.core.exceptions import ServiceUnavailableError, TransactionUnavailableError
 from bms_core.core.factory import BasePluginFactory
+from bms_core.core.logging import get_logger
 from bms_core.db.registry import PLATFORM_DB_KEY
 from bms_core.db.sync import SyncSession
 from bms_core.servicecall.base import BaseServiceClient, ServiceRequest, ServiceResponse
@@ -55,6 +71,7 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
 __all__ = [
+    "BRANCH_CLEANUP_ATTEMPTS",
     "XA_PLUGIN_NAME",
     "StatsProbe",
     "XaTransactionManager",
@@ -63,8 +80,14 @@ __all__ = [
     "XaTransactionParticipantFactory",
 ]
 
+_LOGGER = get_logger("bms_core.transaction")
+"""分支失败清理日志（绑定失败 / 悬挂分支对账）。"""
+
 XA_PLUGIN_NAME = "xa"
 """真实提供者名（`[transaction_manager].provider = "xa"`）。"""
+
+BRANCH_CLEANUP_ATTEMPTS = 3
+"""失败清理时「驱动回滚」的尝试次数上限（每次驱动后复核一次，共 `attempts + 1` 次列举）。"""
 
 TM_SERVICE = TM_SERVICE_NAME
 """TM 服务键（账本与协调器所在服务）。"""
@@ -327,27 +350,29 @@ class XaTransactionParticipant(BaseTransactionParticipant):
         engine = await self._engines.get_sync(db_key)
         connection = await asyncio.to_thread(engine.connect)
         stats = BranchStats()
+        txn: Any = None
+        session: SyncSession | None = None
         try:
             txn = await asyncio.to_thread(connection.begin_twophase, xid)
             session = SyncSession(engine, bind=connection)
-            try:
-                before = None if probe is None else await asyncio.to_thread(probe.snapshot, connection)
-                for handler, item in zip(resolved, ops, strict=True):
-                    await handler(session, item.args)
-                # 提交**会话级 SAVEPOINT**：处理器自行提交的部分已释放，未提交的部分在此并入分支——
-                # 否则 `session.close()`（savepoint 模式）会静默回滚未提交写入（真库实测：分支空）
-                await session.flush()
-                await session.commit()
-                if probe is not None:
-                    after = await asyncio.to_thread(probe.snapshot, connection)
-                    stats = probe.diff(before, after)
-            finally:
-                await session.close()
+            before = None if probe is None else await asyncio.to_thread(probe.snapshot, connection)
+            for handler, item in zip(resolved, ops, strict=True):
+                await handler(session, item.args)
+            # 提交**会话级 SAVEPOINT**：处理器自行提交的部分已释放，未提交的部分在此并入分支——
+            # 否则 `session.close()`（savepoint 模式）会静默回滚未提交写入（真库实测：分支空）
+            await session.flush()
+            await session.commit()
+            if probe is not None:
+                after = await asyncio.to_thread(probe.snapshot, connection)
+                stats = probe.diff(before, after)
+            # 先关会话再 PREPARE：会话只持有 SAVEPOINT，关闭不影响外层两阶段事务
+            await session.close()
+            session = None
             await asyncio.to_thread(txn.prepare)
             # 已 PREPARE：**先关底层 DBAPI 连接**（`detach` 不清 `_transaction`，直接 `close()` 会回滚分支）
             await self._release_prepared(connection)
         except Exception:
-            await self._safe_rollback(connection)
+            await self._abort_branch(db_key=db_key, xid=xid, connection=connection, txn=txn, session=session)
             raise
         finally:
             await self._safe_close(connection)
@@ -381,15 +406,27 @@ class XaTransactionParticipant(BaseTransactionParticipant):
         详设 §3.1：「未 `PREPARED` 者按幂等忽略」——决定点前某分支否决 / 分支执行中断时，
         该分支在数据库侧**不存在**，驱动回滚不得因此判失败（否则整笔事务会滞留在 `rolling_back`）。
 
+        **自愈口径（2026-12-08）**：状态查询 / 驱动失败（如连接池里残留过坏 XA 会话）时，
+        按「`XA RECOVER` 列举 → 驱动回滚 → 复核」有限次重试；确认本分支已不在悬挂清单才回
+        `rolled_back`，仍清理不掉则**原样上抛**交 TM 恢复器继续对账（不把「查不了」当「已回滚」）。
+
         Args:
             xid: 分支事务标识。
             db_key: 目标库键。
 
         Returns:
             str: 分支状态（`rolled_back`）。
+
+        Raises:
+            Exception: 状态查询与自愈重试均失败时原样上抛（由 TM 记录并退避重驱动）。
         """
-        if await self.branch_state(xid=xid, db_key=db_key) == BRANCH_PREPARED:
+        try:
+            if await self.branch_state(xid=xid, db_key=db_key) != BRANCH_PREPARED:
+                return BRANCH_ROLLED_BACK
             await self._drive(db_key=db_key, xid=xid, commit=False)
+        except Exception:
+            if not await self._clear_dangling(db_key=db_key, xid=xid):
+                raise
         return BRANCH_ROLLED_BACK
 
     async def branch_state(self, *, xid: str, db_key: str) -> str:
@@ -472,16 +509,97 @@ class XaTransactionParticipant(BaseTransactionParticipant):
         await asyncio.to_thread(_run)
 
     @staticmethod
-    async def _safe_rollback(connection: Any) -> None:
-        """尽力回滚（失败不掩盖原始异常）。
+    async def _invalidate(connection: Any) -> None:
+        """让连接失效（**不还池**：残留 XA 会话的连接不得被下一个请求复用）。
 
         Args:
             connection: SQLAlchemy 连接。
         """
         try:
-            await asyncio.to_thread(connection.rollback)
+            await asyncio.to_thread(connection.invalidate)
         except Exception:
             return
+
+    @staticmethod
+    async def _safe_close_session(session: SyncSession) -> None:
+        """尽力关闭会话（清理阶段失败不掩盖原始异常）。
+
+        Args:
+            session: 同步会话门面。
+        """
+        try:
+            await session.close()
+        except Exception:
+            return
+
+    async def _abort_branch(
+        self,
+        *,
+        db_key: str,
+        xid: str,
+        connection: Any,
+        txn: Any,
+        session: SyncSession | None,
+    ) -> None:
+        """失败清理**唯一实现**（顺序见模块头注「失败清理顺序」）。
+
+        清理阶段的任何失败都不向上传播——原始异常必须原样上抛；本方法只做两件事：
+        让数据库侧的分支终止（必要时断连丢弃连接），再以**新连接**复核悬挂清单。
+
+        Args:
+            db_key: 目标库键。
+            xid: 分支事务标识。
+            connection: 分支连接（始终非空：由 `_execute` 建连后传入）。
+            txn: 两阶段事务（`begin_twophase` 即失败时为 None）。
+            session: 分支会话（`begin_twophase` 即失败时为 None）。
+        """
+        trusted = True
+        try:
+            if session is not None:
+                try:
+                    await session.rollback()
+                except Exception:
+                    trusted = False
+            if txn is not None:
+                try:
+                    await asyncio.to_thread(txn.rollback)
+                except Exception as exc:
+                    trusted = False
+                    _LOGGER.warning("xa_branch_rollback_failed", xid=xid, db_key=db_key, detail=repr(exc))
+        finally:
+            if session is not None:
+                await self._safe_close_session(session)
+            if not trusted:
+                await self._invalidate(connection)
+            await self._safe_close(connection)
+        if not await self._clear_dangling(db_key=db_key, xid=xid):
+            _LOGGER.error("xa_branch_dangling", xid=xid, db_key=db_key)
+
+    async def _clear_dangling(self, *, db_key: str, xid: str) -> bool:
+        """按悬挂清单复核并驱动回滚（有限次重试；确认无本分支返回 True）。
+
+        为什么以**新连接**为准：失败清理同连接的回滚未必真正发出 `XA ROLLBACK`（方言 / 连接状态
+        差异），只有 `XA RECOVER` 列举是跨会话可验证的事实；列举不到即视为分支已终止（未 PREPARE
+        的 `active` 分支断开连接后由服务器自动回滚，同样不可见）。
+
+        Args:
+            db_key: 目标库键。
+            xid: 分支事务标识。
+
+        Returns:
+            bool: 复核通过（本分支已不在悬挂清单）为 True。
+        """
+        for attempt in range(BRANCH_CLEANUP_ATTEMPTS + 1):
+            try:
+                if await self.branch_state(xid=xid, db_key=db_key) != BRANCH_PREPARED:
+                    return True
+                if attempt < BRANCH_CLEANUP_ATTEMPTS:
+                    await self._drive(db_key=db_key, xid=xid, commit=False)
+            except Exception as exc:
+                _LOGGER.warning(
+                    "xa_branch_cleanup_retry", xid=xid, db_key=db_key, attempt=attempt + 1, detail=repr(exc)
+                )
+        return False
 
     @staticmethod
     async def _safe_close(connection: Any) -> None:

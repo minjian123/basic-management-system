@@ -106,9 +106,39 @@ class TestEnabledServiceView(UnitCase):
                 )
             ]
         )
-        monkeypatch.setattr(contract, "SERVICE_CATALOG", records)
+        monkeypatch.setattr(contract, "service_catalog_view", lambda: records)
 
         assert contract.service_enabled("off") is False
+        assert contract.service_state("off") == "disabled"
+
+    def test_service_enabled_accepts_registered_product_service(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """产品分组服务行进入合并视图即可寻址（07B `02_07`：不再只认平台静态常量）。"""
+        records: ConcurrentStableList[ModuleRecord] = ConcurrentStableList(
+            (
+                _record(
+                    module_key="demo",
+                    service_key="demo",
+                    table_prefix="demo_",
+                    event_domain="demo",
+                    service_group=ServiceGroup.PRODUCT,
+                    product_key="demo",
+                    status=ModuleStatus.ENABLED,
+                ),
+            )
+        )
+        monkeypatch.setattr(contract, "service_catalog_view", lambda: records)
+
+        assert contract.service_enabled("demo") is True
+        assert contract.service_state("demo") == "enabled"
+        # 公开契约快照仍只含平台服务：产品契约由产品仓自持
+        assert "demo" not in [item.service_key for item in contract.enabled_service_records()]
+
+    def test_service_state_unregistered(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """目录无该服务键 → `unregistered`（编排据此报「未登记」档）。"""
+        monkeypatch.setattr(contract, "service_catalog_view", lambda: ConcurrentStableList())
+
+        assert contract.service_state("ghost") == "unregistered"
+        assert contract.service_enabled("ghost") is False
 
 
 class TestContractRendering(UnitCase):

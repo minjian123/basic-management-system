@@ -11,16 +11,15 @@
 - **声明是唯一来源**：可注册项 = `deploy/registry/*.toml` 中 `service` 等于本服务的种子；
   未声明的不注册（执行方拿不到即 `rejected`，不静默成功）；
 - **幂等**：同一 `op` 已登记即跳过（多服务同进程 / 重复装配不报错）；
-- **入口签名统一**：`async def entry(session, args) -> None`，与 `BranchHandler` 同构。
+- **入口签名统一**：`async def entry(session, args) -> None`，与 `BranchHandler` 同构；
+- **实现归基类**（07B `02_07`）：登记与扩展位在 `tenant/seed/executor.py::SeedExecutor`，
+  本模块只保留「按声明取本服务种子」与薄封装入口。
 """
-
-from importlib import import_module
-from typing import cast
 
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.registry.products import load_product_manifests
 from bms_core.services.module_registry import SeedRecord, seed_catalog_view
-from bms_core.transaction.base import BranchHandler, BranchHandlerRegistry
+from bms_core.transaction.base import BranchHandlerRegistry
 
 __all__ = ["register_service_seed_handlers", "service_seed_records"]
 
@@ -41,6 +40,9 @@ def service_seed_records(service_key: str) -> ConcurrentStableList[SeedRecord]:
 def register_service_seed_handlers(registry: BranchHandlerRegistry, *, service_key: str) -> BranchHandlerRegistry:
     """把本服务声明的种子入口登记进分支处理器注册表（幂等：已登记即跳过）。
 
+    **薄封装**（07B `02_07`）：实现归 `SeedExecutor` 基类——默认继承即具备「本服务种子可被平台
+    远程驱动」，产品要扩展（前置校验 / 额外初始化 / 埋点）覆写基类钩子即可，不必改本函数。
+
     Args:
         registry: 分支处理器注册表（由服务 `build_branch_handlers` 传入并复用）。
         service_key: 本服务标识（只注册 `service` 等于它的种子）。
@@ -52,10 +54,6 @@ def register_service_seed_handlers(registry: BranchHandlerRegistry, *, service_k
         ImportError: 声明模块不可导入（清单装载期已校验可导入，此处属运行时环境错误）。
         AttributeError: 声明入口在模块内不存在。
     """
-    for record in service_seed_records(service_key):
-        op = record.op or record.name
-        if registry.resolve(op) is not None:
-            continue
-        module = import_module(record.module)
-        registry.register(op, cast("BranchHandler", getattr(module, record.entry)))
-    return registry
+    from bms_core.tenant.seed.executor import SeedExecutor
+
+    return SeedExecutor(service_key=service_key).register(registry)

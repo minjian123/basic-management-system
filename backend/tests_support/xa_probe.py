@@ -29,6 +29,7 @@ __all__ = [
     "ensure_probe_table",
     "probe_row_count",
     "write_probe_row",
+    "write_probe_row_then_fail",
 ]
 
 PROBE_TABLE = "probe_xa_branch"
@@ -89,6 +90,20 @@ async def write_probe_row(session: DbSession, args: ConcurrentStableDict[str, ob
         args: 分支载荷（`xid` / `note`）。
     """
     await session.execute(_PROBE.insert().values(xid=str(args["xid"]), note=str(args["note"])))
+
+
+async def write_probe_row_then_fail(session: DbSession, args: ConcurrentStableDict[str, object]) -> None:
+    """失败分支处理器：先写一行再抛异常（验证分支异常清理不留中间态）。
+
+    Args:
+        session: 分支会话（同步门面或异步会话）。
+        args: 分支载荷（`xid` / `note`）。
+
+    Raises:
+        RuntimeError: 恒定抛出（模拟种子处理器业务失败）。
+    """
+    await write_probe_row(session, args)
+    raise RuntimeError("分支处理器故意失败")
 
 
 async def probe_row_count(url: str, *, xid: str) -> int:

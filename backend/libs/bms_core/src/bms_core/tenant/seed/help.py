@@ -236,7 +236,7 @@ async def seed_help_content(session: DbSession) -> HelpSeedOutcome:
         created_articles += 1
         session.add(
             SysHelpArticleI18n(
-                article_id=int(article.id),
+                mid=int(article.id),
                 locale=SEED_LOCALE_ZH,
                 title=spec.title,
                 content=spec.content,
@@ -244,7 +244,7 @@ async def seed_help_content(session: DbSession) -> HelpSeedOutcome:
         )
         session.add(
             SysHelpArticleI18n(
-                article_id=int(article.id),
+                mid=int(article.id),
                 locale=SEED_LOCALE_EN,
                 title=spec.title_en,
                 content=spec.content_en,

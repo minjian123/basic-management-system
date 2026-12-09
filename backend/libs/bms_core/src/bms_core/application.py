@@ -878,14 +878,6 @@ class BaseServiceApplicationFactory(BaseApplicationFactory):
         # 事件消费组声明（01_01）：各服务自持、基座装配期统一合并装载（无进程级注册表）；
         # 空声明不产生任何副作用，未覆写钩子的服务行为与改造前一致
         app.state.event_consumer_records = ConcurrentStableList(self.event_consumer_records())
-        # XA 分支处理器（07B `02_03`）：服务已自建注册表（如 platform 的用户 / 角色编排）则复用，
-        # 否则新建；随后统一登记**本服务声明的种子**——拆分部署下跨服务种子由编排转发到声明方
-        # 进程执行（platform 进程不能替 tenant 写 platform_tenant 库，单元守卫 10008 拒）。
-        branch_handlers = getattr(app.state, "branch_handlers", None)
-        if not isinstance(branch_handlers, BranchHandlerRegistry):
-            branch_handlers = BranchHandlerRegistry()
-            app.state.branch_handlers = branch_handlers
-        register_service_seed_handlers(branch_handlers, service_key=settings.app.service)
         app.state.settings = settings
         app.state.startup_complete = False
 
@@ -977,6 +969,16 @@ class BaseServiceApplicationFactory(BaseApplicationFactory):
         app.state.resources.register(primary_health)
 
         self.configure_service(app, settings)
+        # XA 分支处理器（07B `02_03`）：放在 `configure_service` **之后**——服务可能在该钩子里
+        # 覆盖 `app.state.branch_handlers`（如 platform 的用户 / 角色编排），提前登记会被覆盖丢失，
+        # 导致本服务种子 op 缺失、分支执行 `rejected`（2026-12-08 mjbk 实测：seed-archive-policies 被拒）。
+        # 已自建注册表则复用，随后统一登记**本服务声明的种子**——拆分部署下跨服务种子由编排转发到
+        # 声明方进程执行（platform 进程不能替 tenant 写 platform_tenant 库，单元守卫 10008 拒）。
+        branch_handlers = getattr(app.state, "branch_handlers", None)
+        if not isinstance(branch_handlers, BranchHandlerRegistry):
+            branch_handlers = BranchHandlerRegistry()
+            app.state.branch_handlers = branch_handlers
+        register_service_seed_handlers(branch_handlers, service_key=settings.app.service)
         app.state.startup_hooks = self.startup_hooks()
         app.state.pre_validation_hooks = self.pre_validation_hooks()
 

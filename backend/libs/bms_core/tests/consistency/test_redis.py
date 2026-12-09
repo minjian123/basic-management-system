@@ -20,6 +20,7 @@ import pytest
 
 from bms_core.consistency.base import build_consistency_key
 from bms_core.consistency.redis import RedisConsistencyBarrier
+from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.exceptions import ConsistencyBarrierTimeout, RedisUnavailableError
 from bms_core.redis.base import clear_shared_redis_client, current_shared_redis_client, set_shared_redis_client
 from bms_core.testing.case import UnitCase
@@ -140,3 +141,18 @@ class TestUnavailable(_BarrierCase):
             await barrier.mark_applied(scope="perm", version=1)
 
         assert exc.value.http_status == 503
+
+    async def test_await_applied_polls_until_target(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """未达版本先轮询、下一轮达标即返回（覆盖等待分支与循环续转）。"""
+        barrier = RedisConsistencyBarrier("redis://fake/0", client=cast("Any", _BrokenRedis()))
+        reads: ConcurrentStableList[str] = ConcurrentStableList()
+
+        async def _read(key: str) -> int:
+            reads.add(key)
+            return 0 if len(reads) == 1 else 3
+
+        monkeypatch.setattr(barrier, "_read", _read)
+
+        await barrier.await_applied(target_version=3, scope="perm", poll_ms=1)
+
+        assert len(reads) == 2

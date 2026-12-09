@@ -77,8 +77,8 @@ after = []
 description = "服务目录与产品档案（sys_module + sys_product）"
 
 [seeds.tables]
-sys_module = "module_key"
-sys_product = "product_key"
+sys_module = "code"
+sys_product = "code"
 
 [[seeds]]
 name = "seed-tables"
@@ -118,6 +118,22 @@ sys_business = "code"
 sys_action = "code"
 sys_menu = "path"
 
+# 产品声明的业务码 / 权限码（07B `02_07`）：按注册表 `kind = "codes"` 声明落地平台自有字典表。
+# 为什么由平台执行：`sys_business` / `sys_permission` 归平台库，按「写哪个库由哪个单元执行」口径
+# 只能由平台进程写；产品只负责声明，平台代码里不出现产品字面量（红线三）。动作码复用 seed-menu。
+[[seeds]]
+name = "seed-product-codes"
+service = "platform"
+db_key = "platform_platform"
+module = "bms_core.tenant.seed.codes"
+entry = "seed_product_codes_entry"
+after = ["seed-menu"]
+description = "产品声明的业务码与权限码（按注册表 codes 声明落地）"
+
+[seeds.tables]
+sys_business = "code"
+sys_permission = "business_id,action_id"
+
 # ---- 平台库：租户注册 ----
 
 [[seeds]]
@@ -136,7 +152,7 @@ sys_tenant = "code"
 
 [[seeds]]
 name = "seed-config"
-service = "tenant"
+service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "ops.seed_config"
 entry = "seed_configs_entry"
@@ -148,7 +164,7 @@ sys_config = "config_key"
 
 [[seeds]]
 name = "seed-i18n"
-service = "tenant"
+service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "ops.seed_i18n"
 entry = "seed_i18n_entry"
