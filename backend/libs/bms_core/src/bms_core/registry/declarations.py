@@ -47,6 +47,7 @@ from bms_core.services.module_registry import (
     ProductRouteRecord,
     SeedRecord,
     validate_module_record,
+    validate_seed_record,
 )
 
 __all__ = [
@@ -61,6 +62,7 @@ __all__ = [
     "plan_declarations",
     "record_from_wire",
     "validate_declarations",
+    "validate_declared_seeds",
     "validate_declared_services",
     "validate_scope_resource_types",
     "validate_seed_tables",
@@ -856,6 +858,26 @@ def validate_declared_services(payload: DeclarationPayload, current: RegistrySna
     return errors
 
 
+def validate_declared_seeds(payload: DeclarationPayload) -> ConcurrentStableList[str]:
+    """注册期种子声明前置校验（07B `02_07`）：与离线装载同一判据。
+
+    为什么要在注册通道再判一次：产品进程的离线装载**只校验本仓清单**，平台无从知道产品侧是否
+    真跑了装载校验；声明非法却落进 `sys_seed` 后，后续每次编排都会带着一条不可执行的种子
+    （缺 `db_key` / 归属单元与执行服务错配），只能在运行期失败。故入库前用同一实现再判一次。
+
+    Args:
+        payload: 本次全量声明。
+
+    Returns:
+        ConcurrentStableList[str]: 错误明细（空表示通过）。
+    """
+    errors: ConcurrentStableList[str] = ConcurrentStableList()
+    label = f"产品 {payload.product_key}"
+    for record in payload.seeds:
+        errors.update(validate_seed_record(record, label=label, product_key=payload.product_key))
+    return errors
+
+
 def validate_seed_tables(payload: DeclarationPayload) -> ConcurrentStableList[str]:
     """平台自身种子的 `[seeds.tables]` 表名存在性（07B `04_02`）。
 
@@ -950,6 +972,7 @@ def validate_declarations(
         errors.add(f"{label}｜注册方服务 {payload.service_key} 未在服务行声明（注册方与服务行须一致）")
     # 服务行前置校验（07B `04_02`）：形态复用离线规则，跨产品唯一性对着注册表现状判
     errors.update(validate_declared_services(payload, current))
+    errors.update(validate_declared_seeds(payload))
     errors.update(validate_seed_tables(payload))
     # 业务域声明（第九类，07B `04_02` 重开）：承载服务须在本次声明或注册表中；跨产品不得撞键
     errors.update(_validate_declared_domains(payload, current, label=label, warnings=warnings))

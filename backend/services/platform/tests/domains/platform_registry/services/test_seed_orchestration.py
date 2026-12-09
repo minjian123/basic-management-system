@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from bms_core.core.concurrent import (
 )
 from bms_core.core.exceptions import ParamError
 from bms_core.registry.products import load_product_manifests
+from bms_core.servicecall.base import ServiceResponse
 from bms_core.services.module_registry import (
     SeedRecord,
     register_seed_records,
@@ -176,9 +178,27 @@ class _RecordingRunner:
         return self.branch_state, BranchStats(created=self.created)
 
 
-def _enabled_except_product(key: str) -> bool:
-    """服务目录启用判定替身：除产品服务外均视为启用。"""
-    return key != "product-offline"
+def _state_except_product(key: str) -> str:
+    """服务目录状态替身：除产品服务外均视为启用。"""
+    return "unregistered" if key == "product-offline" else "enabled"
+
+
+def _state_disabled(key: str) -> str:
+    """服务目录状态替身：产品服务已停用。"""
+    return "disabled" if key == "product-offline" else "enabled"
+
+
+def _state_all_enabled(key: str) -> str:
+    """服务目录状态替身：全部视为已登记且启用（跨服务下发用例用）。
+
+    Args:
+        key: 服务键（未使用）。
+
+    Returns:
+        str: 恒为 `enabled`。
+    """
+    del key
+    return "enabled"
 
 
 class _OrchestrationCase(PlatformDbCase):
@@ -209,6 +229,7 @@ class _OrchestrationCase(PlatformDbCase):
         manager: object | None = None,
         participant: object | None = None,
         engines: object | None = None,
+        service_client: object | None = None,
     ) -> SeedOrchestrationService:
         """构造编排服务（依赖按用例注入）。
 
@@ -216,6 +237,7 @@ class _OrchestrationCase(PlatformDbCase):
             manager: 事务管理器。
             participant: 分支执行器。
             engines: 引擎注册表。
+            service_client: 服务间调用客户端（跨服务种子下发用）。
 
         Returns:
             SeedOrchestrationService: 服务实例。
@@ -225,6 +247,7 @@ class _OrchestrationCase(PlatformDbCase):
             manager=manager,
             participant=participant,
             engines=engines,
+            service_client=service_client,
         )
 
     def register_seed(self, record: SeedRecord) -> None:
@@ -277,7 +300,7 @@ class TestDryRun(_OrchestrationCase):
 
     async def test_dry_run_lists_disabled_product_as_skipped(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """试运行也把未启用的产品种子标为 skipped（不静默丢失）。"""
-        monkeypatch.setattr(module, "service_enabled", _enabled_except_product)
+        monkeypatch.setattr(module, "service_state", _state_except_product)
         self.register_seed(self.probe_seed(service="product-offline"))
 
         result = await self.service().orchestrate(
@@ -424,8 +447,8 @@ class TestExecute(_OrchestrationCase):
         assert list(manager.calls) == ["begin", "commit"]
         assert list(runner.calls) == ["xid-0:platform_platform:1"]
 
-    async def test_disabled_product_seed_is_skipped(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """产品种子所属服务未在本实例启用：显式报告 skipped，不进事务。"""
+    async def test_unregistered_product_seed_is_skipped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """执行服务未登记：显式 skipped + 「未登记」理由，不进事务。"""
 
         async def _ok_structure(plan: object, *, tenant: str) -> ConcurrentStableList[str]:
             """结构就绪成功。"""
@@ -433,7 +456,8 @@ class TestExecute(_OrchestrationCase):
             return ConcurrentStableList()
 
         monkeypatch.setattr(module, "ensure_structure", _ok_structure)
-        monkeypatch.setattr(module, "service_enabled", _enabled_except_product)
+        monkeypatch.setattr(module, "service_state", _state_except_product)
+        monkeypatch.setattr(module, "injected_service_records", lambda: ConcurrentStableList((object(),)))
         manager = _RecordingManager()
         runner = _RecordingRunner()
         self.register_seed(self.probe_seed(service="product-offline"))
@@ -444,8 +468,68 @@ class TestExecute(_OrchestrationCase):
 
         assert result.exit_code == EXIT_OK
         assert [(report.name, report.status) for report in result.reports] == [(self.seed_name, "skipped")]
+        assert "未登记" in result.reports[0].note
         assert list(manager.calls) == []
         assert list(runner.calls) == []
+
+    async def test_disabled_product_seed_is_skipped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """执行服务已停用：显式 skipped + 「已停用」理由。"""
+
+        async def _ok_structure(plan: object, *, tenant: str) -> ConcurrentStableList[str]:
+            """结构就绪成功。"""
+            del plan, tenant
+            return ConcurrentStableList()
+
+        monkeypatch.setattr(module, "ensure_structure", _ok_structure)
+        monkeypatch.setattr(module, "service_state", _state_disabled)
+        manager = _RecordingManager()
+        self.register_seed(self.probe_seed(service="product-offline"))
+
+        result = await self.service(manager=manager, participant=_RecordingRunner()).orchestrate(
+            SeedOrchestrationRequest(only=ConcurrentStableList((self.seed_name,)))
+        )
+
+        assert result.exit_code == EXIT_OK
+        assert "已停用" in result.reports[0].note
+        assert list(manager.calls) == []
+
+    async def test_empty_catalog_projection_is_skipped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """目录投影为空（产品未上报）：理由区分「未上报」而非「键拼错」。"""
+
+        async def _ok_structure(plan: object, *, tenant: str) -> ConcurrentStableList[str]:
+            """结构就绪成功。"""
+            del plan, tenant
+            return ConcurrentStableList()
+
+        monkeypatch.setattr(module, "ensure_structure", _ok_structure)
+        monkeypatch.setattr(module, "service_state", _state_except_product)
+        monkeypatch.setattr(module, "injected_service_records", lambda: ConcurrentStableList())
+        self.register_seed(self.probe_seed(service="product-offline"))
+
+        result = await self.service(manager=_RecordingManager(), participant=_RecordingRunner()).orchestrate(
+            SeedOrchestrationRequest(only=ConcurrentStableList((self.seed_name,)))
+        )
+
+        assert result.exit_code == EXIT_OK
+        assert "服务目录投影为空" in result.reports[0].note
+
+    async def test_require_unavailable_aborts(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """`--require` 指名被跳过的种子：强制前置不可兑现 → 退出码 3、不进事务。"""
+        monkeypatch.setattr(module, "service_state", _state_except_product)
+        monkeypatch.setattr(module, "injected_service_records", lambda: ConcurrentStableList((object(),)))
+        manager = _RecordingManager()
+        self.register_seed(self.probe_seed(service="product-offline"))
+
+        result = await self.service(manager=manager, participant=_RecordingRunner()).orchestrate(
+            SeedOrchestrationRequest(
+                only=ConcurrentStableList((self.seed_name,)),
+                require=ConcurrentStableList((self.seed_name,)),
+            )
+        )
+
+        assert result.exit_code == EXIT_PRECHECK
+        assert any("强制前置不可兑现" in item for item in result.errors)
+        assert list(manager.calls) == []
 
     async def test_branch_not_prepared_rolls_back(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """分支未就绪：整体回滚、退出码 2，失败项标注根因。"""
@@ -468,3 +552,64 @@ class TestExecute(_OrchestrationCase):
         assert [report.status for report in result.reports] == ["rolled_back"]
         assert "失败" in result.reports[0].note
         assert list(manager.calls) == ["begin", "rollback"]
+
+
+class TestRemoteBranch(_OrchestrationCase):
+    """产品种子下发到声明方进程（07B `02_07`：可寻址 → 远端执行，平台不代写）。"""
+
+    async def test_product_seed_dispatched_to_declarer(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """已登记启用的产品服务：分支经服务间调用下发，本地执行器零调用。"""
+
+        async def _ok_structure(plan: object, *, tenant: str) -> ConcurrentStableList[str]:
+            """结构就绪成功。"""
+            del plan, tenant
+            return ConcurrentStableList()
+
+        monkeypatch.setattr(module, "ensure_structure", _ok_structure)
+        monkeypatch.setattr(module, "service_state", _state_all_enabled)
+        requests: ConcurrentStableList[Any] = ConcurrentStableList()
+
+        class _Client:
+            """服务间调用客户端替身：记录请求并回「分支已就绪」。"""
+
+            async def call(self, request: Any) -> ServiceResponse:
+                """记录请求并返回 prepared。"""
+                requests.add(request)
+                return ServiceResponse(
+                    status_code=200,
+                    content=json.dumps({"data": {"state": BRANCH_PREPARED}}).encode("utf-8"),
+                )
+
+        manager = _RecordingManager()
+        runner = _RecordingRunner()
+        self.register_seed(
+            SeedRecord(
+                name=self.seed_name,
+                module="tests_support.platform_registry",
+                entry="expected_rows",
+                service="product",
+                db_key="platform_product",
+                op=self.seed_name,
+                tables=ConcurrentStableFrozenDict({"sys_business": "code"}),
+                after=ConcurrentStableFrozenList(),
+                description="跨服务探针种子",
+                status="enabled",
+                source="product",
+            )
+        )
+
+        result = await self.service(manager=manager, participant=runner, service_client=_Client()).orchestrate(
+            SeedOrchestrationRequest(only=ConcurrentStableList((self.seed_name,)))
+        )
+
+        assert result.exit_code == EXIT_OK
+        assert [report.status for report in result.reports] == ["ok"]
+        assert list(manager.calls) == ["begin", "commit"]
+        assert list(runner.calls) == []
+        assert len(requests) == 1
+        request = requests[0]
+        assert request.service == "product"
+        assert request.method == "POST"
+        body = request.json_body
+        assert body["db_key"] == "platform_product"
+        assert [op["op"] for op in body["ops"]] == [self.seed_name]

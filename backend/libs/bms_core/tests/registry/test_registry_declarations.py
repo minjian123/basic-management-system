@@ -42,6 +42,7 @@ from bms_core.registry.declarations import (
     plan_declarations,
     record_from_wire,
     validate_declarations,
+    validate_declared_seeds,
     validate_declared_services,
     validate_scope_resource_types,
     validate_seed_tables,
@@ -510,6 +511,86 @@ class TestServiceAndSeedValidation(UnitCase):
         """非平台产品不判种子目标表（模型元数据不在本进程）。"""
         payload = _payload(seeds=[_record("seeds", name="s", tables=ConcurrentStableFrozenDict({"nope": "x"}))])
         assert not len(validate_seed_tables(payload))
+
+    async def test_seed_declaration_requires_own_db_key(self) -> None:
+        """注册期种子自持校验：产品种子写平台库即拒（07B `02_07`，写哪个库由哪个单元执行）。"""
+        payload = _payload(
+            seeds=[
+                _record(
+                    "seeds",
+                    name="demo-seed",
+                    module="bms_core.tenant.seed.codes",
+                    entry="seed_product_codes_entry",
+                    service="demo",
+                    db_key="platform_platform",
+                )
+            ]
+        )
+        errors = validate_declared_seeds(payload)
+        assert any("归属单元与执行服务不一致" in item for item in errors)
+
+    async def test_seed_declaration_requires_fields(self) -> None:
+        """注册期缺执行服务 / 缺库键 / 名称无产品前缀逐项拒。"""
+        payload = _payload(
+            seeds=[
+                _record(
+                    "seeds",
+                    name="demo-seed",
+                    module="bms_core.tenant.seed.codes",
+                    entry="seed_product_codes_entry",
+                )
+            ]
+        )
+        text = "\n".join(validate_declared_seeds(payload))
+        assert "缺少执行服务声明" in text
+        assert "缺少分支目标库声明" in text
+
+        renamed = _payload(
+            seeds=[
+                _record(
+                    "seeds",
+                    name="other-seed",
+                    module="bms_core.tenant.seed.codes",
+                    entry="seed_product_codes_entry",
+                    service="demo",
+                    db_key="tenant_{tenant}",
+                )
+            ]
+        )
+        assert any("产品种子名须以" in item for item in validate_declared_seeds(renamed))
+
+    async def test_seed_declaration_accepts_own_unit_keys(self) -> None:
+        """相对键（本单元库）与全限定到本服务的键都合法。"""
+        for db_key in ("platform", "tenant_{tenant}", "platform_demo", "tenant_demo_{tenant}"):
+            payload = _payload(
+                seeds=[
+                    _record(
+                        "seeds",
+                        name="demo-seed",
+                        module="bms_core.tenant.seed.codes",
+                        entry="seed_product_codes_entry",
+                        service="demo",
+                        db_key=db_key,
+                    )
+                ]
+            )
+            assert not len(validate_declared_seeds(payload)), db_key
+
+    async def test_seed_declaration_rejects_bad_db_key_form(self) -> None:
+        """库键形态非法（非 platform / tenant 前缀）即拒。"""
+        payload = _payload(
+            seeds=[
+                _record(
+                    "seeds",
+                    name="demo-seed",
+                    module="bms_core.tenant.seed.codes",
+                    entry="seed_product_codes_entry",
+                    service="demo",
+                    db_key="other_db",
+                )
+            ]
+        )
+        assert any("分支目标库形态非法" in item for item in validate_declared_seeds(payload))
 
     async def test_seed_tables_fall_back_on_bad_db_key(self) -> None:
         """库键非法时回落平台库键继续判定（不因脏库键直接失败）。"""

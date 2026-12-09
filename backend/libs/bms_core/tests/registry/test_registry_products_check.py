@@ -286,7 +286,7 @@ class TestSeedChecks(UnitCase):
         )
 
     async def test_seed_declaration_fields(self) -> None:
-        """缺执行服务 / 缺分支库 / 库键形态 / 名称前缀四类问题。"""
+        """缺执行服务 / 缺分支库 / 库键形态 / 归属错配 / 名称前缀五类问题。"""
         manifest = _manifest()
         errors = products_module._check_seed_declaration(self._seed(), manifest=manifest, label="L")
         text = "\n".join(errors)
@@ -295,15 +295,29 @@ class TestSeedChecks(UnitCase):
 
         bad_db = self._seed(service="demo", db_key="other_db")
         assert any(
-            "db_key 形态非法" in item
+            "分支目标库形态非法" in item
             for item in products_module._check_seed_declaration(bad_db, manifest=manifest, label="L")
         )
 
-        wrong_prefix = self._seed(service="demo", db_key="platform_platform", name="other-seed")
+        # 07B `02_07`：写哪个库就由哪个单元执行——产品声明平台库即拒（不允许跨单元写）
+        foreign_db = self._seed(service="demo", db_key="platform_platform")
+        assert any(
+            "归属单元与执行服务不一致" in item
+            for item in products_module._check_seed_declaration(foreign_db, manifest=manifest, label="L")
+        )
+
+        wrong_prefix = self._seed(service="demo", db_key="platform_demo", name="other-seed")
         assert any(
             "产品种子名须以" in item
             for item in products_module._check_seed_declaration(wrong_prefix, manifest=manifest, label="L")
         )
+
+    async def test_seed_relative_db_key_belongs_to_executor(self) -> None:
+        """相对键（`platform` / `tenant_{tenant}`）归属执行服务自身：产品种子写本单元库合法。"""
+        manifest = _manifest()
+        for db_key in ("platform", "tenant_{tenant}", "platform_demo", "tenant_demo_{tenant}"):
+            record = self._seed(service="demo", db_key=db_key)
+            assert not len(products_module._check_seed_declaration(record, manifest=manifest, label="L")), db_key
 
     async def test_platform_seed_skips_name_prefix(self) -> None:
         """平台自身种子不要求产品前缀。"""

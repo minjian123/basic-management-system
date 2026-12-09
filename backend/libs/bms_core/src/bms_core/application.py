@@ -117,7 +117,7 @@ from bms_core.services.table_registry import (
 from bms_core.tenant.db import register_db_tenant_self_service
 from bms_core.tenant.membership import build_tenant_membership_store
 from bms_core.tenant.membership_remote import register_remote_tenant_membership_store
-from bms_core.tenant.seed.handlers import register_service_seed_handlers
+from bms_core.tenant.seed.executor import SeedExecutor
 from bms_core.tracing.setup import setup_observability
 from bms_core.transaction.base import BranchHandlerRegistry
 from bms_core.workerid.base import BaseWorkerIdRegistry
@@ -978,7 +978,14 @@ class BaseServiceApplicationFactory(BaseApplicationFactory):
         if not isinstance(branch_handlers, BranchHandlerRegistry):
             branch_handlers = BranchHandlerRegistry()
             app.state.branch_handlers = branch_handlers
-        register_service_seed_handlers(branch_handlers, service_key=settings.app.service)
+        # 种子执行器（07B `02_07`）：默认实现＝按本服务声明登记入口；服务可在 `configure_service`
+        # 里用 `app.state.seed_executor` 换成自己的子类（覆写 prepare / before_entry / after_entry），
+        # 与 `branch_handlers` 同一覆写时序（都在装配末尾统一登记，不必各自重复写登记代码）。
+        seed_executor = getattr(app.state, "seed_executor", None)
+        if not isinstance(seed_executor, SeedExecutor):
+            seed_executor = SeedExecutor(service_key=settings.app.service)
+        app.state.seed_executor = seed_executor
+        seed_executor.register(branch_handlers)
         app.state.startup_hooks = self.startup_hooks()
         app.state.pre_validation_hooks = self.pre_validation_hooks()
 

@@ -19,8 +19,8 @@ from bms_core.core.config import get_settings
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseDataContract, BaseFrameworkObject
 from bms_core.registry.products import load_product_manifests
-from bms_core.services.module_registry import SeedRecord, seed_catalog_view
-from bms_core.services.service_contract import service_enabled
+from bms_core.services.module_registry import SeedRecord, injected_service_records, seed_catalog_view
+from bms_core.services.service_contract import service_state
 from bms_core.tenant.seed.orchestrator import (
     DEFAULT_TIMEOUT_SECONDS,
     EXIT_CONFLICT,
@@ -133,6 +133,29 @@ class SeedOrchestrationService(BaseFrameworkObject):
         load_product_manifests(ConcurrentStableList())
         return ConcurrentStableList(seed_catalog_view())
 
+    def _skip_reason(self, record: SeedRecord) -> str:
+        """取种子「不在本实例可执行」的理由（空串表示可执行）。
+
+        三档口径（07B `02_07` 定稿）：未登记 / 已停用 / 服务目录投影为空（产品尚未上报）。
+        本服务自己的种子恒可执行；无 `service` 声明的种子交给前置校验报错，不在此过滤。
+
+        Args:
+            record: 种子声明。
+
+        Returns:
+            str: 跳过理由；可执行返回空串。
+        """
+        if not record.service or record.service == self._caller:
+            return ""
+        state = service_state(record.service)
+        if state == "enabled":
+            return ""
+        if state == "disabled":
+            return f"执行服务已停用（{record.service} status 非 enabled）"
+        if not injected_service_records():
+            return "服务目录投影为空（产品尚未向本实例上报声明）"
+        return f"执行服务未登记（{record.service} 不在本实例服务目录）"
+
     async def orchestrate(self, request: SeedOrchestrationRequest) -> SeedOrchestrationResult:
         """执行编排：预检 → 排序 → 一个 XA 全局事务内串行执行 → 统一提交 / 整体回滚。
 
@@ -154,23 +177,37 @@ class SeedOrchestrationService(BaseFrameworkObject):
             skip=ConcurrentStableList(request.skip),
             require=require,
         )
-        # 产品种子只在**本实例服务目录已启用**时才能经服务间调用执行（独立部署、未接入本实例
-        # 拓扑的产品服务调用必报「未登记或未启用」）。未启用的显式报告为 skipped，不静默丢弃。
-        disabled = ConcurrentStableList(
-            record for record in selected if record.service and not service_enabled(record.service)
-        )
-        if disabled:
-            disabled_names = ConcurrentStableSet(record.name for record in disabled)
-            selected = ConcurrentStableList(record for record in selected if record.name not in disabled_names)
-            self._logger.info("seed_product_skipped", count=len(disabled))
-        skipped_reports = ConcurrentStableFrozenList(
-            SeedReport(
-                name=record.name,
-                source=record.source,
-                status="skipped",
-                note="产品服务未在本实例服务目录启用（独立部署 / 未接入本拓扑）",
+        # 执行服务未接入本实例时的处置（07B `02_07` 定稿）：显式 skipped + 三档理由，不静默丢弃；
+        # 被 `--require` 指名的种子一旦落在这三档里，则「强制前置不可兑现」——直接失败（退出码 3），
+        # 不把「本该先完成却没做」的批次当成成功。
+        skipped: ConcurrentStableList[tuple[SeedRecord, str]] = ConcurrentStableList()
+        kept: ConcurrentStableList[SeedRecord] = ConcurrentStableList()
+        for record in selected:
+            reason = self._skip_reason(record)
+            if reason:
+                skipped.add((record, reason))
+            else:
+                kept.add(record)
+        selected = kept
+        skipped_names = ConcurrentStableSet(record.name for record, _ in skipped)
+        blocked = ConcurrentStableList(name for name in require if name in skipped_names)
+        if blocked:
+            details = ConcurrentStableFrozenList(
+                f"强制前置不可兑现：种子 {record.name}（{reason}）" for record, reason in skipped
             )
-            for record in disabled
+            self._logger.error("seed_require_unavailable", count=len(blocked))
+            return SeedOrchestrationResult(
+                exit_code=EXIT_PRECHECK,
+                errors=ConcurrentStableFrozenList((*details,)),
+                warnings=ConcurrentStableFrozenList(
+                    f"--require 指名的种子不在可执行集合：{'、'.join(blocked)}",
+                ),
+            )
+        if skipped:
+            self._logger.info("seed_product_skipped", count=len(skipped))
+        skipped_reports = ConcurrentStableFrozenList(
+            SeedReport(name=record.name, source=record.source, status="skipped", note=reason)
+            for record, reason in skipped
         )
         precheck = precheck_seeds(selected)
         if precheck.errors:
@@ -181,9 +218,11 @@ class SeedOrchestrationService(BaseFrameworkObject):
                 warnings=ConcurrentStableFrozenList(precheck.warnings),
             )
         # 统计探针（07B `03_03`）：取种子声明的目标表，须在记录装载后、执行前登记。
+        # 只为**本地**种子登记（远端种子在声明方进程里采集；平台侧拿产品表推导会误报「未知表名」）。
         warnings = ConcurrentStableList(precheck.warnings)
         if self._participant is not None:
-            warnings.update(register_seed_stats(self._participant, selected))
+            local = ConcurrentStableList(item for item in selected if not item.service or item.service == self._caller)
+            warnings.update(register_seed_stats(self._participant, local))
         plan = build_plan(selected, tenant=tenant, require=require)
         if request.dry_run:
             self._logger.info("seed_dry_run", count=len(plan), tenant=tenant)
