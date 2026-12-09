@@ -1,3 +1,4 @@
+# ruff: noqa: E402  # 先注入 sys.path 再导入 bms_core（脚本定位约定）
 """切换 mjw 上 Strata 推理服务的上下文档位（128K / 256K / 512K / 800K）。
 
 用法:
