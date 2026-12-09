@@ -292,13 +292,19 @@ class TestSeedEntry(DbCase):
         with pytest.raises(ParamError, match="已存在且名称不同"):
             await codes.seed_product_codes_entry(self.db, ConcurrentStableDict())
 
-    async def test_requires_registered_actions(self) -> None:
-        """动作码未登记 → `ParamError`（须先跑 seed-menu 落动作字典）。"""
+    async def test_missing_action_is_created(self) -> None:
+        """产品声明的动词不在平台字典时：由本种子补建动作码（幂等自愈，不整体回滚）。"""
+        action = f"{self.ns.prefix}act"
         _register_codes(
             product_key=self.ns.prefix,
             name=f"{self.ns.prefix} 产品",
-            actions=ConcurrentStableFrozenList((f"{self.ns.prefix}act",)),
+            actions=ConcurrentStableFrozenList((action,)),
         )
 
-        with pytest.raises(ParamError, match="动作码未登记"):
-            await codes.seed_product_codes_entry(self.db, ConcurrentStableDict())
+        await codes.seed_product_codes_entry(self.db, ConcurrentStableDict())
+        await self.db.flush()
+
+        created = (await self.db.execute(select(SysAction).where(SysAction.code == action))).scalar_one()
+        assert created.name == action
+        business = (await self.db.execute(select(SysBusiness).where(SysBusiness.code == self.ns.prefix))).scalar_one()
+        assert await self._count_permissions(int(business.id)) == 1

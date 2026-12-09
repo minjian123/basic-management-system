@@ -176,7 +176,12 @@ async def seed_product_codes_entry(session: AsyncSession, args: ConcurrentStable
                 )
             ).scalar_one_or_none()
             if action is None:
-                raise ParamError(f"动作码未登记：{action_code}（须先执行 seed-menu 落动作码）")
+                # 动作码是**平台全局动词字典**：产品声明了平台菜单里还没出现的通用动词时，
+                # 由本种子补建（幂等）——不能依赖同事务内 `seed-menu` 分支的未提交写入
+                # （XA 分支之间不可见，实测 2026-12-09：`publish` 在同事务内仍报未登记）。
+                action = SysAction(code=action_code, name=action_code, status=_STATUS_ENABLED)
+                session.add(action)
+                await session.flush()
             exists = (
                 await session.execute(
                     select(SysPermission).where(
