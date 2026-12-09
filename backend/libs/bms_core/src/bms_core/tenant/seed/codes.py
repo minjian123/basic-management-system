@@ -38,7 +38,7 @@ from bms_core.tenant.seed.contract import ExpectedRow
 __all__ = ["CodeBusiness", "code_businesses", "expected_rows", "seed_product_codes_entry"]
 
 CODE_SEPARATOR = ":"
-"""权限码里的业务码分隔符（`{业务码}:{动作码}`，如 `mdm:query`）。"""
+"""权限码里的业务码分隔符（`{业务码}:{动作码}`）。"""
 
 _STATUS_ENABLED = "enabled"
 """新建行的状态（与 `seed-menu` 同值）。"""
@@ -62,7 +62,7 @@ def _split_code(code: str) -> tuple[str, str]:
     """把权限码拆成（业务码, 动作码）。
 
     Args:
-        code: 权限码（如 `mdm:query`）。
+        code: 权限码（形如「业务码:动作码」）。
 
     Returns:
         tuple[str, str]: （业务码, 动作码）。
