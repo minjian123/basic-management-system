@@ -1,9 +1,9 @@
 """切换 mjw 上 Strata 推理服务的上下文档位（128K / 256K / 512K / 800K）。
 
 用法:
-    python 切换上下文.py 128k              # 切到 128K（日常推荐，解码最快）
-    python 切换上下文.py 256k              # 长文档场景
-    python 切换上下文.py 512k --preset mjw-lan
+    python 切换上下文.py 256k              # 切到 256K（日常交互，解码最快的一档）
+    python 切换上下文.py 512k              # 切到 512K（长任务：一次吃下 45 万 token，自动用预设 mjw-512k）
+    python 切换上下文.py 128k              # 更省内存的一档
 
 做的事:
     1. 经 SSH 在 mjw 上执行 `strata launch --preset <预设> --context <档位> --save-preset ... --restart`；
@@ -29,7 +29,7 @@ _SRC_ROOT = ROOT / "backend" / "libs" / "bms_core" / "src"
 if str(_SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(_SRC_ROOT))
 
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList  # noqa: E402
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 
 DEFAULT_PRESET = "mjw-lan"
 DEFAULT_TIMEOUT = 1200
@@ -51,21 +51,30 @@ echo "swappiness=$(cat /proc/sys/vm/swappiness)"
 free -h | tail -2
 """
 
-# 档位 → 额外启动参数：>256K 需要 4bit V 的 KV 并锁进内存（见官方「Context tiers」表）
+# 档位 → 额外启动参数：>256K 需要 4bit V 的 KV 并锁进内存（见官方「Context tiers」表）。
+# 注意：`--save-preset` 会把上一次的参数留在预设里（如 512K 的 k8v4 / kv-resident=20480 /
+# conversation-cache-mib=512），切回小档时必须显式回写会话缓存预算，否则 512 MiB 装不下
+# 十几万 token 会话的快照（约 2 GiB），任何插入请求都会把主会话 KV 丢掉、下一轮全量重填。
 TIER_EXTRA_ARGS: ConcurrentStableDict[str, ConcurrentStableList[str]] = ConcurrentStableDict(
     {
-        "32k": ConcurrentStableList(),
-        "64k": ConcurrentStableList(),
-        "128k": ConcurrentStableList(),
-        "256k": ConcurrentStableList(),
+        "32k": ConcurrentStableList(("--set", "conversation-cache-mib=2304")),
+        "64k": ConcurrentStableList(("--set", "conversation-cache-mib=2304")),
+        "128k": ConcurrentStableList(("--set", "conversation-cache-mib=2304")),
+        "256k": ConcurrentStableList(("--set", "conversation-cache-mib=2304")),
+        # 512K 实测（45 万 token 冷读 358 s、解码 71.4 tok/s）在 2304 MiB 会话缓存下仍余
+        # 约 3.9 GiB 可用内存，无需再砍到 512 MiB。
         "512k": ConcurrentStableList(
-            ("--kv", "k8v4", "--set", "kv-resident=20480", "--set", "conversation-cache-mib=512")
+            ("--kv", "k8v4", "--set", "kv-resident=20480", "--set", "conversation-cache-mib=2304")
         ),
         "800k": ConcurrentStableList(
             ("--kv", "k8v4", "--set", "kv-resident=20480", "--set", "conversation-cache-mib=512")
         ),
     }
 )
+
+# 档位 → 默认预设名：512K 单独存一份预设，避免 `--save-preset` 覆盖 256K 的 mjw-lan，
+# 这样「日常交互 256K / 长任务 512K」来回切都只动自己那份配置。
+TIER_PRESET: ConcurrentStableDict[str, str] = ConcurrentStableDict({"512k": "mjw-512k"})
 
 
 def load_env(path: Path) -> ConcurrentStableDict[str, str]:
@@ -88,14 +97,19 @@ def ssh_run(user: str, ip: str, remote_cmd: str, timeout: int = DEFAULT_TIMEOUT)
         ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", f"{user}@{ip}")
     )
     cmd.append(remote_cmd)
-    return subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(list(cmd), check=False, capture_output=True, text=True, timeout=timeout)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="切换 mjw 上 Strata 服务的上下文档位")
     parser.add_argument("tier", choices=sorted(TIER_EXTRA_ARGS.keys()), help="上下文档位")
-    parser.add_argument("--preset", default=DEFAULT_PRESET, help=f"Strata 预设名（默认 {DEFAULT_PRESET}）")
+    parser.add_argument(
+        "--preset",
+        default="",
+        help=f"Strata 预设名（默认 {DEFAULT_PRESET}；512k 默认 {TIER_PRESET.get('512k')}）",
+    )
     args = parser.parse_args()
+    preset = args.preset or TIER_PRESET.get(args.tier, DEFAULT_PRESET)
 
     env = load_env(ENV_FILE)
     ip = env.get("MJW_IP", "")
@@ -107,10 +121,10 @@ def main() -> int:
     extra = " ".join(TIER_EXTRA_ARGS[args.tier])
     launch = (
         "export PATH=$HOME/.local/bin:$PATH; "
-        f"strata launch --preset '{args.preset}' --context {args.tier} "
-        f"--save-preset '{args.preset}' --restart --yes --no-tui {extra}"
+        f"strata launch --preset '{preset}' --context {args.tier} "
+        f"--save-preset '{preset}' --restart --yes --no-tui {extra}"
     )
-    print(f"[1/4] {ip} 切换到 {args.tier}（预设 {args.preset}）...")
+    print(f"[1/4] {ip} 切换到 {args.tier}（预设 {preset}）...")
     result = ssh_run(user, ip, launch)
     if result.returncode != 0:
         print(result.stdout.strip()[-1500:])
@@ -121,7 +135,7 @@ def main() -> int:
 
     print("[2/4] 读取 API Key ...")
     key_result = ssh_run(
-        user, ip, f"export PATH=$HOME/.local/bin:$PATH; strata launch --show-key --preset '{args.preset}'", timeout=180
+        user, ip, f"export PATH=$HOME/.local/bin:$PATH; strata launch --show-key --preset '{preset}'", timeout=180
     )
     if key_result.returncode != 0:
         print(key_result.stderr.strip()[-400:])
