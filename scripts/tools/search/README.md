@@ -29,7 +29,7 @@
 
 ## 安装依赖
 
-**装到系统 Python**（一次安装，所有工作区与 agent 直接可用）：
+**Python 依赖装到系统 Python**（一次安装，所有工作区与 agent 直接可用）：
 
 ```bash
 # 国内镜像（清华）
@@ -39,6 +39,10 @@ python3 -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r scripts/to
 > 不用项目虚拟环境：虚拟环境不入 git，每个工作区克隆都要重装，且各 agent 得分别指向
 > 对应 venv 的绝对路径。只引入两个纯 Python 包，污染全局的代价可接受。
 > 后端 `backend/.venv` 由 uv 管理，**不要**往里装这两个包（会破坏依赖树）。
+
+**另需 `rg`（ripgrep）在 PATH 上**：索引的文件集取自 `rg --files`，与 agent / 人用 `rg` 检索的
+可见范围同源（读工作区 `.ignore` 与各仓 `.gitignore`）。rg 缺失时 `--update` / `--rebuild` 直接
+报错退出，不静默退回目录黑名单口径——那正是「索引与检索不同源、条目数暴涨」的来源。
 
 ## 用法
 
@@ -57,10 +61,10 @@ python3 scripts/tools/search/search_mcp.py -q 租户隔离 --json
 ```bash
 python3 scripts/tools/search/search_mcp.py --rebuild   # 全量重建（约 40 秒）
 python3 scripts/tools/search/search_mcp.py --update    # 增量（秒级，按 mtime）
-python3 scripts/tools/search/search_mcp.py --check     # 一致性自检
+python3 scripts/tools/search/search_mcp.py --check     # 一致性自检（文件集 / mtime / 工作区成员范围）
 ```
 
-索引落在 `<工作区根>/.cache/search/index.db`（约 62MB，已 gitignore）。
+索引落在 `<工作区根>/.cache/search/index.db`（约 108MB，已 gitignore）。
 
 ### 作为 MCP 服务接入 agent
 
@@ -118,4 +122,5 @@ python3 scripts/tools/search/bench.py      # 与 ripgrep 的 MRR / 召回对照
 
 - 不做语义检索（同义改写搜不到），需精确词或领域术语
 - 索引不含图片、二进制；单文件上限 2MB
+- 可见范围 = `rg --files` 的结果（再按扩展名 / 体积 / `vendor/` 等兜底过滤），**rg 缺失即报错**
 - 检索结果是**候选**，最终仍需读文件确认内容
