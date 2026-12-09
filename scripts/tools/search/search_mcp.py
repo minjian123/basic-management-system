@@ -116,6 +116,19 @@ def resolve_db(root: Path) -> Path:
     return (root / ".cache" / "search" / "index.db").resolve()
 
 
+def apply_root(root: str | None) -> None:
+    """命令行显式指定工作区（等价于设 `SEARCH_ROOT`），并重算模块级路径。
+
+    供脚本与多工作区场景使用：`--root D:/Develop/bizs` 比设环境变量更直观，
+    也避免「忘了设环境变量、查到了别的工作区」。
+    """
+    global ROOT, DB
+    if not root:
+        return
+    ROOT = Path(root).resolve()
+    DB = resolve_db(ROOT)
+
+
 ROOT = resolve_root()
 DB = resolve_db(ROOT)
 
@@ -541,7 +554,7 @@ def classify(rel: str) -> str:
     return ""
 
 
-def rg_files(root: Path = ROOT) -> ConcurrentStableList[str]:
+def rg_files(root: Path | None = None) -> ConcurrentStableList[str]:
     """`rg --files` 枚举工作区可见文件（相对根、正斜杠）。
 
     可见范围由工作区根 `.ignore`（白名单反消除）与各仓 `.ignore` / `.gitignore` 决定，
@@ -551,6 +564,7 @@ def rg_files(root: Path = ROOT) -> ConcurrentStableList[str]:
         SystemExit: 未安装 rg，或 rg 执行失败（不静默退回 os.walk——那会重新引入
             黑名单口径，正是「索引与检索不同源」问题的来源）。
     """
+    root = root or ROOT
     exe = shutil.which("rg")
     if not exe:
         raise SystemExit("未找到 rg（ripgrep）：索引文件集取自 `rg --files`，请先安装 ripgrep 并加入 PATH")
@@ -570,8 +584,9 @@ def rg_files(root: Path = ROOT) -> ConcurrentStableList[str]:
     )
 
 
-def iter_files(root: Path = ROOT):
+def iter_files(root: Path | None = None):
     """遍历待索引文件（文件集来自 rg，再套格式 / 体积 / 兜底过滤）。"""
+    root = root or ROOT
     for rel in rg_files(root):
         if classify(rel):
             continue
@@ -653,12 +668,16 @@ def index_file(con: sqlite3.Connection, p: Path, st, root: Path) -> str:
     return status
 
 
-def update_index(root: Path = ROOT, db: Path = DB, *, rebuild: bool = False) -> ConcurrentStableDict[str, object]:
+def update_index(
+    root: Path | None = None, db: Path | None = None, *, rebuild: bool = False
+) -> ConcurrentStableDict[str, object]:
     """增量（或全量重建）索引。返回变更统计。
 
     重建走「临时库 -> 原子替换」：中途失败 / 被中断时旧索引保持可用，
     不会出现「删了库、还没建完」的残缺状态。
     """
+    root = root or ROOT
+    db = db or DB
     db.parent.mkdir(parents=True, exist_ok=True)
     target = db.with_name(db.name + ".building") if rebuild else db
     if rebuild and target.exists():
@@ -1002,12 +1021,13 @@ def snippet(rel: str, query: str, *, width: int = 160, context: int = 0) -> str:
 
 
 # ---------------- 自检与诊断 ----------------
-def workspace_members(root: Path = ROOT) -> ConcurrentStableSet[str]:
+def workspace_members(root: Path | None = None) -> ConcurrentStableSet[str]:
     """工作区成员目录：根 `.ignore` / `.gitignore` 里 `!<目录>/` 反消除行的目录名。
 
     `.gitignore` 首行 `/*` 是「能提交什么」的白名单，`.ignore` 用 `!xxx/` 反消除恢复检索
     可见性；两者合起来就是「这个工作区由哪些仓组成」。自检据此判定索引有没有越界。
     """
+    root = root or ROOT
     members: ConcurrentStableSet[str] = ConcurrentStableSet()
     for name in (".ignore", ".gitignore"):
         f = root / name
@@ -1023,8 +1043,10 @@ def workspace_members(root: Path = ROOT) -> ConcurrentStableSet[str]:
     return members
 
 
-def check(root: Path = ROOT, db: Path = DB) -> tuple[bool, ConcurrentStableDict[str, object]]:
+def check(root: Path | None = None, db: Path | None = None) -> tuple[bool, ConcurrentStableDict[str, object]]:
     """索引一致性自检：文件集、mtime、工作区成员范围三样都比（可被脚本判失败）。"""
+    root = root or ROOT
+    db = db or DB
     if not db.exists():
         return False, ConcurrentStableDict({"error": "索引不存在，请先 --rebuild"})
     con = _connect(db)
@@ -1065,8 +1087,10 @@ def check(root: Path = ROOT, db: Path = DB) -> tuple[bool, ConcurrentStableDict[
     )
 
 
-def stats(root: Path = ROOT, db: Path = DB) -> ConcurrentStableDict[str, object]:
+def stats(root: Path | None = None, db: Path | None = None) -> ConcurrentStableDict[str, object]:
     """索引与扫描口径诊断：条目分布 + 「可见 -> 可入索引 -> 被过滤原因」。"""
+    root = root or ROOT
+    db = db or DB
     info: ConcurrentStableDict[str, object] = ConcurrentStableDict()
     visible = rg_files(root)
     reasons: ConcurrentStableDict[str, int] = ConcurrentStableDict()
@@ -1139,10 +1163,12 @@ def stats(root: Path = ROOT, db: Path = DB) -> ConcurrentStableDict[str, object]
 # MCP 依赖延迟到 `build_server()`，使纯函数（解析 / 口径 / 自检）可脱离 mcp 包测试。
 INSTRUCTIONS = (
     "工作区内容检索（代码 + 文档，按相关性排序）。"
-    "优先用它替代全库文本扫描：返回精简结果（路径/仓库/标题/摘要/分数/命中列），"
-    "不必逐个打开文件判断。中文查询自动分词，多词默认 AND；"
-    "可用 | 表示或、前缀 - 表示排除。命中过多时用 kind、repo 或 path 收敛；"
+    "适合「知道要什么、不知道在哪」：返回精简结果（路径/仓库/标题/摘要/分数/命中列），"
+    "不必逐个打开文件判断。"
+    "已知精确符号或正则表达式时不要用它，直接用 grep / rg 更快更准；"
     "需要看上下文时用 search_with_snippet。"
+    "中文查询自动分词，多词默认 AND；可用 | 表示或、前缀 - 表示排除。"
+    "命中过多时用 kind、repo 或 path 收敛。"
 )
 
 
@@ -1161,9 +1187,10 @@ def build_server():
 
     @server.tool(
         description=(
-            "按相关性检索工作区代码与文档。中文自动分词；多词默认 AND，"
+            "按相关性检索工作区代码与文档（找落点用）。中文自动分词；多词默认 AND，"
             "可用 | 表示或、前缀 - 表示排除、词尾 * 表示前缀。"
-            "返回按相关度降序的精简结果，含路径、仓库、类型、标题、摘要、分数、命中列。"
+            "已知精确符号或正则时请直接用 rg，不要用本工具。"
+            "返回按相关度降序的精简结果，含路径、仓库、类型、标题、摘要、相对分、命中列。"
         )
     )
     def search_content(
@@ -1271,6 +1298,7 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--query", "-q", help="检索词（不给则启动 MCP 服务）")
+    ap.add_argument("--root", help="显式指定工作区根（等价于 SEARCH_ROOT）")
     ap.add_argument("--kind", choices=["doc", "code", "other"], help="按类型过滤")
     ap.add_argument("--repo", help="按顶层仓过滤（如 bms / msg / mdm）")
     ap.add_argument("--path", help="路径子串过滤（如 设计、backend）")
@@ -1285,6 +1313,7 @@ def main() -> int:
     ap.add_argument("--stats", action="store_true", help="索引与扫描口径诊断")
     ap.add_argument("--json", action="store_true", help="JSON 输出（查询 / 自检 / 统计通用）")
     args = ap.parse_args()
+    apply_root(args.root)
 
     if args.rebuild:
         print(_fmt_stats(update_index(rebuild=True)))

@@ -56,6 +56,9 @@ python3 scripts/tools/search/search_mcp.py -q 权限码 --repo msg
 python3 scripts/tools/search/search_mcp.py -q 认证 --path 设计 --snippet --context 2
 python3 scripts/tools/search/search_mcp.py -q 租户隔离 --json
 
+# 脚本里查别的工作区（等价于设 SEARCH_ROOT）
+python3 scripts/tools/search/search_mcp.py -q 权限码 --root D:/Develop/cws
+
 # 查询语法：多词 AND；`|` 或；`-词` 排除；`词*` 前缀
 python3 scripts/tools/search/search_mcp.py -q "权限|租户" -n 5
 python3 scripts/tools/search/search_mcp.py -q "权限 -测试" -n 5
