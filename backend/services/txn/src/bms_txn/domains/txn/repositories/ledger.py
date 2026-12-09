@@ -60,6 +60,30 @@ class GlobalTxnRepository(BaseDbRepository[GlobalTxn]):
         statement = statement.order_by(self._column("deadline_at").asc(), self._column("id").asc()).limit(limit)
         return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
 
+    async def list_by_state(
+        self,
+        state: str,
+        *,
+        limit: int = 200,
+        caller_services: ConcurrentStableList[str] | None = None,
+    ) -> ConcurrentStableList[GlobalTxn]:
+        """取指定状态的全局事务（按主键升序；批量启发式终结扫描用）。
+
+        Args:
+            state: 目标状态（`TXN_*`）。
+            limit: 单轮上限。
+            caller_services: 只取这些发起方服务键的事务（`None` = 不限，即全表口径；
+                用例隔离与分批处置用）。
+
+        Returns:
+            ConcurrentStableList[GlobalTxn]: 指定状态的事务清单。
+        """
+        statement: Select[tuple[GlobalTxn]] = self._select().where(self._column("state") == state)
+        if caller_services:
+            statement = statement.where(self._column("caller_service").in_(tuple(caller_services)))
+        statement = statement.order_by(self._column("id").asc()).limit(limit)
+        return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
+
     async def list_terminal_before(
         self, *, cutoff: datetime, limit: int = 200, caller_services: ConcurrentStableList[str] | None = None
     ) -> ConcurrentStableList[GlobalTxn]:

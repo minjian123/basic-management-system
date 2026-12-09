@@ -1064,6 +1064,30 @@ class TxnDbCase(_Naming, DbCase):
             metrics=metrics,
         )
 
+    def heuristic(self, probe: Any) -> Any:
+        """按本用例会话构造启发式终结器（服务层用例唯一入口）。
+
+        Args:
+            probe: 参与端点探测端口（记录型替身）。
+
+        Returns:
+            Any: `HeuristicRollbackResolver` 实例。
+        """
+        from bms_txn.domains.txn.repositories.ledger import (
+            GlobalTxnBranchRepository,
+            GlobalTxnRecoveryRepository,
+            GlobalTxnRepository,
+        )
+        from bms_txn.domains.txn.services.heuristic import HeuristicRollbackResolver
+
+        return HeuristicRollbackResolver(
+            GlobalTxnRepository(self.session),
+            GlobalTxnBranchRepository(self.session),
+            GlobalTxnRecoveryRepository(self.session),
+            self.uow,
+            probe,
+        )
+
 
 class TxnSessionCase(TxnDbCase):
     """跨服务事务管理器库 + 应用：先造账本行、再经端点 / 协调器验证。"""

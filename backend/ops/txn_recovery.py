@@ -5,6 +5,8 @@
     uv run python -m ops.txn_recovery list --state hung [--limit N]
     uv run python -m ops.txn_recovery drive-commit --global-txn-id ID
     uv run python -m ops.txn_recovery drive-rollback --global-txn-id ID
+    uv run python -m ops.txn_recovery resolve-rollback --global-txn-id ID [--dry-run] [--yes]
+    uv run python -m ops.txn_recovery resolve-rollback --all-stale [--limit N] [--dry-run] [--yes]
     uv run python -m ops.txn_recovery cleanup [--retention-days N] [--limit N] [--dry-run]
         [--caller-service SVC ...]
 
@@ -14,13 +16,18 @@
   **就地物理删除**、非终态一律不动；`--dry-run` 只统计不删；
 - `drive-commit` / `drive-rollback`：**只驱动协议**——调 TM 端点完成协议推进
   （决定点之后 `rollback` 由 TM **幂等吸收**，不会回滚已提交事务）；
-- **禁止手工修改业务数据**（详设 05_07 §6 硬口径）：人的动作＝幂等重放 / 驱动协议，
-  全程由 TM 落 `global_txn_recovery` 台账留痕。
+- `resolve-rollback`：**人工启发式终结**——现场探测参与端点，只把「端点明确不存在 / 连接失败」
+  的 `active` 分支置 `rolled_back`、全局置 `heuristic_rollback` 并写处置台账；**未给 `--yes`
+  只预览**，恢复器仍保持自动重试、不自动判定；
+- **禁止手工修改业务数据**（详设 05_07 §6 硬口径）：人的动作＝幂等重放 / 驱动协议 /
+  对**账本状态**做有审计的启发式终结，全程由 TM 落 `global_txn_recovery` 台账留痕。
 """
 
 from __future__ import annotations
 
 import argparse
+import getpass
+import os
 import sys
 from typing import cast
 
@@ -35,14 +42,27 @@ from bms_core.db.engine import PLATFORM_DB_KEY, EngineFactory
 from bms_core.db.registry import EngineRegistry
 from bms_core.db.session import SessionFactory, session_scope
 from bms_core.db.unit_of_work import DbUnitOfWork
-from bms_core.servicecall.base import BaseServiceClient, ServiceRequest
+from bms_core.servicecall.base import (
+    DEFAULT_BASE_URL_TEMPLATE,
+    SERVICE_CLIENT_OPTION_BASE_URL,
+    BaseServiceClient,
+    ServiceRequest,
+    register_service_endpoints,
+)
 from bms_core.transaction.base import TM_SERVICE_NAME
 from bms_txn.domains.txn.repositories.ledger import (
     GlobalTxnBranchRepository,
     GlobalTxnRecoveryRepository,
     GlobalTxnRepository,
 )
+from bms_txn.domains.txn.services.heuristic import (
+    DEFAULT_RESOLVE_LIMIT,
+    HeuristicRollbackResolver,
+    ResolutionBatch,
+    ResolutionPlan,
+)
 from bms_txn.domains.txn.services.ledger_cleanup import DEFAULT_RETENTION_DAYS, LedgerCleanup
+from bms_txn.domains.txn.services.probe import HttpEndpointProbe
 from ops._worker import run_with_worker_id
 
 RUN_IMAGE = "txn"
@@ -173,6 +193,122 @@ async def _drive(args: argparse.Namespace, *, commit: bool) -> int:
     return 0 if response.status_code // 100 == 2 else 1
 
 
+def _service_base_template() -> str:
+    """取服务基址模板（与生产服务间调用同源；缺省 Compose DNS 形态）。
+
+    Returns:
+        str: 基址模板（占位 `{service}`）。
+    """
+    settings = get_settings()
+    template = settings.service_client.options.get(SERVICE_CLIENT_OPTION_BASE_URL) or DEFAULT_BASE_URL_TEMPLATE
+    return str(template)
+
+
+def _operator(args: argparse.Namespace) -> str:
+    """取操作者标识：`--operator` > 环境变量 `BMS_OPERATOR` > 系统用户名 > `unknown`。
+
+    Args:
+        args: 命令行参数（`operator`）。
+
+    Returns:
+        str: 操作者标识（写台账 `handler`）。
+    """
+    explicit = str(args.operator or "").strip()
+    if explicit:
+        return explicit
+    env = os.environ.get("BMS_OPERATOR", "").strip()
+    if env:
+        return env
+    try:
+        user = getpass.getuser().strip()
+    except Exception:  # 无用户数据库 / 无环境变量时 getpass 可能抛错，退化为 unknown
+        user = ""
+    return user or "unknown"
+
+
+def _print_plan(plan: ResolutionPlan) -> None:
+    """打印单笔判定计划（预览 / 已落库 / 拒绝三态）。
+
+    Args:
+        plan: 判定计划。
+    """
+    label = "预览" if plan.dry_run else ("已落库" if plan.applied else "未执行")
+    print(
+        f"[{label}] {plan.global_txn_id}  caller={plan.caller_service or '-'}  "
+        f"state={plan.state or '-'}  判定={plan.judged_count}  未判定={plan.unresolved_count}"
+    )
+    for decision in plan.decisions:
+        if decision.judged:
+            mark = "判定"
+        elif decision.state == "active":
+            mark = "未判定"
+        else:
+            mark = "跳过"
+        print(
+            f"    - {decision.branch_id}  service={decision.service}  db_key={decision.db_key}  "
+            f"state={decision.state}  {mark}：{decision.detail}"
+        )
+    if plan.blocked_reason:
+        print(f"    结论：{plan.blocked_reason}")
+    elif plan.applied:
+        print("    结论：已置判定分支 rolled_back、全局 heuristic_rollback，并写处置台账")
+    else:
+        print("    结论：将置判定分支 rolled_back、全局 heuristic_rollback（需 --yes 落库）")
+
+
+def _print_batch(batch: ResolutionBatch, *, dry_run: bool) -> None:
+    """打印批量结果与汇总。
+
+    Args:
+        batch: 批量判定结果。
+        dry_run: 是否仅预览。
+    """
+    scope = "预览" if dry_run else "已落库"
+    print(f"批量扫描（{scope}）：共 {len(batch.plans)} 笔")
+    for plan in batch.plans:
+        _print_plan(plan)
+    print(
+        f"汇总（{scope}）：可终结 {batch.resolved} 笔 / 跳过 {batch.skipped} 笔 / "
+        f"判定分支 {batch.judged_branches} / 未判定分支 {batch.unresolved_branches}"
+    )
+
+
+async def _resolve_rollback(args: argparse.Namespace) -> int:
+    """人工启发式终结：预览或落库（`--all-stale` 批量 / `--global-txn-id` 单笔）。
+
+    Args:
+        args: 命令行参数（`global_txn_id` / `all_stale` / `limit` / `dry_run` / `yes` / `operator`）。
+
+    Returns:
+        int: 退出码（0 完成；1 单笔被拒绝）。
+    """
+    settings = get_settings()
+    register_service_endpoints(settings.service_client.endpoints)
+    registry = EngineRegistry(EngineFactory(settings))
+    probe = HttpEndpointProbe(base_url_template=_service_base_template())
+    dry_run = bool(args.dry_run or not args.yes)
+    handler = _operator(args)
+    try:
+        async with session_scope(registry, db_key=args.db_key, factory=SessionFactory()) as session:
+            resolver = HeuristicRollbackResolver(
+                GlobalTxnRepository(session),
+                GlobalTxnBranchRepository(session),
+                GlobalTxnRecoveryRepository(session),
+                DbUnitOfWork(session),
+                probe,
+            )
+            if args.all_stale:
+                batch = await resolver.resolve_stale(handler=handler, dry_run=dry_run, limit=args.limit)
+                _print_batch(batch, dry_run=dry_run)
+                return 0
+            plan = await resolver.resolve(args.global_txn_id, handler=handler, dry_run=dry_run)
+            _print_plan(plan)
+            return 0 if plan.applicable else 1
+    finally:
+        await probe.aclose()
+        await registry.aclose()
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """构造命令行解析器。
 
@@ -207,6 +343,19 @@ def _build_parser() -> argparse.ArgumentParser:
 
     drive_rollback = subparsers.add_parser("drive-rollback", help="驱动回滚（决定点后由 TM 幂等吸收）")
     drive_rollback.add_argument("--global-txn-id", required=True, help="全局事务标识")
+
+    resolve = subparsers.add_parser(
+        "resolve-rollback",
+        help="人工启发式终结不可驱动分支（预览默认；落库需 --yes）",
+    )
+    target = resolve.add_mutually_exclusive_group(required=True)
+    target.add_argument("--global-txn-id", help="单笔全局事务标识")
+    target.add_argument("--all-stale", action="store_true", help="批量扫描 rolling_back 事务")
+    resolve.add_argument("--limit", type=int, default=DEFAULT_RESOLVE_LIMIT, help="批量单轮上限")
+    resolve.add_argument("--dry-run", action="store_true", help="只预览，不写库")
+    resolve.add_argument("--yes", action="store_true", help="确认落库（未给时等价于预览）")
+    resolve.add_argument("--operator", default=None, help="操作者标识（缺省取 BMS_OPERATOR / 系统用户）")
+    resolve.add_argument("--db-key", default=PLATFORM_DB_KEY, help="数据源键（缺省平台库 = 账本库）")
     return parser
 
 
@@ -225,6 +374,8 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
             return run_with_worker_id(lambda: _list(args))
         if args.command == "cleanup":
             return run_with_worker_id(lambda: _cleanup(args))
+        if args.command == "resolve-rollback":
+            return run_with_worker_id(lambda: _resolve_rollback(args))
         return run_with_worker_id(lambda: _drive(args, commit=args.command == "drive-commit"))
     except Exception as exc:
         print(f"跨服务事务恢复命令失败：{exc!r}", file=sys.stderr)

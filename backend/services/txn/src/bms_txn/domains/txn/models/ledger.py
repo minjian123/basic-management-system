@@ -76,7 +76,9 @@ class GlobalTxnRecovery(BaseModel):
     branch_id: Mapped[str | None] = mapped_column(String(64), nullable=True, comment="被处置分支（空 = 整事务级）")
     detected_at: Mapped[datetime] = mapped_column(DateTime, comment="发现时刻（UTC）")
     hung_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True, comment="悬挂时长（秒）")
-    action: Mapped[str] = mapped_column(String(24), comment="处置动作（drive_commit / drive_rollback）")
+    action: Mapped[str] = mapped_column(
+        String(24), comment="处置动作（drive_commit / drive_rollback / heuristic_rollback）"
+    )
     actor: Mapped[str] = mapped_column(String(64), comment="处置方（recoverer / operator）")
     handler: Mapped[str | None] = mapped_column(String(64), nullable=True, comment="人工处置的操作人标识")
     conclusion: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="处置结论")

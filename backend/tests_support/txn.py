@@ -216,7 +216,7 @@ async def create_recovery_row(
         caller_service: 发起方服务键（清理按它限定范围）。
         branch_id: 被处置分支（空 = 整事务级）。
         detected_at: 发现时刻（缺省当前）。
-        action: 处置动作（`drive_commit` / `drive_rollback`）。
+        action: 处置动作（`drive_commit` / `drive_rollback` / `heuristic_rollback`）。
         actor: 处置方（`recoverer` / `operator`）。
         conclusion: 处置结论。
         age_days: 给定时把 `detected_at` 改为该天数之前（清理类用例造超期台账）。
