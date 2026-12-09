@@ -178,17 +178,19 @@ class _RecordingRunner:
         return self.branch_state, BranchStats(created=self.created)
 
 
-def _state_except_product(key: str) -> str:
+def _state_except_product(key: str, *, records: object = None) -> str:
     """服务目录状态替身：除产品服务外均视为启用。"""
+    del records
     return "unregistered" if key == "product-offline" else "enabled"
 
 
-def _state_disabled(key: str) -> str:
+def _state_disabled(key: str, *, records: object = None) -> str:
     """服务目录状态替身：产品服务已停用。"""
+    del records
     return "disabled" if key == "product-offline" else "enabled"
 
 
-def _state_all_enabled(key: str) -> str:
+def _state_all_enabled(key: str, *, records: object = None) -> str:
     """服务目录状态替身：全部视为已登记且启用（跨服务下发用例用）。
 
     Args:
@@ -197,7 +199,7 @@ def _state_all_enabled(key: str) -> str:
     Returns:
         str: 恒为 `enabled`。
     """
-    del key
+    del key, records
     return "enabled"
 
 
@@ -457,7 +459,7 @@ class TestExecute(_OrchestrationCase):
 
         monkeypatch.setattr(module, "ensure_structure", _ok_structure)
         monkeypatch.setattr(module, "service_state", _state_except_product)
-        monkeypatch.setattr(module, "injected_service_records", lambda: ConcurrentStableList((object(),)))
+        monkeypatch.setattr(module, "service_catalog_view", lambda: ConcurrentStableList((object(),)))
         manager = _RecordingManager()
         runner = _RecordingRunner()
         self.register_seed(self.probe_seed(service="product-offline"))
@@ -503,7 +505,7 @@ class TestExecute(_OrchestrationCase):
 
         monkeypatch.setattr(module, "ensure_structure", _ok_structure)
         monkeypatch.setattr(module, "service_state", _state_except_product)
-        monkeypatch.setattr(module, "injected_service_records", lambda: ConcurrentStableList())
+        monkeypatch.setattr(module, "service_catalog_view", lambda: ConcurrentStableList())
         self.register_seed(self.probe_seed(service="product-offline"))
 
         result = await self.service(manager=_RecordingManager(), participant=_RecordingRunner()).orchestrate(
@@ -516,7 +518,7 @@ class TestExecute(_OrchestrationCase):
     async def test_require_unavailable_aborts(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """`--require` 指名被跳过的种子：强制前置不可兑现 → 退出码 3、不进事务。"""
         monkeypatch.setattr(module, "service_state", _state_except_product)
-        monkeypatch.setattr(module, "injected_service_records", lambda: ConcurrentStableList((object(),)))
+        monkeypatch.setattr(module, "service_catalog_view", lambda: ConcurrentStableList((object(),)))
         manager = _RecordingManager()
         self.register_seed(self.probe_seed(service="product-offline"))
 

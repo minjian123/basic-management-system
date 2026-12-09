@@ -1,7 +1,7 @@
 """服务公开契约：启用服务枚举、快照渲染与契约校验（纯函数，不依赖任何服务包）。
 
-- `enabled_service_records` / `service_enabled` / `service_state`：服务目录视图（前者只含平台服务，
-  后两者按**合并视图**判定可调用性，含注册通道投影的产品服务行，07B `02_07`）。
+- `enabled_service_records` / `service_enabled` / `service_state`：服务目录视图（前者只含平台服务；
+  后两者按调用方**显式传入的应用装配视图**判定可调用性——装载注册后的快照，07B `02_07`）。
 - `render_contract_json`：公开契约（OpenAPI）确定性 JSON（同输入同文本，供 Git 比对与零漂移校验）。
 - `validate_contract`：结构 + 契约版本校验（`info.version` 须等于服务目录登记的契约版本）。
 
@@ -10,7 +10,7 @@
 """
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import cast
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
@@ -20,7 +20,6 @@ from bms_core.services.module_registry import (
     ModuleRecord,
     ModuleStatus,
     ServiceGroup,
-    service_catalog_view,
 )
 
 __all__ = [
@@ -78,35 +77,38 @@ def enabled_service_records() -> ConcurrentStableList[ModuleRecord]:
     )
 
 
-def service_state(service_key: str) -> str:
-    """目标服务在**可调用目录**中的状态（服务间调用寻址与种子下发的判定依据）。
+def service_state(service_key: str, *, records: Iterable[ModuleRecord] | None = None) -> str:
+    """目标服务在**应用装配视图**中的状态（服务间调用寻址与种子下发的判定依据）。
 
-    取数口径是**合并视图** `service_catalog_view()`（平台常量 + 注册通道投影的产品行）：
-    产品服务经注册通道登记后与平台服务同等可寻址（07B `02_07`，架构 38 §7.1）。
+    视图由调用方**显式传入**（`app.state.module_registry.catalog_records()`）；缺省只取
+    `SERVICE_CATALOG` 常量——**不读进程级可变注入**，避免「实时全局视图」带来的共享态、
+    互斥与多实例互相覆盖（12_03 的应用级快照口径；2026-12-09 拍板）。
 
     Args:
         service_key: 服务标识。
+        records: 应用级服务目录视图（缺省 `SERVICE_CATALOG`）。
 
     Returns:
         str: `enabled`（已登记且启用）/ `disabled`（已登记但未启用）/ `unregistered`（目录无该服务）。
     """
-    for record in service_catalog_view():
+    for record in SERVICE_CATALOG if records is None else records:
         if record.service_key != service_key:
             continue
         return "enabled" if record.status == ModuleStatus.ENABLED else "disabled"
     return "unregistered"
 
 
-def service_enabled(service_key: str) -> bool:
+def service_enabled(service_key: str, *, records: Iterable[ModuleRecord] | None = None) -> bool:
     """目标服务是否在可调用目录登记且启用（服务间调用寻址前置校验）。
 
     Args:
         service_key: 服务标识。
+        records: 应用级服务目录视图（缺省 `SERVICE_CATALOG`）。
 
     Returns:
         bool: 已登记且启用 True。
     """
-    return service_state(service_key) == "enabled"
+    return service_state(service_key, records=records) == "enabled"
 
 
 def render_contract_json(openapi: ConcurrentStableDict[str, object]) -> str:

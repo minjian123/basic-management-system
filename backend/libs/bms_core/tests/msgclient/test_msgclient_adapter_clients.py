@@ -184,6 +184,17 @@ class TestServiceClientCall(UnitCase):
 
         assert rpc.calls == []
 
+    async def test_catalog_provider_view_is_used_for_addressing(self) -> None:
+        """应用装配视图由 provider 提供：空视图即判目标未登记（不回落静态常量）。"""
+        rpc = _Rpc()
+        client = _client(rpc=rpc)
+        client.catalog_provider = lambda: ConcurrentStableList()
+
+        with pytest.raises(ParamError, match="未登记或未启用"):
+            await client.call(_request())
+
+        assert rpc.calls == []
+
     async def test_rate_limit_rule_is_applied(self) -> None:
         limiter = _Limiter()
         client = _client(limiter=limiter)

@@ -93,6 +93,7 @@ from bms_core.optionset.manifest import ManifestOptionSet
 from bms_core.registry.boot import bootstrap_declarations
 from bms_core.registry.forms import FormRecord, FormRegistry, merge_form_records
 from bms_core.registry.products import load_product_manifests
+from bms_core.registry.projection import refresh_module_registry
 from bms_core.schemas.common import ApiResponse
 from bms_core.servicecall.base import BaseServiceClient
 from bms_core.services.module_registry import (
@@ -103,7 +104,6 @@ from bms_core.services.module_registry import (
     injected_service_records,
     product_routes_view,
     register_service_records,
-    service_catalog_view,
     validate_catalog,
     validate_product_service_records,
 )
@@ -860,7 +860,7 @@ class BaseServiceApplicationFactory(BaseApplicationFactory):
         app.state.capability_usages = declared_usages
         injected = ConcurrentStableList(self.service_records())
         register_service_records(injected)
-        app.state.module_registry = ModuleRegistry(service_catalog_view())
+        refresh_module_registry(app)
         app.state.service_product_key = self.product_key
         app.state.service_injected_records = injected
         # 表归属为**合并视图**：平台清单 + 本服务注入记录（产品服务经 `table_records()` 提供）；

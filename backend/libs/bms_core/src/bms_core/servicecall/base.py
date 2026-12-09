@@ -16,6 +16,7 @@
 
 import json
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import cast
 from urllib.parse import urlencode
@@ -38,6 +39,7 @@ from bms_core.core.service_endpoints import (
     service_base_url,
 )
 from bms_core.ratelimit.base import RateLimitRule, build_rate_limit_key
+from bms_core.services.module_registry import ModuleRecord
 from bms_core.services.service_contract import service_enabled
 
 __all__ = [
@@ -213,16 +215,17 @@ class ServiceResponse(BaseHttpResponseContract):
             return None
 
 
-def validate_service_request(request: ServiceRequest) -> None:
+def validate_service_request(request: ServiceRequest, *, records: Iterable[ModuleRecord] | None = None) -> None:
     """校验调用请求落在公开契约面且策略合法（越界即拒，不发起调用）。
 
     Args:
         request: 调用请求。
+        records: 应用装配视图（装载注册后的服务目录快照；缺省 `SERVICE_CATALOG`）。
 
     Raises:
         ParamError: 目标服务未登记启用、路径非 `/api/v1` 公开面、方法为空或策略非法（10001）。
     """
-    if not request.service or not service_enabled(request.service):
+    if not request.service or not service_enabled(request.service, records=records):
         raise ParamError(f"服务间调用目标未登记或未启用：{request.service!r}")
     if request.path != API_PREFIX and not request.path.startswith(f"{API_PREFIX}/"):
         raise ParamError(f"服务间调用只经公开契约路径（{API_PREFIX}）：{request.path!r}")

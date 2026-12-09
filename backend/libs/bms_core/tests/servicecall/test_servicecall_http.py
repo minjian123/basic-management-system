@@ -18,7 +18,7 @@ from bms_core.core.concurrent import (
     ConcurrentStableFrozenList,
     ConcurrentStableList,
 )
-from bms_core.core.exceptions import RateLimitError, ServiceUnavailableError
+from bms_core.core.exceptions import ParamError, RateLimitError, ServiceUnavailableError
 from bms_core.fallback.base import BaseFallbackPolicy, FallbackAction
 from bms_core.oauth.base import OAuthToken
 from bms_core.oauth.token import BaseServiceTokenIssuer, ServiceTokenSpec
@@ -565,6 +565,14 @@ class TestConnections(UnitCase):
 
         assert client is not None
         assert _slot(harness.client, "_local_client") is client
+
+    async def test_catalog_provider_view_is_used_for_addressing(self) -> None:
+        """应用装配视图由 provider 提供：空视图即判目标未登记（不回落静态常量）。"""
+        harness = _harness()
+        harness.client.catalog_provider = lambda: ConcurrentStableList()
+
+        with pytest.raises(ParamError, match="未登记或未启用"):
+            await harness.client.call(_request())
 
     async def test_aclose_is_idempotent(self) -> None:
         harness = _harness()

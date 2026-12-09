@@ -14,6 +14,7 @@
 """
 
 import asyncio
+from collections.abc import Callable, Iterable
 from typing import NoReturn, cast
 from urllib.parse import urlencode
 
@@ -40,6 +41,7 @@ from bms_core.servicecall.base import (
     service_dependency,
     validate_service_request,
 )
+from bms_core.services.module_registry import ModuleRecord
 
 __all__ = ["AUTHORIZATION_HEADER", "HttpServiceClient"]
 
@@ -57,6 +59,9 @@ class HttpServiceClient(BaseServiceClient):
     """
 
     plugin_name: str = "http"
+
+    catalog_provider: Callable[[], Iterable[ModuleRecord]] | None = None
+    """应用装配期注入的服务目录视图提供者（装载注册后的快照；缺省按 `SERVICE_CATALOG` 判定）。"""
 
     def __init__(
         self,
@@ -130,7 +135,8 @@ class HttpServiceClient(BaseServiceClient):
             RateLimitError: 调用侧限流超限（10005）。
             ServiceUnavailableError: 下游不可达 / 超时 / 重试耗尽 / 熔断断开（10007）。
         """
-        validate_service_request(request)
+        records = self.catalog_provider() if self.catalog_provider is not None else None
+        validate_service_request(request, records=records)
         policy = request.policy
         dependency = service_dependency(request.service)
         if policy.rate_limit is not None:
@@ -162,7 +168,7 @@ class HttpServiceClient(BaseServiceClient):
             if policy.circuit_breaker:
                 await self._circuit.record_success(dependency)
             return response
-        raise AssertionError("服务间调用重试循环不可达")  # pragma: no cover
+        raise AssertionError("服务间调用重试循环不可达")  # pragma: no cover - 策略校验后必然在循环内返回或抛出
 
     async def _outbound_headers(self, request: ServiceRequest) -> ConcurrentStableDict[str, str]:
         """构造出站请求头：剥离入站 `Authorization`，按开关附自签服务 JWT。

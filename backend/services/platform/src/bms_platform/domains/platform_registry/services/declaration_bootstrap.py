@@ -27,7 +27,7 @@ from bms_core.db.registry import EngineRegistry
 from bms_core.db.session import SessionFactory, session_scope
 from bms_core.registry.declarations import DeclarationPayload, RegistrySnapshot, from_manifest
 from bms_core.registry.products import load_product_manifest, local_manifest_paths
-from bms_core.registry.projection import project_registry
+from bms_core.registry.projection import project_registry, refresh_module_registry
 from bms_core.services.module_registry import SERVICE_CATALOG, ModuleRecord
 from bms_platform.domains.platform_registry.services.declaration_registry import DeclarationRegistryService
 
@@ -124,6 +124,7 @@ async def bootstrap_platform_declarations(app: FastAPI) -> None:
         raise CatalogError(f"平台声明注册失败：{type(exc).__name__}: {exc}") from exc
     if not registered and snapshot is not None:
         project_registry(snapshot)
+        refresh_module_registry(app)
         _LOGGER.info("declaration_register_skipped", reason="no_change")
 
 

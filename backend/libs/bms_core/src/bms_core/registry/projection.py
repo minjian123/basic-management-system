@@ -11,7 +11,7 @@
 """
 
 from collections.abc import Iterable
-from typing import cast
+from typing import Any, cast
 
 from bms_core.collaboration.usage import (
     CapabilityUsage,
@@ -214,3 +214,22 @@ def _project_scope_resource_types(view: RegistrySnapshot) -> None:
         view: 注册表快照。
     """
     register_scope_resource_types(cast("Iterable[ScopeResourceTypeRecord]", _enabled(view, "resource_types")))
+
+
+def refresh_module_registry(app: Any) -> None:
+    """装载动作完成后刷新**应用级服务目录快照**（产品自持、装载注册口径）。
+
+    投影（`project_registry`）只重建进程内的装载载体；应用级视图以 `app.state.module_registry`
+    为准，必须在每次装载后重新构造一次，避免「快照过期」——但不提供「查询时实时计算」的入口
+    （12_03：应用级快照，非进程级可变注册表）。
+
+    Args:
+        app: 应用实例（`state.module_registry` / `state.service_client` 由本函数维护）。
+    """
+    from bms_core.services.module_registry import ModuleRegistry, service_catalog_view
+
+    registry = ModuleRegistry(service_catalog_view())
+    app.state.module_registry = registry
+    service_client = getattr(app.state, "service_client", None)
+    if service_client is not None and hasattr(service_client, "catalog_provider"):
+        service_client.catalog_provider = registry.catalog_records

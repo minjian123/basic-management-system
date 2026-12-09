@@ -15,6 +15,7 @@ from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.db.keys import PLATFORM_SERVICE_KEY
 from bms_core.db.registry import EngineRegistry
 from bms_core.schemas.common import ApiResponse
+from bms_core.services.module_registry import ModuleRegistry
 from bms_core.transaction.base import get_transaction_manager, get_transaction_participant
 from bms_platform.domains.platform_registry.schemas.seed_orchestration import (
     SeedOrchestrationRequestSchema,
@@ -67,6 +68,7 @@ async def orchestrate_seeds(
         participant=participant,
         engines=cast("EngineRegistry", request.app.state.engine_registry),
         service_client=cast("object", getattr(request.app.state, "service_client", None)),
+        service_catalog=cast("ModuleRegistry", request.app.state.module_registry).catalog_records,
     )
     result = await service.orchestrate(
         SeedOrchestrationRequest(

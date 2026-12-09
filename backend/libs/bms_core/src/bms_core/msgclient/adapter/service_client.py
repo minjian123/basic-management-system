@@ -15,6 +15,8 @@ RPC 通道没有对应能力（那需要本服务在 RPC 注册表里注册方�
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
+
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenDict
 from bms_core.msgclient.adapter.mapping import method_of, query_headers, request_payload, to_bms_error
 from bms_core.msgclient.adapter.policy import circuit_scope, deadline_ms_of, release_circuit, retry_policy_of
@@ -29,6 +31,7 @@ from bms_core.servicecall.base import (
     resolve_rate_limit_key,
     validate_service_request,
 )
+from bms_core.services.module_registry import ModuleRecord
 from bms_core.tracing.base import current_trace_id
 
 __all__ = ["MsgServiceClient"]
@@ -47,6 +50,9 @@ class MsgServiceClient(BaseServiceClient):
     """
 
     plugin_name: str = "msg"
+
+    catalog_provider: Callable[[], Iterable[ModuleRecord]] | None = None
+    """应用装配期注入的服务目录视图提供者（装载注册后的快照；缺省按 `SERVICE_CATALOG` 判定）。"""
 
     def __init__(
         self,
@@ -94,7 +100,8 @@ class MsgServiceClient(BaseServiceClient):
             BizError: 服务端业务拒绝（保留原始码）。
             ServiceUnavailableError: 下游不可达 / 超时 / 重试耗尽 / 熔断断开 / 服务端 bug（10007）。
         """
-        validate_service_request(request)
+        records = self.catalog_provider() if self.catalog_provider is not None else None
+        validate_service_request(request, records=records)
         policy = request.policy
         if policy.rate_limit is not None:
             await self._rate_limiter.require(resolve_rate_limit_key(request), policy.rate_limit)

@@ -6,6 +6,7 @@
 **核心口径**：一套装载（平台 + 产品同构声明）+ 一个 XA 全局事务（串行 prepare、统一提交 / 整体回滚）。
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import cast
@@ -19,7 +20,12 @@ from bms_core.core.config import get_settings
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseDataContract, BaseFrameworkObject
 from bms_core.registry.products import load_product_manifests
-from bms_core.services.module_registry import SeedRecord, injected_service_records, seed_catalog_view
+from bms_core.services.module_registry import (
+    ModuleRecord,
+    SeedRecord,
+    seed_catalog_view,
+    service_catalog_view,
+)
 from bms_core.services.service_contract import service_state
 from bms_core.tenant.seed.orchestrator import (
     DEFAULT_TIMEOUT_SECONDS,
@@ -104,6 +110,7 @@ class SeedOrchestrationService(BaseFrameworkObject):
         participant: object | None = None,
         engines: object | None = None,
         service_client: object | None = None,
+        service_catalog: Callable[[], ConcurrentStableList[ModuleRecord]] | None = None,
     ) -> None:
         """初始化。
 
@@ -116,12 +123,14 @@ class SeedOrchestrationService(BaseFrameworkObject):
             participant: 事务参与方（缺省由端点注入）。
             engines: 引擎注册表（冲突预检只读查库用；缺省由端点注入）。
             service_client: 服务间调用客户端（拆分部署下跨服务种子转发给声明方进程执行）。
+            service_catalog: 应用装配视图（装载注册后的服务目录快照；缺省按 `SERVICE_CATALOG` 判定）。
         """
         self._caller = caller_service
         self._manager: SeedTransactionManager | None = cast("SeedTransactionManager | None", manager)
         self._participant: SeedBranchRunner | None = cast("SeedBranchRunner | None", participant)
         self._engines: SeedEngineProvider | None = cast("SeedEngineProvider | None", engines)
         self._client = service_client
+        self._service_catalog = service_catalog
         self._logger = get_logger("bms")
 
     def _load_records(self) -> ConcurrentStableList[SeedRecord]:
@@ -147,12 +156,13 @@ class SeedOrchestrationService(BaseFrameworkObject):
         """
         if not record.service or record.service == self._caller:
             return ""
-        state = service_state(record.service)
+        records = self._service_catalog() if self._service_catalog is not None else service_catalog_view()
+        state = service_state(record.service, records=records)
         if state == "enabled":
             return ""
         if state == "disabled":
             return f"执行服务已停用（{record.service} status 非 enabled）"
-        if not injected_service_records():
+        if not records:
             return "服务目录投影为空（产品尚未向本实例上报声明）"
         return f"执行服务未登记（{record.service} 不在本实例服务目录）"
 
