@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 """工作区内容检索 MCP 服务（代码 + 文档）。
 
-**要解决的问题不是「扫得慢」**：实测本工作区 5165 个可检索文件、全库 `ripgrep`
+**要解决的问题不是「扫得慢」**：实测本工作区 8000 余个可检索文件、全库 `ripgrep`
 扫描仅 60~80ms，速度早已不是瓶颈。真正的瓶颈是**结果收敛**——同一个关键词
-（如「权限计算」）在纯文本扫描下命中 159 个文件 / 343 行，人与 AI 都得逐个打开
-判断，这才是检索低效的主因。
+（如「权限计算」）在纯文本扫描下命中上百个文件，人与 AI 都得逐个打开判断。
 
 本服务因此不做「更快的扫描」，而做**更准的排序**：
-- 文档：抽取 H1 标题、`>` 摘要、面包屑、H2 小标题，分列加权
-- 代码：抽取 def/class/function 等符号名，驼峰与下划线切分后入索引
-- 中文：jieba 分词后交 SQLite FTS5（unicode61）建倒排
-- 排序：FTS5 `bm25()` 分列权重（标题 8 / 符号 6 / 摘要 4 / 面包屑 2 / 正文 1）
+- 文件集：`rg --files` 枚举，与 rg / 内置 grep 的可见范围同源（详见「文件集来源」）
+- 文档：抽取 H1 标题、`>` 摘要、面包屑、H2 小标题、行内代码（精确标识）
+- 代码：抽取声明名（原样 + 切分两路）、注释与文档串、点分标识与路由
+- 中文：jieba 分词（含仓内领域词表）后交 SQLite FTS5 建倒排
+- 排序：FTS5 `bm25()` 分列加权 + 噪音降权 + 近期改动加权
 
 设计边界（吸取《代码检索索引方式失效复盘》的教训）：
 - **文件集与检索口径同源**：待索引文件取自 `rg --files`（读工作区 `.ignore` 与各仓
   `.gitignore`），不自行维护目录黑名单——见下方「文件集来源」注释
-- **可机器验证**：`--check` 比对索引与实际文件集（含工作区成员范围），不一致即退出码 1
-- **零 LLM 成本**：纯静态生成，无任何语义补全，全量重建约 80 秒
+- **可机器验证**：`--check` 比对文件集、mtime 与工作区成员范围，不一致即退出码 1
+- **零 LLM 成本**：纯静态生成，无任何语义补全
 - **增量新鲜度**：按文件 mtime 比对，只处理新增 / 变更 / 删除
-- **不引入常驻服务**：SQLite 单文件，随进程打开关闭
+- **不引入常驻服务**：SQLite 单文件（contentless，不存正文副本），随进程打开关闭
 
 用法::
 
@@ -27,13 +27,14 @@
 
     # 人工检索（终端直接用）
     python3 scripts/tools/search/search_mcp.py --query 权限计算
-    python3 scripts/tools/search/search_mcp.py --query BaseService --kind code --limit 5
-    python3 scripts/tools/search/search_mcp.py --query 认证 --path 设计 --snippet
+    python3 scripts/tools/search/search_mcp.py --query BaseCollection --repo bms --limit 5
+    python3 scripts/tools/search/search_mcp.py --query 认证 --path 设计 --snippet --context 2
 
-    # 索引维护
+    # 索引维护与排查
     python3 scripts/tools/search/search_mcp.py --update    # 增量（秒级）
-    python3 scripts/tools/search/search_mcp.py --rebuild   # 全量重建
+    python3 scripts/tools/search/search_mcp.py --rebuild   # 全量重建（原子替换）
     python3 scripts/tools/search/search_mcp.py --check     # 自检一致性
+    python3 scripts/tools/search/search_mcp.py --stats     # 索引与扫描口径诊断
 
 环境变量：
     SEARCH_ROOT  工作区根（缺省自动从脚本位置向上探测）
@@ -41,16 +42,16 @@
 """
 
 import argparse
+import math
 import os
 import re
 import shutil
 import sqlite3
 import subprocess
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
-
-import jieba
-from mcp.server.mcpserver import MCPServer
 
 # 集合声明走基座插入序集合类（《后端开发规范》「集合与排序」；
 # check_bare_collections.py 强制、scripts/tools 亦在扫描范围内）。
@@ -68,7 +69,11 @@ from bms_core.core.concurrent import (  # noqa: E402
 # 用类型别名承载「内建容器」这一事实，既满足护栏可读性，也避免行宽折行
 # 破坏 check_bare_collections 的同行豁免标记（豁免按注解所在行匹配）。
 ToolResult = list[dict]
-ToolJson = dict[str, int]
+ToolJson = dict[str, object]
+
+# 索引结构版本：加列 / 改表必须 +1，旧库会被明确拒绝（提示 --rebuild），
+# 不允许「静默缺列」——那正是「查不到还以为没有」的来源。
+SCHEMA_VERSION = 2
 
 # ---------------- 路径解析 ----------------
 # 脚本位于 <工作区根>/bms/scripts/tools/search/，向上 4 层即「脚本所在的工作区根」。
@@ -84,7 +89,7 @@ def resolve_root() -> Path:
          说明是在某个工作区里跑，用它（这样 bizs 会话查 bizs、cws 会话查 cws）；
       3. 脚本自身所在的工作区（脚本向上 4 层）——兜底。
 
-    注意：MCP 服务由 DSH 以 stdio 拉起，cwd 通常已是当前会话工作区，
+    注意：MCP 服务由客户端以 stdio 拉起，cwd 通常已是当前会话工作区，
     因此第 2 条能自动适配不同工作区，无需为每个工作区各写一条配置。
     """
     explicit = os.environ.get("SEARCH_ROOT")
@@ -199,8 +204,99 @@ TEXT_EXT = (
 )
 MAX_FILE_BYTES = 2_000_000  # 单文件上限（跳过压缩包等伪文本）
 MAX_BODY_CHARS = 400_000  # 入索引正文字符上限
+MAX_IDENT_CHARS = 20_000  # 精确标识字段上限
+MAX_COMMENT_CHARS = 40_000  # 注释 / 文档串字段上限
+MAX_COMMENT_INDEX_CHARS = 8_000  # 注释超过该长度则不分词（正文已含同样内容，省重建时间）
 
-# ---------------- 分词 ----------------
+# ---------------- 连接与分词 ----------------
+SQLITE_TIMEOUT_SECONDS = 10.0  # 并发写等待上限：多会话同时 --update 时排队而非直接报错
+_JIEBA = None
+_SEGMENTER_LOADED = False
+
+
+def _connect(db: Path) -> sqlite3.Connection:
+    """打开索引库（统一忙等超时，避免多会话并发写直接失败）。"""
+    con = sqlite3.connect(db, timeout=SQLITE_TIMEOUT_SECONDS)
+    con.execute(f"PRAGMA busy_timeout={int(SQLITE_TIMEOUT_SECONDS * 1000)}")
+    return con
+
+
+def term_dict_path() -> Path:
+    """领域词表路径（与脚本同目录的 `术语表.txt`）。"""
+    return Path(__file__).resolve().parent / "术语表.txt"
+
+
+def _segmenter():
+    """返回分词函数：优先 jieba（并载入领域词表），缺失时降级为规则切分。
+
+    降级只为「没装 jieba 的环境仍可跑」：CJK 取二元词 + 整段，索引与查询两端口径一致，
+    仍能命中；生产环境按 README 装好 jieba 即走正常分词。
+    """
+    global _JIEBA, _SEGMENTER_LOADED
+    if not _SEGMENTER_LOADED:
+        _SEGMENTER_LOADED = True
+        try:
+            import logging
+
+            import jieba
+
+            # 关掉分词器的启动日志：`--json` 输出会被混入 stderr 内容污染管道消费
+            jieba.setLogLevel(logging.ERROR)
+            dict_path = term_dict_path()
+            if dict_path.is_file():
+                jieba.load_userdict(str(dict_path))
+            _JIEBA = jieba
+        except ImportError:
+            _JIEBA = None
+    if _JIEBA is not None:
+        return _JIEBA.cut
+    return _fallback_cut
+
+
+_PLAIN = None
+_PLAIN_LOADED = False
+
+
+def _plain_segmenter():
+    """返回**不载入领域词表**的分词函数（用于「成分词」变体）。
+
+    领域词表把「刷新令牌」并成整词后，严格 AND 会漏掉只写「刷新」「令牌」的文档；
+    因此索引同时收整词与成分词，查询侧用「整词 或 成分」并联。
+    """
+    global _PLAIN, _PLAIN_LOADED
+    if not _PLAIN_LOADED:
+        _PLAIN_LOADED = True
+        try:
+            import jieba
+
+            _PLAIN = jieba.Tokenizer()
+        except ImportError:
+            _PLAIN = None
+    if _PLAIN is not None:
+        return _PLAIN.cut
+    return _fallback_cut
+
+
+def _fallback_cut(text: str) -> list:  # bare-collections:allow 分词器协议返回迭代器
+    """无 jieba 时的降级切分：CJK 取二元词 + 整段，ASCII 取单词。
+
+    索引与查询两端同一套规则，因此降级环境仍能命中（含两字词的部分匹配），
+    只是没有 jieba 的词性/词典能力。仅在没有安装 jieba 时使用。
+    """
+    out: ConcurrentStableList[str] = ConcurrentStableList()
+    for run in re.findall(r"[\u4e00-\u9fff]+|[A-Za-z0-9_]+", text):
+        if not re.match(r"[\u4e00-\u9fff]", run):
+            out.add(run)
+            continue
+        if len(run) == 1:
+            out.add(run)
+            continue
+        out.extend(run[i : i + 2] for i in range(len(run) - 1))
+        if len(run) > 2:
+            out.add(run)
+    return out
+
+
 _camel = re.compile(r"([a-z0-9])([A-Z])")
 _upper_seq = re.compile(r"([A-Z]+)([A-Z][a-z])")
 _nonword = re.compile(r"[\W_]+")
@@ -213,17 +309,47 @@ def split_ident(tok: str) -> ConcurrentStableList[str]:
     return ConcurrentStableList(p for p in re.split(r"[_\-\s.]+", tok.lower()) if p)
 
 
-def tokenize(text: str, *, ident: bool = False) -> str:
-    """文本 -> 空格分隔 token 串（FTS5 unicode61 据此建词）。"""
+def _tokens(text: str, *, ident: bool, plain: bool) -> ConcurrentStableList[str]:
+    """分词成 token 列表（`plain` 为真时用不载入领域词表的分词器）。
+
+    **保留重复词**：FTS5 的 bm25 用到词频（tf），去重会把「出现 5 次」和「出现 1 次」
+    抹平，排序显著变差（实测 MRR 0.70 → 0.48）。
+    """
+    cutter = _plain_segmenter() if plain else _segmenter()
     out: ConcurrentStableList[str] = ConcurrentStableList()
-    for w in jieba.cut(text):
-        w = w.strip()
-        if not w or _nonword.fullmatch(w):
+    for word in cutter(text):
+        word = word.strip()
+        if not word or _nonword.fullmatch(word):
             continue
-        if ident and re.search(r"[A-Za-z_]", w) and not w.islower():
-            out.update(split_ident(w))
+        if ident and re.search(r"[A-Za-z_]", word) and not word.islower():
+            out.update(split_ident(word))
         else:
-            out.add(w.lower())
+            out.add(word.lower())
+    return out
+
+
+def tokenize(text: str, *, ident: bool = False) -> str:
+    """文本 -> 空格分隔 token 串（索引侧口径：只跑一遍领域分词）。
+
+    索引只收领域整词；「成分词」只在**查询侧**回退时使用（查询串很短，成本可忽略）。
+    这样全量重建的中文分词量减半，而检索口径不变（见 `search()` 的回退链）。
+
+    Args:
+        text: 原始文本。
+        ident: 为真时把含大写的标识符按驼峰 / 下划线切分（代码与查询共用同一口径）。
+    """
+    return " ".join(_tokens(text, ident=ident, plain=False).to_list())
+
+
+def tokenize_ident_exact(text: str) -> str:
+    """精确标识字段分词：标识符**整词小写**入索引（不切分）。
+
+    `RBACService` 在这里是单 token `rbacservice`，查询侧用「整词」变体命中它，
+    与切分后的 `rbac` + `service` 互为补充（见 `build_match`）。
+    """
+    out: ConcurrentStableList[str] = ConcurrentStableList()
+    for word in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text):
+        out.add(word.lower())
     return " ".join(out.to_list())
 
 
@@ -231,6 +357,7 @@ def tokenize(text: str, *, ident: bool = False) -> str:
 MD_H1 = re.compile(r"^#\s+(.+)$", re.MULTILINE)
 MD_ABS = re.compile(r"^>\s*(.+)$", re.MULTILINE)
 MD_H2 = re.compile(r"^##+\s+(.+)$", re.MULTILINE)
+MD_CODE_SPAN = re.compile(r"`([^`\n]{1,80})`")
 PY_SYM = re.compile(r"^\s*(?:async\s+)?(?:def|class)\s+([A-Za-z_]\w*)", re.MULTILINE)
 JS_SYM = re.compile(
     r"^\s*(?:export\s+)?(?:async\s+)?(?:function|class|interface|type|const|let|enum)\s+"
@@ -238,13 +365,28 @@ JS_SYM = re.compile(
     re.MULTILINE,
 )
 PY_DOCSTRING = re.compile(r'^\s*(?:"""|\'\'\')(.+?)(?:"""|\'\'\')', re.DOTALL)
+PY_TRIPLE = re.compile(r'"""(.+?)"""|\'\'\'(.+?)\'\'\'', re.DOTALL)
+PY_COMMENT = re.compile(r"^[ \t]*#[ \t]?(.+)$", re.MULTILINE)
+JS_COMMENT = re.compile(r"//[ \t]?(.+)$", re.MULTILINE)
+JS_BLOCK_COMMENT = re.compile(r"/\*(.+?)\*/", re.DOTALL)
+DOTTED_IDENT = re.compile(r"\b[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*){1,4}\b")
+ROUTE_PATH = re.compile(r"/[A-Za-z0-9_{}\-]+(?:/[A-Za-z0-9_{}\-]+)+")
+
+
+def _collect_common_idents(text: str) -> ConcurrentStableList[str]:
+    """公共精确标识：点分标识（事件名 / 选项集键）与路由路径。"""
+    found: ConcurrentStableList[str] = ConcurrentStableList()
+    found.extend(DOTTED_IDENT.findall(text)[:200])
+    found.extend(ROUTE_PATH.findall(text)[:100])
+    return found
 
 
 def parse_doc(text: str) -> ConcurrentStableDict[str, str]:
-    """文档元数据：标题 / 摘要 / 面包屑 / 全部小标题。
+    """文档元数据：标题 / 摘要 / 面包屑 / 小标题 / 精确标识。
 
     本仓文档有统一头部结构（H1 + `>` 摘要 + 面包屑），抽取后作为高权重字段，
     这正是「命中收敛」的来源——标题命中远比正文顺带提及更相关。
+    行内代码（`` `xxx` ``）是最可信的符号落点，收进精确标识列。
     """
     lines = text.splitlines()
     title = abstract = crumb = ""
@@ -263,56 +405,106 @@ def parse_doc(text: str) -> ConcurrentStableDict[str, str]:
             crumb = ln.strip()
             break
     heads = " ".join(m.group(1).strip() for m in MD_H2.finditer(text))
+    idents: ConcurrentStableList[str] = ConcurrentStableList()
+    idents.extend(span for span in MD_CODE_SPAN.findall(text) if re.fullmatch(r"[A-Za-z_][\w.\-]*", span))
+    idents.extend(_collect_common_idents(text))
     return ConcurrentStableDict(
         {
             "title": title,
             "abstract": abstract,
             "crumb": crumb,
             "heads": heads,
-            "symbols": "",
+            "comments": "",
+            "idents": " ".join(idents.to_list()[:500]),
         }
     )
 
 
 def parse_code(text: str, ext: str) -> ConcurrentStableDict[str, str]:
-    """代码元数据：符号名（高权重）+ 模块文档串（作摘要）。"""
-    syms = PY_SYM.findall(text) if ext == ".py" else JS_SYM.findall(text)
+    """代码元数据：声明名（精确标识）+ 模块文档串（摘要）+ 文档串与注释。"""
+    syms = PY_SYM.findall(text) if ext in (".py", ".pyi") else JS_SYM.findall(text)
     doc = ""
     m = PY_DOCSTRING.match(text)
     if m:
         doc = m.group(1).strip()
+    idents: ConcurrentStableList[str] = ConcurrentStableList(syms)
+    idents.extend(_collect_common_idents(text))
+    if ext in (".py", ".pyi"):
+        chunks = ConcurrentStableList(g1 or g2 for g1, g2 in PY_TRIPLE.findall(text))
+        chunks.extend(PY_COMMENT.findall(text))
+    else:
+        chunks = ConcurrentStableList(JS_COMMENT.findall(text))
+        chunks.extend(JS_BLOCK_COMMENT.findall(text))
+    comments = "\n".join(c.strip() for c in chunks if c.strip())
     return ConcurrentStableDict(
         {
             "title": "",
             "abstract": doc[:200],
             "crumb": "",
             "heads": "",
-            "symbols": " ".join(syms),
+            "comments": comments[:MAX_COMMENT_CHARS],
+            "idents": " ".join(idents.to_list()[:2000])[:MAX_IDENT_CHARS],
+        }
+    )
+
+
+def parse_other(text: str) -> ConcurrentStableDict[str, str]:
+    """配置 / 脚本等文本：只收公共精确标识（路由、点分标识）。"""
+    return ConcurrentStableDict(
+        {
+            "title": "",
+            "abstract": "",
+            "crumb": "",
+            "heads": "",
+            "comments": "",
+            "idents": " ".join(_collect_common_idents(text)[:500])[:MAX_IDENT_CHARS],
         }
     )
 
 
 # ---------------- 索引 ----------------
-# FTS 表用普通（非 contentless）模式：contentless 表不支持 DELETE，
-# 而增量更新必须能删旧行。代价是多存一份正文（约 +1/3 体积），换可增删。
+# FTS 表用 contentless + contentless_delete：不存正文副本（省约 1/3 体积），
+# 同时支持按 rowid 删除——增量更新必须能删旧行。
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
 CREATE TABLE IF NOT EXISTS files (
   id INTEGER PRIMARY KEY,
   path TEXT UNIQUE NOT NULL,
+  repo TEXT NOT NULL DEFAULT '',
   kind TEXT NOT NULL,
   ext TEXT,
   title TEXT,
   abstract TEXT,
   crumb TEXT,
-  symbols TEXT,
+  idents TEXT,
   mtime REAL,
   size INTEGER
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(
-  title, abstract, crumb, symbols, body,
-  tokenize='unicode61'
+  title, idents, abstract, path, crumb, comments, body,
+  content='',
+  contentless_delete=1,
+  tokenize='porter unicode61',
+  prefix='2 3 4'
 );
 """
+
+
+def _ensure_schema(con: sqlite3.Connection, root: Path) -> None:
+    """建表并校验结构版本；版本不符直接失败（不静默缺列）。"""
+    con.executescript(SCHEMA)
+    row = con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    if row is None:
+        remaining = con.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+        if remaining:
+            raise SystemExit(f"索引库缺少结构版本标记（旧版本索引，现有 {remaining} 条），请运行 --rebuild 重建")
+        con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)", (str(SCHEMA_VERSION),))
+    elif int(row[0]) != SCHEMA_VERSION:
+        raise SystemExit(f"索引结构版本 {row[0]} 与当前 {SCHEMA_VERSION} 不符，请运行 --rebuild 重建")
+    con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('root',?)", (str(root),))
 
 
 def _skip_segment(name: str) -> bool:
@@ -335,9 +527,18 @@ def _skip_file(rel: str) -> bool:
     name = rel.rsplit("/", 1)[-1].lower()
     if name.endswith(SKIP_FILE_SUFFIXES):
         return True
-    # 模块发布版本目录（`frontend/releases/<模块>/<版本>/`）为构建产物，与 `.ignore` 同口径；
-    # `release-log.*` 是治理留痕，须可检索。
     return "/releases/" in f"/{rel}" and not name.startswith("release-log.")
+
+
+def classify(rel: str) -> str:
+    """可见文件为何不入索引：空串表示可入索引，否则返回原因（诊断与过滤共用）。"""
+    if any(_skip_segment(seg) for seg in rel.split("/")[:-1]):
+        return "兜底段（依赖/缓存/vendor/pytest 残留）"
+    if Path(rel).suffix.lower() not in TEXT_EXT:
+        return "扩展名不在文本白名单"
+    if _skip_file(rel):
+        return "文件级规则（压缩库/字体/发布产物）"
+    return ""
 
 
 def rg_files(root: Path = ROOT) -> ConcurrentStableList[str]:
@@ -372,11 +573,7 @@ def rg_files(root: Path = ROOT) -> ConcurrentStableList[str]:
 def iter_files(root: Path = ROOT):
     """遍历待索引文件（文件集来自 rg，再套格式 / 体积 / 兜底过滤）。"""
     for rel in rg_files(root):
-        if any(_skip_segment(seg) for seg in rel.split("/")[:-1]):
-            continue
-        if Path(rel).suffix.lower() not in TEXT_EXT:
-            continue
-        if _skip_file(rel):
+        if classify(rel):
             continue
         p = root / rel
         try:
@@ -395,11 +592,18 @@ def _drop(con: sqlite3.Connection, rel: str) -> None:
         con.execute("DELETE FROM files WHERE id=?", (old[0],))
 
 
-def index_file(con: sqlite3.Connection, p: Path, st, root: Path) -> bool:
+def index_file(con: sqlite3.Connection, p: Path, st, root: Path) -> str:
+    """写入 / 覆盖一个文件的索引。返回 `ok` / `decode`（非 UTF-8 已降级）/ `error`。"""
     try:
-        text = p.read_text(encoding="utf-8", errors="ignore")
+        raw = p.read_bytes()
     except OSError:
-        return False
+        return "error"
+    try:
+        text = raw.decode("utf-8")
+        status = "ok"
+    except UnicodeDecodeError:
+        text = raw.decode("utf-8", errors="ignore")
+        status = "decode"
     rel = str(p.relative_to(root)).replace("\\", "/")
     ext = p.suffix.lower()
     if ext in DOC_EXT:
@@ -410,132 +614,239 @@ def index_file(con: sqlite3.Connection, p: Path, st, root: Path) -> bool:
         meta = parse_code(text, ext)
     else:
         kind = "other"
-        meta = {"title": "", "abstract": "", "crumb": "", "heads": "", "symbols": ""}
+        meta = parse_other(text)
 
+    repo = rel.split("/", 1)[0] if "/" in rel else ""
     _drop(con, rel)
     cur = con.execute(
-        "INSERT INTO files(path,kind,ext,title,abstract,crumb,symbols,mtime,size) VALUES(?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO files(path,repo,kind,ext,title,abstract,crumb,idents,mtime,size) VALUES(?,?,?,?,?,?,?,?,?,?)",
         (
             rel,
+            repo,
             kind,
             ext,
             meta["title"],
             meta["abstract"],
             meta["crumb"],
-            meta["symbols"],
+            meta["idents"],
             st.st_mtime,
             st.st_size,
         ),
     )
     # 小标题并入 title 列：搜「继承链」能直接命中章节
     title_field = f"{meta['title']} {meta['heads']}"
+    comments = meta["comments"]
+    comments_field = tokenize(comments, ident=(kind == "code")) if len(comments) <= MAX_COMMENT_INDEX_CHARS else ""
     con.execute(
-        "INSERT INTO fts(rowid,title,abstract,crumb,symbols,body) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO fts(rowid,title,idents,abstract,path,crumb,comments,body) VALUES(?,?,?,?,?,?,?,?)",
         (
             cur.lastrowid,
             tokenize(title_field),
+            tokenize_ident_exact(meta["idents"]),
             tokenize(meta["abstract"]),
+            tokenize(rel.replace("/", " "), ident=True),
             tokenize(meta["crumb"]),
-            tokenize(meta["symbols"], ident=True),
+            comments_field,
             tokenize(text[:MAX_BODY_CHARS], ident=(kind == "code")),
         ),
     )
-    return True
+    return status
 
 
-def update_index(root: Path = ROOT, db: Path = DB, *, rebuild: bool = False) -> ConcurrentStableDict[str, int]:
-    """增量（或全量重建）索引。返回变更统计。"""
+def update_index(root: Path = ROOT, db: Path = DB, *, rebuild: bool = False) -> ConcurrentStableDict[str, object]:
+    """增量（或全量重建）索引。返回变更统计。
+
+    重建走「临时库 -> 原子替换」：中途失败 / 被中断时旧索引保持可用，
+    不会出现「删了库、还没建完」的残缺状态。
+    """
     db.parent.mkdir(parents=True, exist_ok=True)
-    if rebuild and db.exists():
-        db.unlink()
-    con = sqlite3.connect(db)
-    con.executescript(SCHEMA)
-    known = ConcurrentStableDict(con.execute("SELECT path, mtime FROM files").fetchall())
-    added = changed = removed = 0
-    seen: ConcurrentStableSet[str] = ConcurrentStableSet()
-    for p, st in iter_files(root):
-        rel = str(p.relative_to(root)).replace("\\", "/")
-        seen.add(rel)
-        prev = known.get(rel)
-        if prev is not None and abs(prev - st.st_mtime) < 1e-6:
-            continue
-        if index_file(con, p, st, root):
-            if prev is None:
-                added += 1
-            else:
-                changed += 1
-    for rel in known:
-        if rel not in seen:
-            _drop(con, rel)
-            removed += 1
-    con.commit()
-    total = con.execute("SELECT COUNT(*) FROM files").fetchone()[0]
-    con.close()
-    return ConcurrentStableDict({"added": added, "changed": changed, "removed": removed, "total": total})
+    target = db.with_name(db.name + ".building") if rebuild else db
+    if rebuild and target.exists():
+        target.unlink()
+    added = changed = removed = decode_warnings = 0
+    try:
+        con = _connect(target)
+        try:
+            _ensure_schema(con, root)
+            known = ConcurrentStableDict(con.execute("SELECT path, mtime FROM files").fetchall())
+            seen: ConcurrentStableSet[str] = ConcurrentStableSet()
+            for p, st in iter_files(root):
+                rel = str(p.relative_to(root)).replace("\\", "/")
+                seen.add(rel)
+                prev = known.get(rel)
+                if prev is not None and abs(prev - st.st_mtime) < 1e-6:
+                    continue
+                status = index_file(con, p, st, root)
+                if status == "error":
+                    continue
+                if status == "decode":
+                    decode_warnings += 1
+                if prev is None:
+                    added += 1
+                else:
+                    changed += 1
+            for rel in known:
+                if rel not in seen:
+                    _drop(con, rel)
+                    removed += 1
+            total = con.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+            con.execute(
+                "INSERT OR REPLACE INTO meta(key,value) VALUES('built_at',?)",
+                (datetime.now().isoformat(timespec="seconds"),),
+            )
+            con.execute(
+                "INSERT OR REPLACE INTO meta(key,value) VALUES('decode_warnings',?)",
+                (str(decode_warnings),),
+            )
+            con.commit()
+        finally:
+            con.close()
+    except BaseException:
+        if rebuild and target.exists():
+            target.unlink()
+        raise
+    if rebuild:
+        os.replace(target, db)
+    return ConcurrentStableDict(
+        {
+            "added": added,
+            "changed": changed,
+            "removed": removed,
+            "total": total,
+            "decode_warnings": decode_warnings,
+        }
+    )
 
 
 # ---------------- 检索 ----------------
-# 分列权重，顺序必须与 FTS 建表列序一致：title, abstract, crumb, symbols, body
-WEIGHTS_SQL = "8.0, 4.0, 2.0, 6.0, 1.0"
+# 分列权重，顺序必须与 FTS 建表列序一致：title, idents, abstract, path, crumb, comments, body
+WEIGHTS_SQL = "8.0, 6.0, 4.0, 3.0, 2.0, 1.5, 1.0"
 
-# 路径权重：路径本身含查询词的，往往就是「这个主题的落点文件」。
-# 例：查「租户隔离」时 `12_架构设计_子系统_多租户路由.md` 比正文顺带提及的
-# `conftest.py` 更相关——bm25 只看列内容，看不到路径，故补一层路径加分。
-PATH_BONUS = 3.0
-PATH_BONUS_STRONG = 5.0
-
-# 噪音降权：测试夹具 / 索引文件 / 锁文件里「隔离」「配置」等词高频出现，
-# 但极少是用户想找的内容，按后缀与目录降权而非直接排除（保留可达性）。
+# 噪音降权：测试夹具 / 锁文件里「隔离」「配置」等词高频出现，但极少是用户想找的内容，
+# 按后缀与目录降权而非直接排除（保留可达性）。
 NOISE_SUFFIXES = ("conftest.py", "__init__.py", ".lock", "pnpm-lock.yaml")
 NOISE_DIRS = ("tests/", "test/", "资源/")
 NOISE_PENALTY = 0.35
 
+# 近期改动加权：开发期「正在改的文件」更可能是目标。
+FRESH_BONUS = 0.2
+FRESH_HALF_LIFE_DAYS = 30.0
 
-def _path_adjust(rel: str, query_tokens: ConcurrentStableList[str]) -> float:
-    """路径相关的加减分（乘到 bm25 分数上，分数已取负，故此处为增益系数）。"""
+# 文件名命中加权：文件名往往就是主题落点（如 `12_架构设计_子系统_多租户路由.md`），
+# 与「路径列参与 bm25」互补——路径列按词命中，这里只奖励「文件名里就有这个词」。
+FILENAME_BONUS = 0.5
+
+_SAFE_TERM = re.compile(r"[A-Za-z0-9_\u4e00-\u9fff]+")
+
+
+def _quote(tok: str, prefix: bool = False) -> str:
+    """FTS5 词项：前缀查询的 `*` 必须写在引号**外**（`"权限"*`），否则会被当成字面量。"""
+    return f'"{tok}"*' if prefix else f'"{tok}"'
+
+
+def _conjunction(tokens: ConcurrentStableList[str], prefix: bool) -> str:
+    """一组 token -> `AND` 子句。"""
+    return " AND ".join(_quote(tok, prefix) for tok in tokens)
+
+
+def _term_expression(term: str, *, plain: bool = False) -> str:
+    """单个查询词 -> FTS5 子表达式。
+
+    两条命中路径用「或」并联，避免严格 AND 把精确命中挤掉：
+      1. 驼峰标识符**整词**（命中 `idents` 列高权重，如 `RBACService`）；
+      2. 分词结果（`plain` 为真时用不载入领域词表的成分词，供召回回退）。
+    """
+    prefix = term.endswith("*")
+    raw = term.rstrip("*").strip()
+    if not raw:
+        return ""
+    variants: ConcurrentStableList[str] = ConcurrentStableList()
+    if not plain and any(ch.isupper() for ch in raw) and _SAFE_TERM.fullmatch(raw):
+        variants.add(_quote(raw.lower(), prefix))
+    tokens = _tokens(raw, ident=True, plain=plain)
+    if tokens:
+        variants.add(_conjunction(tokens, prefix))
+    unique = ConcurrentStableList(dict.fromkeys(variants.to_list()))
+    if not unique:
+        return ""
+    return "(" + " OR ".join(f"({variant})" for variant in unique.to_list()) + ")"
+
+
+def build_match(query: str, *, any_term: bool = False, plain: bool = False) -> str:
+    """查询 -> FTS5 MATCH 表达式。
+
+    语法（与文档 §7.4 一致）：
+      - `词1 词2`：多词 AND（默认）
+      - `词1 | 词2`：显式「或」分组
+      - `-词`：排除
+      - `词*`：前缀
+    `any_term` 放宽为「任一命中」，`plain` 改用成分词（领域词表不生效）。
+
+    Args:
+        query: 原始查询串。
+        any_term: 是否放宽为「任一命中」。
+        plain: 是否用成分词分词（领域整词不生效）。
+
+    Returns:
+        FTS5 MATCH 表达式；无有效词时返回空串。
+    """
+    group_exprs: ConcurrentStableList[str] = ConcurrentStableList()
+    negatives: ConcurrentStableList[str] = ConcurrentStableList()
+    for group_text in query.split("|"):
+        term_exprs: ConcurrentStableList[str] = ConcurrentStableList()
+        for term in group_text.split():
+            if term.startswith("-") and len(term) > 1:
+                neg = _term_expression(term[1:], plain=plain)
+                if neg:
+                    negatives.add(neg)
+                continue
+            expr = _term_expression(term, plain=plain)
+            if expr:
+                term_exprs.add(expr)
+        if term_exprs:
+            inner = " OR " if any_term else " AND "
+            group_exprs.add("(" + inner.join(dict.fromkeys(term_exprs.to_list())) + ")")
+    if not group_exprs:
+        return ""
+    joiner = " OR " if (any_term or len(group_exprs) > 1) else " AND "
+    expr = joiner.join(group_exprs.to_list())
+    if any_term:
+        expr = "(" + expr + ")"
+    if negatives:
+        expr += " NOT (" + " OR ".join(dict.fromkeys(negatives.to_list())) + ")"
+    return expr
+
+
+def _utc_date(mtime: float) -> str:
+    """mtime -> 日期串（结果字段用）。"""
+    return datetime.fromtimestamp(mtime).strftime("%Y-%m-%d")
+
+
+def _score_adjust(rel: str, age_days: float, tokens: ConcurrentStableList[str]) -> float:
+    """bm25 分数修正：文件名命中 × 噪音降权 × 近期改动加权。"""
     low = rel.lower()
     name = low.rsplit("/", 1)[-1]
     gain = 1.0
-    # 文件名命中：强信号
-    if any(t in name for t in query_tokens):
-        gain *= 1.0 + PATH_BONUS_STRONG / 10.0
-    # 路径其他部分命中：弱信号
-    elif any(t in low for t in query_tokens):
-        gain *= 1.0 + PATH_BONUS / 10.0
-    # 噪音降权
+    if any(tok in name for tok in tokens):
+        gain *= 1.0 + FILENAME_BONUS
     if name.endswith(NOISE_SUFFIXES) or any(d in low for d in NOISE_DIRS):
         gain *= 1.0 - NOISE_PENALTY
+    gain *= 1.0 + FRESH_BONUS * math.exp(-max(age_days, 0.0) / FRESH_HALF_LIFE_DAYS)
     return gain
 
 
-def build_match(query: str) -> str:
-    """查询 -> FTS5 MATCH 表达式（多 token 为 AND：全部命中才算）。"""
-    toks = ConcurrentStableList(t for t in tokenize(query, ident=True).split() if t)
-    toks = ConcurrentStableList(t.replace('"', "") for t in toks)
-    return " AND ".join(f'"{t}"' for t in toks)
-
-
-def search(
-    query: str,
-    kind: str | None = None,
-    path: str | None = None,
-    limit: int = 10,
+def _query_rows(
+    match: str,
+    query_tokens: ConcurrentStableList[str],
+    *,
+    kind: str | None,
+    repo: str | None,
+    path: str | None,
+    pool: int,
 ) -> ConcurrentStableList[ConcurrentStableDict[str, object]]:
-    """按相关性检索，返回精简结果（路径 / 类型 / 标题 / 摘要 / 分数）。
-
-    流程：FTS5 bm25 初筛 -> 路径命中加分 / 噪音降权 -> 重排取前 limit。
-    初筛取 limit 的 4 倍（至少 40），给重排留出调整空间。
-    """
-    if not DB.exists():
-        update_index()
-    match = build_match(query)
-    if not match:
-        return ConcurrentStableList()
-    toks = ConcurrentStableList(t for t in tokenize(query, ident=True).split() if t)
-    con = sqlite3.connect(DB)
-    con.row_factory = sqlite3.Row
+    """执行一次 MATCH 查询并加修正分（不含分页）。"""
     sql = f"""
-    SELECT f.path, f.kind, f.title, f.abstract,
+    SELECT f.path, f.repo, f.kind, f.title, f.abstract, f.crumb, f.idents, f.mtime,
            bm25(fts, {WEIGHTS_SQL}) AS score
     FROM fts JOIN files f ON f.id = fts.rowid
     WHERE fts MATCH ?
@@ -544,47 +855,153 @@ def search(
     if kind in ("doc", "code", "other"):
         sql += " AND f.kind = ?"
         params.add(kind)
+    if repo:
+        sql += " AND f.repo = ?"
+        params.add(repo)
     if path:
         sql += " AND f.path LIKE ?"
         params.add(f"%{path}%")
     sql += " ORDER BY score LIMIT ?"
-    pool = max(40, limit * 4)
     params.add(pool)
-    rows = ConcurrentStableList(ConcurrentStableDict(dict(r)) for r in con.execute(sql, params.to_list()).fetchall())
-    con.close()
-    # bm25 越小越相关，取负后越大越相关，便于阅读与重排
-    scored = ConcurrentStableList(
-        ConcurrentStableDict(
-            {
-                **r.to_dict(),
-                "score": round(-r["score"] * _path_adjust(r["path"], toks), 2),
-            }
-        )
-        for r in rows
+    con = _connect(DB)
+    con.row_factory = sqlite3.Row
+    try:
+        raw_rows = con.execute(sql, params.to_list()).fetchall()
+    except sqlite3.OperationalError:
+        return ConcurrentStableList()
+    finally:
+        con.close()
+    now = time.time()
+    scored: ConcurrentStableList[tuple[float, ConcurrentStableDict[str, object]]] = ConcurrentStableList()
+    for row in raw_rows:
+        item = ConcurrentStableDict(dict(row))
+        age_days = (now - float(item["mtime"])) / 86400.0
+        matched: ConcurrentStableList[str] = ConcurrentStableList()
+        haystacks = {
+            "title": f"{item['title']}",
+            "abstract": f"{item['abstract']}",
+            "crumb": f"{item['crumb']}",
+            "idents": f"{item['idents']}",
+            "path": f"{item['path']}",
+        }
+        for field, hay in haystacks.items():
+            low = hay.lower()
+            if any(tok in low for tok in query_tokens):
+                matched.add(field)
+        # 正文 / 注释命中无法从元数据反查（contentless 不存正文），命中列留空时标「正文」
+        item["matched_fields"] = ",".join(matched.to_list()) or "正文"
+        item["updated"] = _utc_date(float(item["mtime"]))
+        raw_score = -float(item["score"]) * _score_adjust(str(item["path"]), age_days, query_tokens)
+        item.pop("mtime", None)
+        item.pop("crumb", None)
+        item.pop("idents", None)
+        scored.add((raw_score, item))
+    # 按未舍入的原始分排序（bm25 量级很小，先舍入会抹平差异），再归一化为相对分
+    ordered_pairs = scored.sorted_by(lambda pair: pair[0], reverse=True)
+    top = float(ordered_pairs[0][0]) if len(ordered_pairs) else 0.0
+    for raw_score, item in ordered_pairs:
+        item["score"] = round(float(raw_score) / top * 100.0, 1) if top else 0.0
+    return ConcurrentStableList(item for _, item in ordered_pairs)
+
+
+def search(
+    query: str,
+    kind: str | None = None,
+    repo: str | None = None,
+    path: str | None = None,
+    limit: int = 10,
+    offset: int = 0,
+    group_by_title: bool = False,
+) -> ConcurrentStableList[ConcurrentStableDict[str, object]]:
+    """按相关性检索，返回精简结果（路径 / 仓库 / 类型 / 标题 / 摘要 / 分数等）。
+
+    流程：FTS5 bm25 初筛 -> 噪音降权与近期加权 -> 同题合并（可选）-> 分页。
+    严格 AND 无命中时依次回退：① 成分词（领域整词不生效）② 任一命中；
+    结果的 `match_mode` 相应为 `all` / `parts` / `any`。
+    """
+    limit = max(1, min(int(limit), 50))
+    offset = max(0, int(offset))
+    if not DB.exists():
+        if os.environ.get("SEARCH_NO_AUTOBUILD"):
+            raise SystemExit(f"索引不存在：{DB}（已设 SEARCH_NO_AUTOBUILD，请先手动 --rebuild）")
+        update_index()
+    tokens = ConcurrentStableList(t for t in tokenize(query, ident=True).split() if t)
+    pool = max(40, (offset + limit) * 4)
+    rows = ConcurrentStableList()
+    match_mode = "all"
+    attempts = ConcurrentStableList(
+        [
+            ("all", False, False),
+            ("parts", False, True),
+            ("any", True, False),
+        ]
     )
-    ordered = scored.sorted_by(lambda r: r["score"], reverse=True)
-    return ConcurrentStableList(ordered[:limit])
+    for mode, any_term, plain in attempts:
+        match = build_match(query, any_term=any_term, plain=plain)
+        if not match:
+            return ConcurrentStableList()
+        rows = _query_rows(match, tokens, kind=kind, repo=repo, path=path, pool=pool)
+        if rows:
+            match_mode = "any" if (any_term or "|" in query) else mode
+            break
+        if "|" in query or len(tokens) < 2:
+            break
+    if not rows:
+        return ConcurrentStableList()
+    result: ConcurrentStableList[ConcurrentStableDict[str, object]] = ConcurrentStableList()
+    seen_titles: ConcurrentStableDict[str, ConcurrentStableDict[str, object]] = ConcurrentStableDict()
+    for row in rows:
+        row["match_mode"] = match_mode
+        if group_by_title:
+            key = str(row["title"]).strip().lower()
+            if key and key in seen_titles:
+                holder = seen_titles[key]
+                others = holder.get("also")
+                if not isinstance(others, ConcurrentStableList):
+                    others = ConcurrentStableList()
+                    holder["also"] = others
+                if len(others) < 3:
+                    others.add(row["path"])
+                continue
+            if key:
+                seen_titles[key] = row
+        result.add(row)
+    return ConcurrentStableList(result[offset : offset + limit])
 
 
-def snippet(rel: str, query: str, *, width: int = 160) -> str:
-    """取命中片段：优先返回包含查询词的行（供人工确认上下文）。"""
+def snippet(rel: str, query: str, *, width: int = 160, context: int = 0) -> str:
+    """取命中片段：按「命中词数最多」选行，可带前后各 `context` 行。"""
     p = ROOT / rel
     try:
         lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
     except OSError:
         return ""
-    toks = ConcurrentStableList(t for t in tokenize(query, ident=True).split() if t)
-    for i, ln in enumerate(lines, 1):
-        low = ln.lower()
-        if any(t in low for t in toks):
-            text = ln.strip()
-            if len(text) > width:
-                text = text[:width] + "…"
-            return f"L{i}: {text}"
-    return ""
+    tokens = ConcurrentStableList(dict.fromkeys(t for t in tokenize(query, ident=True).split() if t))
+    if not tokens or not lines:
+        return ""
+    best_index = -1
+    best_hits = 0
+    for index, line in enumerate(lines):
+        low = line.lower()
+        hits = sum(1 for tok in tokens if tok in low)
+        if hits > best_hits:
+            best_hits = hits
+            best_index = index
+    if best_index < 0:
+        return ""
+    context = max(0, min(context, 5))
+    start = max(0, best_index - context)
+    end = min(len(lines), best_index + context + 1)
+    out: ConcurrentStableList[str] = ConcurrentStableList()
+    for index in range(start, end):
+        text = lines[index].strip()
+        if len(text) > width:
+            text = text[:width] + "…"
+        out.add(f"L{index + 1}: {text}")
+    return "\n".join(out.to_list())
 
 
-# ---------------- 自检 ----------------
+# ---------------- 自检与诊断 ----------------
 def workspace_members(root: Path = ROOT) -> ConcurrentStableSet[str]:
     """工作区成员目录：根 `.ignore` / `.gitignore` 里 `!<目录>/` 反消除行的目录名。
 
@@ -610,9 +1027,11 @@ def check(root: Path = ROOT, db: Path = DB) -> tuple[bool, ConcurrentStableDict[
     """索引一致性自检：文件集、mtime、工作区成员范围三样都比（可被脚本判失败）。"""
     if not db.exists():
         return False, ConcurrentStableDict({"error": "索引不存在，请先 --rebuild"})
-    con = sqlite3.connect(db)
+    con = _connect(db)
     indexed = ConcurrentStableDict(con.execute("SELECT path, mtime FROM files").fetchall())
+    version_row = con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
     con.close()
+    version = int(version_row[0]) if version_row else 0
     actual = ConcurrentStableDict(
         {str(p.relative_to(root)).replace("\\", "/"): st.st_mtime for p, st in iter_files(root)}
     )
@@ -628,10 +1047,12 @@ def check(root: Path = ROOT, db: Path = DB) -> tuple[bool, ConcurrentStableDict[
         rel.split("/", 1)[0] if "/" in rel else "" for rel in indexed
     )
     out_of_scope = ConcurrentStableList(sorted(top for top in indexed_top if top not in members))
-    ok = not (stale or missing or extra or out_of_scope)
+    ok = not (stale or missing or extra or out_of_scope) and version == SCHEMA_VERSION
     samples = ConcurrentStableList(stale.to_list() + missing.to_list() + extra.to_list())
     return ok, ConcurrentStableDict(
         {
+            "schema_version": version,
+            "expected_version": SCHEMA_VERSION,
             "indexed": len(indexed),
             "actual": len(actual),
             "stale": len(stale),
@@ -644,13 +1065,87 @@ def check(root: Path = ROOT, db: Path = DB) -> tuple[bool, ConcurrentStableDict[
     )
 
 
+def stats(root: Path = ROOT, db: Path = DB) -> ConcurrentStableDict[str, object]:
+    """索引与扫描口径诊断：条目分布 + 「可见 -> 可入索引 -> 被过滤原因」。"""
+    info: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+    visible = rg_files(root)
+    reasons: ConcurrentStableDict[str, int] = ConcurrentStableDict()
+    eligible = 0
+    oversized = 0
+    for rel in visible:
+        reason = classify(rel)
+        if reason:
+            reasons[reason] = reasons.get(reason, 0) + 1
+            continue
+        try:
+            size = (root / rel).stat().st_size
+        except OSError:
+            continue
+        if size > MAX_FILE_BYTES:
+            oversized += 1
+            continue
+        eligible += 1
+    info["scan"] = ConcurrentStableDict(
+        {
+            "rg_visible": len(visible),
+            "eligible": eligible,
+            "filtered": reasons.to_dict(),
+            "oversized": oversized,
+        }
+    )
+    if not db.exists():
+        info["index"] = ConcurrentStableDict({"error": "索引不存在，请先 --rebuild"})
+        return info
+    con = _connect(db)
+    con.row_factory = sqlite3.Row
+    try:
+        meta = ConcurrentStableDict(con.execute("SELECT key, value FROM meta").fetchall())
+        total, size_sum = con.execute("SELECT COUNT(*), COALESCE(SUM(size),0) FROM files").fetchone()
+        by_repo = ConcurrentStableDict(con.execute("SELECT repo, COUNT(*) FROM files GROUP BY repo ORDER BY 2 DESC"))
+        by_ext = ConcurrentStableDict(con.execute("SELECT ext, COUNT(*) FROM files GROUP BY ext ORDER BY 2 DESC"))
+        top_size = ConcurrentStableList(
+            f"{row['path']}（{row['size'] // 1024} KB）"
+            for row in con.execute("SELECT path, size FROM files ORDER BY size DESC LIMIT 5")
+        )
+        top_recent = ConcurrentStableList(
+            f"{_utc_date(row['mtime'])} {row['path']}"
+            for row in con.execute("SELECT path, mtime FROM files ORDER BY mtime DESC LIMIT 5")
+        )
+    finally:
+        con.close()
+    info["index"] = ConcurrentStableDict(
+        {
+            "schema_version": int(meta.get("schema_version", 0)),
+            "built_at": meta.get("built_at", ""),
+            "files": total,
+            "bytes": size_sum,
+            "decode_warnings": int(meta.get("decode_warnings", 0)),
+            "by_repo": by_repo.to_dict(),
+            "by_ext": by_ext.to_dict(),
+            "top_size": top_size.to_list(),
+            "top_recent": top_recent.to_list(),
+        }
+    )
+    return info
+
+
 # ---------------- MCP 服务 ----------------
 # 工具边界必须返回**纯内建类型**（list[dict] 等），原因有两条：
 #  1) @mcp.tool 依返回注解生成 Pydantic JSON Schema，自定义集合类无法建模
 #     （注册期直接抛 PydanticInvalidForJsonSchema）；
 #  2) MCP 结果按 JSON 序列化回传，直接返回集合类对象会被 repr 成
 #     "ConcurrentStableDict([('path', ...)])" 这种串——既费 token 又难解析。
-# 内部实现仍用插入序集合类（裸集合护栏要求），仅在出口做一次转换。
+# 内部实现仍用插入序集合类（裸集合护栏要求），仅在出口做一次转换；
+# MCP 依赖延迟到 `build_server()`，使纯函数（解析 / 口径 / 自检）可脱离 mcp 包测试。
+INSTRUCTIONS = (
+    "工作区内容检索（代码 + 文档，按相关性排序）。"
+    "优先用它替代全库文本扫描：返回精简结果（路径/仓库/标题/摘要/分数/命中列），"
+    "不必逐个打开文件判断。中文查询自动分词，多词默认 AND；"
+    "可用 | 表示或、前缀 - 表示排除。命中过多时用 kind、repo 或 path 收敛；"
+    "需要看上下文时用 search_with_snippet。"
+)
+
+
 def _to_plain(
     rows: ConcurrentStableList[ConcurrentStableDict[str, object]],
 ) -> list:  # bare-collections:allow 内部辅助函数，出口即转内建容器
@@ -658,56 +1153,116 @@ def _to_plain(
     return [r.to_dict() for r in rows]
 
 
-mcp = MCPServer(
-    name="bizs-search",
-    instructions=(
-        "工作区内容检索（代码 + 文档，按相关性排序）。"
-        "优先用它替代全库文本扫描：返回精简结果（路径/标题/摘要/分数），"
-        "不必逐个打开文件判断。中文查询自动分词，多词为 AND 语义。"
-        "命中过多时用 kind（doc/code）或 path（路径子串）收敛；"
-        "需要看上下文时对具体路径再读取。"
-    ),
-)
+def build_server():
+    """构造 MCP 服务并注册三个工具（延迟导入，便于无 mcp 包环境跑纯函数测试）。"""
+    from mcp.server.mcpserver import MCPServer
 
+    server = MCPServer(name="bizs-search", instructions=INSTRUCTIONS)
 
-@mcp.tool(
-    description=(
-        "按相关性检索工作区代码与文档。中文自动分词；多词为 AND 语义。"
-        "返回按相关度降序的精简结果，含路径、类型、标题、摘要与分数。"
+    @server.tool(
+        description=(
+            "按相关性检索工作区代码与文档。中文自动分词；多词默认 AND，"
+            "可用 | 表示或、前缀 - 表示排除、词尾 * 表示前缀。"
+            "返回按相关度降序的精简结果，含路径、仓库、类型、标题、摘要、分数、命中列。"
+        )
     )
-)
-def search_content(
-    query: str,
-    kind: str | None = None,
-    path: str | None = None,
-    limit: int = 10,
-) -> ToolResult:  # bare-collections:allow MCP 工具须内建容器
-    """query: 检索词（中英文均可）；kind: doc/code/other；path: 路径子串；limit: 1-50。"""
-    return _to_plain(search(query, kind=kind, path=path, limit=limit))
+    def search_content(
+        query: str,
+        kind: str | None = None,
+        repo: str | None = None,
+        path: str | None = None,
+        limit: int = 10,
+        offset: int = 0,
+        group_by_title: bool = False,
+    ) -> ToolResult:  # bare-collections:allow MCP 工具须内建容器
+        """query: 检索词；kind: doc/code/other；repo: 顶层仓名；path: 路径子串；limit: 1-50；offset: 分页偏移。"""
+        return _to_plain(
+            search(
+                query,
+                kind=kind,
+                repo=repo,
+                path=path,
+                limit=limit,
+                offset=offset,
+                group_by_title=group_by_title,
+            )
+        )
 
+    @server.tool(description="增量更新检索索引（按 mtime 比对，只处理新增/变更/删除的文件，秒级）。")
+    def index_update() -> ToolJson:  # bare-collections:allow MCP 须内建容器
+        return dict(update_index().to_dict())
 
-@mcp.tool(description="增量更新检索索引（按 mtime 比对，只处理新增/变更/删除的文件，秒级）。")
-def index_update() -> ToolJson:  # bare-collections:allow MCP 须内建容器
-    return dict(update_index().to_dict())
+    @server.tool(description="检索并返回命中行片段（需要看上下文时用，比返回整个文件省 token）。")
+    def search_with_snippet(
+        query: str,
+        limit: int = 5,
+        kind: str | None = None,
+        repo: str | None = None,
+        context: int = 1,
+    ) -> ToolResult:  # bare-collections:allow MCP 工具须内建容器
+        """在 search_content 基础上附加命中行片段（context: 命中行前后各几行，默认 1）。"""
+        rows = _to_plain(search(query, kind=kind, repo=repo, limit=limit))
+        for row in rows:
+            row["snippet"] = snippet(str(row["path"]), query, context=context)
+        return rows
 
-
-@mcp.tool(description="检索并返回命中行片段（需要看上下文时用，比返回整个文件省 token）。")
-def search_with_snippet(
-    query: str, limit: int = 5, kind: str | None = None
-) -> ToolResult:  # bare-collections:allow MCP 工具须内建容器
-    """在 search_content 基础上附加命中行片段。"""
-    rows = _to_plain(search(query, kind=kind, limit=limit))
-    for r in rows:
-        r["snippet"] = snippet(r["path"], query)
-    return rows
+    return server
 
 
 # ---------------- 命令行 ----------------
-def _fmt_stats(stats: object) -> str:
+def _fmt_stats(stats_value: object) -> str:
     """把集合统计（ConcurrentStableDict 或 dict）格式化为可读的一行。"""
-    if hasattr(stats, "to_dict"):
-        stats = stats.to_dict()
-    return "{" + ", ".join(f"'{k}': {v!r}" for k, v in dict(stats).items()) + "}"
+    if hasattr(stats_value, "to_dict"):
+        stats_value = stats_value.to_dict()
+    return "{" + ", ".join(f"'{k}': {v!r}" for k, v in dict(stats_value).items()) + "}"
+
+
+def _jsonable(value):
+    """把插入序集合类递归转成可 JSON 序列化的内建结构（CLI `--json` 出口用）。"""
+    if hasattr(value, "to_dict"):
+        return {key: _jsonable(item) for key, item in value.to_dict().items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(item) for item in value]
+    return value
+
+
+def _print_check(ok: bool, info: ConcurrentStableDict[str, object]) -> None:
+    """自检结果的可读输出。"""
+    if "error" in info:
+        print(f"不一致：{info['error']}")
+        return
+    print(("一致性通过" if ok else "不一致") + "：")
+    print(
+        f"  索引条目 {info['indexed']} / 实际 {info['actual']}"
+        f"（结构版本 {info['schema_version']}，期望 {info['expected_version']}）"
+    )
+    print(f"  过期 {info['stale']} / 缺失 {info['missing']} / 多余 {info['extra']} / 越界 {info['out_of_scope']}")
+    if info["out_of_scope_dirs"]:
+        print(f"  越界目录：{', '.join(info['out_of_scope_dirs'])}")
+    if info["samples"]:
+        print(f"  样例：{', '.join(info['samples'])}")
+
+
+def _print_stats(info: ConcurrentStableDict[str, object]) -> None:
+    """诊断信息可读输出。"""
+    scan = info["scan"]
+    print("扫描口径：")
+    print(f"  rg 可见 {scan['rg_visible']} / 可入索引 {scan['eligible']} / 超过体积上限 {scan['oversized']}")
+    for reason, count in dict(scan["filtered"]).items():
+        print(f"    过滤·{reason}：{count}")
+    index_info = info["index"]
+    if "error" in index_info:
+        print(f"索引：{index_info['error']}")
+        return
+    print(
+        f"索引：{index_info['files']} 条 / {index_info['bytes'] / 1048576:.1f} MB"
+        f"（结构版本 {index_info['schema_version']}，构建于 {index_info['built_at']}，"
+        f"非 UTF-8 降级 {index_info['decode_warnings']} 个）"
+    )
+    print("  按仓：" + "，".join(f"{k or '(根)'}={v}" for k, v in dict(index_info["by_repo"]).items()))
+    print("  按扩展名：" + "，".join(f"{k}={v}" for k, v in dict(index_info["by_ext"]).items()))
+    print("  体积 Top5：" + "；".join(index_info["top_size"]))
+    print("  最近改动 Top5：" + "；".join(index_info["top_recent"]))
 
 
 def main() -> int:
@@ -717,13 +1272,18 @@ def main() -> int:
     )
     ap.add_argument("--query", "-q", help="检索词（不给则启动 MCP 服务）")
     ap.add_argument("--kind", choices=["doc", "code", "other"], help="按类型过滤")
+    ap.add_argument("--repo", help="按顶层仓过滤（如 bms / msg / mdm）")
     ap.add_argument("--path", help="路径子串过滤（如 设计、backend）")
     ap.add_argument("--limit", "-n", type=int, default=10, help="返回条数（1-50）")
+    ap.add_argument("--offset", type=int, default=0, help="分页偏移")
+    ap.add_argument("--group-title", action="store_true", help="同标题文档合并（附 also 其他路径）")
     ap.add_argument("--snippet", action="store_true", help="附带命中行片段")
+    ap.add_argument("--context", type=int, default=0, help="片段前后行数（0-5）")
     ap.add_argument("--update", action="store_true", help="增量更新索引")
-    ap.add_argument("--rebuild", action="store_true", help="全量重建索引")
-    ap.add_argument("--check", action="store_true", help="自检索引一致性（文件集 / mtime / 工作区成员范围）")
-    ap.add_argument("--json", action="store_true", help="JSON 输出")
+    ap.add_argument("--rebuild", action="store_true", help="全量重建索引（原子替换）")
+    ap.add_argument("--check", action="store_true", help="自检索引一致性（文件集 / mtime / 成员范围）")
+    ap.add_argument("--stats", action="store_true", help="索引与扫描口径诊断")
+    ap.add_argument("--json", action="store_true", help="JSON 输出（查询 / 自检 / 统计通用）")
     args = ap.parse_args()
 
     if args.rebuild:
@@ -734,27 +1294,58 @@ def main() -> int:
         return 0
     if args.check:
         ok, info = check()
-        print(("一致性通过：" if ok else "不一致：") + _fmt_stats(info))
+        if args.json:
+            import json
+
+            print(json.dumps(_jsonable(info), ensure_ascii=False, indent=2))
+        else:
+            _print_check(ok, info)
         return 0 if ok else 1
+    if args.stats:
+        info = stats()
+        if args.json:
+            import json
+
+            print(json.dumps(_jsonable(info), ensure_ascii=False, indent=2))
+        else:
+            _print_stats(info)
+        return 0
     if not args.query:
-        mcp.run(transport="stdio")  # 默认作为 MCP 服务运行
+        build_server().run(transport="stdio")  # 默认作为 MCP 服务运行
         return 0
 
-    rows = search(args.query, kind=args.kind, path=args.path, limit=args.limit)
+    rows = search(
+        args.query,
+        kind=args.kind,
+        repo=args.repo,
+        path=args.path,
+        limit=args.limit,
+        offset=args.offset,
+        group_by_title=args.group_title,
+    )
     if args.json:
         import json
 
-        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        print(json.dumps(_jsonable(rows), ensure_ascii=False, indent=2))
         return 0
     print(f"查询「{args.query}」-> {len(rows)} 条（工作区根：{ROOT}）")
+    if not rows:
+        print("  未命中。可用 --stats 查看是否被过滤规则挡掉，或改写查询词。")
+        return 0
+    if rows[0].get("match_mode") == "any":
+        print("  注意：严格 AND 无命中，已放宽为「任一命中」")
     for r in rows:
-        print(f"  [{r['score']:6.2f}] {r['kind']:4s} {r['path']}")
+        detail = f"{r['repo'] or '根'}, {r['updated']}, 命中 {r['matched_fields'] or '-'}"
+        print(f"  [{r['score']:6.2f}] {r['kind']:4s} {r['path']}  ({detail})")
         if r["abstract"]:
-            print(f"           {r['abstract'][:100]}")
+            print(f"           {str(r['abstract'])[:100]}")
+        if "also" in r:
+            print(f"           同标题其他：{', '.join(r['also'])}")
         if args.snippet:
-            sn = snippet(r["path"], args.query)
+            sn = snippet(str(r["path"]), args.query, context=args.context)
             if sn:
-                print(f"           {sn}")
+                for line in sn.splitlines():
+                    print(f"           {line}")
     return 0
 
 
