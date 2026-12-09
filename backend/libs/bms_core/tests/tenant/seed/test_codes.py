@@ -134,6 +134,18 @@ class TestDerivation(UnitCase):
         with pytest.raises(ParamError, match="权限码形态非法"):
             codes.code_businesses()
 
+    def test_duplicate_action_code_is_deduped(self) -> None:
+        """同一业务码下重复声明同一动作码 → 动作集合只保留一份（幂等派生）。"""
+        _register_codes(
+            product_key=self.ns.prefix,
+            name=f"{self.ns.prefix} 产品",
+            actions=ConcurrentStableFrozenList(("query", "query")),
+        )
+
+        derived = codes.code_businesses()
+
+        assert list(derived[0].actions) == ["query"]
+
     def test_conflicting_display_name_rejected(self) -> None:
         """同一业务码被两个产品以不同显示名声明 → `ParamError`（目录拒绝择一）。"""
         shared = f"{self.ns.prefix}shared"

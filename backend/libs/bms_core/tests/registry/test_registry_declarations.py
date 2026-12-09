@@ -559,6 +559,23 @@ class TestServiceAndSeedValidation(UnitCase):
         )
         assert any("产品种子名须以" in item for item in validate_declared_seeds(renamed))
 
+    async def test_seed_with_db_key_but_no_service(self) -> None:
+        """有库键但缺执行服务：只报缺服务，不判库键归属（分支互斥）。"""
+        payload = _payload(
+            seeds=[
+                _record(
+                    "seeds",
+                    name="demo-seed",
+                    module="bms_core.tenant.seed.codes",
+                    entry="seed_product_codes_entry",
+                    db_key="platform_platform",
+                )
+            ]
+        )
+        text = "；".join(validate_declared_seeds(payload))
+        assert "缺少执行服务声明" in text
+        assert "归属单元与执行服务不一致" not in text
+
     async def test_seed_declaration_accepts_own_unit_keys(self) -> None:
         """相对键（本单元库）与全限定到本服务的键都合法。"""
         for db_key in ("platform", "tenant_{tenant}", "platform_demo", "tenant_demo_{tenant}"):
