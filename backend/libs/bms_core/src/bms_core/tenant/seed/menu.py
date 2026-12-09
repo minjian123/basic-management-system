@@ -266,8 +266,24 @@ def _derive_action_seeds() -> ConcurrentStableList[tuple[str, str, str]]:
     return result
 
 
-ACTION_SEEDS: ConcurrentStableList[tuple[str, str, str]] = _derive_action_seeds()
-"""动作码字典种子（全局动词维度；由权限码组合去重派生）。"""
+_EXTRA_ACTION_SEEDS: ConcurrentStableList[tuple[str, str, str]] = ConcurrentStableList(
+    (
+        ("publish", "发布", "Publish"),
+        ("consume", "消费", "Consume"),
+        ("rpc", "远程调用", "RPC"),
+    )
+)
+"""平台权限码之外仍需登记的**通用动词**（消息域发布 / 消费 / 远程调用）。
+
+为什么在这里补：动作码是**平台全局动词字典**（07B `02_07` 起产品只声明权限码、由平台通用种子落地），
+产品声明的权限码若用了平台菜单里未出现的动词（如 `publish` / `consume` / `rpc`），平台通用种子会报
+「动作码未登记」并整体回滚——动词本身仍是通用语义，应归平台字典，而不是让产品自建动作码。
+"""
+
+ACTION_SEEDS: ConcurrentStableList[tuple[str, str, str]] = ConcurrentStableList(
+    (*_derive_action_seeds(), *_EXTRA_ACTION_SEEDS)
+)
+"""动作码字典种子（全局动词维度；由权限码组合去重派生 + 通用动词补充）。"""
 
 MENU_SEEDS: ConcurrentStableList[tuple[int, str, str, str, str | None, str | None, int, bool, str | None]] = (
     ConcurrentStableList(

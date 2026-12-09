@@ -31,6 +31,7 @@ from bms_core.services.module_registry import (
     reset_product_records,
 )
 from bms_core.tenant.seed import codes
+from bms_core.tenant.seed import menu as menu_seed
 from bms_core.tenant.seed.contract import ExpectedRow
 from bms_core.testing.case import DbCase, UnitCase
 
@@ -105,6 +106,15 @@ class TestDerivation(UnitCase):
     def teardown_method(self) -> None:
         """用例结束复位视图。"""
         _reset_views()
+
+    def test_platform_action_dictionary_covers_message_verbs(self) -> None:
+        """平台全局动作字典含消息域通用动词（`publish` / `consume` / `rpc`）。
+
+        产品只声明权限码，动作码必须已在平台字典里；缺一个就会让通用码种子整体回滚。
+        """
+        actions = {code for code, _zh, _en in menu_seed.ACTION_SEEDS}
+
+        assert {"publish", "consume", "rpc"} <= actions
 
     def test_derive_business_and_actions(self) -> None:
         """`{前缀}:query|create` 派生出业务码与两个动作码，显示名取产品档案。"""

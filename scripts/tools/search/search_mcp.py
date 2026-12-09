@@ -13,7 +13,9 @@
 - 排序：FTS5 `bm25()` 分列权重（标题 8 / 符号 6 / 摘要 4 / 面包屑 2 / 正文 1）
 
 设计边界（吸取《代码检索索引方式失效复盘》的教训）：
-- **可机器验证**：`--check` 比对索引与实际文件集，不一致即退出码 1
+- **文件集与检索口径同源**：待索引文件取自 `rg --files`（读工作区 `.ignore` 与各仓
+  `.gitignore`），不自行维护目录黑名单——见下方「文件集来源」注释
+- **可机器验证**：`--check` 比对索引与实际文件集（含工作区成员范围），不一致即退出码 1
 - **零 LLM 成本**：纯静态生成，无任何语义补全，全量重建约 80 秒
 - **增量新鲜度**：按文件 mtime 比对，只处理新增 / 变更 / 删除
 - **不引入常驻服务**：SQLite 单文件，随进程打开关闭
@@ -41,7 +43,9 @@
 import argparse
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -110,16 +114,20 @@ def resolve_db(root: Path) -> Path:
 ROOT = resolve_root()
 DB = resolve_db(ROOT)
 
-# 跳过目录：依赖、产物、缓存（与各仓 .ignore 口径一致）
-SKIP_DIRS = {
+# ---------------- 文件集来源 ----------------
+# 待索引文件**取自 `rg --files`**（读工作区根 `.ignore` 与各仓 `.gitignore`），与 agent /
+# 人的检索口径同源。这是「条目数莫名暴涨」的根因修复：
+# 曾用 `os.walk` + 脚本内目录黑名单枚举，工作区 `.ignore` 的「默认拒绝、只放行白名单」
+# 对它无效——凡未被黑名单点名的平级目录都被整棵扫进索引。实测一次跑出 14762 条，其中
+# `bms-base/`（bms 的旧 git 工作树，5600 条与 `bms/` 同路径同构）6441 条、`msg/`（另一
+# 产品仓克隆）1000 条，多余内容占 50.5%；反向还漏进了 32 个 gitignore 文件（含凭据文件
+# `bms文档/用户文档/本地资源.md`、`@mf-types/` 生成物），因为黑名单永远列不全。
+RESIDUAL_SKIP_SEGMENTS = {
     ".git",
     "node_modules",
     ".venv",
     "venv",
     "__pycache__",
-    "dist",
-    "build",
-    "coverage",
     ".cache",
     ".ruff_cache",
     ".pnpm-store",
@@ -128,14 +136,14 @@ SKIP_DIRS = {
     ".mypy_cache",
     ".idea",
     ".vs",
-    "tmp",
-    "temp",
+    # 第三方压缩库 / 原型共享资源：多被 git 跟踪（原型要求 file:// 离线可用），
+    # rg 照常可见，但对检索无价值，故保留这一条兜底。
     "vendor",
 }
 
 # 目录名**前缀**跳过：pytest 的 basetemp（`pytest-of-<用户>`，内含每用例一份临时仓库）
-# 与它清理失败留下的 `garbage-<uuid>`。这些是测试残留、不入 git，但名字不在 SKIP_DIRS
-# 里会被整棵扫进索引——实测一次残留 2 万余文件、占索引 15MB，故按前缀拦截。
+# 与它清理失败留下的 `garbage-<uuid>`。这些是测试残留、不入 git，但若某仓的忽略规则
+# 漏了，一次残留就是 2 万余文件、占索引 15MB，故按前缀拦在索引入口。
 SKIP_DIR_PREFIXES = ("pytest-of-", "garbage-")
 
 # 目录名**后缀**跳过：前端独立预览产物（bms `.gitignore` 口径 `dist-standalone/`）。
@@ -307,11 +315,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(
 """
 
 
-def _skip_dir(name: str) -> bool:
-    """目录是否跳过：点开头、黑名单、前缀（pytest 残留）、后缀（构建产物）。"""
-    if name.startswith("."):
-        return True
-    if name in SKIP_DIRS:
+def _skip_segment(name: str) -> bool:
+    """路径段是否兜底跳过：依赖 / 缓存 / vendor、pytest 残留、构建产物后缀。"""
+    if name in RESIDUAL_SKIP_SEGMENTS:
         return True
     if name.startswith(SKIP_DIR_PREFIXES):
         return True
@@ -334,24 +340,52 @@ def _skip_file(rel: str) -> bool:
     return "/releases/" in f"/{rel}" and not name.startswith("release-log.")
 
 
-def iter_files(root: Path):
-    """遍历待索引文件（跳过依赖、产物、缓存与第三方压缩库）。"""
-    for dp, dns, fns in os.walk(root):
-        dns[:] = [d for d in dns if not _skip_dir(d)]
-        for fn in fns:
-            p = Path(dp) / fn
-            if p.suffix.lower() not in TEXT_EXT:
-                continue
-            rel = str(p.relative_to(root)).replace("\\", "/")
-            if _skip_file(rel):
-                continue
-            try:
-                st = p.stat()
-            except OSError:
-                continue
-            if st.st_size > MAX_FILE_BYTES:
-                continue
-            yield p, st
+def rg_files(root: Path = ROOT) -> ConcurrentStableList[str]:
+    """`rg --files` 枚举工作区可见文件（相对根、正斜杠）。
+
+    可见范围由工作区根 `.ignore`（白名单反消除）与各仓 `.ignore` / `.gitignore` 决定，
+    与 agent 用 rg 检索时看到的范围完全一致。
+
+    Raises:
+        SystemExit: 未安装 rg，或 rg 执行失败（不静默退回 os.walk——那会重新引入
+            黑名单口径，正是「索引与检索不同源」问题的来源）。
+    """
+    exe = shutil.which("rg")
+    if not exe:
+        raise SystemExit("未找到 rg（ripgrep）：索引文件集取自 `rg --files`，请先安装 ripgrep 并加入 PATH")
+    proc = subprocess.run(
+        [exe, "--files"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise SystemExit(f"`rg --files` 执行失败（退出码 {proc.returncode}）：{proc.stderr.strip()}")
+    return ConcurrentStableList(
+        rel for rel in (ln.strip().replace("\\", "/") for ln in proc.stdout.splitlines()) if rel
+    )
+
+
+def iter_files(root: Path = ROOT):
+    """遍历待索引文件（文件集来自 rg，再套格式 / 体积 / 兜底过滤）。"""
+    for rel in rg_files(root):
+        if any(_skip_segment(seg) for seg in rel.split("/")[:-1]):
+            continue
+        if Path(rel).suffix.lower() not in TEXT_EXT:
+            continue
+        if _skip_file(rel):
+            continue
+        p = root / rel
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        if st.st_size > MAX_FILE_BYTES:
+            continue
+        yield p, st
 
 
 def _drop(con: sqlite3.Connection, rel: str) -> None:
@@ -551,8 +585,29 @@ def snippet(rel: str, query: str, *, width: int = 160) -> str:
 
 
 # ---------------- 自检 ----------------
+def workspace_members(root: Path = ROOT) -> ConcurrentStableSet[str]:
+    """工作区成员目录：根 `.ignore` / `.gitignore` 里 `!<目录>/` 反消除行的目录名。
+
+    `.gitignore` 首行 `/*` 是「能提交什么」的白名单，`.ignore` 用 `!xxx/` 反消除恢复检索
+    可见性；两者合起来就是「这个工作区由哪些仓组成」。自检据此判定索引有没有越界。
+    """
+    members: ConcurrentStableSet[str] = ConcurrentStableSet()
+    for name in (".ignore", ".gitignore"):
+        f = root / name
+        if not f.is_file():
+            continue
+        for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            entry = line.strip()
+            if not entry.startswith("!") or not entry.endswith("/"):
+                continue
+            member = entry[1:].strip().strip("/")
+            if member and "/" not in member and not member.startswith("*"):
+                members.add(member)
+    return members
+
+
 def check(root: Path = ROOT, db: Path = DB) -> tuple[bool, ConcurrentStableDict[str, object]]:
-    """索引与实际文件集一致性自检（吸取「索引会漂移」的教训，可被脚本判失败）。"""
+    """索引一致性自检：文件集、mtime、工作区成员范围三样都比（可被脚本判失败）。"""
     if not db.exists():
         return False, ConcurrentStableDict({"error": "索引不存在，请先 --rebuild"})
     con = sqlite3.connect(db)
@@ -564,7 +619,16 @@ def check(root: Path = ROOT, db: Path = DB) -> tuple[bool, ConcurrentStableDict[
     stale = ConcurrentStableList(k for k, v in actual.items() if k in indexed and abs(indexed[k] - v) > 1e-6)
     missing = ConcurrentStableList(k for k in actual if k not in indexed)
     extra = ConcurrentStableList(k for k in indexed if k not in actual)
-    ok = not (stale or missing or extra)
+    # 范围自检：索引里出现的顶层目录必须是工作区成员（或工作区根自身文件）。
+    # 这条与 extra 互补——成员变动（移出 .ignore）而索引未重建时，extra 靠文件集也能发现，
+    # 但范围判定能直接把「越界的那个目录」点出来，不必逐个文件比对。
+    members = workspace_members(root)
+    members.add("")
+    indexed_top: ConcurrentStableSet[str] = ConcurrentStableSet(
+        rel.split("/", 1)[0] if "/" in rel else "" for rel in indexed
+    )
+    out_of_scope = ConcurrentStableList(sorted(top for top in indexed_top if top not in members))
+    ok = not (stale or missing or extra or out_of_scope)
     samples = ConcurrentStableList(stale.to_list() + missing.to_list() + extra.to_list())
     return ok, ConcurrentStableDict(
         {
@@ -573,6 +637,8 @@ def check(root: Path = ROOT, db: Path = DB) -> tuple[bool, ConcurrentStableDict[
             "stale": len(stale),
             "missing": len(missing),
             "extra": len(extra),
+            "out_of_scope": len(out_of_scope),
+            "out_of_scope_dirs": out_of_scope.to_list()[:5],
             "samples": samples.to_list()[:5],
         }
     )
@@ -656,7 +722,7 @@ def main() -> int:
     ap.add_argument("--snippet", action="store_true", help="附带命中行片段")
     ap.add_argument("--update", action="store_true", help="增量更新索引")
     ap.add_argument("--rebuild", action="store_true", help="全量重建索引")
-    ap.add_argument("--check", action="store_true", help="自检索引与实际文件一致性")
+    ap.add_argument("--check", action="store_true", help="自检索引一致性（文件集 / mtime / 工作区成员范围）")
     ap.add_argument("--json", action="store_true", help="JSON 输出")
     args = ap.parse_args()
 
