@@ -11,7 +11,7 @@
 
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Request
 
 from bms_core.api.base import AuthContext, BaseRouter, require_auth_or_service
 from bms_core.api.deps import get_platform_read_db, get_platform_uow
@@ -24,6 +24,7 @@ from bms_core.registry.declarations import (
     from_manifest,
 )
 from bms_core.registry.products import parse_manifest_text
+from bms_core.registry.projection import refresh_module_registry
 from bms_core.schemas.common import ApiResponse
 from bms_core.services.module_registry import service_catalog_view
 from bms_platform.domains.platform_registry.schemas.declaration import DeclarationSubmitRequest
@@ -47,6 +48,7 @@ async def submit_declarations(
     req: DeclarationSubmitRequest,
     uow: UowDep,
     context: ContextDep,
+    request: Request,
 ) -> ApiResponse:
     """全量上报本产品声明（幂等；冲突即拒）。
 
@@ -54,6 +56,7 @@ async def submit_declarations(
         req: 上报请求（产品键 / 服务键 / 清单文本）。
         uow: 平台库工作单元（写事务边界）。
         context: 入站身份（服务键须与请求一致）。
+        request: 请求对象（提交成功后刷新应用级服务目录快照）。
 
     Returns:
         ApiResponse: 统一响应，data 为逐类计数与警示。
@@ -74,6 +77,11 @@ async def submit_declarations(
     # 否则这些域的能力寻址会在运行期被判「未登记拓扑」。幂等：无新域时只做覆盖校验、不写新版本。
     await TenantTopologyService(uow.session).ensure_default()
     await uow.commit()
+    # 应用级目录快照刷新（07B `02_07` 时序洞）：`register()` 只重建进程内视图族，应用级视图
+    # （`app.state.module_registry` / 服务客户端 `catalog_provider`）不跟着变——平台先于产品启动时，
+    # 后续注册的产品服务会一直「未登记」，编排与跨服务调用双双拦死。必须在提交成功之后刷新，
+    # 提前刷新拿到的是本次注册前的视图。
+    refresh_module_registry(request.app)
     body = {
         "product_key": report.product_key,
         "created": dict(report.created),

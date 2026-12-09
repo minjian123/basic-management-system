@@ -26,6 +26,7 @@ from bms_core.core.exceptions import PluginError
 from bms_core.core.factory import BasePluginFactory
 from bms_core.core.logging import get_logger
 from bms_core.core.plugin import default_plugin_registry, register_plugin
+from bms_core.db.keys import PLATFORM_DB_KEY
 from bms_core.db.registry import EngineRegistry
 from bms_core.db.session import DbSession, SessionFactory, session_scope
 from bms_core.db.unit_of_work import DbUnitOfWork
@@ -332,6 +333,10 @@ class PollTransactionRecoveryFactory(BasePluginFactory[PollTransactionRecovery])
 def _session_opener(app: FastAPI) -> SessionOpener:
     """构造账本会话开启器（每轮新建平台库会话；注册表取用时读取）。
 
+    **库键必须显式给平台库**：账本三表在 `bms_txn`（`datasource=PLATFORM`）；`session_scope` 缺省
+    按「当前租户上下文」解析，后台常驻任务没有请求上下文时落到演示租户库（`bms_txn_demo`，账本表
+    不存在），恢复器每轮报 `1146 Table ... doesn't exist`、在途事务永远不被推进（2026-12-09 mjbk 实测）。
+
     Args:
         app: 应用实例。
 
@@ -341,7 +346,7 @@ def _session_opener(app: FastAPI) -> SessionOpener:
 
     def _open() -> AbstractAsyncContextManager[DbSession]:
         registry = cast("EngineRegistry", app.state.engine_registry)
-        return session_scope(registry, factory=SessionFactory())
+        return session_scope(registry, db_key=PLATFORM_DB_KEY, factory=SessionFactory())
 
     return _open
 

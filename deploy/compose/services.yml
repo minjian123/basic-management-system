@@ -239,3 +239,7 @@ services:
     environment:
       <<: *service-env
       BMS_APP__WORKER_ID: ${BMS_WORKER_ID_TXN:-19}
+      # 恢复器选型**只归 TM 服务**：`poll` 实现只在 txn 进程登记，写进公共 env 会让其余服务
+      # 解析到未注册实现而拒启（`未注册的 transaction_recovery 实现：poll`，2026-12-09 实测）。
+      # TM 本职即对账与恢复推进，缺省即启用（与本服务 `configure_plugins()` 缺省同口径）。
+      BMS_TRANSACTION_MANAGER__TRANSACTION_RECOVERY: ${BMS_TXN_RECOVERY:-poll}

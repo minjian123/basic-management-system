@@ -2,7 +2,9 @@
 
 - TM **只做协议、不承载业务语义**（详设 05_07 §3.3）：分支执行由**调用方**完成，
   TM 只在决定点前后驱动 `commit` / `rollback` 并核验分支状态。
-- `HttpBranchDriver`：经服务间调用契约调参与端点（服务身份由客户端附上）；
+- `HttpBranchDriver`：经服务间调用契约调参与端点（服务身份由客户端附上）；**目标服务按台账寻址**
+  （`ServiceTargetAuthority.LEDGER`）——参与方服务键来自 TM 账本 `txn_global_branch.service`，
+  不在 TM 本进程的服务目录里（产品服务由部署期注册通道落库，TM 不读业务目录）。
 - `UnavailableBranchDriver`：**明确失败**（参与端点未接入时不静默成功）。
 """
 
@@ -12,7 +14,12 @@ from typing import TYPE_CHECKING, cast
 from bms_core.core.concurrent import ConcurrentStableFrozenDict
 from bms_core.core.exceptions import ServiceUnavailableError, TransactionUnavailableError
 from bms_core.core.objects import BaseFrameworkObject
-from bms_core.servicecall.base import BaseServiceClient, ServiceRequest, ServiceResponse
+from bms_core.servicecall.base import (
+    BaseServiceClient,
+    ServiceRequest,
+    ServiceResponse,
+    ServiceTargetAuthority,
+)
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -141,6 +148,7 @@ class HttpBranchDriver(BranchDriver):
                 method="GET",
                 path=f"{BRANCHES_PATH}/{xid}",
                 query=ConcurrentStableFrozenDict({"db_key": db_key}),
+                target_authority=ServiceTargetAuthority.LEDGER,
             )
         )
         return _branch_state(response, action="分支状态核验")
@@ -162,6 +170,7 @@ class HttpBranchDriver(BranchDriver):
                 method="POST",
                 path=f"{BRANCHES_PATH}/{xid}/commit",
                 query=ConcurrentStableFrozenDict({"db_key": db_key}),
+                target_authority=ServiceTargetAuthority.LEDGER,
             )
         )
         return _branch_state(response, action="分支提交")
@@ -183,6 +192,7 @@ class HttpBranchDriver(BranchDriver):
                 method="POST",
                 path=f"{BRANCHES_PATH}/{xid}/rollback",
                 query=ConcurrentStableFrozenDict({"db_key": db_key}),
+                target_authority=ServiceTargetAuthority.LEDGER,
             )
         )
         return _branch_state(response, action="分支回滚")

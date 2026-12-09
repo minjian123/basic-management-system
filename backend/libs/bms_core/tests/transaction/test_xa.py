@@ -375,3 +375,35 @@ class TestDialectHelpers(UnitCase):
         assert _matches_recovered(cast("Any", engine), "1|b1", b"9|b9") is False
         assert _matches_recovered(cast("Any", engine), "1|b1", "1|b1") is True
         assert _matches_recovered(cast("Any", engine), "1|b1", "9|b9") is False
+
+
+class TestReleasePreparedConnection(UnitCase):
+    """已 PREPARE 分支的连接释放：失效丢弃，收尾不再尝试两阶段回滚。"""
+
+    async def test_release_invalidates_instead_of_detaching(self) -> None:
+        """释放走公开 API `invalidate()`（失效不回池），不再直接摸底层 DBAPI 连接。"""
+        record: ConcurrentStableList[str] = ConcurrentStableList()
+
+        class _Connection:
+            """连接替身：记录失效 / 关闭，且不提供 `connection` 私有通路。"""
+
+            def invalidate(self) -> None:
+                record.add("invalidate")
+
+            def close(self) -> None:
+                record.add("close")
+
+        await XaTransactionParticipant._release_prepared(_Connection())
+
+        assert list(record) == ["invalidate"]
+
+    async def test_safe_close_swallows_close_failure(self) -> None:
+        """统一收尾的关闭失败不向上传播（清理不得掩盖原始异常）。"""
+
+        class _BrokenConnection:
+            """连接替身：关闭即抛（已失效连接二次关闭的常见形态）。"""
+
+            def close(self) -> None:
+                raise RuntimeError("关闭失败")
+
+        await XaTransactionParticipant._safe_close(_BrokenConnection())

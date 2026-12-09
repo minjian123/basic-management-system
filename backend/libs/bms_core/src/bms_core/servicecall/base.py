@@ -4,8 +4,9 @@
 - `ServiceRequest`：服务间调用请求（目标服务 + 方法 + 公开契约路径 + 查询 / 头 / 体 + 策略）。
 - `ServiceResponse`：调用响应（状态码 / 头 / 字节体 + `payload()` 解析）。
 - `BaseServiceClient`：能力域中间层契约（`key = plugin_key = "service_client"`）——异步 `call`。
-- `validate_service_request`：公开契约边界校验——目标服务须在服务目录登记启用、路径须属内部公开面
-  （`/api/v1`）且策略合法，否则抛 `ParamError`（10001，不发起调用）。
+- `validate_service_request`：公开契约边界校验——目标服务须按**目标权威**判定（业务调用看本应用服务目录，
+  台账寻址看已持久化台账）、路径须属内部公开面（`/api/v1`）且策略合法，否则抛 `ParamError`
+  （10001，不发起调用）。
 - `build_service_url`：按基址模板（默认 Compose DNS `http://{service}:8000`）拼装目标地址。
 - `service_dependency`：熔断 / 降级依赖标识（`service:<服务标识>`）。
 - `get_service_client`：依赖注入提供者（应用级单例；公共依赖经 `app/api/deps.py` 统一导出）。
@@ -18,6 +19,7 @@ import json
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import cast
 from urllib.parse import urlencode
 
@@ -55,6 +57,7 @@ __all__ = [
     "ServiceCallPolicy",
     "ServiceRequest",
     "ServiceResponse",
+    "ServiceTargetAuthority",
     "build_service_url",
     "get_service_client",
     "register_service_endpoints",
@@ -139,6 +142,26 @@ class ServiceCallPolicy(BaseValueObject):
     """出站服务 JWT 所需 scope（开启 `attach_service_token` 时作为签发 scope 来源）。"""
 
 
+class ServiceTargetAuthority(StrEnum):
+    """目标服务的合法性来源（`ServiceRequest.target_authority`）。
+
+    两个取值不是「校验强弱」，而是**两种不同的权威**：
+
+    - `DECLARED`（缺省）：业务调用——目标必须在本应用服务目录（装载注册后的快照）中登记且启用；
+    - `LEDGER`：台账寻址——目标键来自**已持久化的基础设施台账**（如 TM 的 `txn_global_branch.service`），
+      由基础设施驱动使用；目录校验跳过，**公开契约面 / 方法 / 基址 / 策略校验照旧**。
+
+    `LEDGER` 不是「任意目标皆可」：目标键在写入台账时已由写入方契约校验（非空 / 唯一 / 长度），
+    台账即该键的权威来源；业务侧一律不得使用本取值。
+    """
+
+    DECLARED = "declared"
+    """业务调用：按本应用服务目录校验目标是否登记启用。"""
+
+    LEDGER = "ledger"
+    """台账寻址：目标键来自已持久化的基础设施台账（TM 分支驱动专用）。"""
+
+
 @dataclass(frozen=True)
 class ServiceRequest(BaseValueObject):
     """服务间同步调用请求。"""
@@ -187,6 +210,9 @@ class ServiceRequest(BaseValueObject):
     policy: ServiceCallPolicy = field(default_factory=ServiceCallPolicy)
     """调用韧性策略。"""
 
+    target_authority: ServiceTargetAuthority = ServiceTargetAuthority.DECLARED
+    """目标服务的合法性来源（缺省业务调用；台账寻址只用于基础设施驱动，见 `ServiceTargetAuthority`）。"""
+
 
 @dataclass(frozen=True)
 class ServiceResponse(BaseHttpResponseContract):
@@ -218,6 +244,10 @@ class ServiceResponse(BaseHttpResponseContract):
 def validate_service_request(request: ServiceRequest, *, records: Iterable[ModuleRecord] | None = None) -> None:
     """校验调用请求落在公开契约面且策略合法（越界即拒，不发起调用）。
 
+    目标服务按 `request.target_authority` 判定：`DECLARED`（缺省）须在本应用服务目录登记启用；
+    `LEDGER` 由基础设施按已持久化台账寻址，跳过目录校验（其余边界照旧）。空目标一律拒——
+    任何权威下都无从寻址。
+
     Args:
         request: 调用请求。
         records: 应用装配视图（装载注册后的服务目录快照；缺省 `SERVICE_CATALOG`）。
@@ -225,7 +255,11 @@ def validate_service_request(request: ServiceRequest, *, records: Iterable[Modul
     Raises:
         ParamError: 目标服务未登记启用、路径非 `/api/v1` 公开面、方法为空或策略非法（10001）。
     """
-    if not request.service or not service_enabled(request.service, records=records):
+    if not request.service:
+        raise ParamError(f"服务间调用目标未登记或未启用：{request.service!r}")
+    if request.target_authority is not ServiceTargetAuthority.LEDGER and not service_enabled(
+        request.service, records=records
+    ):
         raise ParamError(f"服务间调用目标未登记或未启用：{request.service!r}")
     if request.path != API_PREFIX and not request.path.startswith(f"{API_PREFIX}/"):
         raise ParamError(f"服务间调用只经公开契约路径（{API_PREFIX}）：{request.path!r}")

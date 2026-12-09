@@ -5,12 +5,13 @@
 - `XaTransactionParticipant`：**参与方分支执行**——走**分支专用同步引擎**（两阶段仅同步引擎可用），
   单请求内 `XA_START → 业务写 → XA_END → XA_PREPARE`，**连接随请求释放**。
 
-**关键落地要点（2026-10-18 真库实测修正）**：SQLAlchemy 的 `TwoPhaseTransaction` 继承 `RootTransaction`，
-`prepare()` 后 `is_active` 仍为真；`Connection.detach()` **只把底层连接从池摘除、并不清 `_transaction`**，
-直接 `Connection.close()` 仍会经方言 `do_rollback_twophase` **回滚已 PREPARE 的分支**（MySQL / PostgreSQL
-实测：`XA_RECOVER` 随即为空、业务写入永不落地）。故 `prepare()` 后必须**先关底层 DBAPI 连接**
-（`connection.connection.dbapi_connection.close()`）再让 SQLAlchemy 收尾——连接一断，服务器侧已 PREPARE
-分支保留，提交 / 回滚由**新连接**经 `dialect.do_*_twophase(..., recover=True)` 完成。
+**关键落地要点（2026-10-18 真库实测修正 / 2026-12-09 硬化）**：SQLAlchemy 的 `TwoPhaseTransaction`
+继承 `RootTransaction`，`prepare()` 后 `is_active` 仍为真；`Connection.detach()` **只把底层连接从池摘除、
+并不清 `_transaction`**，直接 `Connection.close()` 仍会经方言 `do_rollback_twophase` **回滚已 PREPARE 的分支**
+（MySQL / PostgreSQL 实测：`XA_RECOVER` 随即为空、业务写入永不落地）。故 `prepare()` 后必须让连接**离开
+SQLAlchemy 的事务记账并丢弃**：定稿用公开 API `Connection.invalidate()`（标记失效应、关闭底层 DBAPI 连接、
+`_dbapi_connection` 置空且不回池）——连接一断，服务器侧已 PREPARE 分支保留，且 `close()` 阶段**不会再尝试**
+`XA_ROLLBACK`；提交 / 回滚由**新连接**经 `dialect.do_*_twophase(..., recover=True)` 完成。
 
 **失败清理顺序（2026-12-08 mjbk 实测修正）**：handler 抛异常时，连接上的 XA 分支必须**当场终止**，
 不能等 `Connection.close()` 兜底——内层 `session.close()` 只回滚 SAVEPOINT，随后对已变状态的连接调
@@ -369,7 +370,7 @@ class XaTransactionParticipant(BaseTransactionParticipant):
             await session.close()
             session = None
             await asyncio.to_thread(txn.prepare)
-            # 已 PREPARE：**先关底层 DBAPI 连接**（`detach` 不清 `_transaction`，直接 `close()` 会回滚分支）
+            # 已 PREPARE：丢弃连接（失效不回池），服务端分支保留、收尾不再尝试 XA_ROLLBACK
             await self._release_prepared(connection)
         except Exception:
             await self._abort_branch(db_key=db_key, xid=xid, connection=connection, txn=txn, session=session)
@@ -493,20 +494,17 @@ class XaTransactionParticipant(BaseTransactionParticipant):
     async def _release_prepared(connection: Any) -> None:
         """释放**已 PREPARE 分支**的连接（真库实测口径，见模块头注）。
 
-        顺序不可颠倒：先取底层 DBAPI 连接 → `detach()` 摘池 → **直接关 DBAPI 连接**。
-        若只 `detach()` 后走 `Connection.close()`，SQLAlchemy 会经方言 `do_rollback_twophase`
-        把刚 PREPARE 的分支回滚掉（MySQL / PostgreSQL 实测 `XA_RECOVER` 随即为空）。
+        为什么用 `Connection.invalidate()` 而不是「`detach()` + 直接关 DBAPI」：后者依赖
+        「关闭已关连接必然抛错、且被 `_safe_close` 吞掉」这一偶然事实——`detach()` **不清**
+        `_transaction`，随后 `Connection.close()` 仍会触发方言 `do_rollback_twophase`；一旦某个
+        驱动的 `close()` 是空操作或可重连，就会把刚 PREPARE 的分支悄悄回滚。`invalidate()` 是公开 API：
+        它关闭底层 DBAPI 连接、把 `Connection._dbapi_connection` 置空（不回池），`close()` 因此**不会**
+        再尝试两阶段回滚——服务端已 PREPARE 分支保留，提交 / 回滚由新连接完成。
 
         Args:
             connection: 分支连接（SQLAlchemy 同步连接）。
         """
-
-        def _run() -> None:
-            dbapi = connection.connection.dbapi_connection
-            connection.detach()
-            dbapi.close()
-
-        await asyncio.to_thread(_run)
+        await asyncio.to_thread(connection.invalidate)
 
     @staticmethod
     async def _invalidate(connection: Any) -> None:
@@ -603,7 +601,7 @@ class XaTransactionParticipant(BaseTransactionParticipant):
 
     @staticmethod
     async def _safe_close(connection: Any) -> None:
-        """尽力关闭连接（`detach()` 后的关闭可能抛错，不向上传播）。
+        """尽力关闭连接（收尾阶段的关闭失败不向上传播）。
 
         Args:
             connection: SQLAlchemy 连接。

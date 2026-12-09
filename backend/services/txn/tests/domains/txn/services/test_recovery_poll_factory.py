@@ -16,6 +16,7 @@ from typing import cast
 import pytest
 from fastapi import FastAPI
 
+from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import get_settings
 from bms_core.core.exceptions import PluginError
 from bms_core.core.plugin import PluginRegistry
@@ -132,6 +133,28 @@ class TestSessionOpener(TxnCase):
             assert session is not None
             result = await session.execute(__import__("sqlalchemy").text("select 1"))
             assert result.scalar_one() == 1
+
+    async def test_opener_pins_platform_db_key(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """开启器显式给平台库键（后台任务无租户上下文，缺省会落到演示租户库）。"""
+        from contextlib import asynccontextmanager
+
+        from bms_txn.domains.txn.services import recovery_poll
+
+        keys: ConcurrentStableList[str | None] = ConcurrentStableList()
+
+        @asynccontextmanager
+        async def _recorder(registry: object, *, db_key: str | None = None, **_: object):
+            del registry
+            keys.append(db_key)
+            yield SimpleNamespace()
+
+        monkeypatch.setattr(recovery_poll, "session_scope", _recorder)
+        opened = _session_opener(self.app)
+
+        async with opened() as session:
+            assert session is not None
+
+        assert list(keys) == ["platform"]
 
 
 class TestPluginRegistration(ServiceUnitCase):

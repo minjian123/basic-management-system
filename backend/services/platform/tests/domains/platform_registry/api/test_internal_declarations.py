@@ -19,6 +19,7 @@ from bms_core.api.base import AuthContext
 from bms_core.core.exceptions import ParamError
 from bms_core.registry.declarations import DECLARATION_KINDS
 from bms_core.registry.projection import project_registry
+from bms_core.services.service_contract import service_state
 from bms_platform.domains.platform_registry.api.internal_declarations import _assert_registrant
 from bms_platform.domains.platform_registry.schemas.declaration import DeclarationSubmitRequest
 from bms_platform.domains.platform_registry.services.declaration_registry import DeclarationRegistryService
@@ -95,6 +96,11 @@ class TestDeclarationSubmitApi(_DeclarationCase):
         assert created["product_key"] == self.product_key
         assert created["created"]["services"] >= 1
         assert created["snapshot_version"].isdigit()
+        # 落库成功后应用级目录快照必须立即刷新：平台先于产品启动时，后注册的服务行
+        # 若只进进程内视图、不进 `app.state.module_registry`，编排与跨服务调用会一直判「未登记」。
+        assert service_state(self.declaration_service, records=self.app.state.module_registry.catalog_records()) == (
+            "enabled"
+        )
 
         second = await self.submit(self.manifest())
         assert second.status_code == 200
