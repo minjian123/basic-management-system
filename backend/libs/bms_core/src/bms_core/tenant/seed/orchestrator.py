@@ -35,6 +35,7 @@ from bms_core.tenant.seed.contract import ExpectedRow
 from bms_core.transaction.base import (
     BRANCH_PREPARED,
     MAX_BRANCH_ID_LENGTH,
+    TXN_COMMITTED,
     BranchOp,
     BranchSpec,
     BranchStats,
@@ -834,7 +835,12 @@ async def execute_plan(
         if failed_index >= 0:
             await manager.rollback(txn.global_txn_id)
             return _rolled_back(reports, failed_index=failed_index, note=failure_note)
-        await manager.commit(txn.global_txn_id)
+        committed = await manager.commit(txn.global_txn_id)
+        # 提交**必须校验终态**：TM 在决定点前会把「未就绪 / 已回滚」的分支按幂等回滚，
+        # 全局仍可能回 200；不看 state 就会把「分支全回滚、零数据落库」报成成功
+        # （2026-12-09 mjbk 实测：16 条全 ok，但库中一行未落、XA RECOVER 残留悬挂）。
+        if committed.state != TXN_COMMITTED:
+            raise ParamError(f"全局事务未提交（state={committed.state}）：分支已回滚或未就绪，零数据落库")
     except Exception as exc:
         logger.error("seed_orchestration_failed", detail=f"{type(exc).__name__}: {exc}")
         await manager.rollback(txn.global_txn_id)
