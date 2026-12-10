@@ -174,6 +174,44 @@ strata launch --stop --preset '本机-ud-256k'
 
 > 切档必须 `--restart` 或先 `--stop` 并**等内存释放**（约 3～5 秒）。实测在 1M 引擎还没退干净时立刻起 256K，会报 `The helper program that runs this model stopped by itself`——那是两个引擎抢 58 GB 内存，不是配置坏了。
 
+### 6.1 桌面快捷方式与本机启动脚本 <a id="shortcuts"></a>
+
+手工敲命令容易漏掉「先停再起、等内存」这一步，因此做成四个桌面快捷方式，全部指向同一个脚本：
+
+| 快捷方式 | 参数 | 作用 |
+| --- | --- | --- |
+| `Strata 256K 日常` | `256k` | 日常默认，解码最快 |
+| `Strata 512K 长文档` | `512k` | 读几十万字文档 |
+| `Strata 1M 整库` | `1m` | 原生 1M，整库审查 |
+| `Strata 停止` | `--stop` | 停服务并释放显存 / 内存 |
+
+实现位置（仓内约定：Python 单一实现 + 薄包装）：
+
+```text
+bms/scripts/tools/strata/
+├── 本机启动.py      # 逻辑全在这里
+└── 本机启动.bat     # 薄包装：chcp 65001 → 转调 .py → pause 留住窗口
+```
+
+脚本的「启动前清理」三步，对应本文记录过的三个坑：
+
+| 步骤 | 动作 | 防的是什么 |
+| --- | --- | --- |
+| 1 | 停旧服务，轮询等引擎 / 读图 / 服务进程退出，超时 `taskkill /T /F` | 上一档没退干净就起新档，报 `helper program stopped by itself` |
+| 2 | 清理 `%LOCALAPPDATA%\Strata\procs\*.json` 里 pid 已消失的记录 | 残留记录让 `strata launch` 误报「Already serving these choices」，端口却不通 |
+| 3 | 等可用物理内存 ≥ 20 GiB（`--min-free-gb` 可调） | 上一档占着 58 GB，新引擎抢不到内存 |
+
+启动后会自动回读 `/v1/models` 的 `max_model_len` 与目标比对，不相等即判失败并提示「档位未生效」。
+
+手工调用：
+
+```powershell
+python3 scripts/tools/strata/本机启动.py 256k      # 切 256K
+python3 scripts/tools/strata/本机启动.py --stop    # 只停
+```
+
+> **`.bat` 必须用 CRLF 换行**：cmd 解析多行 `if (...)` 块时遇到裸 LF 会报 `'xxx' is not recognized as an internal or external command`。仓根 `.gitattributes` 已声明 `*.bat text eol=crlf`，但工作树里若被编辑器写成了 LF，需转回 CRLF 才能双击运行。
+
 ## 7. 实测数据 <a id="bench"></a>
 
 测试条件：`--kv k8v4`、`--kv-resident 20480`、`--conversation-cache-mib 2304`、`--expert-cache auto`、MTP 自动（窗口 3），温度 0.3，以 `/metrics` 的 `decode_tok_s` 为准。
