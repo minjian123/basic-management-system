@@ -1,6 +1,7 @@
-"""产品声明注册表模型（07B `02_06`）：跨产品协同十类声明的**权威落点**。
+"""产品声明注册表模型（07B `02_06`）：跨产品协同十一类声明的**权威落点**。
 
-八张表（一表一类），与既有 `sys_module`（服务行）/ `sys_product`（产品档案）共同构成注册表：
+十张表（一表一类；表单类为表单行 + 字段行两表），与既有 `sys_module`（服务行）/ `sys_product`
+（产品档案）共同构成注册表：
 
 | 表 | 承载 |
 | --- | --- |
@@ -12,10 +13,12 @@
 | `sys_errcode` | 错误码声明（第七类记录） |
 | `sys_domain` | 业务域声明（第九类记录；07B `04_02` 重开） |
 | `sys_scope_resource_type` | 作用域资源类型声明（第十类记录；07D `01_01`） |
+| `sys_product_form` | 产品表单声明（第十一类记录；07B `02_08`） |
+| `sys_product_form_field` | 产品表单字段声明（第十一类记录的明细；07B `02_08`） |
 
 口径：
 
-- 归属：八表归 `platform` 服务、库类别 `platform`（链 `platform:platform`，库 `bms_platform`），
+- 归属：各表归 `platform` 服务、库类别 `platform`（链 `platform:platform`，库 `bms_platform`），
   由 `bms_core/services/table_registry.py::TABLE_OWNERSHIP` 单一来源登记；
 - 写入口**唯一**：产品注册通道（`PUT /api/v1/internal/declarations`）与平台自身清单注册；
 - 退役不删行：本次全量注册未出现的记录置 `status = retired`，历史保留；
@@ -36,6 +39,8 @@ __all__ = [
     "SysDataSource",
     "SysDomain",
     "SysErrcode",
+    "SysProductForm",
+    "SysProductFormField",
     "SysProductRoute",
     "SysScopeResourceType",
     "SysSeed",
@@ -241,3 +246,59 @@ class SysScopeResourceType(BaseModel):
     )
     declaration_version: Mapped[int] = mapped_column(Integer, default=1, comment="声明版本（内容变更 +1）")
     content_hash: Mapped[str] = mapped_column(CHAR(64), comment="声明要素稳定哈希（未变不写）")
+
+
+class SysProductForm(BaseModel):
+    """产品表单声明（`sys_product_form`）：第十一类记录，业务码 + 表单（07B `02_08`）。
+
+    字段明细落 `sys_product_form_field`（按业务码关联，不设 `mid`）。本表是**声明要素**的权威
+    落点；平台主表 `sys_business` / `sys_form` 由平台通用种子按声明落地。
+    """
+
+    __tablename__ = "sys_product_form"
+    __table_args__ = (
+        UniqueConstraint("product_key", "code", "deleted_at", name="uq_sys_product_form_owner_code_deleted_at"),
+        UniqueConstraint("code", "deleted_at", name="uq_sys_product_form_code_deleted_at"),
+    )
+
+    product_key: Mapped[str] = mapped_column(String(32), comment="声明方产品键")
+    code: Mapped[str] = mapped_column(String(64), comment="业务码（`sys_business.code`；全局唯一）")
+    name: Mapped[str] = mapped_column(String(128), comment="业务码显示名")
+    form_key: Mapped[str] = mapped_column(String(64), comment="业务码行的 `form_key`（平台业务码字典约定）")
+    component: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, comment="表单视图组件标识（空 = 只读投影）"
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), default="enabled", comment="声明态（enabled/disabled/retired；退役由未声明表达）"
+    )
+    content_hash: Mapped[str] = mapped_column(CHAR(64), comment="声明要素稳定哈希（含字段明细；未变不写）")
+
+
+class SysProductFormField(BaseModel):
+    """产品表单字段声明（`sys_product_form_field`）：第十一类记录的明细（07B `02_08`）。
+
+    归属按**业务码**关联主表（`form_code`），不设 `mid`——《数据规范》「按业务码关联的子表不设 `mid`」。
+    """
+
+    __tablename__ = "sys_product_form_field"
+    __table_args__ = (
+        UniqueConstraint(
+            "product_key",
+            "form_code",
+            "field_key",
+            "deleted_at",
+            name="uq_sys_product_form_field_owner_code_key_deleted_at",
+        ),
+    )
+
+    product_key: Mapped[str] = mapped_column(String(32), comment="声明方产品键")
+    form_code: Mapped[str] = mapped_column(
+        String(64), index=True, comment="所属业务码（逻辑外键 → sys_product_form.code）"
+    )
+    field_key: Mapped[str] = mapped_column(String(64), comment="字段键（同一表单内唯一）")
+    name: Mapped[str] = mapped_column(String(128), comment="字段名（默认文案）")
+    type: Mapped[str] = mapped_column(String(32), comment="字段类型语义键（须在字段类型注册表内）")
+    sort: Mapped[int] = mapped_column(Integer, default=0, comment="展示顺序（升序）")
+    status: Mapped[str] = mapped_column(
+        String(16), default="enabled", comment="声明态（enabled/disabled/retired；退役由未声明表达）"
+    )

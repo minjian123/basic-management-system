@@ -42,6 +42,8 @@ from bms_core.models.platform.declaration import (
     SysDataSource,
     SysDomain,
     SysErrcode,
+    SysProductForm,
+    SysProductFormField,
     SysProductRoute,
     SysScopeResourceType,
     SysSeed,
@@ -65,6 +67,8 @@ from bms_core.services.module_registry import (
     CollaborationRecord,
     ErrorCodeRecord,
     ModuleRecord,
+    ProductFormFieldRecord,
+    ProductFormRecord,
     ProductRecord,
     ProductRouteRecord,
     SeedRecord,
@@ -667,6 +671,9 @@ class DeclarationKeys(BaseValueObject):
     seed_name: str
     """种子名。"""
 
+    form_code: str
+    """表单业务码（第十一类声明）。"""
+
     usage_name: str
     """使用声明名（等于能力名）。"""
 
@@ -707,7 +714,9 @@ def declaration_keys(prefix: str) -> DeclarationKeys:
         route_domain=module_key,
         data_source_key=plain_code(prefix, "ds"),
         capability=plain_code(prefix, "cap"),
-        seed_name=plain_code(prefix, "seed"),
+        # 产品种子名须以「{产品键}-」开头（`02_07` 定稿；与清单写法一致，否则注册期即拒）
+        seed_name=f"{product_key}-seed",
+        form_code=plain_code(prefix, "form"),
         usage_name=plain_code(prefix, "cap"),
         domain_key=plain_code(prefix, "dom"),
         resource_type_key=f"{module_key}.probe",
@@ -809,7 +818,8 @@ def declaration_payload(keys: DeclarationKeys, *, omit: str | None = None) -> De
                 module="tests_support.platform_registry",
                 entry="expected_rows",
                 service=keys.service_key,
-                db_key="platform_platform",
+                # 归属单元必须等于执行服务（`02_07` 定稿）：产品种子写本单元库，不写平台库
+                db_key=f"platform_{keys.service_key}",
                 # `op` 与清单写法一致（清单省略时落库按 `name` 补），否则对账会把「同一条声明」
                 # 判成内容变化（读回值 name ≠ 声明值空串），幂等性测试永远不收敛。
                 op=keys.seed_name,
@@ -821,6 +831,23 @@ def declaration_payload(keys: DeclarationKeys, *, omit: str | None = None) -> De
             ),
         )
         if kept("seeds", item)
+    )
+    product_forms = ConcurrentStableFrozenList(
+        item
+        for item in (
+            ProductFormRecord(
+                product_key=keys.product_key,
+                code=keys.form_code,
+                name="探针表单",
+                form_key="business",
+                component=None,
+                status="enabled",
+                fields=ConcurrentStableFrozenList(
+                    (ProductFormFieldRecord(field_key="probe_count", name="探针列", type="number", sort=1),)
+                ),
+            ),
+        )
+        if kept("product_forms", item)
     )
     errcodes = ConcurrentStableFrozenList(
         item
@@ -888,6 +915,7 @@ def declaration_payload(keys: DeclarationKeys, *, omit: str | None = None) -> De
         usages=usages,
         domains=domains,
         resource_types=resource_types,
+        product_forms=product_forms,
     )
 
 
@@ -900,6 +928,8 @@ async def drop_declaration_rows(session: DbSession, keys: DeclarationKeys) -> No
     """
     session.expire_all()
     for model, column, value in (
+        (SysProductFormField, SysProductFormField.form_code, keys.form_code),
+        (SysProductForm, SysProductForm.code, keys.form_code),
         (SysSeed, SysSeed.name, keys.seed_name),
         (SysCollaborationUsage, SysCollaborationUsage.capability_name, keys.usage_name),
         (SysCollaboration, SysCollaboration.name, keys.capability),

@@ -277,6 +277,20 @@ TABLE_OWNERSHIP: ConcurrentStableList[TableRecord] = ConcurrentStableList(
             note="业务域声明（第九类记录；域布局权威落点，07B 04_02 重开）",
         ),
         TableRecord(
+            table_name="sys_product_form",
+            owner="platform",
+            domain="platform_registry",
+            datasource=Datasource.PLATFORM,
+            note="产品表单声明（第十一类记录；业务码 + 表单，07B 02_08）",
+        ),
+        TableRecord(
+            table_name="sys_product_form_field",
+            owner="platform",
+            domain="platform_registry",
+            datasource=Datasource.PLATFORM,
+            note="产品表单字段声明（第十一类记录明细；按业务码关联，07B 02_08）",
+        ),
+        TableRecord(
             table_name="sys_scope_resource_type",
             owner="platform",
             domain="platform_registry",

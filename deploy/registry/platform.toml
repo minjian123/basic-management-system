@@ -134,6 +134,25 @@ description = "产品声明的业务码与权限码（按注册表 codes 声明�
 sys_business = "code"
 sys_permission = "business_id,action_id"
 
+# 产品声明的表单与字段（07B `02_08`）：按注册表 `product_forms` 声明落地平台自有字典表。
+# 为什么由平台执行：`sys_business` / `sys_form` / `sys_field` 归平台库，只能由平台进程写；
+# 产品只负责声明（第十一类声明经注册通道落库），平台代码里不出现产品字面量（红线三）。
+# 与 `seed-product-codes` 并列而非嵌套：两者都以业务码为自然键，同一业务码在两侧声明
+# 且显示名不同时各自报异值错误（不静默择一）。
+[[seeds]]
+name = "seed-product-forms"
+service = "platform"
+db_key = "platform_platform"
+module = "bms_core.tenant.seed.forms"
+entry = "seed_product_forms_entry"
+after = ["seed-menu"]
+description = "产品声明的业务码、表单与字段（按注册表 product_forms 声明落地）"
+
+[seeds.tables]
+sys_business = "code"
+sys_form = "business_id"
+sys_field = "mid,field_key"
+
 # ---- 平台库：租户注册 ----
 
 [[seeds]]

@@ -37,17 +37,20 @@ from bms_core.services.module_registry import (
     CollaborationRecord,
     ErrorCodeRecord,
     ModuleRecord,
+    ProductFormRecord,
     ProductRecord,
     ProductRouteRecord,
     SeedRecord,
     register_collaboration_records,
     register_error_code_records,
+    register_product_form_records,
     register_product_records,
     register_product_routes,
     register_seed_records,
     register_service_records,
     reset_collaboration_records,
     reset_error_code_records,
+    reset_product_form_records,
     reset_product_records,
     reset_product_routes,
     reset_seed_records,
@@ -75,6 +78,7 @@ def project_registry(view: RegistrySnapshot) -> None:
     reset_error_code_records()
     reset_capability_usages()
     reset_scope_resource_types()
+    reset_product_form_records()
     register_product_records(
         cast("Iterable[ProductRecord]", _without_constants(view, "products", _constant_product_keys()))
     )
@@ -89,6 +93,7 @@ def project_registry(view: RegistrySnapshot) -> None:
     _project_usages(view)
     _project_domains(view)
     _project_scope_resource_types(view)
+    register_product_form_records(cast("Iterable[ProductFormRecord]", _enabled(view, "product_forms")))
 
 
 def _project_domains(view: RegistrySnapshot) -> None:

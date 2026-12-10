@@ -22,6 +22,8 @@ from bms_core.db.session import DbSession
 from bms_core.models.platform.declaration import (
     SysCollaboration,
     SysDataSource,
+    SysProductForm,
+    SysProductFormField,
     SysScopeResourceType,
 )
 from bms_core.registry.declarations import (
@@ -197,6 +199,25 @@ class TestApplyUpdatesAndRetires(_DeclarationCase):
 
         assert report.updated["seeds"] == 1
         assert snapshot.is_retired("seeds", self.keys.seed_name) is False
+
+    async def test_missing_forms_retires_form_and_field_rows(self) -> None:
+        """本次未声明表单：表单行与字段行一并置 `retired`（两表一类的退役同步）。"""
+        payload = declaration_payload(self.keys)
+        await self.register(payload)
+
+        report = await self.register(replace(payload, product_forms=ConcurrentStableFrozenList()))
+
+        forms = (
+            await self.session.execute(select(SysProductForm).where(SysProductForm.code == self.keys.form_code))
+        ).scalars()
+        fields = (
+            await self.session.execute(
+                select(SysProductFormField).where(SysProductFormField.form_code == self.keys.form_code)
+            )
+        ).scalars()
+        assert report.retired["product_forms"] == 1
+        assert {row.status for row in forms.all()} == {"retired"}
+        assert {row.status for row in fields.all()} == {"retired"}
 
     async def test_content_change_updates_archive_kinds(self) -> None:
         """产品档案 / 服务行 / 资源类型三类内容变更都走覆盖路径（`creating=False`）。"""
