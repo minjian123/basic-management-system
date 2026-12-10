@@ -11,6 +11,7 @@ from bms_core.core.serialization import rebuild_mapping, rebuild_sequence, stabl
 if TYPE_CHECKING:
     # 运行期反向依赖：`core.concurrent -> core.base`（集合体系实现承 `BaseObject`），故此处仅类型期引用，
     # 构造点在使用处延迟导入，避免运行期导入成环。
+    # 这里存粹是为了类型检查器能识别 `to_dict()` 返回类型位是并发集合，运行期不导入。
     from bms_core.core.concurrent import ConcurrentStableDict
 
 
@@ -23,7 +24,8 @@ class BaseObject:
     - 普通类（非 ABC）：可被 SQLAlchemy 声明式基类等混合继承（元类兼容）
     """
 
-    # 运行期成环：`core.concurrent -> core.base`，须字符串前向引用（免运行期导入）
+    # 运行期成环：`core.concurrent -> core.base`，须字符串前向引用（免运行期导入）。
+    # 会导致循环导入，所以在前面添加TYPE_CHECKING避免循环导入。
     def to_dict(self) -> ConcurrentStableDict[str, object]:
         """公开字段字典（递归转换嵌套对象；ID 值按字符串输出）。
 
@@ -32,7 +34,12 @@ class BaseObject:
         """
         from bms_core.core.concurrent import ConcurrentStableDict
 
+        # 组装公开字段字典：`_public_fields()` 按「Pydantic 序列化器 → dataclass 声明字段 → 实例字典」
+        # 三级兜底取公开字段，逐值经 `_convert` 递归转换（嵌套 BaseObject/映射/序列同型重组），
+        # 再统一收进 `ConcurrentStableDict`（稳定有序、并发安全），作为后续 ID 字符串化的基础。
         fields = ConcurrentStableDict({key: self._convert(value) for key, value in self._public_fields().items()})
+        # `stringify_ids` 递归把 `id` / `*_id` 的整型值转字符串（防雪花 ID 在 JS 端精度丢失），
+        # 并以同型重组保持并发集合类型；`cast` 仅是给类型检查看的返回类型提示，运行期无操作。
         return cast("ConcurrentStableDict[str, object]", stringify_ids(fields))
 
     def to_json(self, sort_keys: bool = True) -> str:
