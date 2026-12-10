@@ -9,7 +9,7 @@
 - **离线**：网关配置生成（`ops.gateway_config`）按 `[registry].product_manifests` 装载后合并；
 - **缺省降级**：未配置清单 / 文件不存在时为空清单（平台路由照常生成），不静默使用旧值。
 
-清单格式为 **toml**（直接切换，**不留 json 兼容分支**），十一段并列（除 `product_key` 外均可缺省）：
+清单格式为 **toml**（直接切换，**不留 json 兼容分支**），**十三段并列**（除 `product_key` 外均可缺省）：
 
 ```toml
 product_key = "demo"
@@ -25,13 +25,15 @@ product_key = "demo"
 [[domains]]           # 业务域（第九类记录，07B `04_02`）
 [[resource_types]]    # 作用域资源类型（第十类记录，07D `01_01`）
 [[option_sets]]       # 静态选项集（第十一段，09-03-1）：装载时注册、运行期只读
+[[jobs]]              # 作业类型（01_03）：装载进 `sys_job_type` 目录
+[[product_forms]]     # 产品表单与字段（第十一类声明记录，07B `02_08`）
 ```
 
-**装载期十类校验**（载体 `inspect_product_manifests()`，任一不满足即拒启）：能力重名 / 提供方业务域
-未登记 / 归属不符 / 访问面不在对端契约 / 契约版本不兼容 / 种子入口不可解析 / 错误码段位与撞码；
-另有 `kind` 要素匹配、`branch_id` 长度与业务域一致性、`default_consumers` 登记、错误码契约反向
-对账（两档）等补充校验。校验实现唯一——装配期（`load_product_manifests()`）与离线门禁
-（`ops.check_modules`）复用同一函数，不新增并行校验入口。
+**装载期校验**（载体 `inspect_product_manifests()`，任一不满足即拒启）：能力重名 / 提供方业务域
+未登记 / 归属不符 / 访问面不在对端契约 / 契约版本不兼容 / 种子入口不可解析 / 错误码段位与撞码 /
+产品表单业务码撞键与字段类型越界；另有 `kind` 要素匹配、`branch_id` 长度与业务域一致性、
+`default_consumers` 登记、错误码契约反向对账（两档）等补充校验。校验实现唯一——装配期
+（`load_product_manifests()`）与离线门禁（`ops.check_modules`）复用同一函数，不新增并行校验入口。
 """
 
 from __future__ import annotations
@@ -86,6 +88,8 @@ from bms_core.services.module_registry import (
     ErrorCodeRecord,
     ModuleRecord,
     ModuleStatus,
+    ProductFormFieldRecord,
+    ProductFormRecord,
     ProductRecord,
     ProductRouteRecord,
     SeedRecord,
@@ -94,6 +98,7 @@ from bms_core.services.module_registry import (
     register_collaboration_records,
     register_domain_services,
     register_error_code_records,
+    register_product_form_records,
     register_product_records,
     register_product_routes,
     register_seed_records,
@@ -260,6 +265,11 @@ class ProductManifest(BaseValueObject):
         default_factory=lambda: ConcurrentStableFrozenList()
     )
     """选项集声明（`[[option_sets]]`，09-03-1）：静态值域，装载时注册、运行期只读；加值只改本段。"""
+
+    product_forms: ConcurrentStableFrozenList[ProductFormRecord] = field(
+        default_factory=lambda: ConcurrentStableFrozenList()
+    )
+    """产品表单声明（`[[product_forms]]`，07B `02_08`）：第十一类声明记录，业务码 + 表单 + 字段。"""
 
 
 @dataclass(frozen=True)
@@ -1037,6 +1047,10 @@ def _build_manifest(root: ConcurrentStableDict[str, object], *, path: Path) -> P
     option_sets: ConcurrentStableList[OptionSetRecord] = ConcurrentStableList(
         _option_set_record(raw, scope="option_sets") for raw in _records(root.get("option_sets"), scope="option_sets")
     )
+    product_forms: ConcurrentStableList[ProductFormRecord] = ConcurrentStableList(
+        _product_form_record(raw, scope="product_forms", product_key=product_key)
+        for raw in _records(root.get("product_forms"), scope="product_forms")
+    )
     return ProductManifest(
         product_key=product_key,
         products=ConcurrentStableFrozenList(products),
@@ -1054,6 +1068,7 @@ def _build_manifest(root: ConcurrentStableDict[str, object], *, path: Path) -> P
         jobs=ConcurrentStableFrozenList(jobs),
         resource_types=ConcurrentStableFrozenList(resource_types),
         option_sets=ConcurrentStableFrozenList(option_sets),
+        product_forms=ConcurrentStableFrozenList(product_forms),
     )
 
 
@@ -1123,6 +1138,124 @@ def _domain_record(raw: object, *, scope: str) -> DomainEntry:
         public_api=ConcurrentStableFrozenList(public_api),
         name=str(data.get("name") or ""),
     )
+
+
+_FORM_STATUSES: ConcurrentStableFrozenSet[str] = ConcurrentStableFrozenSet(("enabled", "disabled"))
+"""表单 / 字段声明状态取值（与主表 `status` 同集）。"""
+
+_FORM_CODE_MAX = 64
+"""业务码 / 字段键最大长度（与 `sys_product_form` / `sys_product_form_field` 列宽一致）。"""
+
+_FORM_NAME_MAX = 128
+"""显示名最大长度。"""
+
+
+def _product_form_record(raw: object, *, scope: str, product_key: str) -> ProductFormRecord:
+    """构造产品表单声明（第十一类记录，07B `02_08`）。
+
+    业务码与表单 1:1、表单与字段 1:N；校验（必填 / 形态 / 状态 / 字段类型 / 字段键唯一）在解析期
+    逐条把关，跨产品业务码撞键归 `_validate_product_forms()`（需多清单视野）。
+
+    Args:
+        raw: 原始映射。
+        scope: 错误信息作用域（`product_forms`）。
+        product_key: 声明方产品键。
+
+    Returns:
+        ProductFormRecord: 表单声明（业务码 + 表单 + 字段）。
+
+    Raises:
+        CatalogError: 必填缺失、标识形态或长度非法、状态越界、字段为空 / 重复、字段类型不在注册表。
+    """
+    data = _as_mapping(raw)
+    code = str(_require(data, "code", scope=scope))
+    if not DOMAIN_KEY_RE.match(code) or len(code) > _FORM_CODE_MAX:
+        raise CatalogError(
+            f"产品清单 {scope}｜业务码 {code}：标识须匹配 ^[a-z][a-z0-9_]*$ 且不超过 {_FORM_CODE_MAX} 字符"
+        )
+    name = str(_require(data, "name", scope=scope))
+    if len(name) > _FORM_NAME_MAX:
+        raise CatalogError(f"产品清单 {scope}｜业务码 {code}：显示名超过 {_FORM_NAME_MAX} 字符")
+    form_key = str(_require(data, "form_key", scope=scope))
+    if len(form_key) > _FORM_CODE_MAX:
+        raise CatalogError(f"产品清单 {scope}｜业务码 {code}：form_key 超过 {_FORM_CODE_MAX} 字符")
+    component = str(data.get("component") or "") or None
+    status = str(data.get("status") or "enabled")
+    if status not in _FORM_STATUSES:
+        raise CatalogError(f"产品清单 {scope}｜业务码 {code}：状态非法（{status!r}；允许 {'、'.join(_FORM_STATUSES)}）")
+    fields: ConcurrentStableList[ProductFormFieldRecord] = ConcurrentStableList(
+        _product_form_field_record(item, scope=f"{scope}.fields", code=code)
+        for item in _records(data.get("fields"), scope=f"{scope}.fields")
+    )
+    if not fields:
+        raise CatalogError(f"产品清单 {scope}｜业务码 {code}：未声明任何字段（fields 不得为空）")
+    seen: ConcurrentStableSet[str] = ConcurrentStableSet()
+    for item in fields:
+        if item.field_key in seen:
+            raise CatalogError(f"产品清单 {scope}｜表单 {code} 字段键重复：{item.field_key}")
+        seen.add(item.field_key)
+    return ProductFormRecord(
+        product_key=product_key,
+        code=code,
+        name=name,
+        form_key=form_key,
+        component=component,
+        status=status,
+        fields=ConcurrentStableFrozenList(fields),
+    )
+
+
+def _product_form_field_record(raw: object, *, scope: str, code: str) -> ProductFormFieldRecord:
+    """构造表单字段声明（`[[product_forms.fields]]`）。
+
+    Args:
+        raw: 原始映射。
+        scope: 错误信息作用域（`product_forms.fields`）。
+        code: 所属业务码（错误定位用）。
+
+    Returns:
+        ProductFormFieldRecord: 字段声明。
+
+    Raises:
+        CatalogError: 必填缺失、标识形态非法、类型不在字段类型注册表、sort 非法。
+    """
+    data = _as_mapping(raw)
+    field_key = str(_require(data, "field_key", scope=scope))
+    if not DOMAIN_KEY_RE.match(field_key) or len(field_key) > _FORM_CODE_MAX:
+        raise CatalogError(
+            f"产品清单 {scope}｜表单 {code} 字段 {field_key}：字段键须匹配 ^[a-z][a-z0-9_]*$ 且不超过 "
+            f"{_FORM_CODE_MAX} 字符"
+        )
+    name = str(_require(data, "name", scope=scope))
+    if len(name) > _FORM_NAME_MAX:
+        raise CatalogError(f"产品清单 {scope}｜表单 {code} 字段 {field_key}：字段名超过 {_FORM_NAME_MAX} 字符")
+    field_type = str(_require(data, "type", scope=scope))
+    allowed = _field_type_keys()
+    if field_type not in allowed:
+        raise CatalogError(
+            f"产品清单 {scope}｜表单 {code} 字段 {field_key}：类型非法（{field_type!r}；可选 {'、'.join(allowed)}）"
+        )
+    raw_sort = data.get("sort")
+    sort = 0 if raw_sort is None else raw_sort
+    if not isinstance(sort, int) or isinstance(sort, bool) or sort < 0:
+        raise CatalogError(f"产品清单 {scope}｜表单 {code} 字段 {field_key}：sort 须为非负整数（现 {raw_sort!r}）")
+    status = str(data.get("status") or "enabled")
+    if status not in _FORM_STATUSES:
+        raise CatalogError(
+            f"产品清单 {scope}｜表单 {code} 字段 {field_key}：状态非法（{status!r}；允许 {'、'.join(_FORM_STATUSES)}）"
+        )
+    return ProductFormFieldRecord(field_key=field_key, name=name, type=field_type, sort=sort, status=status)
+
+
+def _field_type_keys() -> ConcurrentStableList[str]:
+    """取字段类型注册表的类型键集合（装载校验的合法集）。
+
+    Returns:
+        ConcurrentStableList[str]: 类型键（插入序，即注册顺序）。
+    """
+    from bms_core.fieldtype.local import builtin_field_types
+
+    return ConcurrentStableList(provider.key for provider in builtin_field_types())
 
 
 def _resource_type_record(raw: object, *, scope: str, product_key: str) -> ScopeResourceTypeRecord:
@@ -1593,6 +1726,38 @@ def _validate_domain_declarations(
     return errors
 
 
+def _validate_product_forms(
+    manifests: ConcurrentStableList[ProductManifest], sources: ConcurrentStableList[Path]
+) -> ConcurrentStableList[str]:
+    """校验第十一类产品表单声明（跨清单业务码撞键）。
+
+    形态 / 必填 / 字段类型 / 字段键唯一已在 `_product_form_record()` 解析期拒；此处只判
+    **需要多清单视野**的一条：同一业务码不得被两个产品声明（同产品重复由同清单内唯一性兜底）。
+
+    Args:
+        manifests: 已解析清单（插入序）。
+        sources: 与 `manifests` 逐一对应的清单路径。
+
+    Returns:
+        ConcurrentStableList[str]: 错误明细。
+    """
+    errors: ConcurrentStableList[str] = ConcurrentStableList()
+    owners: ConcurrentStableDict[str, str] = ConcurrentStableDict()
+    for manifest, source in zip(manifests, sources, strict=True):
+        label = str(source)
+        for record in manifest.product_forms:
+            owner = owners.get(record.code)
+            if owner is None:
+                owners.set(record.code, manifest.product_key)
+                continue
+            if owner != manifest.product_key:
+                errors.add(
+                    f"{label}｜表单 {record.code}：业务码跨产品撞键（已被产品 {owner} 声明，"
+                    f"本清单归属 {manifest.product_key}）"
+                )
+    return errors
+
+
 def _validate_jobs(
     manifests: ConcurrentStableList[ProductManifest], sources: ConcurrentStableList[Path]
 ) -> ConcurrentStableList[str]:
@@ -1893,6 +2058,7 @@ def inspect_product_manifests(paths: Iterable[str | Path]) -> ManifestInspection
     errors.update(_validate_error_codes(manifests, sources))
     errors.update(_validate_domain_declarations(manifests, sources))
     errors.update(_validate_jobs(manifests, sources))
+    errors.update(_validate_product_forms(manifests, sources))
     has_collaborations = any(manifest.collaborations for manifest in manifests)
     layout: ConcurrentStableDict[str, str] = (
         _layout_registry_map(manifests, warnings) if has_collaborations else ConcurrentStableDict()
@@ -1924,7 +2090,7 @@ def inspect_product_manifests(paths: Iterable[str | Path]) -> ManifestInspection
 
 
 def register_manifest(manifest: ProductManifest) -> None:
-    """把清单记录注册进基座运行期视图（七类；幂等、同键异值即拒）。
+    """把清单记录注册进基座运行期视图（各类声明；幂等、同键异值即拒）。
 
     Args:
         manifest: 产品登记清单。
@@ -1936,6 +2102,7 @@ def register_manifest(manifest: ProductManifest) -> None:
     register_collaboration_records(manifest.collaborations)
     register_seed_records(manifest.seeds)
     register_error_code_records(manifest.error_codes)
+    register_product_form_records(manifest.product_forms)
     register_domain_services(
         ConcurrentStableFrozenDict({entry.domain_key: entry.service_key for entry in manifest.domains})
     )

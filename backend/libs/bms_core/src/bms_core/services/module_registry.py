@@ -1798,3 +1798,126 @@ def _contract_compatible(expected_version: str, actual_version: str) -> bool:
     """
     expected_major = contract_major(expected_version)
     return expected_major is not None and expected_major == contract_major(actual_version)
+
+
+# ---- 产品表单声明（第十一类记录，07B `02_08`）----
+
+
+@dataclass(frozen=True)
+class ProductFormFieldRecord(BaseValueObject):
+    """产品声明的表单字段（第十一类记录的明细，落 `sys_product_form_field`）。
+
+    与主表 `sys_field` 的区别：本记录是**声明要素**（产品仓权威），主表是平台按声明落地的
+    运行期数据；字段类型须在字段类型注册表内（装载期校验）。
+    """
+
+    field_key: str
+    """字段键（同一表单内唯一）。"""
+
+    name: str
+    """字段名（默认文案）。"""
+
+    type: str
+    """字段类型语义键（须在字段类型注册表内）。"""
+
+    sort: int = 0
+    """展示顺序（升序；同值按声明顺序）。"""
+
+    status: str = "enabled"
+    """声明状态（enabled / disabled）。"""
+
+
+@dataclass(frozen=True)
+class ProductFormRecord(BaseValueObject):
+    """产品表单声明（`sys_product_form`）：业务码 + 表单 + 字段（第十一类记录，07B `02_08`）。
+
+    业务码与表单 1:1、表单与字段 1:N，关系收在一条记录内；写平台库的 `sys_business` /
+    `sys_form` / `sys_field` 由平台通用种子按本记录落地（产品进程不执行）。
+    """
+
+    product_key: str
+    """声明方产品键（注册只能写自己名下记录）。"""
+
+    code: str
+    """业务码（`sys_business.code`；跨产品唯一）。"""
+
+    name: str
+    """业务码显示名。"""
+
+    form_key: str
+    """业务码行的 `form_key`（平台业务码字典约定）。"""
+
+    component: str | None = None
+    """表单视图组件标识（空 = 只读投影无前端组件）。"""
+
+    status: str = "enabled"
+    """声明状态（enabled / disabled）。"""
+
+    fields: ConcurrentStableFrozenList[ProductFormFieldRecord] = dataclass_field(
+        default_factory=lambda: ConcurrentStableFrozenList()
+    )
+    """字段声明（插入序即声明顺序）。"""
+
+
+PRODUCT_FORMS: ConcurrentStableFrozenList[ProductFormRecord] = ConcurrentStableFrozenList(())
+"""平台内建产品表单声明（**留空**：表单由产品仓自持清单装载）。
+
+- **单一来源在产品仓**：`deploy/registry/<产品>.toml` 的 `[[product_forms]]` 段，经
+  `register_product_form_records()` 装载（运行期装配 / 注册通道落库后投影），避免产品业务码
+  与字段写进基座源码（红线三）。
+- **为什么不留平台常量**：平台自身的表单由 `seed-menu` 按平台清单落地，与本段（产品声明）
+  互不重叠。
+"""
+
+_INJECTED_PRODUCT_FORMS: ConcurrentStableDict[str, ProductFormRecord] = ConcurrentStableDict()
+"""产品清单装载的表单声明（业务码 → 记录）。"""
+
+
+def register_product_form_records(records: Iterable[ProductFormRecord]) -> None:
+    """装载产品表单声明（幂等：同业务码同值覆盖、异值即拒）。
+
+    Args:
+        records: 表单声明记录（来自产品自持清单 / 注册表快照投影）。
+
+    Raises:
+        CatalogError: 与已装载记录同业务码异值（fail-closed）。
+    """
+    from bms_core.core.exceptions import CatalogError
+
+    for record in records:
+        existing = _INJECTED_PRODUCT_FORMS.get(record.code)
+        if existing is not None and existing != record:
+            raise CatalogError(f"产品表单同业务码异值：{record.code!r}（已装载 {existing!r}，新 {record!r}）")
+        _INJECTED_PRODUCT_FORMS.set(record.code, record)
+
+
+def reset_product_form_records() -> None:
+    """清空已装载的产品表单声明（注册表投影重建与测试隔离用）。"""
+    _INJECTED_PRODUCT_FORMS.clear()
+
+
+def product_forms_view() -> ConcurrentStableList[ProductFormRecord]:
+    """产品表单**合并视图**（平台内建 + 已装载，插入序）。
+
+    Returns:
+        ConcurrentStableList[ProductFormRecord]: 表单声明记录。
+    """
+    merged: ConcurrentStableList[ProductFormRecord] = ConcurrentStableList(PRODUCT_FORMS)
+    merged.update(_INJECTED_PRODUCT_FORMS.values())
+    return merged
+
+
+def product_form_record(product_key: str, code: str) -> ProductFormRecord | None:
+    """按（产品键, 业务码）取一条表单声明。
+
+    Args:
+        product_key: 产品键。
+        code: 业务码。
+
+    Returns:
+        ProductFormRecord | None: 命中记录；未声明返回 None。
+    """
+    for record in product_forms_view():
+        if record.product_key == product_key and record.code == code:
+            return record
+    return None

@@ -43,6 +43,8 @@ from bms_core.services.module_registry import (
     ErrorCodeRecord,
     ModuleRecord,
     ModuleStatus,
+    ProductFormFieldRecord,
+    ProductFormRecord,
     ProductRecord,
     ProductRouteRecord,
     SeedRecord,
@@ -80,10 +82,12 @@ DECLARATION_KINDS: ConcurrentStableFrozenList[str] = ConcurrentStableFrozenList(
         "usages",
         "domains",
         "resource_types",
+        "product_forms",
     )
 )
-"""十类声明（顺序即注册协议与视图投影口径；第九类 `domains` 为 07B `04_02` 重开新增，
-第十类 `resource_types` 为 07D `01_01` 新增：三级作用域的第三级类型约束）。"""
+"""十一类声明（顺序即注册协议与视图投影口径；第九类 `domains` 为 07B `04_02` 重开新增，
+第十类 `resource_types` 为 07D `01_01` 新增，第十一类 `product_forms` 为 07B `02_08` 新增：
+产品表单与字段的声明渠道）。"""
 
 _KIND_KEYS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
     {
@@ -97,6 +101,7 @@ _KIND_KEYS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "usages": "name",
         "domains": "domain_key",
         "resource_types": "resource_type_key",
+        "product_forms": "code",
     }
 )
 """各类声明的业务键字段名（跨产品唯一性判定用）。"""
@@ -230,6 +235,11 @@ class DeclarationPayload(BaseValueObject):
     )
     """作用域资源类型声明（第十类记录；07D `01_01`）。"""
 
+    product_forms: ConcurrentStableFrozenList[ProductFormRecord] = field(
+        default_factory=lambda: ConcurrentStableFrozenList()
+    )
+    """产品表单声明（第十一类记录；07B `02_08`）。"""
+
     def of(self, kind: str) -> ConcurrentStableList[Any]:
         """取某类声明。
 
@@ -349,6 +359,7 @@ def from_manifest(manifest: object) -> DeclarationPayload:
         usages=ConcurrentStableFrozenList(data.usages),
         domains=ConcurrentStableFrozenList(getattr(data, "domains", ()) or ()),
         resource_types=ConcurrentStableFrozenList(getattr(data, "resource_types", ()) or ()),
+        product_forms=ConcurrentStableFrozenList(getattr(data, "product_forms", ()) or ()),
     )
 
 
@@ -485,7 +496,46 @@ def record_from_wire(kind: str, data: ConcurrentStableDict[str, object]) -> obje
             admin_status=str(data.get("admin_status") or "enabled"),
             declaration_version=int(cast("Any", data.get("declaration_version") or 1)),
         )
+    if kind == "product_forms":
+        return _product_form_from_wire(data)
     raise CatalogError(f"未知的声明类别：{kind}（取值 {'/'.join(DECLARATION_KINDS)}）")
+
+
+def _product_form_from_wire(data: ConcurrentStableDict[str, object]) -> ProductFormRecord:
+    """把传输形态的表单声明还原为记录（含字段数组）。
+
+    Args:
+        data: 要素映射（`declaration_wire()` 输出）。
+
+    Returns:
+        ProductFormRecord: 表单声明记录。
+    """
+    fields: ConcurrentStableList[ProductFormFieldRecord] = ConcurrentStableList()
+    for raw in cast("Iterable[object]", data.get("fields") or ()):
+        if not isinstance(raw, Mapping):
+            continue
+        source = cast("Mapping[object, object]", raw)
+        item: ConcurrentStableDict[str, object] = ConcurrentStableDict(
+            (str(key), value) for key, value in source.items()
+        )
+        fields.add(
+            ProductFormFieldRecord(
+                field_key=str(item.get("field_key") or ""),
+                name=str(item.get("name") or ""),
+                type=str(item.get("type") or ""),
+                sort=int(cast("Any", item.get("sort") or 0)),
+                status=str(item.get("status") or "enabled"),
+            )
+        )
+    return ProductFormRecord(
+        product_key=str(data.get("product_key") or ""),
+        code=str(data.get("code") or ""),
+        name=str(data.get("name") or ""),
+        form_key=str(data.get("form_key") or ""),
+        component=_opt_str(data.get("component")),
+        status=str(data.get("status") or "enabled"),
+        fields=ConcurrentStableFrozenList(fields),
+    )
 
 
 def _opt_str(value: object) -> str | None:
@@ -655,6 +705,7 @@ _ELEMENT_FIELDS: ConcurrentStableDict[str, ConcurrentStableFrozenList[str]] = Co
                 "status",
             )
         ),
+        "product_forms": ConcurrentStableFrozenList(("product_key", "code", "name", "form_key", "component", "status")),
     }
 )
 """各类声明的**指纹要素**（顺序稳定；只含声明要素，不含运行期派生字段）。
@@ -677,6 +728,22 @@ def _record_payload(kind: str, record: object) -> ConcurrentStableDict[str, obje
     fields: ConcurrentStableDict[str, object] = ConcurrentStableDict()
     for name in _ELEMENT_FIELDS.get(kind) or ConcurrentStableFrozenList():
         fields.set(name, _jsonable(cast("Any", getattr(record, name, None))))
+    if kind == "product_forms":
+        # 字段是**嵌套明细**：随表单整体入指纹与下发（字段增删改都要被判成内容变化）。
+        # 顺序即声明顺序，保证两侧指纹一致。
+        fields.set(
+            "fields",
+            [
+                {
+                    "field_key": item.field_key,
+                    "name": item.name,
+                    "type": item.type,
+                    "sort": item.sort,
+                    "status": item.status,
+                }
+                for item in cast("Any", record).fields
+            ],
+        )
     if kind == "seeds":
         # 种子的 `op` 语义是「缺省取 `name`」——清单解析（`products._seed_record`）与写库
         # （`DeclarationRepository._assign`）都按此补齐，但**读回**拿的是补齐后的字面值。
@@ -978,6 +1045,8 @@ def validate_declarations(
     errors.update(_validate_declared_domains(payload, current, label=label, warnings=warnings))
     # 作用域资源类型（第十类，07D `01_01`）：模块键归属与启用、形态、跨产品唯一
     errors.update(validate_scope_resource_types(payload, current, label=label))
+    # 产品表单（第十一类，07B `02_08`）：跨产品业务码唯一、字段非空与键唯一
+    errors.update(_validate_declared_product_forms(payload, current, label=label))
     for record in payload.collaborations:
         prefix = f"{label}｜能力 {record.name}"
         owner_domain = domain_services.get(record.domain)
@@ -1006,6 +1075,56 @@ def validate_declarations(
         if usage.degrade != "none" and registered_capabilities.get(usage.name) in WRITE_KINDS:
             errors.add(f"{prefix}：写 / 强一致能力不得声明降级（kind={registered_capabilities.get(usage.name)}）")
     _validate_errcodes(payload, current, warnings=warnings, errors=errors, label=label)
+    return errors
+
+
+def _validate_declared_product_forms(
+    payload: DeclarationPayload,
+    current: RegistrySnapshot,
+    *,
+    label: str,
+) -> ConcurrentStableList[str]:
+    """注册期产品表单校验（第十一类记录，07B `02_08`）。
+
+    校验项：
+
+    1. **跨产品业务码唯一**：同业务码已被别的产品注册即拒（同产品覆盖放行）；
+    2. **同一产品内不重复**：一份声明里同一业务码出现两次即拒；
+    3. **字段非空且键唯一**：空表单无意义，字段键重复会让主表 `(mid, field_key)` 唯一约束报错。
+
+    Args:
+        payload: 本次全量声明。
+        current: 注册表现状。
+        label: 错误信息前缀。
+
+    Returns:
+        ConcurrentStableList[str]: 错误明细（空 = 通过）。
+    """
+    errors: ConcurrentStableList[str] = ConcurrentStableList()
+    owners: ConcurrentStableDict[str, str] = ConcurrentStableDict(
+        (record.code, record.product_key) for record in current.of("product_forms") if record.code
+    )
+    seen: ConcurrentStableSet[str] = ConcurrentStableSet()
+    for record in payload.product_forms:
+        prefix = f"{label}｜表单 {record.code}"
+        if not record.code:
+            errors.add(f"{prefix}：业务码为空")
+            continue
+        if record.code in seen:
+            errors.add(f"{prefix}：同一产品内业务码重复声明")
+            continue
+        seen.add(record.code)
+        owner = owners.get(record.code)
+        if owner and owner != payload.product_key:
+            errors.add(f"{prefix}：业务码已被产品 {owner} 声明（跨产品撞键，目录拒绝择一）")
+        if not record.fields:
+            errors.add(f"{prefix}：未声明任何字段")
+            continue
+        keys: ConcurrentStableSet[str] = ConcurrentStableSet()
+        for item in record.fields:
+            if item.field_key in keys:
+                errors.add(f"{prefix}：字段键重复（{item.field_key}）")
+            keys.add(item.field_key)
     return errors
 
 

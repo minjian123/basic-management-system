@@ -1,9 +1,11 @@
-"""产品声明注册表仓储（07B `02_06`）：十类声明的读取与落库。
+"""产品声明注册表仓储（07B `02_06`）：十一类声明的读取与落库。
 
-- 归属：读写平台服务库 `bms_platform`（`sys_module` / `sys_product` + 八张声明表）；
+- 归属：读写平台服务库 `bms_platform`（`sys_module` / `sys_product` + 十张声明表）；
 - 写入口**唯一**：产品注册通道（`DeclarationRegistryService`）；会话随构造注入，事务边界由调用方负责；
 - 退役不删行：本次未声明的记录置 `status = retired`（历史保留，便于回滚与对账）；
-- 内容指纹：每次写入按要素重算 `content_hash`，供「内容未变不写」判定。
+- 内容指纹：每次写入按要素重算 `content_hash`，供「内容未变不写」判定；
+- 表单类是**两表一类**（`sys_product_form` 表单行 + `sys_product_form_field` 字段行，07B `02_08`）：
+  表单行走通用路径，字段行按 `(product_key, form_code, field_key)` 单独同步。
 """
 
 from typing import Any, cast
@@ -11,7 +13,12 @@ from typing import Any, cast
 from sqlalchemy import ColumnElement, select
 
 from bms_core.boundary.domains import DomainEntry
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
+from bms_core.core.concurrent import (
+    ConcurrentStableDict,
+    ConcurrentStableFrozenList,
+    ConcurrentStableList,
+    ConcurrentStableSet,
+)
 from bms_core.core.exceptions import CatalogError
 from bms_core.core.roots import BaseFrameworkObject
 from bms_core.datasource.registry import DataSourceRecord
@@ -22,6 +29,8 @@ from bms_core.models.platform.declaration import (
     SysDataSource,
     SysDomain,
     SysErrcode,
+    SysProductForm,
+    SysProductFormField,
     SysProductRoute,
     SysScopeResourceType,
     SysSeed,
@@ -40,6 +49,8 @@ from bms_core.services.module_registry import (
     CollaborationStatus,
     ErrorCodeRecord,
     ModuleRecord,
+    ProductFormFieldRecord,
+    ProductFormRecord,
     ProductRecord,
     ProductRouteRecord,
     SeedRecord,
@@ -60,6 +71,7 @@ _NEW_MODELS: ConcurrentStableDict[str, type[Any]] = ConcurrentStableDict(
         "errcodes": SysErrcode,
         "domains": SysDomain,
         "resource_types": SysScopeResourceType,
+        "product_forms": SysProductForm,
     }
 )
 """八张声明表对应的 ORM 模型（服务行 / 产品档案走既有 `sys_module` / `sys_product`）。
@@ -127,11 +139,15 @@ class DeclarationRepository(BaseDbRepository[Any]):
     model = SysCollaboration
 
     async def load_snapshot(self) -> RegistrySnapshot:
-        """读取注册表现状（八类记录 + 指纹 + 行主键 + 退役标记）。
+        """读取注册表现状（十一类记录 + 指纹 + 行主键 + 退役标记）。
+
+        表单类为两表一类：表单行读完后按 `(product_key, form_code)` 挂上未退役的字段行，
+        指纹与对外下发因此与声明侧一致。
 
         Returns:
             RegistrySnapshot: 注册表现状。
         """
+        form_fields = await self._load_form_fields()
         records: ConcurrentStableDict[str, ConcurrentStableList[Any]] = ConcurrentStableDict()
         hashes: ConcurrentStableDict[str, ConcurrentStableDict[str, str]] = ConcurrentStableDict()
         ids: ConcurrentStableDict[str, ConcurrentStableDict[str, int]] = ConcurrentStableDict()
@@ -145,6 +161,8 @@ class DeclarationRepository(BaseDbRepository[Any]):
             kind_owners: ConcurrentStableDict[str, str] = ConcurrentStableDict()
             for row in await self._rows(kind):
                 record = self._to_record(kind, row)
+                if kind == "product_forms":
+                    record = self._with_form_fields(record, form_fields)
                 key = declaration_key(kind, record)
                 kind_records.add(record)
                 kind_hashes.set(key, content_hash_of(kind, record))
@@ -158,6 +176,65 @@ class DeclarationRepository(BaseDbRepository[Any]):
             owners.set(kind, kind_owners)
             retired.set(kind, kind_retired)
         return RegistrySnapshot(records=records, hashes=hashes, ids=ids, retired=retired, owners=owners)
+
+    async def _load_form_fields(
+        self,
+    ) -> ConcurrentStableDict[tuple[str, str], ConcurrentStableList[ProductFormFieldRecord]]:
+        """读取全部未退役的表单字段行，按（产品键, 业务码）分组。
+
+        Returns:
+            ConcurrentStableDict[tuple[str, str], ConcurrentStableList[ProductFormFieldRecord]]: 分组结果。
+        """
+        grouped: ConcurrentStableDict[tuple[str, str], ConcurrentStableList[ProductFormFieldRecord]] = (
+            ConcurrentStableDict()
+        )
+        statement = (
+            select(SysProductFormField)
+            .where(SysProductFormField.deleted_at.is_(None))
+            .where(SysProductFormField.status != _RETIRED)
+            .order_by(SysProductFormField.id)
+        )
+        for row in (await self._session.execute(statement)).scalars().all():
+            key = (str(row.product_key), str(row.form_code))
+            bucket = grouped.get(key)
+            if bucket is None:
+                bucket = ConcurrentStableList[ProductFormFieldRecord]()
+                grouped.set(key, bucket)
+            bucket.add(
+                ProductFormFieldRecord(
+                    field_key=str(row.field_key),
+                    name=str(row.name),
+                    type=str(row.type),
+                    sort=int(row.sort),
+                    status=str(row.status),
+                )
+            )
+        return grouped
+
+    @staticmethod
+    def _with_form_fields(
+        record: object,
+        grouped: ConcurrentStableDict[tuple[str, str], ConcurrentStableList[ProductFormFieldRecord]],
+    ) -> ProductFormRecord:
+        """给表单记录挂上字段明细（读回视图 / 指纹复算用）。
+
+        Args:
+            record: 表单声明记录（字段为空）。
+            grouped: 按（产品键, 业务码）分组的字段行。
+
+        Returns:
+            ProductFormRecord: 带字段明细的表单记录。
+        """
+        form = cast("ProductFormRecord", record)
+        return ProductFormRecord(
+            product_key=form.product_key,
+            code=form.code,
+            name=form.name,
+            form_key=form.form_key,
+            component=form.component,
+            status=form.status,
+            fields=ConcurrentStableFrozenList(grouped.get((form.product_key, form.code)) or ConcurrentStableList()),
+        )
 
     @staticmethod
     def _owner_of_row(kind: str, row: Any) -> str:
@@ -217,9 +294,72 @@ class DeclarationRepository(BaseDbRepository[Any]):
                         match=self._key_match(kind, key),
                         model=target,
                     )
+        # 表单类是两表一类：表单行走上面的通用路径，字段明细在此单独同步
+        await self._sync_product_form_fields(plan, product_key=product_key)
         # 原子语句绕过了 ORM 身份映射：会话里已加载的行会停在旧值。统一过期，后续读按库内真值
         # 重新装载（本方法之后仍持有 ORM 行的调用方，读属性前须先重新查询 / `refresh`）。
         self._session.expire_all()
+
+    async def _sync_product_form_fields(self, plan: DeclarationPlan, *, product_key: str) -> None:
+        """同步表单字段行（两表一类的明细侧，07B `02_08`）。
+
+        - 新增 / 覆盖的表单：按 `(product_key, form_code, field_key)` 原子 upsert；声明里没有的键置退役；
+        - 退役的表单：其全部字段行置退役（历史保留，与声明行同语义）。
+
+        Args:
+            plan: 对账计划。
+            product_key: 声明方产品键（字段行归属）。
+        """
+        for record in [
+            *(plan.created.get("product_forms") or ()),
+            *(plan.updated.get("product_forms") or ()),
+        ]:
+            form = cast("ProductFormRecord", record)
+            for field in form.fields:
+                match = ConcurrentStableList(
+                    (
+                        SysProductFormField.product_key == product_key,
+                        SysProductFormField.form_code == form.code,
+                        SysProductFormField.field_key == field.field_key,
+                    )
+                )
+                values: ConcurrentStableDict[str, object] = ConcurrentStableDict(
+                    {
+                        "name": field.name,
+                        "type": field.type,
+                        "sort": field.sort,
+                        "status": field.status,
+                    }
+                )
+                changed = await self.update_where(match, values=values, model=SysProductFormField)
+                if changed == 0:
+                    values.set("product_key", product_key)
+                    values.set("form_code", form.code)
+                    values.set("field_key", field.field_key)
+                    await self.insert_if_absent(values, match=match, model=SysProductFormField)
+            declared = [field.field_key for field in form.fields]
+            await self.update_where(
+                ConcurrentStableList(
+                    (
+                        SysProductFormField.product_key == product_key,
+                        SysProductFormField.form_code == form.code,
+                        SysProductFormField.field_key.notin_(declared),
+                    )
+                ),
+                values=ConcurrentStableDict({"status": _RETIRED}),
+                model=SysProductFormField,
+            )
+        for code in plan.retired.get("product_forms") or ():
+            await self.update_where(
+                ConcurrentStableList(
+                    (
+                        SysProductFormField.product_key == product_key,
+                        SysProductFormField.form_code == code,
+                    )
+                ),
+                values=ConcurrentStableDict({"status": _RETIRED}),
+                model=SysProductFormField,
+            )
 
     def _values_of(
         self, kind: str, record: object, *, product_key: str, creating: bool
@@ -309,6 +449,7 @@ class DeclarationRepository(BaseDbRepository[Any]):
             "usages": "capability_name",
             "domains": "domain_key",
             "resource_types": "resource_type_key",
+            "product_forms": "code",
         }[kind]
 
     @staticmethod
@@ -432,7 +573,7 @@ class DeclarationRepository(BaseDbRepository[Any]):
             row.status = data.status
             row.paths = _json_list(data.paths)
             row.public_api = _json_list(data.public_api)
-        elif kind == "resource_types":  # pragma: no branch - 末位分类，其余类别都在前面命中
+        elif kind == "resource_types":
             row.resource_type_key = data.resource_type_key
             row.name = data.name
             row.name_pattern = data.name_pattern
@@ -442,6 +583,12 @@ class DeclarationRepository(BaseDbRepository[Any]):
             row.status = data.status
             # 声明版本按内容变更派生（新建 1，覆盖 +1）；运营态列（admin_status / disabled_*）不在此写
             row.declaration_version = 1 if creating else int(row.declaration_version) + 1
+        elif kind == "product_forms":  # pragma: no branch - 末位分类，其余类别都在前面命中
+            row.code = data.code
+            row.name = data.name
+            row.form_key = data.form_key
+            row.component = data.component
+            row.status = data.status
         row.content_hash = content_hash_of(kind, record)
 
     def _to_record(self, kind: str, row: object) -> object:
@@ -539,6 +686,15 @@ class DeclarationRepository(BaseDbRepository[Any]):
             )
         if kind == "resource_types":
             return ScopeResourceTypeRecord.from_row(data)
+        if kind == "product_forms":
+            return ProductFormRecord(
+                product_key=str(data.product_key),
+                code=str(data.code),
+                name=str(data.name),
+                form_key=str(data.form_key),
+                component=data.component,
+                status=_status_of(data.status),
+            )
         return ErrorCodeRecord(
             code=int(data.code),
             domain=str(data.domain),
