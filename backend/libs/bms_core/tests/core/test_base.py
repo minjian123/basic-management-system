@@ -1,4 +1,4 @@
-"""根基类 `BaseObject`（Kiwi 2562）：序列化、ID 字符串化、相等与哈希、字段取用三路径。
+"""根基类 `BaseObject`（Kiwi 2562）：序列化、ID 字符串化、相等与哈希、字段取用三路径、静态缓存。
 
 为什么值得细测：它是**全仓所有可继承类的公共方法落点**——`to_dict` 少转一层嵌套、
 `__eq__` 少判一种形态，都会在业务侧以「偶发不等 / 缓存键错乱」的形式出现，很难回推到基类。
@@ -211,3 +211,79 @@ class TestPublicFieldPaths(UnitCase):
     async def test_orm_like_subclass_falls_back_to_instance_dict(self) -> None:
         """`@dataclass` 体系根的子类若字段在实例字典：必须走兜底，不能按 dataclass 字段取（会得到空）。"""
         assert dict(_OrmLike("标题").to_dict()) == {"title": "标题"}
+
+
+class TestCachedSerialization(UnitCase):
+    """`to_dict_cached` / `to_json_cached` / `invalidate_serialization_cache`：静态缓存契约。"""
+
+    async def test_cached_dict_is_same_object(self) -> None:
+        """重复调用返回同一缓存对象（契约：返回值按只读对待）。"""
+        item = _Item(7, "甲")
+
+        first = item.to_dict_cached()
+        second = item.to_dict_cached()
+
+        assert first is second
+        assert dict(first) == {"id": "7", "name": "甲"}
+
+    async def test_cached_json_matches_dynamic_and_is_cached(self) -> None:
+        """to_json_cached 输出与 to_json 一致（固定稳定排序）；字符串被缓存（同一对象）。"""
+        item = _Item(7, "甲")
+
+        first = item.to_json_cached()
+        second = item.to_json_cached()
+
+        assert first == item.to_json()
+        assert first is second
+
+    async def test_invalidate_recomputes_after_change(self) -> None:
+        """变更对象后：未清空仍返回旧缓存（契约知悉）；清空后重算。"""
+        item = _Item(7, "甲")
+        item.to_dict_cached()
+
+        item.name = "乙"
+        assert dict(item.to_dict_cached()) == {"id": "7", "name": "甲"}
+
+        item.invalidate_serialization_cache()
+        assert dict(item.to_dict_cached()) == {"id": "7", "name": "乙"}
+
+    async def test_cache_attributes_not_leaked(self) -> None:
+        """缓存属性不混进动态 to_dict 输出（下划线前缀被三路径排除）。"""
+        item = _Item(7, "甲")
+        item.to_dict_cached()
+        item.to_json_cached()
+
+        result = item.to_dict()
+
+        assert dict(result) == {"id": "7", "name": "甲"}
+        assert "_to_dict_cache" not in result
+        assert "_to_json_cache" not in result
+
+    async def test_cached_on_frozen_value_object(self) -> None:
+        """冻结值对象：缓存写入绕过 frozen 检查（object.__setattr__ 直写 __dict__）。"""
+        point = _Point(1, 2)
+
+        first = point.to_dict_cached()
+
+        assert first is point.to_dict_cached()
+        assert dict(first) == {"x": 1, "y": 2}
+
+    async def test_cached_on_pydantic_like(self) -> None:
+        """Pydantic 样对象：走 model_dump 路径，缓存同样命中且不混进输出。"""
+        obj = _PydanticLike(3)
+
+        first = obj.to_dict_cached()
+
+        assert first is obj.to_dict_cached()
+        assert dict(first) == {"value": 3}
+        assert "_to_dict_cache" not in dict(obj.to_dict())
+
+    async def test_cached_on_orm_like(self) -> None:
+        """ORM 样对象：字段在实例字典，缓存属性不混进兜底输出。"""
+        obj = _OrmLike("标题")
+
+        first = obj.to_dict_cached()
+
+        assert first is obj.to_dict_cached()
+        assert dict(first) == {"title": "标题"}
+        assert "_to_dict_cache" not in dict(obj.to_dict())

@@ -22,6 +22,8 @@ class BaseObject:
     - 子类自带实现优先（dataclass/Pydantic 生成的 __eq__/__repr__ 覆盖本类同名方法）
     - __eq__/__hash__：有主键（id）按 (类名, 主键)，无主键按身份
     - 普通类（非 ABC）：可被 SQLAlchemy 声明式基类等混合继承（元类兼容）
+    - 静态缓存序列化：`to_dict_cached` / `to_json_cached` 首次计算后缓存（调用方保证对象不再变化，
+      变更后经 `invalidate_serialization_cache` 手动清空）；动态版 `to_dict` / `to_json` 每次重算
     """
 
     # 运行期成环：`core.concurrent -> core.base`，须字符串前向引用（免运行期导入）。
@@ -52,6 +54,45 @@ class BaseObject:
             str: JSON 字符串。
         """
         return stable_json_dumps(self.to_dict(), sort_keys=sort_keys)
+
+    def to_dict_cached(self) -> ConcurrentStableDict[str, object]:
+        """公开字段字典（静态缓存版：首次调用计算一次，之后直接返回缓存）。
+
+        **使用契约**（零风险前提）：仅用于首次调用后字段图不再变化的对象；变更对象后须先调
+        `invalidate_serialization_cache()` 清空再取。**返回值即缓存本体**：按只读对待，需变更自行拷贝。
+
+        Returns:
+            ConcurrentStableDict[str, object]: 字段字典（每次调用为同一对象）。
+        """
+        cached = self.__dict__.get("_to_dict_cache")
+        if cached is not None:
+            return cast("ConcurrentStableDict[str, object]", cached)
+        result = self.to_dict()
+        # 经 object.__setattr__ 直写 __dict__：兼容冻结 dataclass（绕过 frozen 检查）与 Pydantic
+        # （绕过 BaseModel.__setattr__ 的字段白名单）；下划线前缀被 _public_fields 三条路径
+        # 天然排除，不会混进序列化输出。
+        object.__setattr__(self, "_to_dict_cache", result)
+        return result
+
+    def to_json_cached(self) -> str:
+        """JSON 字符串（静态缓存版：固定稳定排序；首次调用计算一次，之后直接返回缓存）。
+
+        使用契约同 `to_dict_cached`（详见该方法）；需要非稳定排序等参数时用动态版 `to_json`。
+
+        Returns:
+            str: JSON 字符串（每次调用为同一对象）。
+        """
+        cached = self.__dict__.get("_to_json_cache")
+        if cached is not None:
+            return cast("str", cached)
+        result = stable_json_dumps(self.to_dict_cached())
+        object.__setattr__(self, "_to_json_cache", result)
+        return result
+
+    def invalidate_serialization_cache(self) -> None:
+        """清空 `to_dict_cached` / `to_json_cached` 的缓存（变更对象后先调本方法，再取即重算）。"""
+        self.__dict__.pop("_to_dict_cache", None)
+        self.__dict__.pop("_to_json_cache", None)
 
     def __str__(self) -> str:
         """字符串输出：类名 + 公开字段字典。"""
