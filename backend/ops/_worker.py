@@ -74,6 +74,7 @@ EXCLUDED_MODULES: ConcurrentStableFrozenSet[str] = ConcurrentStableFrozenSet(
         "ops.export_errcodes",
         "ops.gateway_config",
         "ops.test_db",
+        "ops.txn_branch_audit",
     }
 )
 """有意不接的 ops 入口：只读 / CI 校验工具（不生成雪花 ID，且要能在无 Redis 的离线环境运行，

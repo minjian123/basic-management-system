@@ -422,8 +422,12 @@ def _blocked(global_txn_id: str, txn: GlobalTxn | None, reason: str) -> Resoluti
 def _branch_conclusion(detail: str) -> str:
     """分支级台账结论（截断 255）。
 
+    职责分工：探测层只报**原始判据**（`HTTP 404` / `连接失败：…`），「端点不存在」这个结论措辞
+    只在本次拼接一次——两层各自表述会产出 `端点不存在（端点不存在（HTTP 404））` 的双层文案
+    （已落库的历史台账保持原样，不回写）。
+
     Args:
-        detail: 探测判据。
+        detail: 探测判据（纯判据，不含「端点不存在」前缀）。
 
     Returns:
         str: 台账结论。

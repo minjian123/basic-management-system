@@ -140,6 +140,10 @@ class HttpEndpointProbe(BranchEndpointProbe):
 def _classify(response: httpx.Response) -> ProbeResult:
     """按响应状态码分类（只有 404 算不存在）。
 
+    判据口径：`missing` 只报**原始判据**（`HTTP 404`），「端点不存在」的结论措辞由结论层
+    （`heuristic._branch_conclusion`）统一拼接，避免两层各自表述造成 `端点不存在（端点不存在（HTTP 404））`；
+    `present` / `unknown` 的判据只出现在「未判定」语境、不会再被加前缀，故仍自带语义。
+
     Args:
         response: 探测响应。
 
@@ -148,7 +152,7 @@ def _classify(response: httpx.Response) -> ProbeResult:
     """
     status = response.status_code
     if status == 404:
-        return ProbeResult(EndpointVerdict.MISSING, "端点不存在（HTTP 404）", status)
+        return ProbeResult(EndpointVerdict.MISSING, "HTTP 404", status)
     if 200 <= status < 300:
         return ProbeResult(EndpointVerdict.PRESENT, f"端点存在（HTTP {status}）", status)
     if status in (401, 403):

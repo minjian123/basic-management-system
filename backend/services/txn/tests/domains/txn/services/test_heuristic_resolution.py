@@ -397,5 +397,5 @@ class TestHeuristicRollbackResolver(TxnDbCase):
 
 
 def _missing() -> ProbeResult:
-    """端点不存在的探测结果。"""
-    return ProbeResult(EndpointVerdict.MISSING, "端点不存在（HTTP 404）", 404)
+    """端点不存在的探测结果（判据口径与 `probe._classify` 一致：只报 `HTTP 404`）。"""
+    return ProbeResult(EndpointVerdict.MISSING, "HTTP 404", 404)
