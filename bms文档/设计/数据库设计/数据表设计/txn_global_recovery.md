@@ -15,7 +15,7 @@
 | 状态 | 待落库 |
 | 相关节点 | [数据库设计总览](../01_数据库设计_总览.md)「已设计数据表登记」、[txn_global](txn_global.md)、[txn_global_branch](txn_global_branch.md) |
 
-> **人工处置的硬边界**：处置方（恢复器 / 人）的动作被定义为**依账本提交决定点驱动协议完成**（`drive_commit` / `drive_rollback`）——**不是修改业务数据内容**；全程在本表留痕（详设 §6 硬口径、§8 第 6 项）。人的动作＝**幂等重放 / 驱动协议**，**禁止手工改数据**。
+> **人工处置的硬边界**：处置方（恢复器 / 人）的动作被定义为**依账本提交决定点驱动协议完成**（`drive_commit` / `drive_rollback`），或对**不可驱动分支**做有审计的**启发式终结**（`heuristic_rollback`，只把分支置 `rolled_back`、全局置 `heuristic_rollback`，不碰业务数据内容）；全程在本表留痕（详设 05_07 §6 硬口径、§8 第 6 项）。人的动作＝**幂等重放 / 驱动协议 / 启发式终结账本状态**，**禁止手工改数据**。
 
 ## 2. 字段 <a id="fields"></a>
 
@@ -28,7 +28,7 @@
 | `branch_id` | VARCHAR(64) | 是 | — | 被处置分支（悬挂 / 启发式定位到具体分支时填写；空 = 整事务级） |
 | `detected_at` | DATETIME | 否 | `idx_txn_global_recovery_detected_at` | 发现时刻（UTC） |
 | `hung_seconds` | INT | 是 | — | 悬挂时长（秒；非悬挂类为空） |
-| `action` | VARCHAR(24) | 否 | — | 处置动作：`drive_commit` / `drive_rollback`（**只驱动协议**） |
+| `action` | VARCHAR(24) | 否 | — | 处置动作：`drive_commit` / `drive_rollback`（只驱动协议）/ `heuristic_rollback`（人工启发式终结，只改账本状态与台账） |
 | `actor` | VARCHAR(64) | 否 | — | 处置方：`recoverer`（恢复器自动）/ `operator`（`ops/txn_recovery.py` 人工驱动） |
 | `handler` | VARCHAR(64) | 是 | — | 人工处置时的操作人标识（自动处置为空） |
 | `conclusion` | VARCHAR(255) | 是 | — | 处置结论（成功 / 失败原因；截断） |
@@ -58,4 +58,5 @@
 | 2026-10-11 | v2 | 系统字段对齐（02_11）：增 `parent_id`（上级明细 ID）；随 `txn:platform` 链 `0003_system_fields_form_key` | minjian |
 | 2026-10-18 | v3 | 「归档」口径定稿：按 `detected_at` 保留期内供审计、超期**就地物理删除**（不迁归档表）——详设 05_07 §3.5 | minjian |
 | 2026-11-01 | v4 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-12-10 | v5 | `action` 枚举补 `heuristic_rollback`（人工启发式终结：只改账本状态与台账、不碰业务数据；随 05_07_03 落地，**不改表结构**） | minjian |
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套
