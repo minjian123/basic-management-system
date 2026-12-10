@@ -210,7 +210,7 @@ python3 scripts/tools/strata/本机启动.py 256k      # 切 256K
 python3 scripts/tools/strata/本机启动.py --stop    # 只停
 ```
 
-> **`.bat` 必须用 CRLF 换行**：cmd 解析多行 `if (...)` 块时遇到裸 LF 会报 `'xxx' is not recognized as an internal or external command`。仓根 `.gitattributes` 已声明 `*.bat text eol=crlf`，但工作树里若被编辑器写成了 LF，需转回 CRLF 才能双击运行。
+> **`.bat` 必须用 CRLF 换行**：cmd 遇到裸 LF 的多行块会吃掉行首字符并报 `'xxx' is not recognized as an internal or external command`。仓根 `.gitattributes` 已声明 `*.bat text eol=crlf`，提交钩子的行尾自愈（`engkit eol` 的 `fix_staged`）也已改为**只修正约定为 LF 的文件**，不再把 `*.bat` / `*.cmd` / `*.ps1` 改成 LF（engkit 提交 `fix(eol)`）。若从旧版本检出，重跑 `git checkout -- <文件>` 即按属性还原为 CRLF。
 
 ## 7. 实测数据 <a id="bench"></a>
 
