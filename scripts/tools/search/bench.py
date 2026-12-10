@@ -10,6 +10,7 @@
 - 候选量：需人工判断的条数
 """
 
+import shutil
 import subprocess
 import sys
 import time
@@ -23,10 +24,16 @@ import search_mcp as S
 sys.path.insert(0, str(S._SRC_ROOT))
 from bms_core.core.concurrent import ConcurrentStableList
 
-RG = Path(
-    r"C:\Users\minjian\AppData\Local\Programs\DeepSeek Harness\resources\app.asar.unpacked"
-    r"\dsh\node_modules\@vscode\ripgrep-win32-x64\bin\rg.exe"
-)
+RG_HINT = S.RG_MISSING_HINT
+
+
+def rg_executable() -> str:
+    """评测用系统 `rg`（与检索工具同口径），缺了直接给安装提示而不是硬编码某台机器的路径。"""
+    exe = shutil.which("rg")
+    if not exe:
+        raise SystemExit(RG_HINT)
+    return exe
+
 
 # (查询, 人工标注的相关文档前缀集) —— 按本仓领域知识指定权威落点
 CASES: ConcurrentStableList[tuple[str, ConcurrentStableList[str]]] = ConcurrentStableList(
@@ -88,7 +95,7 @@ def relevant(path: str, prefixes: ConcurrentStableList[str]) -> bool:
 def rg_ranked(query: str, k: int = K) -> tuple[ConcurrentStableList[str], float]:
     t0 = time.perf_counter()
     out = subprocess.run(
-        [str(RG), "-l", "--no-heading", query],
+        [rg_executable(), "-l", "--no-heading", query],
         cwd=str(S.ROOT),
         capture_output=True,
         text=True,
@@ -98,7 +105,7 @@ def rg_ranked(query: str, k: int = K) -> tuple[ConcurrentStableList[str], float]
     )
     dt = (time.perf_counter() - t0) * 1000
     hits = ConcurrentStableList(line.strip() for line in out.stdout.splitlines() if line.strip())
-    return ConcurrentStableList(hits[:k]), dt
+    return hits, dt
 
 
 def rr(paths: ConcurrentStableList[str], prefixes: ConcurrentStableList[str]) -> tuple[float, int]:
@@ -111,6 +118,7 @@ def rr(paths: ConcurrentStableList[str], prefixes: ConcurrentStableList[str]) ->
 
 def main() -> int:
     S.search("预热")
+    S._tokens("预热", ident=True, plain=True)  # 预热成分词器（jieba.cut 是生成器，须迭代一次）
     print(f"工作区根：{S.ROOT}　K={K}\n")
     hdr = (
         f"{'查询':<16}{'rg候选':>7}{'本方案':>7}"
@@ -128,7 +136,8 @@ def main() -> int:
         "n": 0,
     }
     for q, prefixes in CASES:
-        rg_paths, rg_ms = rg_ranked(q)
+        rg_all, rg_ms = rg_ranked(q)
+        rg_paths = ConcurrentStableList(rg_all[:K])
         t0 = time.perf_counter()
         rows = S.search(q, limit=K)
         our_ms = (time.perf_counter() - t0) * 1000
@@ -143,7 +152,7 @@ def main() -> int:
         acc["our_ms"] += our_ms
         acc["n"] += 1
         print(
-            f"{q:<16}{len(rg_paths):>7}{len(rows):>7}"
+            f"{q:<16}{len(rg_all):>7}{len(rows):>7}"
             f"{rg_mrr:>9.2f}{our_mrr:>8.2f}{rg_rec:>8}{our_rec:>8}"
             f"{rg_ms:>7.0f}ms{our_ms:>7.1f}ms"
         )
@@ -158,7 +167,7 @@ def main() -> int:
     print("\n指标：")
     print("  MRR     = 首个相关文档名次的倒数，1.00 表示第一条就命中（越高越好）")
     print("  召回    = 前 10 条中相关文档条数")
-    print("  候选    = 返回条数（rg 为全量命中，本方案封顶 10）")
+    print("  候选    = rg 为 `rg -l` 命中文件总数，本方案为返回条数（封顶 10）")
     print("\n注：rg 的候选顺序为文件系统遍历序，未经相关性排序——这正是它")
     print("    在大仓上「命中几百个文件、逐个打开判断」的根因。")
     return 0

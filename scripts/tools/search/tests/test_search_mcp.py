@@ -11,8 +11,10 @@
 运行：`python3 -m pytest -o addopts="" scripts/tools/search/tests`
 """
 
+import json
 import shutil
 import sqlite3
+import sys
 from pathlib import Path
 
 import pytest
@@ -109,6 +111,9 @@ def test_build_match_syntax(plain):
     both = plain.build_match("权限 计算")
     assert '"权限"' in both and '"计算"' in both and " AND " in both and " OR " not in both
     assert " OR " in plain.build_match("权限|租户")
+    # 领域整词（术语表「租户隔离」）：严格口径只认整词，放宽口径才补「租户 AND 隔离」
+    assert " AND " not in plain.build_match("租户隔离", expand=False)
+    assert " AND " in plain.build_match("租户隔离")
     assert "NOT" in plain.build_match("权限 -夹具")
     assert '"权限"*' in plain.build_match("权限*")
     camel = plain.build_match("RBACService")
@@ -126,16 +131,19 @@ def test_workspace_members(plain, tmp_path):
 
 
 def test_classify_filters(plain):
-    """过滤原因：依赖段 / 扩展名 / 文件级规则各归其因。"""
+    """过滤原因：依赖段 / 扩展名 / 文件级规则 / 工具自身数据各归其因。"""
     assert plain.classify("bms/node_modules/x.js").startswith("兜底段")
     assert plain.classify("bms/app/vendor/lib.js").startswith("兜底段")
     assert plain.classify("bms/logo.png") == "扩展名不在文本白名单"
     assert plain.classify("bms/app/打包.min.js") == "文件级规则（压缩库/字体/发布产物）"
     assert plain.classify("bms/app/rbac.py") == ""
+    assert plain.classify("bms/scripts/tools/search/术语表.txt") == "检索工具自身数据（术语表/评测脚本）"
+    assert plain.classify("bms/scripts/tools/search/bench.py") == "检索工具自身数据（术语表/评测脚本）"
+    assert plain.classify("bms/scripts/tools/search/search_mcp.py") == ""
 
 
 def test_index_and_search_ordering(ws):
-    """索引可用：精确标识排前、路径列不误中、或/回退/仓过滤生效。"""
+    """索引可用：精确标识排前、路径列不误中、或/覆盖度/仓过滤生效。"""
     module, _ = ws
     top = module.search("RBACService", limit=5)
     assert top, "精确标识查询应有结果"
@@ -150,11 +158,15 @@ def test_index_and_search_ordering(ws):
     or_rows = module.search("权限|租户", limit=5)
     assert or_rows and all(row["match_mode"] == "any" for row in or_rows)
 
+    # 多词默认放宽为「任一命中」+ 覆盖度加权：只命中部分词的标 parts，不再整条丢掉
     relaxed = module.search("权限 完全不存在的词", limit=5)
-    assert relaxed and all(row["match_mode"] == "any" for row in relaxed)
+    assert relaxed and all(row["match_mode"] == "parts" for row in relaxed)
 
     only_msg = module.search("权限", repo="msg", limit=5)
     assert [row["path"] for row in only_msg] == ["msg/README.md"]
+
+    # 零命中不崩（归一化前先判空）：严格与放宽口径都查不到时返回空列表
+    assert module.search("完全没有的词汇xyz", limit=5).to_list() == []
 
 
 def test_check_and_out_of_scope(ws):
@@ -231,6 +243,17 @@ def test_no_autobuild_without_index(plain):
     assert "--rebuild" in str(exc.value)
 
 
+def test_rg_missing_hint(plain, monkeypatch):
+    """缺少 ripgrep：直接给出各平台安装命令，且不静默退回 os.walk（口径不同源）。"""
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    with pytest.raises(SystemExit) as exc:
+        plain.rg_files()
+    message = str(exc.value)
+    assert "winget" in message
+    assert "brew" in message
+    assert "apt" in message
+
+
 def test_stats_reports_scan_and_index(ws):
     """诊断：给出 rg 可见 / 可入索引 / 过滤原因与索引分布。"""
     module, _ = ws
@@ -242,3 +265,60 @@ def test_stats_reports_scan_and_index(ws):
     assert info["index"]["schema_version"] == module.SCHEMA_VERSION
     assert info["index"]["files"] == scan["eligible"]
     assert info["index"]["by_repo"]["bms"] > 0
+
+
+def test_jsonable_handles_nested_collections(plain):
+    """`--json` 出口：列表 / 映射 / 嵌套 `also` 都能序列化。
+
+    回归：曾用 `hasattr(to_dict)` 判类型，而 `ConcurrentStableList` 也有 `to_dict`
+    （调用即抛 TypeError），导致 `--json` 查询整条链路必崩。
+    """
+    rows = plain.ConcurrentStableList(
+        [plain.ConcurrentStableDict({"path": "a.md", "also": plain.ConcurrentStableList(["b.md", "c.md"])})]
+    )
+    assert plain._jsonable(rows) == [{"path": "a.md", "also": ["b.md", "c.md"]}]
+
+
+def test_cli_json_query(ws, monkeypatch, capsys):
+    """CLI 出口回归：`-q ... --json` 输出合法 JSON 且结构正确。"""
+    module, _ = ws
+    monkeypatch.setattr(sys, "argv", ["search_mcp.py", "-q", "RBACService", "--json", "-n", "3"])
+    assert module.main() == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert rows and rows[0]["path"] == "bms/app/rbac.py"
+    assert "match_mode" in rows[0]
+    assert "id" not in rows[0], "内部 rowid 不应出现在输出里"
+
+    monkeypatch.setattr(sys, "argv", ["search_mcp.py", "--check", "--json"])
+    assert module.main() == 0
+    info = json.loads(capsys.readouterr().out)
+    assert info["indexed"] == info["actual"]
+    assert info["sensitive"] == 0
+
+
+def test_check_sensitive_guard(ws):
+    """自检：凭据 / 私钥进了索引就判失败并点名（不依赖 .ignore 恰好挡住）。"""
+    module, _ = ws
+    assert module._is_sensitive("bms/deploy/.env")
+    assert module._is_sensitive("bms/bms文档/用户文档/本地资源.md")
+    assert module._is_sensitive("bms/deploy/cert.pem")
+    assert not module._is_sensitive("bms/deploy/.env.example")
+
+    con = sqlite3.connect(str(module.DB))
+    con.execute(
+        "INSERT INTO files(path,repo,kind,ext,title,abstract,crumb,idents,mtime,size)"
+        " VALUES('bms/deploy/.env','bms','other','','','','','',0,0)"
+    )
+    con.commit()
+    con.close()
+    ok, info = module.check()
+    assert not ok
+    assert info["sensitive"] == 1
+    assert info["sensitive_samples"] == ["bms/deploy/.env"]
+
+
+def test_snippet_highlights(ws):
+    """片段高亮：命中词包粗体，大小写不敏感。"""
+    module, _ = ws
+    text = module.snippet("bms/app/rbac.py", "rbacservice")
+    assert "**RBACService**" in text

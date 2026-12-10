@@ -181,6 +181,16 @@ SKIP_FILE_SUFFIXES = (
     ".eot",
     ".otf",
 )
+
+# 检索工具自身的数据与评测文件：术语表是词表（几乎命中任何查询）、bench.py 是评测脚本，
+# 进索引只会制造噪音（实测「租户隔离」结果里第 9 条就是术语表）。
+TOOL_NOISE_SEGMENT = "scripts/tools/search/"
+TOOL_NOISE_FILES = ("术语表.txt", "bench.py")
+
+# 敏感文件护栏：这些文件**不允许**出现在索引里（凭据 / 私钥），由 `--check` 断言。
+# 注意 `*.env.example` 是示例配置，不算敏感。
+SENSITIVE_FILE_NAMES = (".env", "本地资源.md", "id_rsa", "id_ed25519")
+SENSITIVE_FILE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks")
 DOC_EXT = {".md"}
 CODE_EXT = {
     ".py",
@@ -551,7 +561,31 @@ def classify(rel: str) -> str:
         return "扩展名不在文本白名单"
     if _skip_file(rel):
         return "文件级规则（压缩库/字体/发布产物）"
+    if _is_tool_noise(rel):
+        return "检索工具自身数据（术语表/评测脚本）"
     return ""
+
+
+def _is_tool_noise(rel: str) -> bool:
+    """是否检索工具自身的数据 / 评测文件（词表与 bench 会把任何查询都顶上来）。"""
+    return f"/{rel}".find(f"/{TOOL_NOISE_SEGMENT}") >= 0 and rel.rsplit("/", 1)[-1] in TOOL_NOISE_FILES
+
+
+def _is_sensitive(rel: str) -> bool:
+    """路径是否属于凭据 / 私钥（`--check` 的硬护栏用）。"""
+    name = rel.rsplit("/", 1)[-1].lower()
+    return name in SENSITIVE_FILE_NAMES or name.endswith(SENSITIVE_FILE_SUFFIXES)
+
+
+RG_MISSING_HINT = (
+    "未找到 rg（ripgrep）：索引文件集取自 `rg --files`，ripgrep 是硬前置依赖，"
+    "请先安装并确保在 PATH 中。\n"
+    "  按平台安装（任选其一）：\n"
+    "    Windows：winget install --id BurntSushi.ripgrep.MSVC --source winget\n"
+    "    macOS：brew install ripgrep\n"
+    "    Debian / Ubuntu：sudo apt install ripgrep\n"
+    "  验证：rg --version；装完请新开一个终端（PATH 变更只对新进程生效）。"
+)
 
 
 def rg_files(root: Path | None = None) -> ConcurrentStableList[str]:
@@ -567,7 +601,7 @@ def rg_files(root: Path | None = None) -> ConcurrentStableList[str]:
     root = root or ROOT
     exe = shutil.which("rg")
     if not exe:
-        raise SystemExit("未找到 rg（ripgrep）：索引文件集取自 `rg --files`，请先安装 ripgrep 并加入 PATH")
+        raise SystemExit(RG_MISSING_HINT)
     proc = subprocess.run(
         [exe, "--files"],
         cwd=root,
@@ -755,6 +789,21 @@ FRESH_HALF_LIFE_DAYS = 30.0
 # 与「路径列参与 bm25」互补——路径列按词命中，这里只奖励「文件名里就有这个词」。
 FILENAME_BONUS = 0.5
 
+# 覆盖度加权（2026-12-10 起）：多词查询默认放宽为「任一命中」，再按「命中词数 / 查询词数」
+# 放大分数——命中越全越靠前，但只差一个词的权威文档不会再因严格 AND 被整条丢掉。
+# 1.0 表示全覆盖额外 ×2.0（两词命中 ×1.5、三词命中 ×1.33），是召回与精度的折中。
+COVERAGE_BONUS = 1.0
+
+# 放宽门槛：严格整词命中已经够多（≥ 该值且 ≥ 本页所需）时不再放宽成分词——候选越多，
+# 「少一个词」的长文档越容易把权威文档挤下去；只有结果稀薄时才用放宽换召回。
+EXPAND_MIN = 50
+
+# 候选池：放宽口径的候选明显多于严格整词，池子太小会把「少一个词」的相关文档挡在池外，
+# 覆盖度加权就成了摆设；但池子越大逐行修正越慢（实测 200 条约 32ms、100 条约 19ms，
+# 排序结果一致），故取 100 为基准，分页越深越大。
+POOL_MIN = 100
+POOL_FACTOR = 8
+
 _SAFE_TERM = re.compile(r"[A-Za-z0-9_\u4e00-\u9fff]+")
 
 
@@ -768,12 +817,15 @@ def _conjunction(tokens: ConcurrentStableList[str], prefix: bool) -> str:
     return " AND ".join(_quote(tok, prefix) for tok in tokens)
 
 
-def _term_expression(term: str, *, plain: bool = False) -> str:
+def _term_expression(term: str, *, plain: bool = False, expand: bool = True) -> str:
     """单个查询词 -> FTS5 子表达式。
 
-    两条命中路径用「或」并联，避免严格 AND 把精确命中挤掉：
+    三条命中路径用「或」并联，避免严格 AND 把精确命中挤掉：
       1. 驼峰标识符**整词**（命中 `idents` 列高权重，如 `RBACService`）；
-      2. 分词结果（`plain` 为真时用不载入领域词表的成分词，供召回回退）。
+      2. 领域分词结果（如「刷新令牌」整词）；
+      3. 成分词（不载入领域词表的切分，「刷新」「令牌」分写也能命中）——
+         领域词表让整词优先，但**不能让分写写法直接搜不到**。
+    `expand=False` 时只保留整词写法（严格口径，供「整词命中」加权判定用）。
     """
     prefix = term.endswith("*")
     raw = term.rstrip("*").strip()
@@ -785,13 +837,17 @@ def _term_expression(term: str, *, plain: bool = False) -> str:
     tokens = _tokens(raw, ident=True, plain=plain)
     if tokens:
         variants.add(_conjunction(tokens, prefix))
+        if expand and not plain:
+            parts = _tokens(raw, ident=True, plain=True)
+            if parts and parts.to_list() != tokens.to_list():
+                variants.add(_conjunction(parts, prefix))
     unique = ConcurrentStableList(dict.fromkeys(variants.to_list()))
     if not unique:
         return ""
     return "(" + " OR ".join(f"({variant})" for variant in unique.to_list()) + ")"
 
 
-def build_match(query: str, *, any_term: bool = False, plain: bool = False) -> str:
+def build_match(query: str, *, any_term: bool = False, plain: bool = False, expand: bool = True) -> str:
     """查询 -> FTS5 MATCH 表达式。
 
     语法（与文档 §7.4 一致）：
@@ -799,12 +855,14 @@ def build_match(query: str, *, any_term: bool = False, plain: bool = False) -> s
       - `词1 | 词2`：显式「或」分组
       - `-词`：排除
       - `词*`：前缀
-    `any_term` 放宽为「任一命中」，`plain` 改用成分词（领域词表不生效）。
+    `any_term` 放宽为「任一命中」，`plain` 改用成分词（领域词表不生效），
+    `expand=False` 关掉「领域整词 + 成分词」双写法（严格整词口径）。
 
     Args:
         query: 原始查询串。
         any_term: 是否放宽为「任一命中」。
         plain: 是否用成分词分词（领域整词不生效）。
+        expand: 是否附带成分词写法（False 只认领域整词）。
 
     Returns:
         FTS5 MATCH 表达式；无有效词时返回空串。
@@ -815,11 +873,11 @@ def build_match(query: str, *, any_term: bool = False, plain: bool = False) -> s
         term_exprs: ConcurrentStableList[str] = ConcurrentStableList()
         for term in group_text.split():
             if term.startswith("-") and len(term) > 1:
-                neg = _term_expression(term[1:], plain=plain)
+                neg = _term_expression(term[1:], plain=plain, expand=expand)
                 if neg:
                     negatives.add(neg)
                 continue
-            expr = _term_expression(term, plain=plain)
+            expr = _term_expression(term, plain=plain, expand=expand)
             if expr:
                 term_exprs.add(expr)
         if term_exprs:
@@ -863,9 +921,9 @@ def _query_rows(
     path: str | None,
     pool: int,
 ) -> ConcurrentStableList[ConcurrentStableDict[str, object]]:
-    """执行一次 MATCH 查询并加修正分（不含分页）。"""
+    """执行一次 MATCH 查询并加修正分（不含分页与归一化）。"""
     sql = f"""
-    SELECT f.path, f.repo, f.kind, f.title, f.abstract, f.crumb, f.idents, f.mtime,
+    SELECT f.id, f.path, f.repo, f.kind, f.title, f.abstract, f.crumb, f.idents, f.mtime,
            bm25(fts, {WEIGHTS_SQL}) AS score
     FROM fts JOIN files f ON f.id = fts.rowid
     WHERE fts MATCH ?
@@ -915,12 +973,45 @@ def _query_rows(
         item.pop("crumb", None)
         item.pop("idents", None)
         scored.add((raw_score, item))
-    # 按未舍入的原始分排序（bm25 量级很小，先舍入会抹平差异），再归一化为相对分
+    # 按未舍入的原始分排序；归一化与覆盖度加权留到 search()（要先乘覆盖度再归一化）
     ordered_pairs = scored.sorted_by(lambda pair: pair[0], reverse=True)
-    top = float(ordered_pairs[0][0]) if len(ordered_pairs) else 0.0
     for raw_score, item in ordered_pairs:
-        item["score"] = round(float(raw_score) / top * 100.0, 1) if top else 0.0
+        item["score"] = raw_score
     return ConcurrentStableList(item for _, item in ordered_pairs)
+
+
+def _coverage_counts(
+    tokens: ConcurrentStableList[str],
+    ids: ConcurrentStableList[int],
+) -> ConcurrentStableDict[int, int]:
+    """候选行各自命中了几个查询词（覆盖度加权用）。
+
+    contentless 表不存正文，无法从元数据反推命中词数，只能回查 FTS：对每个 token 查一次
+    「哪些候选 id 命中」，候选只有池子大小（数百条），按 id 列表 IN 过滤，单次约 1ms。
+    表达式与查询侧同口径（`_term_expression`），所以「刷新令牌」整词与「刷新 + 令牌」分写
+    都算命中该词。
+    """
+    counts: ConcurrentStableDict[int, int] = ConcurrentStableDict((fid, 0) for fid in ids)
+    if not tokens or not ids:
+        return counts
+    placeholders = ",".join("?" * len(ids))
+    con = _connect(DB)
+    try:
+        for token in tokens:
+            expr = _term_expression(token)
+            if not expr:
+                continue
+            sql = (
+                "SELECT DISTINCT f.id FROM fts JOIN files f ON f.id = fts.rowid "
+                f"WHERE fts MATCH ? AND f.id IN ({placeholders})"
+            )
+            params: ConcurrentStableList[object] = ConcurrentStableList([expr, *ids])
+            for (fid,) in con.execute(sql, params.to_list()):
+                if fid in counts:
+                    counts[fid] += 1
+    finally:
+        con.close()
+    return counts
 
 
 def search(
@@ -934,9 +1025,10 @@ def search(
 ) -> ConcurrentStableList[ConcurrentStableDict[str, object]]:
     """按相关性检索，返回精简结果（路径 / 仓库 / 类型 / 标题 / 摘要 / 分数等）。
 
-    流程：FTS5 bm25 初筛 -> 噪音降权与近期加权 -> 同题合并（可选）-> 分页。
-    严格 AND 无命中时依次回退：① 成分词（领域整词不生效）② 任一命中；
-    结果的 `match_mode` 相应为 `all` / `parts` / `any`。
+    流程：严格整词口径 FTS5 bm25 初筛（领域词表精确优先）-> 结果稀薄（< `EXPAND_MIN`）
+    时放宽成分词 + 覆盖度加权（命中词越全越靠前）-> 噪音降权与近期加权 ->
+    同题合并（可选）-> 归一化与分页。
+    每行 `match_mode` 标命中程度：`all` 全部查询词 / `parts` 部分命中 / `any` 显式 `|` 查询。
     """
     limit = max(1, min(int(limit), 50))
     offset = max(0, int(offset))
@@ -945,32 +1037,43 @@ def search(
             raise SystemExit(f"索引不存在：{DB}（已设 SEARCH_NO_AUTOBUILD，请先手动 --rebuild）")
         update_index()
     tokens = ConcurrentStableList(t for t in tokenize(query, ident=True).split() if t)
-    pool = max(40, (offset + limit) * 4)
-    rows = ConcurrentStableList()
-    match_mode = "all"
-    attempts = ConcurrentStableList(
-        [
-            ("all", False, False),
-            ("parts", False, True),
-            ("any", True, False),
-        ]
-    )
-    for mode, any_term, plain in attempts:
-        match = build_match(query, any_term=any_term, plain=plain)
-        if not match:
-            return ConcurrentStableList()
-        rows = _query_rows(match, tokens, kind=kind, repo=repo, path=path, pool=pool)
-        if rows:
-            match_mode = "any" if (any_term or "|" in query) else mode
-            break
-        if "|" in query or len(tokens) < 2:
-            break
+    if not tokens:
+        return ConcurrentStableList()
+    explicit_or = "|" in query
+    strict_match = build_match(query, expand=False)
+    if not strict_match:
+        return ConcurrentStableList()
+    pool = max(POOL_MIN, (offset + limit) * POOL_FACTOR)
+    # 默认走严格整词口径（领域词表就是为精确优先而建）；结果稀薄时才放宽成分词并用覆盖度加权。
+    rows = _query_rows(strict_match, tokens, kind=kind, repo=repo, path=path, pool=pool)
+    if explicit_or:
+        rows = _query_rows(build_match(query, any_term=True), tokens, kind=kind, repo=repo, path=path, pool=pool)
+    for row in rows:
+        row["match_mode"] = "any" if explicit_or else "all"
+    if not explicit_or and len(rows) < max(EXPAND_MIN, offset + limit):
+        broad_match = build_match(query, any_term=True)
+        if broad_match and broad_match != strict_match:
+            broad = _query_rows(broad_match, tokens, kind=kind, repo=repo, path=path, pool=pool)
+            if broad:
+                rows = broad
+                ids = ConcurrentStableList(int(row["id"]) for row in rows)
+                counts = _coverage_counts(tokens, ids)
+                total = len(tokens)
+                for row in rows:
+                    matched = counts.get(int(row["id"]), 0)
+                    row["match_mode"] = "all" if matched == total else ("parts" if matched else "any")
+                    row["score"] = float(row["score"]) * (1.0 + COVERAGE_BONUS * matched / total)
+                rows = ConcurrentStableList(rows.sorted_by(lambda row: float(row["score"]), reverse=True))
     if not rows:
         return ConcurrentStableList()
+    # 归一化为相对分（本次查询首条 = 100），必须在覆盖度加权之后做
+    top = max(float(row["score"]) for row in rows)
+    for row in rows:
+        row["score"] = round(float(row["score"]) / top * 100.0, 1) if top else 0.0
+        row.pop("id", None)
     result: ConcurrentStableList[ConcurrentStableDict[str, object]] = ConcurrentStableList()
     seen_titles: ConcurrentStableDict[str, ConcurrentStableDict[str, object]] = ConcurrentStableDict()
     for row in rows:
-        row["match_mode"] = match_mode
         if group_by_title:
             key = str(row["title"]).strip().lower()
             if key and key in seen_titles:
@@ -988,8 +1091,17 @@ def search(
     return ConcurrentStableList(result[offset : offset + limit])
 
 
+def _highlight(text: str, tokens: ConcurrentStableList[str]) -> str:
+    """把命中词包成 Markdown 粗体（终端与 MCP 返回的 Markdown 文本都能读）。"""
+    terms = sorted((tok for tok in tokens if tok), key=len, reverse=True)
+    if not terms:
+        return text
+    pattern = "|".join(re.escape(term) for term in terms)
+    return re.sub(rf"(?i)({pattern})", r"**\1**", text)
+
+
 def snippet(rel: str, query: str, *, width: int = 160, context: int = 0) -> str:
-    """取命中片段：按「命中词数最多」选行，可带前后各 `context` 行。"""
+    """取命中片段：按「命中词数最多」选行，可带前后各 `context` 行，命中词加粗。"""
     p = ROOT / rel
     try:
         lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
@@ -1016,7 +1128,7 @@ def snippet(rel: str, query: str, *, width: int = 160, context: int = 0) -> str:
         text = lines[index].strip()
         if len(text) > width:
             text = text[:width] + "…"
-        out.add(f"L{index + 1}: {text}")
+        out.add(f"L{index + 1}: {_highlight(text, tokens)}")
     return "\n".join(out.to_list())
 
 
@@ -1069,7 +1181,9 @@ def check(root: Path | None = None, db: Path | None = None) -> tuple[bool, Concu
         rel.split("/", 1)[0] if "/" in rel else "" for rel in indexed
     )
     out_of_scope = ConcurrentStableList(sorted(top for top in indexed_top if top not in members))
-    ok = not (stale or missing or extra or out_of_scope) and version == SCHEMA_VERSION
+    # 敏感文件护栏：凭据 / 私钥一旦进了索引，检索服务就会把它们的内容摘要暴露出去。
+    sensitive = ConcurrentStableList(sorted(rel for rel in indexed if _is_sensitive(rel)))
+    ok = not (stale or missing or extra or out_of_scope or sensitive) and version == SCHEMA_VERSION
     samples = ConcurrentStableList(stale.to_list() + missing.to_list() + extra.to_list())
     return ok, ConcurrentStableDict(
         {
@@ -1082,6 +1196,8 @@ def check(root: Path | None = None, db: Path | None = None) -> tuple[bool, Concu
             "extra": len(extra),
             "out_of_scope": len(out_of_scope),
             "out_of_scope_dirs": out_of_scope.to_list()[:5],
+            "sensitive": len(sensitive),
+            "sensitive_samples": sensitive.to_list()[:5],
             "samples": samples.to_list()[:5],
         }
     )
@@ -1167,8 +1283,9 @@ INSTRUCTIONS = (
     "不必逐个打开文件判断。"
     "已知精确符号或正则表达式时不要用它，直接用 grep / rg 更快更准；"
     "需要看上下文时用 search_with_snippet。"
-    "中文查询自动分词，多词默认 AND；可用 | 表示或、前缀 - 表示排除。"
+    "中文查询自动分词，多词按覆盖度加权（命中词越全越靠前）；可用 | 表示或、前缀 - 表示排除。"
     "命中过多时用 kind、repo 或 path 收敛。"
+    "结果基于最近一次索引快照：文件刚改过或结果偏旧时，先调 index_update（秒级增量）再查。"
 )
 
 
@@ -1184,13 +1301,18 @@ def build_server():
     from mcp.server.mcpserver import MCPServer
 
     server = MCPServer(name="bizs-search", instructions=INSTRUCTIONS)
+    # 预热成分词器：会话内首次触发「稀薄结果放宽」时不再付一次性词典加载（约 0.3s）。
+    # 注意 jieba.cut 是生成器，必须真正迭代一次才会装载词典。
+    _tokens("预热", ident=True, plain=True)
 
     @server.tool(
         description=(
-            "按相关性检索工作区代码与文档（找落点用）。中文自动分词；多词默认 AND，"
-            "可用 | 表示或、前缀 - 表示排除、词尾 * 表示前缀。"
+            "按相关性检索工作区代码与文档（找落点用）。中文自动分词；多词按覆盖度加权"
+            "（命中词越全越靠前），可用 | 表示或、前缀 - 表示排除、词尾 * 表示前缀。"
             "已知精确符号或正则时请直接用 rg，不要用本工具。"
-            "返回按相关度降序的精简结果，含路径、仓库、类型、标题、摘要、相对分、命中列。"
+            "返回按相关度降序的精简结果，含路径、仓库、类型、标题、摘要、相对分、命中列、"
+            "match_mode（all 全部词 / parts 部分命中 / any 显式或查询）。"
+            "结果基于最近一次索引快照；文件刚改过或结果偏旧时先调 index_update（秒级增量）。"
         )
     )
     def search_content(
@@ -1219,7 +1341,12 @@ def build_server():
     def index_update() -> ToolJson:  # bare-collections:allow MCP 须内建容器
         return dict(update_index().to_dict())
 
-    @server.tool(description="检索并返回命中行片段（需要看上下文时用，比返回整个文件省 token）。")
+    @server.tool(
+        description=(
+            "检索并返回命中行片段，命中词已加粗（需要看上下文时用，比返回整个文件省 token）。"
+            "结果基于最近一次索引快照；文件刚改过或结果偏旧时先调 index_update。"
+        )
+    )
     def search_with_snippet(
         query: str,
         limit: int = 5,
@@ -1244,11 +1371,16 @@ def _fmt_stats(stats_value: object) -> str:
     return "{" + ", ".join(f"'{k}': {v!r}" for k, v in dict(stats_value).items()) + "}"
 
 
-def _jsonable(value):
-    """把插入序集合类递归转成可 JSON 序列化的内建结构（CLI `--json` 出口用）。"""
-    if hasattr(value, "to_dict"):
+def _jsonable(value: object) -> object:
+    """把插入序集合类递归转成可 JSON 序列化的内建结构（CLI `--json` 出口用）。
+
+    不能靠 `hasattr(value, "to_dict")` 判类型：`ConcurrentStableList` 也有 `to_dict`，
+    但调用即抛 `TypeError`（列表不是映射）。必须按具体类型分派，否则查询结果
+    （顶层是列表）在 `--json` 下必崩。
+    """
+    if isinstance(value, ConcurrentStableDict):
         return {key: _jsonable(item) for key, item in value.to_dict().items()}
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, (ConcurrentStableList, list, tuple)):
         return [_jsonable(item) for item in value]
     return value
 
@@ -1266,6 +1398,8 @@ def _print_check(ok: bool, info: ConcurrentStableDict[str, object]) -> None:
     print(f"  过期 {info['stale']} / 缺失 {info['missing']} / 多余 {info['extra']} / 越界 {info['out_of_scope']}")
     if info["out_of_scope_dirs"]:
         print(f"  越界目录：{', '.join(info['out_of_scope_dirs'])}")
+    if info.get("sensitive"):
+        print(f"  敏感文件（不得入索引）：{', '.join(info['sensitive_samples'])}")
     if info["samples"]:
         print(f"  样例：{', '.join(info['samples'])}")
 
@@ -1290,6 +1424,21 @@ def _print_stats(info: ConcurrentStableDict[str, object]) -> None:
     print("  按扩展名：" + "，".join(f"{k}={v}" for k, v in dict(index_info["by_ext"]).items()))
     print("  体积 Top5：" + "；".join(index_info["top_size"]))
     print("  最近改动 Top5：" + "；".join(index_info["top_recent"]))
+
+
+def _built_at() -> str:
+    """最近一次索引构建时间（查询结果的新鲜度提示用）；索引缺失 / 读失败时返回空串。"""
+    if not DB.exists():
+        return ""
+    try:
+        con = _connect(DB)
+        try:
+            row = con.execute("SELECT value FROM meta WHERE key='built_at'").fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return ""
+    return str(row[0]) if row else ""
 
 
 def main() -> int:
@@ -1358,11 +1507,14 @@ def main() -> int:
         print(json.dumps(_jsonable(rows), ensure_ascii=False, indent=2))
         return 0
     print(f"查询「{args.query}」-> {len(rows)} 条（工作区根：{ROOT}）")
+    built_at = _built_at()
+    if built_at:
+        print(f"  索引构建于 {built_at}；刚改过文件或结果偏旧时跑 --update 刷新（秒级）")
     if not rows:
         print("  未命中。可用 --stats 查看是否被过滤规则挡掉，或改写查询词。")
         return 0
-    if rows[0].get("match_mode") == "any":
-        print("  注意：严格 AND 无命中，已放宽为「任一命中」")
+    if any(str(r.get("match_mode")) == "parts" for r in rows):
+        print("  注意：部分结果只命中部分查询词（match_mode=parts），已按覆盖度排序")
     for r in rows:
         detail = f"{r['repo'] or '根'}, {r['updated']}, 命中 {r['matched_fields'] or '-'}"
         print(f"  [{r['score']:6.2f}] {r['kind']:4s} {r['path']}  ({detail})")
