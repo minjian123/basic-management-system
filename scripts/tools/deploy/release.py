@@ -147,6 +147,15 @@ GATEWAY_CHECK_ROOT = "/opt/registry-check"
 GATEWAY_SMOKE_PASS: ConcurrentStableSet[int] = ConcurrentStableSet({200, 201, 202, 204, 301, 302, 401, 403, 404})
 """网关冒烟通过状态码（路由 / 认证可达即过；502/503/504/000 判失败）。"""
 
+SERVICE_IDENTITY_KEY = "BMS_APP__SERVICE"
+"""容器内服务标识键（09_04）：`[app].service` 不读 `SERVICE`，须由编排 / 镜像显式提供。"""
+
+PRODUCT_ACCOUNTS_ENV = "BMS_PRODUCT_ACCOUNTS"
+"""产品账号清单环境变量（逗号分隔；bootstrap 幂等授权 XA_RECOVER_ADMIN）。"""
+
+_PRODUCT_ACCOUNT_RE = re.compile(r"^[A-Za-z0-9_]+$")
+"""产品账号名允许的字符（防拼接注入；账号来自配置，不由代码推断）。"""
+
 _SEMVER_RE = re.compile(r"^v\d+\.\d+\.\d+$")
 _SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
 
@@ -181,7 +190,14 @@ class Profile:
     gateway_path_template: str = GATEWAY_SMOKE_PATH
     init_command: ConcurrentStableFrozenList[str] = field(
         default_factory=lambda: ConcurrentStableFrozenList(
-            ["python", "-m", "ops.init_schema", "--service", "{service}", "{tenants_or_all}"]
+            [
+                "python",
+                "-m",
+                "ops.init_schema",
+                "--service",
+                "{service}",
+                "{tenants_or_all}",
+            ]
         )
     )
     provision_command: ConcurrentStableFrozenList[str] = field(default_factory=lambda: ConcurrentStableFrozenList())
@@ -222,7 +238,10 @@ class Profile:
 
 
 def render_commands(
-    template: ConcurrentStableFrozenList[str], *, service: str, tenants: ConcurrentStableList[str]
+    template: ConcurrentStableFrozenList[str],
+    *,
+    service: str,
+    tenants: ConcurrentStableList[str],
 ) -> ConcurrentStableList[ConcurrentStableList[str]]:
     """把命令模板渲染为「待执行命令」清单。
 
@@ -550,14 +569,19 @@ def _compose_proc(
         RuntimeError: `raise_on_error` 且退出码非零。
     """
     cmd = ["docker", "compose", "-f", profile.compose_file, "--env-file", ".env", *args]
-    proc = subprocess.run(
-        cmd,
-        cwd=deploy_dir,
-        env=dict(env),
-        check=False,
-        capture_output=capture,
-        text=True,
-    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=deploy_dir,
+            env=dict(env),
+            check=False,
+            capture_output=capture,
+            text=True,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            "未找到 docker 命令：本机需 Docker CLI（部署机执行；开发机无 Docker 时前置检查无法本地验证）"
+        ) from exc
     if raise_on_error and proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()
         raise RuntimeError(f"docker compose {' '.join(args)} 失败（rc={proc.returncode}）：{detail}")
@@ -679,7 +703,11 @@ def _wait_container_healthy(container: str, timeout: float) -> bool:
 
 
 def _wait_readyz(
-    profile: Profile, deploy_dir: Path, env: ConcurrentStableDict[str, str], service: str, timeout: float
+    profile: Profile,
+    deploy_dir: Path,
+    env: ConcurrentStableDict[str, str],
+    service: str,
+    timeout: float,
 ) -> bool:
     """等待服务就绪端点返回 200（容器内探测）。"""
     path = profile.health_path
@@ -786,7 +814,11 @@ def _ledger_tag(deploy_dir: Path, service: str, fallback: str) -> str:
 
 
 def _service_env(
-    profile: Profile, deploy_dir: Path, env: ConcurrentStableDict[str, str], service: str, tag: str
+    profile: Profile,
+    deploy_dir: Path,
+    env: ConcurrentStableDict[str, str],
+    service: str,
+    tag: str,
 ) -> ConcurrentStableDict[str, str]:
     """构造 compose 子进程环境：**所有**服务标签齐全（compose 会解析整份文件）。
 
@@ -825,18 +857,35 @@ def _compose_services(
     Returns:
         ConcurrentStableList[str]: 服务名清单。
     """
-    output = _compose(profile, deploy_dir, env, ConcurrentStableList(["config", "--services"]), capture=True)
+    output = _compose(
+        profile,
+        deploy_dir,
+        env,
+        ConcurrentStableList(["config", "--services"]),
+        capture=True,
+    )
     return ConcurrentStableList(line.strip() for line in output.splitlines() if line.strip())
 
 
-def _up(profile: Profile, deploy_dir: Path, env: ConcurrentStableDict[str, str], service: str, tag: str) -> None:
+def _up(
+    profile: Profile,
+    deploy_dir: Path,
+    env: ConcurrentStableDict[str, str],
+    service: str,
+    tag: str,
+) -> None:
     """以指定标签起（或更新）服务容器（含同镜像的 `-jobs` 容器）。"""
     run_env = _service_env(profile, deploy_dir, env, service, tag)
     targets = ConcurrentStableList([service])
     jobs = f"{service}-jobs"
     if jobs in _compose_services(profile, deploy_dir, run_env):
         targets.add(jobs)
-    _compose(profile, deploy_dir, run_env, ConcurrentStableList(["up", "-d", "--no-deps", *targets]))
+    _compose(
+        profile,
+        deploy_dir,
+        run_env,
+        ConcurrentStableList(["up", "-d", "--no-deps", *targets]),
+    )
 
 
 def _init_schema(
@@ -870,6 +919,9 @@ def _deploy_one(
     tenants = ConcurrentStableList(t for t in (env.get("BMS_DEPLOY_TENANTS", "demo,acme") or "").split(",") if t)
     print(f"[deploy] {service} → {tag}：建表先行")
     _init_schema(profile, deploy_dir, env, service, tag, tenants)
+    if service == "platform" and "platform" in profile.services:
+        # 09_04：建表后补表归属登记（新表首次部署缺登记行会让平台拒启，02_08 实测）
+        _seed_tables(profile, deploy_dir, env, service, tag)
     print(f"[deploy] {service} → {tag}：起容器")
     _up(profile, deploy_dir, env, service, tag)
     if health_gate(profile, deploy_dir, env, service, skip_gateway_probe=skip_gateway_probe):
@@ -1004,6 +1056,236 @@ def _ensure_app_user(profile: Profile, deploy_dir: Path, env: ConcurrentStableDi
     )
 
 
+def _mysql_exec(
+    profile: Profile,
+    deploy_dir: Path,
+    env: ConcurrentStableDict[str, str],
+    sql: str,
+    *,
+    capture: bool = False,
+) -> str:
+    """在 `mysql` 容器内以 root 执行 SQL（凭据经容器环境 `MYSQL_PWD`，不落命令参数）。
+
+    Args:
+        profile: 部署画像。
+        deploy_dir: deploy 目录。
+        env: 部署环境变量（取 `MYSQL_ROOT_PASSWORD`）。
+        sql: 待执行 SQL。
+        capture: 是否捕获 stdout（读结果集时用）。
+
+    Returns:
+        str: stdout（capture 时）。
+
+    Raises:
+        RuntimeError: 缺 root 口令或 SQL 执行失败。
+    """
+    root_pw = env.get("MYSQL_ROOT_PASSWORD", "")
+    if not root_pw:
+        raise RuntimeError("缺少 MYSQL_ROOT_PASSWORD（授权 / 权限核对需要 root）")
+    args = ConcurrentStableList(
+        [
+            "exec",
+            "-T",
+            "-e",
+            f"MYSQL_PWD={root_pw}",
+            "mysql",
+            "mysql",
+            "-uroot",
+            "-e",
+            sql,
+        ]
+    )
+    return _compose(profile, deploy_dir, env, args, capture=capture)
+
+
+def _product_accounts(
+    env: ConcurrentStableDict[str, str], extra: ConcurrentStableList[str] | None = None
+) -> ConcurrentStableList[str]:
+    """汇总产品账号清单（`.env` 的 `BMS_PRODUCT_ACCOUNTS` + CLI 显式项，去重保序）。
+
+    Args:
+        env: 部署环境变量。
+        extra: CLI 追加账号（`--product-account`，可重复）。
+
+    Returns:
+        ConcurrentStableList[str]: 账号清单。
+
+    Raises:
+        RuntimeError: 账号名含非法字符（只允许字母 / 数字 / 下划线）。
+    """
+    accounts = ConcurrentStableList[str]()
+    declared = env.get(PRODUCT_ACCOUNTS_ENV, "") or ""
+    for item in [*declared.split(","), *(extra or ())]:
+        name = item.strip()
+        if not name or name in accounts:
+            continue
+        if not _PRODUCT_ACCOUNT_RE.match(name):
+            raise RuntimeError(f"产品账号名非法：{name!r}（只允许字母 / 数字 / 下划线）")
+        accounts.add(name)
+    return accounts
+
+
+def _grant_product_accounts(
+    profile: Profile,
+    deploy_dir: Path,
+    env: ConcurrentStableDict[str, str],
+    accounts: ConcurrentStableList[str],
+) -> None:
+    """幂等授予产品账号全局 `XA_RECOVER_ADMIN`（XA 参与方回滚 / 核验必需的最小全局权限）。
+
+    Args:
+        profile: 部署画像。
+        deploy_dir: deploy 目录。
+        env: 部署环境变量。
+        accounts: 产品账号清单（空则跳过）。
+    """
+    if not accounts:
+        return
+    statements = ConcurrentStableList(f"GRANT XA_RECOVER_ADMIN ON *.* TO '{name}'@'%'" for name in accounts)
+    sql = "; ".join(statements) + "; FLUSH PRIVILEGES;"
+    print(f"[bootstrap] 产品账号全局授权（XA_RECOVER_ADMIN）：{', '.join(accounts)}")
+    _mysql_exec(profile, deploy_dir, env, sql)
+
+
+def _check_product_accounts(
+    profile: Profile, deploy_dir: Path, env: ConcurrentStableDict[str, str]
+) -> ConcurrentStableList[str]:
+    """核对产品账号是否具备全局 `XA_RECOVER_ADMIN`。
+
+    Args:
+        profile: 部署画像。
+        deploy_dir: deploy 目录。
+        env: 部署环境变量。
+
+    Returns:
+        ConcurrentStableList[str]: 逐账号缺失说明（空表示全部具备）。
+    """
+    accounts = _product_accounts(env)
+    problems = ConcurrentStableList[str]()
+    for name in accounts:
+        try:
+            grants = _mysql_exec(profile, deploy_dir, env, f"SHOW GRANTS FOR '{name}'@'%'", capture=True)
+        except RuntimeError as exc:
+            problems.add(f"{name}：无法读取权限（{exc}）")
+            continue
+        if "XA_RECOVER_ADMIN" not in grants:
+            problems.add(
+                f"{name}：缺全局 XA_RECOVER_ADMIN（XA 分支回滚会报 1401 XAER_RMERR）；"
+                f"修复：release.py bootstrap --product-account {name}"
+            )
+    return problems
+
+
+def _expected_service_identity(name: str) -> str:
+    """服务块期望的 `BMS_APP__SERVICE` 值（`-jobs` 块与所属服务一致）。
+
+    Args:
+        name: compose 服务块名。
+
+    Returns:
+        str: 期望值。
+    """
+    return name.removesuffix("-jobs")
+
+
+def _assert_service_identity(
+    profile: Profile, deploy_dir: Path, env: ConcurrentStableDict[str, str]
+) -> ConcurrentStableList[str]:
+    """断言 compose 每个服务块都声明了服务标识（09_04）。
+
+    判据（不校验取值格式，只防漏写）：块内必须出现 `BMS_APP__SERVICE` 且非空；平台服务与
+    其 `-jobs` 块的值须等于所属服务键（其余角色块如 `event-worker` 只查存在）。
+
+    Args:
+        profile: 部署画像。
+        deploy_dir: deploy 目录。
+        env: 已补齐标签的子进程环境。
+
+    Returns:
+        ConcurrentStableList[str]: 缺失 / 不匹配说明（空表示通过）。
+
+    Raises:
+        RuntimeError: compose 配置解析失败。
+    """
+    output = _compose(
+        profile,
+        deploy_dir,
+        env,
+        ConcurrentStableList(["config", "--format", "json"]),
+        capture=True,
+    )
+    try:
+        data = json.loads(output)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"docker compose config 输出无法解析为 JSON：{exc}") from exc
+    blocks = data.get("services") if isinstance(data, dict) else None
+    if not isinstance(blocks, dict):
+        return ConcurrentStableList(["compose 配置未返回 services 段（无法断言服务标识）"])
+    problems = ConcurrentStableList[str]()
+    for name, block in blocks.items():
+        environment = block.get("environment") if isinstance(block, dict) else None
+        value = ""
+        if isinstance(environment, dict):
+            raw = environment.get(SERVICE_IDENTITY_KEY)
+            value = str(raw) if raw is not None else ""
+        expected = _expected_service_identity(str(name))
+        if not value:
+            problems.add(f"{name}：缺 {SERVICE_IDENTITY_KEY}（容器内 ops 命令会拒绝执行）")
+        elif str(name) in profile.services and value != expected:
+            problems.add(f"{name}：{SERVICE_IDENTITY_KEY}={value!r}，应为 {expected!r}")
+    return problems
+
+
+def cmd_check_credentials(profile: Profile, deploy_dir: Path) -> int:
+    """调用凭据自检脚本（人工排障 / 部署前置共用）。
+
+    Args:
+        profile: 部署画像。
+        deploy_dir: deploy 目录。
+
+    Returns:
+        int: 脚本退出码（0 有效；1 失效 / 缺权限；2 API 不可达）。
+    """
+    script = Path(__file__).with_name("check_credentials.py")
+    proc = subprocess.run(
+        [sys.executable, str(script), "--deploy-dir", str(deploy_dir), "check"],
+        cwd=profile.repo_root,
+        check=False,
+        text=True,
+    )
+    return proc.returncode
+
+
+def _seed_tables(
+    profile: Profile,
+    deploy_dir: Path,
+    env: ConcurrentStableDict[str, str],
+    service: str,
+    tag: str,
+) -> None:
+    """建表先行后补表归属登记（`ops.seed_tables`，幂等；02_08 实测缺口）。
+
+    新表首次部署时「建表先行」只建表、不写 `sys_table_ownership`，平台启动会因缺登记行拒启
+    （门禁回滚）。种子只归 `platform` 库，故仅在部署 platform 时执行一次。
+
+    Args:
+        profile: 部署画像。
+        deploy_dir: deploy 目录。
+        env: 部署环境变量。
+        service: 目标服务（镜像内执行种子）。
+        tag: 目标标签。
+    """
+    run_env = _service_env(profile, deploy_dir, env, service, tag)
+    print(f"[deploy] {service}：表归属登记种子（ops.seed_tables）")
+    _compose_run(
+        profile,
+        deploy_dir,
+        run_env,
+        service,
+        ConcurrentStableList(["python", "-m", "ops.seed_tables"]),
+    )
+
+
 def cmd_bootstrap(
     profile: Profile,
     deploy_dir: Path,
@@ -1011,8 +1293,9 @@ def cmd_bootstrap(
     *,
     services: ConcurrentStableList[str],
     actor: str,
+    product_accounts: ConcurrentStableList[str] | None = None,
 ) -> int:
-    """首次数据引导：建库授权 → 建表 → 种子（幂等；`services` 可限定子集）。"""
+    """首次数据引导：建库授权 → 建表 → 表归属登记 → 种子（幂等；`services` 可限定子集）。"""
     tenants = ConcurrentStableList(t for t in (env.get("BMS_DEPLOY_TENANTS", "demo,acme") or "").split(",") if t)
     # 显式 `BMS_IMAGE_TAG` 优先于台账：首部署 / 重建库时台账还是旧版本，
     # 若按台账 tag 建表会用旧镜像（缺新列），导致随后新镜像启动失败。
@@ -1020,19 +1303,42 @@ def cmd_bootstrap(
     if image_tag:
         for service in services:
             env.set(profile.tag_env(service), image_tag)
-    print("[bootstrap] 1/4 应用账号与授权")
+    print("[bootstrap] 1/5 应用账号与授权")
     _ensure_registry_login(profile, env)
     _ensure_app_user(profile, deploy_dir, env)
-    print("[bootstrap] 2/4 建库（按服务 × 租户）")
+    _grant_product_accounts(profile, deploy_dir, env, _product_accounts(env, product_accounts))
+    print("[bootstrap] 2/5 建库（按服务 × 租户）")
     admin_url = f"mysql+aiomysql://root:{urllib.parse.quote(env.get('MYSQL_ROOT_PASSWORD', ''), safe='')}@mysql:3306"
     provision = ConcurrentStableList(["python", "-m", "ops.provision_tenant", "--admin-url", admin_url])
     for tenant in tenants:
         provision.update(["--code", tenant])
-    _compose_run(profile, deploy_dir, env, _run_image_of(profile, "ops.provision_tenant"), provision)
-    print("[bootstrap] 3/4 建表（按服务）")
+    _compose_run(
+        profile,
+        deploy_dir,
+        env,
+        _run_image_of(profile, "ops.provision_tenant"),
+        provision,
+    )
+    print("[bootstrap] 3/5 建表（按服务）")
     for service in services:
-        _init_schema(profile, deploy_dir, env, service, _bootstrap_tag(profile, env, service), tenants)
-    print("[bootstrap] 4/4 种子（统一编排：平台 + 产品同构声明，一个 XA 全局事务）")
+        _init_schema(
+            profile,
+            deploy_dir,
+            env,
+            service,
+            _bootstrap_tag(profile, env, service),
+            tenants,
+        )
+    print("[bootstrap] 4/5 表归属登记（随建表补齐，免手工 ops.seed_tables）")
+    if "platform" in services:
+        _seed_tables(
+            profile,
+            deploy_dir,
+            env,
+            "platform",
+            _bootstrap_tag(profile, env, "platform"),
+        )
+    print("[bootstrap] 5/5 种子（统一编排：平台 + 产品同构声明，一个 XA 全局事务）")
     # 07B `02_03`：种子由**统一编排入口**执行（原 3 条独立脚本已并入）。
     # 约束：XA 分支要求参与方在线，故本步骤须在服务已起、未接流量时执行——
     # `bootstrap` 只建库建表，种子由 `seed` 子命令在 `deploy` 之后单独触发（见 cmd_seed）。
@@ -1238,15 +1544,46 @@ def cmd_deploy(
     actor: str,
     skip_gateway_check: bool = False,
     skip_gateway_probe: bool = False,
+    dry_run: bool = False,
+    strict_credentials: bool = False,
 ) -> int:
-    """部署（注册表对账 → 建表 → 起容器 → 门禁 → 台账；失败自动回滚）。
+    """部署（前置断言 → 注册表对账 → 建表 → 起容器 → 门禁 → 台账；失败自动回滚）。
 
-    对账**前置**（fail-closed）：不一致即中止，不落任何容器；首部署（注册表尚未建立）与应急场景
-    用 `--skip-gateway-check` 显式跳过，跳过会写入发布日志留痕。
+    前置（fail-closed）：服务标识断言 + 凭据自检；对账不一致即中止，不落任何容器。
+    首部署（注册表尚未建立）与应急场景用 `--skip-gateway-check` 显式跳过，跳过会写入发布日志留痕。
+    `--dry-run` 只跑本机前置检查（服务标识 / 凭据），不碰容器与数据。
     """
     if not tag:
         print("错误：deploy 必须显式 --tag（不可变标签，禁 latest）", file=sys.stderr)
         return 2
+    identity_problems = _assert_service_identity(profile, deploy_dir, env)
+    if identity_problems:
+        print("[deploy] 服务标识前置断言未通过（09_04）：", file=sys.stderr)
+        for problem in identity_problems:
+            print(f"  - {problem}", file=sys.stderr)
+        return 1
+    credential_code = cmd_check_credentials(profile, deploy_dir)
+    if credential_code == 1:
+        print(
+            "[deploy] 凭据自检未通过（见上表；--strict-credentials 时中止）",
+            file=sys.stderr,
+        )
+        if strict_credentials:
+            return 1
+    elif credential_code == 2:
+        print(
+            "[deploy] 凭据自检不可达（GitLab API 不通），本次跳过校验、不阻断部署",
+            file=sys.stderr,
+        )
+    if dry_run:
+        print("[deploy] dry-run 完成：服务标识 / 凭据前置检查通过（未触碰容器与数据）")
+        return 0
+    product_problems = _check_product_accounts(profile, deploy_dir, env)
+    for problem in product_problems:
+        print(f"[deploy] 产品账号授权：{problem}", file=sys.stderr)
+    if product_problems and strict_credentials:
+        print("[deploy] 产品账号授权缺失 → 中止（--strict-credentials）", file=sys.stderr)
+        return 1
     _ensure_registry_login(profile, env)
     if skip_gateway_check:
         print("[deploy] 跳过注册表对账（--skip-gateway-check）：仅限首部署 / 应急，部署后请跑 gateway 复核")
@@ -1395,7 +1732,12 @@ def cmd_status(
 
 
 def cmd_prune(
-    profile: Profile, deploy_dir: Path, env: ConcurrentStableDict[str, str], *, keep: int, dry_run: bool
+    profile: Profile,
+    deploy_dir: Path,
+    env: ConcurrentStableDict[str, str],
+    *,
+    keep: int,
+    dry_run: bool,
 ) -> int:
     """清理超窗 SHA 标签（semver 永久保留）。"""
     api = env.get("GITLAB_API_URL", "").rstrip("/")
@@ -1474,10 +1816,18 @@ def _parse_args(argv: ConcurrentStableList[str] | None) -> argparse.Namespace:
     """解析命令行参数。"""
     parser = argparse.ArgumentParser(description="BMS 服务部署 / 回滚 / 门禁 / 数据引导 CLI（09_02）")
     # ---- 部署画像（产品仓复用同一入口时只给值，不写产品字面量）----
-    parser.add_argument("--repo-root", default=str(REPO_ROOT), help="仓库根（`ops` 脚本定位；默认脚本所在仓）")
+    parser.add_argument(
+        "--repo-root",
+        default=str(REPO_ROOT),
+        help="仓库根（`ops` 脚本定位；默认脚本所在仓）",
+    )
     parser.add_argument("--deploy-dir", default="", help="deploy 目录（默认 <repo-root>/deploy）")
     parser.add_argument("--env-file", default="", help="环境变量文件（默认 <deploy-dir>/.env）")
-    parser.add_argument("--compose-file", default=COMPOSE_FILE, help=f"compose 文件（默认 {COMPOSE_FILE}）")
+    parser.add_argument(
+        "--compose-file",
+        default=COMPOSE_FILE,
+        help=f"compose 文件（默认 {COMPOSE_FILE}）",
+    )
     parser.add_argument(
         "--services",
         default=",".join(SERVICES),
@@ -1514,7 +1864,11 @@ def _parse_args(argv: ConcurrentStableList[str] | None) -> argparse.Namespace:
         default="",
         help="建库命令模板（同上占位符；缺省不支持 provision）",
     )
-    parser.add_argument("--db-grant-pattern", default="bms\\_%", help="应用账号授权库模式（bootstrap 用）")
+    parser.add_argument(
+        "--db-grant-pattern",
+        default="bms\\_%",
+        help="应用账号授权库模式（bootstrap 用）",
+    )
     parser.add_argument(
         "--actor",
         default=os.environ.get("USER", "unknown"),
@@ -1528,6 +1882,12 @@ def _parse_args(argv: ConcurrentStableList[str] | None) -> argparse.Namespace:
         action="append",
         default=[],
         help="限定服务（可重复；缺省全部启用服务）",
+    )
+    bootstrap.add_argument(
+        "--product-account",
+        action="append",
+        default=[],
+        help="产品账号（可重复；幂等授予全局 XA_RECOVER_ADMIN；亦可经 BMS_PRODUCT_ACCOUNTS 配置）",
     )
 
     deploy = sub.add_parser("deploy", help="部署（注册表对账 → 建表 → 起容器 → 门禁 → 台账）")
@@ -1544,12 +1904,28 @@ def _parse_args(argv: ConcurrentStableList[str] | None) -> argparse.Namespace:
         action="store_true",
         help="容器门禁跳过「网关可达」探测（首部署路由尚未生成时用）",
     )
+    deploy.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="只跑服务标识 / 凭据前置检查，不碰容器与数据",
+    )
+    deploy.add_argument(
+        "--strict-credentials",
+        action="store_true",
+        help="凭据失效 / 产品账号缺全局权限时中止（缺省只告警）",
+    )
+
+    sub.add_parser("check-credentials", help="凭据自检（token 有效性 / scope / 修复入口）")
 
     provision = sub.add_parser("provision", help="建库（按 --provision-command；仅首部署）")
     provision.add_argument("--service", help="目标服务（缺省首位服务）")
 
     gateway = sub.add_parser("gateway", help="注册表对账 / 重渲（platform 镜像内 --from-registry）")
-    gateway.add_argument("--render", action="store_true", help="按注册表重渲并写回生成件（APISIX 热加载）")
+    gateway.add_argument(
+        "--render",
+        action="store_true",
+        help="按注册表重渲并写回生成件（APISIX 热加载）",
+    )
 
     seed = sub.add_parser("seed", help="种子统一编排（须在 deploy 之后执行；一个 XA 全局事务）")
     seed.add_argument("--tenant", required=True, help="目标租户")
@@ -1627,7 +2003,14 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
     try:
         if args.command == "bootstrap":
             services = ConcurrentStableList(args.service) if args.service else ConcurrentStableList(profile.services)
-            return cmd_bootstrap(profile, deploy_dir, env, services=services, actor=args.actor)
+            return cmd_bootstrap(
+                profile,
+                deploy_dir,
+                env,
+                services=services,
+                actor=args.actor,
+                product_accounts=ConcurrentStableList(args.product_account),
+            )
         if args.command == "deploy":
             if args.all:
                 services = _compose_services(profile, deploy_dir, _fill_service_tags(profile, deploy_dir, env))
@@ -1645,7 +2028,11 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
                 actor=args.actor,
                 skip_gateway_check=args.skip_gateway_check,
                 skip_gateway_probe=args.skip_gateway_probe,
+                dry_run=args.dry_run,
+                strict_credentials=args.strict_credentials,
             )
+        if args.command == "check-credentials":
+            return cmd_check_credentials(profile, deploy_dir)
         if args.command == "provision":
             services = (
                 ConcurrentStableList([args.service]) if args.service else ConcurrentStableList(profile.services[:1])
@@ -1666,7 +2053,14 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
             command = ConcurrentStableList(item for item in args.exec_command if item != "--")
             return cmd_exec(profile, deploy_dir, env, service=args.service, command=command)
         if args.command == "rollback":
-            return cmd_rollback(profile, deploy_dir, env, service=args.service, to=args.to, actor=args.actor)
+            return cmd_rollback(
+                profile,
+                deploy_dir,
+                env,
+                service=args.service,
+                to=args.to,
+                actor=args.actor,
+            )
         if args.command == "status":
             services = ConcurrentStableList([args.service]) if args.service else ConcurrentStableList(profile.services)
             return cmd_status(deploy_dir, env, services=services)

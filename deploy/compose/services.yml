@@ -83,6 +83,9 @@ services:
     container_name: bms-platform
     environment:
       <<: *service-env
+      # 容器内服务标识（09_04）：`[app].service` 不读 `SERVICE` 环境变量，必须显式声明，
+      # 否则容器内 `python -m ops.*` 报「连接串模板需要服务标识 / 当前单元 未声明」
+      BMS_APP__SERVICE: platform
       BMS_APP__WORKER_ID: ${BMS_WORKER_ID_PLATFORM:-11}
       # 语言清单 / 翻译：i18n 表在 platform 服务租户库，仅本进程直读（其余服务置空走种子清单）
       BMS_LOCALE_REGISTRY__PROVIDER: "sql"
@@ -132,6 +135,7 @@ services:
       # SSO 演示 IdP 行 client_secret_ref=env:KEYCLOAK_CLIENT_SECRET 解析用（密钥只在 .env，不入库 / 不入仓）
       <<: *service-env
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
+      BMS_APP__SERVICE: identity
       BMS_APP__WORKER_ID: ${BMS_WORKER_ID_IDENTITY:-12}
 
   tenant:
@@ -140,6 +144,7 @@ services:
     container_name: bms-tenant
     environment:
       <<: *service-env
+      BMS_APP__SERVICE: tenant
       BMS_APP__WORKER_ID: ${BMS_WORKER_ID_TENANT:-13}
 
   tenant-jobs:
@@ -160,6 +165,7 @@ services:
     container_name: bms-file
     environment:
       <<: *service-env
+      BMS_APP__SERVICE: file
       BMS_APP__WORKER_ID: ${BMS_WORKER_ID_FILE:-14}
 
   file-jobs:
@@ -180,6 +186,7 @@ services:
     container_name: bms-notification
     environment:
       <<: *service-env
+      BMS_APP__SERVICE: notification
       BMS_APP__WORKER_ID: ${BMS_WORKER_ID_NOTIFICATION:-15}
       # 通知组轻量，随服务进程消费（平台重负载走 event-worker）
       BMS_EVENT_CONSUMER__HOST: in_service
@@ -202,6 +209,7 @@ services:
     container_name: bms-search
     environment:
       <<: *service-env
+      BMS_APP__SERVICE: search
       BMS_APP__WORKER_ID: ${BMS_WORKER_ID_SEARCH:-16}
 
   ai:
@@ -210,6 +218,7 @@ services:
     container_name: bms-ai
     environment:
       <<: *service-env
+      BMS_APP__SERVICE: ai
       BMS_APP__WORKER_ID: ${BMS_WORKER_ID_AI:-17}
 
   report:
@@ -218,6 +227,7 @@ services:
     container_name: bms-report
     environment:
       <<: *service-env
+      BMS_APP__SERVICE: report
       BMS_APP__WORKER_ID: ${BMS_WORKER_ID_REPORT:-18}
 
   report-jobs:
@@ -238,6 +248,7 @@ services:
     container_name: bms-txn
     environment:
       <<: *service-env
+      BMS_APP__SERVICE: txn
       BMS_APP__WORKER_ID: ${BMS_WORKER_ID_TXN:-19}
       # 恢复器选型**只归 TM 服务**：`poll` 实现只在 txn 进程登记，写进公共 env 会让其余服务
       # 解析到未注册实现而拒启（`未注册的 transaction_recovery 实现：poll`，2026-12-09 实测）。

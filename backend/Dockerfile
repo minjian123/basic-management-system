@@ -64,6 +64,10 @@ COPY ops ./ops
 RUN python -m pip uninstall -y pip
 
 ENV PATH=/opt/bms-venv/bin:$PATH
+# 容器内服务标识兜底（09_04）：`[app].service` 不读 `SERVICE`，一镜像一服务，故按构建参数固化；
+# 编排显式值优先（deploy/compose/services.yml），本层只保证「直接 docker run / 手工 exec」也拿到标识。
+# 与 `SERVICE` 同源，避免两处各写一份服务键。
+ENV BMS_APP__SERVICE=${SERVICE}
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
   CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
