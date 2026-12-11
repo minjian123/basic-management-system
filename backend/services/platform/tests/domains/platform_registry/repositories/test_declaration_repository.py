@@ -168,6 +168,42 @@ class TestApplyCreates(_DeclarationCase):
         assert all(report.updated[kind] == 0 for kind in DECLARATION_KINDS)
         assert {kind: report.unchanged[kind] for kind in DECLARATION_KINDS} == dict.fromkeys(DECLARATION_KINDS, 1)
 
+    async def test_form_with_two_fields_groups_rows(self) -> None:
+        """同一表单两个字段行：读回按（产品, 业务码）分组，第二行命中已有分组（不重复建桶）。"""
+        payload = declaration_payload(self.keys)
+        form = payload.product_forms[0]
+        fields = ConcurrentStableFrozenList(
+            (
+                form.fields[0],
+                replace(form.fields[0], field_key="probe_extra", name="第二列", sort=2),
+            )
+        )
+        await self.register(replace(payload, product_forms=ConcurrentStableFrozenList((replace(form, fields=fields),))))
+
+        await self.repo().load_snapshot()
+        rows = await self.session.execute(
+            select(SysProductFormField).where(SysProductFormField.form_code == self.keys.form_code)
+        )
+        assert len(rows.scalars().all()) == 2
+
+    async def test_form_field_value_change_updates_existing_row(self) -> None:
+        """字段值变化：字段行已存在时走覆盖（命中 update），不再插入第二行。"""
+        payload = declaration_payload(self.keys)
+        await self.register(payload)
+        form = payload.product_forms[0]
+        fields = ConcurrentStableFrozenList((replace(form.fields[0], name="改名后的列"),))
+        updated = replace(payload, product_forms=ConcurrentStableFrozenList((replace(form, fields=fields),)))
+
+        report = await self.register(updated)
+
+        rows = await self.session.execute(
+            select(SysProductFormField).where(SysProductFormField.form_code == self.keys.form_code)
+        )
+        rows = rows.scalars().all()
+        assert report.updated["product_forms"] == 1
+        assert len(rows) == 1
+        assert rows[0].name == "改名后的列"
+
 
 class TestApplyUpdatesAndRetires(_DeclarationCase):
     """覆盖与退役。"""

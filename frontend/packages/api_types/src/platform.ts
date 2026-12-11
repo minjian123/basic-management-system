@@ -4265,6 +4265,7 @@ export interface paths {
          *         req: 上报请求（产品键 / 服务键 / 清单文本）。
          *         uow: 平台库工作单元（写事务边界）。
          *         context: 入站身份（服务键须与请求一致）。
+         *         request: 请求对象（提交成功后刷新应用级服务目录快照）。
          *
          *     Returns:
          *         ApiResponse: 统一响应，data 为逐类计数与警示。
