@@ -10,6 +10,7 @@ import {
   loadModulePackage,
   moduleVersionDefine,
 } from '../../scripts/module-meta.mjs'
+import { assertRemoteSharedExports } from '../../scripts/shared-export-guard.mjs'
 import { loadSharedDependencies } from '../../scripts/shared-deps.mjs'
 
 /** 模块名（= 模块清单 `name` = MF 容器名；见任务 02_01 详细设计 §3.3 远端命名约定）。 */
@@ -42,6 +43,10 @@ const CONTRACT_VERSION = loadModuleContractVersion()
  * （见任务 02_02 详细设计 §3.3）。
  */
 const { shared: SHARED_DEPENDENCIES } = loadSharedDependencies({ role: 'remote' })
+
+// 构建期守卫（缺陷修复 · Kiwi 3527）：依赖态不完整时把「共享代理空导出」变成一条指名错误，
+// 避免 MF 插件静默产出空导出后以大批 MISSING_EXPORT 收场（CI #2102 实测，重试即恢复）。
+assertRemoteSharedExports(MODULE_DIR, Object.keys(SHARED_DEPENDENCIES))
 
 // 演示模块工程（MF remote）：独立构建、产物独立（dist/ 不并入主应用产物）；
 // 宿主经模块清单在运行期注册并加载本容器暴露的模块定义。
