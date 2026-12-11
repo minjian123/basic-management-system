@@ -1628,8 +1628,10 @@ def _check_seed_entry(
         return errors
     try:
         module = importlib.import_module(record.module)
-    except ImportError:
-        errors.add(f"{label}｜种子 {record.name}：入口不可解析（{record.module}:{record.entry}）")
+    except ImportError as exc:
+        # 带上原始异常文本：入口不可解析常见于**模块存在但内部导入失败**（真机 02_08 暴露），
+        # 只报「不可解析」会让现场无法判断是缺模块还是循环导入，故把异常一并落进错误明细。
+        errors.add(f"{label}｜种子 {record.name}：入口不可解析（{record.module}:{record.entry}；{exc}）")
         return errors
     if not callable(getattr(module, record.entry, None)):
         errors.add(f"{label}｜种子 {record.name}：入口不可解析（{record.module}:{record.entry}）")
