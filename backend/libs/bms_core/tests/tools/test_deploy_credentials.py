@@ -194,6 +194,27 @@ class TestDeployHelpers(UnitCase):
         assert release._expected_service_identity("identity") == "identity"
         assert release._expected_service_identity("event-worker") == "event-worker"
 
+    def test_identity_problems_ignore_infrastructure_blocks(self) -> None:
+        """只校验平台服务与其 `-jobs` 块；基础设施 / 组合角色块不参与（真机误报修正）。"""
+        blocks = ConcurrentStableDict(
+            {
+                "platform": ConcurrentStableDict(
+                    {"environment": ConcurrentStableDict({"BMS_APP__SERVICE": "platform"})}
+                ),
+                "platform-jobs": ConcurrentStableDict({"environment": ConcurrentStableDict({})}),
+                "identity": ConcurrentStableDict({"environment": ConcurrentStableDict({"BMS_APP__SERVICE": "tenant"})}),
+                "mysql": ConcurrentStableDict({"environment": ConcurrentStableDict({})}),
+                "event-worker": ConcurrentStableDict({"environment": ConcurrentStableDict({})}),
+            }
+        )
+
+        problems = release._service_identity_problems(blocks, ConcurrentStableList(["platform", "identity", "tenant"]))
+
+        assert len(problems) == 2
+        assert any("platform-jobs" in item and "缺" in item for item in problems)
+        assert any("identity" in item and "应为 'identity'" in item for item in problems)
+        assert not any("mysql" in item or "event-worker" in item for item in problems)
+
     def test_product_accounts_merges_env_and_cli_and_deduplicates(self) -> None:
         """产品账号清单取 `.env` + CLI 并去重保序。"""
         env = ConcurrentStableDict({"BMS_PRODUCT_ACCOUNTS": "mdm_app, msg_app"})

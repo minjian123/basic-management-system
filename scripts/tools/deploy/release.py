@@ -1188,13 +1188,44 @@ def _expected_service_identity(name: str) -> str:
     return name.removesuffix("-jobs")
 
 
+def _service_identity_problems(
+    blocks: ConcurrentStableDict[str, object], services: ConcurrentStableList[str]
+) -> ConcurrentStableList[str]:
+    """按平台服务清单校验 `BMS_APP__SERVICE`（基础设施与辅助角色块不参与）。
+
+    判据（不校验取值格式，只防漏写）：服务块与同镜像 `-jobs` 块必须出现该键且非空，
+    值等于所属服务键。基础设施块（`mysql` / `redis` / `apisix` …）与组合角色块（`event-worker`）
+    本就不声明该键，故不纳入——`docker compose config` 会把整份编排（含 observability）一并展开。
+
+    Args:
+        blocks: `docker compose config --format json` 的 `services` 段（插入序集合类）。
+        services: 平台服务清单（部署画像的 `services`）。
+
+    Returns:
+        ConcurrentStableList[str]: 缺失 / 不匹配说明（空表示通过）。
+    """
+    problems = ConcurrentStableList[str]()
+    for service in services:
+        for name in (service, f"{service}-jobs"):
+            if name not in blocks:
+                continue
+            block = blocks.get(name)
+            environment = block.get("environment") if isinstance(block, Mapping) else None
+            value = ""
+            if isinstance(environment, Mapping):
+                raw = environment.get(SERVICE_IDENTITY_KEY)
+                value = str(raw) if raw is not None else ""
+            if not value:
+                problems.add(f"{name}：缺 {SERVICE_IDENTITY_KEY}（容器内 ops 命令会拒绝执行）")
+            elif value != service:
+                problems.add(f"{name}：{SERVICE_IDENTITY_KEY}={value!r}，应为 {service!r}")
+    return problems
+
+
 def _assert_service_identity(
     profile: Profile, deploy_dir: Path, env: ConcurrentStableDict[str, str]
 ) -> ConcurrentStableList[str]:
-    """断言 compose 每个服务块都声明了服务标识（09_04）。
-
-    判据（不校验取值格式，只防漏写）：块内必须出现 `BMS_APP__SERVICE` 且非空；平台服务与
-    其 `-jobs` 块的值须等于所属服务键（其余角色块如 `event-worker` 只查存在）。
+    """断言 compose 内**平台服务块**都声明了服务标识（09_04）。
 
     Args:
         profile: 部署画像。
@@ -1218,22 +1249,11 @@ def _assert_service_identity(
         data = json.loads(output)
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"docker compose config 输出无法解析为 JSON：{exc}") from exc
-    blocks = data.get("services") if isinstance(data, dict) else None
-    if not isinstance(blocks, dict):
+    stable = _to_stable(data)
+    blocks = stable.get("services") if isinstance(stable, ConcurrentStableDict) else None
+    if not isinstance(blocks, Mapping):
         return ConcurrentStableList(["compose 配置未返回 services 段（无法断言服务标识）"])
-    problems = ConcurrentStableList[str]()
-    for name, block in blocks.items():
-        environment = block.get("environment") if isinstance(block, dict) else None
-        value = ""
-        if isinstance(environment, dict):
-            raw = environment.get(SERVICE_IDENTITY_KEY)
-            value = str(raw) if raw is not None else ""
-        expected = _expected_service_identity(str(name))
-        if not value:
-            problems.add(f"{name}：缺 {SERVICE_IDENTITY_KEY}（容器内 ops 命令会拒绝执行）")
-        elif str(name) in profile.services and value != expected:
-            problems.add(f"{name}：{SERVICE_IDENTITY_KEY}={value!r}，应为 {expected!r}")
-    return problems
+    return _service_identity_problems(blocks, ConcurrentStableList(profile.services))
 
 
 def cmd_check_credentials(profile: Profile, deploy_dir: Path) -> int:
