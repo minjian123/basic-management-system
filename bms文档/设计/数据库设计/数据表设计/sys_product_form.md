@@ -30,7 +30,7 @@
 | `product_key` | VARCHAR(32) | 否 | 与 `code`、`deleted_at` 复合唯一 | 声明方产品键 |
 | `code` | VARCHAR(64) | 否 | 与 `deleted_at` 复合唯一（全局唯一） | 业务码（`sys_business.code`；跨产品撞键即拒） |
 | `name` | VARCHAR(128) | 否 | — | 业务码显示名 |
-| `form_key` | VARCHAR(64) | 否 | — | 业务码行的 `form_key`（平台业务码字典约定） |
+| `declared_form_key` | VARCHAR(64) | 否 | — | 声明的表单键（清单 `form_key` 落库；`form_key` 系统字段只落业务实体表） |
 | `component` | VARCHAR(255) | 是 | — | 表单视图组件标识（NULL = 只读投影无前端组件） |
 | `status` | VARCHAR(16) | 否 | 默认 `enabled` | 声明态（`enabled` / `disabled` / `retired`；退役由未声明表达） |
 | `content_hash` | CHAR(64) | 否 | 索引 | 声明要素稳定哈希（含字段明细；未变不写） |
