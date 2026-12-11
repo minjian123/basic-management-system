@@ -64,6 +64,9 @@ from bms_core.transaction.base import BRANCH_ACTIVE, BRANCH_PREPARED, TM_SERVICE
 from bms_txn.domains.txn.repositories.ledger import GlobalTxnBranchRepository, GlobalTxnRepository
 from bms_txn.domains.txn.services.driver import BRANCHES_PATH
 
+RUN_IMAGE = "txn"
+"""运行镜像：本脚本跨包导入 `bms_txn`（分支账本模型与驱动），只可在 txn 镜像内执行（05_07_04）。"""
+
 __all__ = [
     "DEFAULT_AUDIT_LIMIT",
     "DEFAULT_AUDIT_TIMEOUT",

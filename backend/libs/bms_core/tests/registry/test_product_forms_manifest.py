@@ -147,6 +147,18 @@ class TestProductFormsManifest(UnitCase):
 
         assert any("业务码跨产品撞键" in error for error in errors)
 
+    def test_same_product_redeclaration_tolerated(self) -> None:
+        """同一产品重复声明同一业务码不判撞键（`_validate_product_forms` 的 owner 相同分支）。"""
+        first = parse_manifest_text(_BASE + _FORMS, source="demo.toml")
+        second = parse_manifest_text(_BASE + _FORMS, source="demo.toml")
+
+        errors = products_module._validate_product_forms(
+            ConcurrentStableList((first, second)),
+            ConcurrentStableList((products_module.Path("demo.toml"), products_module.Path("demo.toml"))),
+        )
+
+        assert not len(errors)
+
     def test_register_manifest_injects_view(self) -> None:
         """装载即注入合并视图（种子按视图取声明）。"""
         reset_product_form_records()

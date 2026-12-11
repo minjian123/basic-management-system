@@ -264,7 +264,9 @@ class SysProductForm(BaseModel):
     product_key: Mapped[str] = mapped_column(String(32), comment="声明方产品键")
     code: Mapped[str] = mapped_column(String(64), comment="业务码（`sys_business.code`；全局唯一）")
     name: Mapped[str] = mapped_column(String(128), comment="业务码显示名")
-    form_key: Mapped[str] = mapped_column(String(64), comment="业务码行的 `form_key`（平台业务码字典约定）")
+    declared_form_key: Mapped[str] = mapped_column(
+        String(64), comment="声明的表单键（清单 `form_key` 落库；`form_key` 系统字段只落业务实体表）"
+    )
     component: Mapped[str | None] = mapped_column(
         String(255), nullable=True, comment="表单视图组件标识（空 = 只读投影）"
     )

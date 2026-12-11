@@ -37261,7 +37261,7 @@
     },
     "/api/v1/platform/internal/declarations": {
       "put": {
-        "description": "全量上报本产品声明（幂等；冲突即拒）。\n\nArgs:\n    req: 上报请求（产品键 / 服务键 / 清单文本）。\n    uow: 平台库工作单元（写事务边界）。\n    context: 入站身份（服务键须与请求一致）。\n\nReturns:\n    ApiResponse: 统一响应，data 为逐类计数与警示。\n\nRaises:\n    ParamError: 产品键与清单不符、服务键与身份或清单不符（10001）。\n    CatalogError: 校验不过或跨产品撞键（拒绝注册）。",
+        "description": "全量上报本产品声明（幂等；冲突即拒）。\n\nArgs:\n    req: 上报请求（产品键 / 服务键 / 清单文本）。\n    uow: 平台库工作单元（写事务边界）。\n    context: 入站身份（服务键须与请求一致）。\n    request: 请求对象（提交成功后刷新应用级服务目录快照）。\n\nReturns:\n    ApiResponse: 统一响应，data 为逐类计数与警示。\n\nRaises:\n    ParamError: 产品键与清单不符、服务键与身份或清单不符（10001）。\n    CatalogError: 校验不过或跨产品撞键（拒绝注册）。",
         "operationId": "submit_declarations_api_v1_platform_internal_declarations_put",
         "requestBody": {
           "content": {

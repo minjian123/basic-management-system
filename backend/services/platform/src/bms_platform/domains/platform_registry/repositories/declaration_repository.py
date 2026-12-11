@@ -586,7 +586,7 @@ class DeclarationRepository(BaseDbRepository[Any]):
         elif kind == "product_forms":  # pragma: no branch - 末位分类，其余类别都在前面命中
             row.code = data.code
             row.name = data.name
-            row.form_key = data.form_key
+            row.declared_form_key = data.form_key
             row.component = data.component
             row.status = data.status
         row.content_hash = content_hash_of(kind, record)
@@ -691,7 +691,7 @@ class DeclarationRepository(BaseDbRepository[Any]):
                 product_key=str(data.product_key),
                 code=str(data.code),
                 name=str(data.name),
-                form_key=str(data.form_key),
+                form_key=str(data.declared_form_key),
                 component=data.component,
                 status=_status_of(data.status),
             )
