@@ -97,6 +97,17 @@ class _RegistryCase(UnitCase):
     """装载类用例：进出都复位进程级注入视图（同 worker 后续用例不受影响）。"""
 
     async def setup_layer(self) -> None:
+        # 每例从**空注入视图**开始：同 worker 的前序文件可能残留 `demo` 等键，
+        # 带着残留跑会让「同键异值」在用例第一步就抛（CI #2101 实测）。
+        for name in _INJECTED_DICTS:
+            getattr(reg, name).clear()
+        reg.reset_service_records()
+        reg.reset_product_records()
+        reg.reset_collaboration_records()
+        reg.reset_seed_records()
+        reg.reset_error_code_records()
+        reg.reset_product_routes()
+        reg.reset_domain_services()
         self._snapshot: ConcurrentStableDict[str, ConcurrentStableList[Any]] = ConcurrentStableDict()
         for name in _INJECTED_DICTS:
             target: Any = getattr(reg, name)
