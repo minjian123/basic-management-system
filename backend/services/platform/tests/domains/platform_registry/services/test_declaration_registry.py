@@ -25,7 +25,11 @@ from tests_support.platform_registry import (
     reproject_registry,
 )
 
-pytestmark = pytest.mark.kiwi_id(3350)
+pytestmark = [
+    pytest.mark.kiwi_id(3350),
+    pytest.mark.xdist_group("declaration-registry"),
+]
+"""声明注册用例自造产品会提交到共享库（错误码段位 / 域映射跨产品唯一），必须同组串行。"""
 
 
 class _RegistryCase(PlatformDbCase):

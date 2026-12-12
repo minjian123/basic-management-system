@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from bms_core.core.concurrent import (
     ConcurrentStableDict,
@@ -373,6 +373,18 @@ class TestNestedRefInsertion(DbCase):
         await run_data_package(self.db, data_file=str(file), policy="insert_only")
         statement = select(func.count()).select_from(SysMenuForm).where(SysMenuForm.menu_id == menu.id)
         assert int((await self.db.execute(statement)).scalar_one()) == 1
+
+        # 收尾：用例会话在成功时提交，自造行必须自己删掉（带 where 限定），否则共享库越跑越脏。
+        await self.db.execute(delete(SysFieldI18n).where(SysFieldI18n.mid == field.id))
+        await self.db.execute(delete(SysField).where(SysField.mid == form.id))
+        await self.db.execute(delete(SysButton).where(SysButton.mid == form.id))
+        await self.db.execute(delete(SysMenuForm).where(SysMenuForm.menu_id == menu.id))
+        await self.db.execute(delete(SysForm).where(SysForm.business_id == business.id))
+        await self.db.execute(delete(SysMenu).where(SysMenu.path == path))
+        await self.db.execute(delete(SysPermission).where(SysPermission.business_id == business.id))
+        await self.db.execute(delete(SysAction).where(SysAction.code == action_code))
+        await self.db.execute(delete(SysBusiness).where(SysBusiness.code == code))
+        await self.db.flush()
 
     async def test_nested_ref_unknown_key_column_fails(self) -> None:
         """嵌套引用的自然键列写错即拒（不静默退化成 0 外键）。"""

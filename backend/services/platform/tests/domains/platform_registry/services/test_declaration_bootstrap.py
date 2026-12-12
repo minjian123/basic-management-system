@@ -47,7 +47,11 @@ from tests_support.platform_registry import (
 )
 from tests_support.shared_access import shared_engine, shared_platform_url
 
-pytestmark = pytest.mark.kiwi_id(3349)
+pytestmark = [
+    pytest.mark.kiwi_id(3349),
+    pytest.mark.xdist_group("declaration-registry"),
+]
+"""声明注册用例自造产品会提交到共享库（错误码段位 / 域映射跨产品唯一），必须同组串行。"""
 
 
 class _UnavailableRegistry:

@@ -32,7 +32,11 @@ from tests_support.platform_registry import (
 )
 from tests_support.service_token import service_client
 
-pytestmark = pytest.mark.kiwi_id(3330)
+pytestmark = [
+    pytest.mark.kiwi_id(3330),
+    pytest.mark.xdist_group("declaration-registry"),
+]
+"""声明注册用例自造产品会提交到共享库（错误码段位 / 域映射跨产品唯一），必须同组串行。"""
 
 _API = "/api/v1/platform/internal/declarations"
 

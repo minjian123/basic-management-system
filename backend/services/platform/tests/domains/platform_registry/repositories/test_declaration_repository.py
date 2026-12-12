@@ -50,7 +50,11 @@ from tests_support.platform_registry import (
 
 # pyright: reportPrivateUsage=false
 # 理由：损坏 JSON 的三个解码函数是模块私有助手，直调才能在不往共享库写损坏行的前提下命中 except 分支。
-pytestmark = pytest.mark.kiwi_id(3341)
+pytestmark = [
+    pytest.mark.kiwi_id(3341),
+    pytest.mark.xdist_group("declaration-registry"),
+]
+"""声明注册用例自造产品会提交到共享库（错误码段位 / 域映射跨产品唯一），必须同组串行。"""
 
 
 class _DeclarationCase(PlatformDbCase):

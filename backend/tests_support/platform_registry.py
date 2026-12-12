@@ -14,7 +14,8 @@
 
 from __future__ import annotations
 
-import hashlib
+import itertools
+import os
 import re
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
@@ -26,7 +27,12 @@ from sqlalchemy import select
 from bms_core.boundary.domains import DomainEntry
 from bms_core.collaboration.grant import register_capability_grant_source, reset_capability_grants
 from bms_core.collaboration.usage import CapabilityUsage
-from bms_core.core.concurrent import ConcurrentStableFrozenDict, ConcurrentStableFrozenList, ConcurrentStableList
+from bms_core.core.concurrent import (
+    ConcurrentStableDict,
+    ConcurrentStableFrozenDict,
+    ConcurrentStableFrozenList,
+    ConcurrentStableList,
+)
 from bms_core.core.objects import BaseValueObject
 from bms_core.datasource.registry import DataSourceRecord
 from bms_core.db.session import DbSession
@@ -690,6 +696,51 @@ class DeclarationKeys(BaseValueObject):
     """错误码段位（2 位数字；用例侧固定 `99`，服务行**不声明**段位）。"""
 
 
+_ERRCODE_BASE = 990000
+"""用例侧错误码基数（段位 `99` + 4 位序号）。"""
+
+_ERRCODE_SLOTS_PER_WORKER = 1000
+"""每个并行 worker 的错误码序号区间（6 worker × 1000 = 6000，互不重叠）。"""
+
+_ERRCODE_ALLOCATED: ConcurrentStableDict[str, int] = ConcurrentStableDict()
+"""命名空间前缀 → 已分配错误码（同一前缀重复取键必须拿到同一码）。"""
+
+_ERRCODE_NEXT = itertools.count()
+"""进程内自增序号（跨 worker 由区间隔离）。"""
+
+
+def _worker_slot_base() -> int:
+    """取本 worker 的错误码区间起点。
+
+    Returns:
+        int: 4 位序号的区间起点（非 xdist 环境为 0）。
+    """
+    raw = os.environ.get("PYTEST_XDIST_WORKER", "")
+    index = int(raw[2:]) if raw.startswith("gw") and raw[2:].isdigit() else 0
+    return (index * _ERRCODE_SLOTS_PER_WORKER) % 10000
+
+
+def _errcode_for(prefix: str) -> int:
+    """按命名空间前缀取一个**本次运行内唯一**的错误码。
+
+    为什么不用命名空间哈希取 4 位：并行档多个自造产品可能落到同一序号，一方已提交的行会让另一方
+    被判「跨产品撞码」（实测 8 文件同批 3 跑 2 红）。按 worker 分段 + 进程内自增可保证互不重叠。
+
+    Args:
+        prefix: 命名空间前缀（`ns.prefix`）。
+
+    Returns:
+        int: 6 位错误码（`99` 段 + 4 位序号）。
+    """
+    existing = _ERRCODE_ALLOCATED.get(prefix)
+    if existing is not None:
+        return existing
+    serial = next(_ERRCODE_NEXT)
+    code = _ERRCODE_BASE + (_worker_slot_base() + serial) % 10000
+    _ERRCODE_ALLOCATED.set(prefix, code)
+    return code
+
+
 def declaration_keys(prefix: str) -> DeclarationKeys:
     """按命名空间前缀派生一套自造产品标识。
 
@@ -701,12 +752,13 @@ def declaration_keys(prefix: str) -> DeclarationKeys:
     """
     product_key = plain_code(prefix, "prod")
     module_key = plain_code(prefix, "svc")
-    digest = hashlib.sha1(prefix.encode("utf-8")).hexdigest()
     # 段位固定 `99`、服务行**不声明** `errcode_segment`：段位是「跨产品唯一」字段（实测平台与产品已占
-    # 01~05、10~15），而并行档有多个自造产品同时注册，用哈希抢段位会撞掉；错误码本身仍按命名空间派生
-    # （4 位序号），跨用例不重复。
+    # 01~05、10~15），而并行档有多个自造产品同时注册，用哈希抢段位会撞掉。
+    #
+    # 错误码序号**按 worker 分段 + 进程内自增**分配（2026-12-12 修正）：原先由命名空间 sha1 取 4 位，
+    # 并行档多个自造产品落到同一序号时，一方已提交的行会让另一方被判「跨产品撞码」（实测 8 文件同批
+    # 3 跑 2 红，失败用例在声明 API / 仓储之间漂移）。分段区间见 `_ERRCODE_SLOTS_PER_WORKER`。
     segment = "99"
-    errcode = int(f"{segment}{int(digest[2:6], 16) % 10000:04d}")
     return DeclarationKeys(
         product_key=product_key,
         module_key=module_key,
@@ -720,7 +772,7 @@ def declaration_keys(prefix: str) -> DeclarationKeys:
         usage_name=plain_code(prefix, "cap"),
         domain_key=plain_code(prefix, "dom"),
         resource_type_key=f"{module_key}.probe",
-        errcode=errcode,
+        errcode=_errcode_for(prefix),
         errcode_segment=segment,
     )
 

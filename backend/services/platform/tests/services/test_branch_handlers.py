@@ -135,7 +135,7 @@ class TestBranchRegistry(PlatformSessionCase):
         assert registry.resolve("sys.no-such-op") is None
 
 
-class TestUserAssignmentHandler(PlatformSessionCase):
+class TestUserAssignmentHandler(PlatformTenantSessionCase):
     """用户保存编排（分支内调用户域写入器）。"""
 
     def _handler(self) -> Any:
