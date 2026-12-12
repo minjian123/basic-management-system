@@ -1,6 +1,6 @@
 """真实授权装配（测试支持）：最小菜单元数据 + 自定义角色授权。
 
-P5 口径（13_10）：用例不再替换权限检查器（`dependency_overrides[get_permission_checker]`），
+P5 口径（测试体系）：用例不再替换权限检查器（`dependency_overrides[get_permission_checker]`），
 而是像真实运行一样**准备授权数据**，让校验走真实 RBAC：
 
 - **平台库**：业务码 / 动作码 / 权限码，以及一条「权限装配」菜单（菜单 → 表单 → 按钮）。

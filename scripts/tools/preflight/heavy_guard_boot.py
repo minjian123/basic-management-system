@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""重命令守卫的 `.pth` 启动钩子实现（薄包装）：判定与退出逻辑在 engkit（13_05）。
+"""重命令守卫的 `.pth` 启动钩子实现（薄包装）：判定与退出逻辑在 engkit（engkit）。
 
 `backend/.venv/.../site-packages/engkit_heavy_guard.pth` 在解释器启动时调用 `engkit.guard.boot()`；
 旧的 `a2_heavy_guard.pth` 指向本文件并调用 `boot()`，故保留同名入口转发。

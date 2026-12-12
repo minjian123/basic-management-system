@@ -263,7 +263,7 @@ class TenantAdminService(BaseFrameworkObject):
         # 关闭调用方会话——SQLAlchemy `close()` 会清空 identity map，此时 `row` 已脱管，`set_deleted`
         # 的改动不会生成 UPDATE（实测：`sys_tenant` 无 UPDATE、接口返回 `purge_at=None`，事件却带着
         # `purge_at`，即「事件发了、数据没落」）。重新取一次行，写入落在仍附着的实例上。
-        # 根因（嵌套会话复用并关闭调用方会话）另立项治理，见任务 13_08 测试记录「观察项」。
+        # 根因（嵌套会话复用并关闭调用方会话）另立项治理，见 git 历史「观察项」。
         row = await self._require(tenant_id)
         await self._repo.set_deleted(row, requested_at=now, purge_at=purge_at)
         extra: ConcurrentStableDict[str, object] = ConcurrentStableDict()

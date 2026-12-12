@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """engkit 包定位（薄包装共用）：先 `import engkit`，失败则按 `ENGKIT_HOME` → 同级 `../engkit` 注入路径。
 
-口径（13_05 / 13_07）：`13_07` 起 bms 以 **git 源依赖**安装 `engkit[devtools]`（与 mdm 同构，
+口径：自 `engkit` 起 bms 以 **git 源依赖**安装 `engkit[devtools]`（与 mdm 同构，
 install 成功即走第一条路径）；路径探测保留为**兜底**——包不可用（未 sync / 老环境）时，
 本地平级克隆或 CI 的 `ENGKIT_HOME` 仍能让包装入口工作。ruff 规则基线另需**克隆**（读文件路径），
 与包是两条独立路径。包装脚本**不含任何推导逻辑**，只做参数转发（见《工程化工具包说明》）。

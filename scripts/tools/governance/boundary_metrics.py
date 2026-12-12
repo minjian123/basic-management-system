@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""服务边界与跨库访问度量采集（薄包装）：实现在 engkit `base boundary-metrics`（13_06 迁入）。
+"""服务边界与跨库访问度量采集（薄包装）：实现在 engkit `base boundary-metrics`。
 
 判定与采集逻辑在 engkit，越界计数键 / 跨库访问键 / 例外登记键 / 运行期指标名落本仓 `engkit.toml`
 的 `[rules.metrics]`，静态来源取 `[rules.service_boundaries]`（登记源留仓内、工具包只做判定）；
-本脚本只做参数转发与退出码透传，**不含任何推导逻辑**（《AI开发规范》「重命令不重跑」+ 13_05 决策 9）。
+本脚本只做参数转发与退出码透传，**不含任何推导逻辑**（《AI开发规范》「重命令不重跑」）。
 
 用法::
 

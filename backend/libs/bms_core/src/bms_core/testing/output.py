@@ -1,4 +1,4 @@
-"""统一输出断言与 CLI 调用（13_04）：capsys 读取 / 断言 + `run_cli` 入口。
+"""统一输出断言与 CLI 调用（测试体系）：capsys 读取 / 断言 + `run_cli` 入口。
 
 - `stdout_text` / `stderr_text`：一次读取捕获（`readouterr` 会清空缓冲，重复调用请先取文本）；
 - `assert_output`：包含 / 不包含断言，失败信息带实际输出尾部；

@@ -1,5 +1,5 @@
 #!/bin/sh
-# engkit 克隆准备（13_07 抽公共片段）：凡跑 ruff / pyright / 包装入口的 CI job 都需要 engkit 克隆。
+# engkit 克隆准备（engkit 抽公共片段）：凡跑 ruff / pyright / 包装入口的 CI job 都需要 engkit 克隆。
 #
 # 用法（**source**，不是执行——需要把 ENGKIT_HOME 导给后续步骤）：
 #

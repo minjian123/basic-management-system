@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""集合声明静态护栏（薄包装）：实现在 engkit `base bare-collections`（13_06 迁入）。
+"""集合声明静态护栏（薄包装）：实现在 engkit `base bare-collections`。
 
 判定逻辑与规则数据均在 engkit（规则数据落本仓 `engkit.toml` 的 `[rules.bare_collections]`），本脚本只做
-参数转发与退出码透传，**不含任何推导逻辑**（《AI开发规范》「重命令不重跑」+ 13_05 决策 9）。
+参数转发与退出码透传，**不含任何推导逻辑**（《AI开发规范》「重命令不重跑」）。
 
 用法::
 

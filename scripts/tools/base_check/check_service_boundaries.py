@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""服务边界与跨库访问校验（薄包装）：实现在 engkit `base service-boundaries`（13_06 迁入）。
+"""服务边界与跨库访问校验（薄包装）：实现在 engkit `base service-boundaries`。
 
 判定逻辑在 engkit，规则数据落本仓 `engkit.toml` 的 `[rules.service_boundaries]`（表归属登记模块、
 服务目录模块、域布局 / 例外白名单 / 域级基线三份 JSON、运维镜像取值与镜像包集合）；本脚本只做参数
-转发与退出码透传，**不含任何推导逻辑**（《AI开发规范》「重命令不重跑」+ 13_05 决策 9）。
+转发与退出码透传，**不含任何推导逻辑**（《AI开发规范》「重命令不重跑」）。
 
 用法::
 

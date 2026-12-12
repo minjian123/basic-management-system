@@ -536,7 +536,7 @@ async def service_lifespan(app: FastAPI) -> AsyncGenerator[None]:
         ensure_worker_id_ready(cast("BaseWorkerIdRegistry", app.state.worker_id_registry))
         created: ConcurrentStableList[str] = ConcurrentStableList()
         if settings.app.skip_db_init:
-            # 接库初始化只做一次（13_08 T7）：测试的共享库由准备集建好结构、播好归属登记，
+            # 接库初始化只做一次（测试体系）：测试的共享库由准备集建好结构、播好归属登记，
             # 每个用例再重做一遍只会把跨进程写门排队时间翻倍。生产缺省不跳过。
             get_logger(_LOGGER).info("db_init_skipped", reason="app.skip_db_init")
         else:

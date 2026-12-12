@@ -87,7 +87,7 @@ async def _grant_builtin(user_id: int, *, code: str, name: str, role_type: str) 
     try:
         # 共享库上「查无 → 插入」必须串行：`(code, deleted_at)` 唯一约束在 NULL 上不生效，
         # 两个 worker 同时插入会各写一行同码角色，后续 `scalar_one_or_none` 直接炸。
-        # 13_08 起用租户库写门（跨进程独占，取放 0.003ms、不留残锁）代替同名文件锁。
+        # 用租户库写门（跨进程独占，取放 0.003ms、不留残锁）代替同名文件锁。
         async with write_session(engine) as session:
             role = await _role_row(session, code=code, name=name, role_type=role_type)
             assigned = (
@@ -236,7 +236,7 @@ async def setup_min_tenant(tenant_url: str | None = None) -> None:
     单库化（`04-6-2`）：不再为每个用例建临时租户库——权限引擎与图标 / 菜单元数据都落
     `.cache/test/tenant.db`，全 worker 共用。
 
-    **13_08 T7 修订（2026-11-20）**：原先每次调用都跑 `ensure_tables`（4 张表的存在性检查 +
+    **修订（2026-11-20）**：原先每次调用都跑 `ensure_tables`（4 张表的存在性检查 +
     可能建表）。按「结构只能由数据初始化一次建好，测试与生产不得在运行时改结构」的口径，
     这里**不再建表**——四表已随共享租户库的准备集建好；缺失即用例失败（暴露准备集缺项，
     而不是静默补结构）。授权本身幂等，按「连接串 + 主体」每进程只做一次，避免每个用例

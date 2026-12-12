@@ -1,4 +1,4 @@
-"""统一日志断言（13_04）：解析 structlog JSON 行，替代各文件手写 `_records()`。
+"""统一日志断言（测试体系）：解析 structlog JSON 行，替代各文件手写 `_records()`。
 
 两种输入：
 

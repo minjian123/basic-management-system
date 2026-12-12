@@ -2,7 +2,7 @@
 
 为什么需要：装配态应用走**真实鉴权**，服务间端点的白名单校验（`sub` ∈ identity / platform）
 必须用**合法签名的服务令牌**才能验证；用替身替换 `get_token_verifier` 属「改装配状态」，
-已按 13_10 口径禁止。
+已按 测试体系 口径禁止。
 
 密钥来源：装配夹具在装配前把测试密钥写到 `BMS_TEST_SERVICE_TOKEN__KEYS` /
 `BMS_TEST_SERVICE_TOKEN__ACTIVE_KID`（`ops.contract_smoke.smoke_service_token_keys` 生成）。

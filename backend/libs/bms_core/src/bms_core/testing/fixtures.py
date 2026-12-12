@@ -1,4 +1,4 @@
-"""pytest 公共夹具（13_04）：配置隔离 / 平台库 / 请求上下文 / 插件注册表。
+"""pytest 公共夹具（测试体系）：配置隔离 / 平台库 / 请求上下文 / 插件注册表。
 
 收编口径：与各 `conftest.py` 同名同语义，**存量用例零改动**；仓库 / 服务专属的差异
 （`configure_token_env`、fakeredis、服务环境变量）由各自 conftest 覆写本模块夹具并追加，
@@ -161,7 +161,7 @@ def _apply_isolated_env(setenv: Callable[[str, str], None]) -> int:
     setenv("BMS_REDIS__REQUIRED", "false")
     setenv("BMS_IDEMPOTENCY__PROVIDER", "")
     setenv("BMS_CONSISTENCY_BARRIER__PROVIDER", "")
-    # 事件消费运行时关闭（13_08）：dev 环境覆盖打开真实 msg 消费，单进程测试没有消息平台对端，
+    # 事件消费运行时关闭（测试体系）：dev 环境覆盖打开真实 msg 消费，单进程测试没有消息平台对端，
     # 装配期 `BaseEventConsumerGroup.setup()` 会按组发起连接，逐个消费组等 DNS 超时（本机实测
     # `http://msg:8000` 每次 2.7s × 8 次 ≈ 21.5s，占 `test_root_returns_app_info` setup 的 86%）。
     # 只关 `enabled`、不动 `provider`：配置分层读到的实现选择仍是真实值，真实消费由
@@ -177,11 +177,11 @@ def _apply_isolated_env(setenv: Callable[[str, str], None]) -> int:
     # 单进程测试没有平台对端：启动期目录校验显式关闭（不是容错，是「无对端」的环境配置）；
     # 校验本身由 `tests/core/test_service_catalog_startup.py` 显式开启覆盖。
     setenv("BMS_APP__VALIDATE_CATALOG_ON_STARTUP", "false")
-    # 接库初始化只做一次（13_08 T7）：共享库结构 / 表归属登记由准备集建好，每个用例再重做一遍
+    # 接库初始化只做一次（测试体系）：共享库结构 / 表归属登记由准备集建好，每个用例再重做一遍
     # 只会把跨进程写门排队时间翻倍（实测 1.4 秒/用例，24 路并行完全不提速）。需要验证这些启动
     # 步骤的用例显式把本开关置回 false（直接调用对应函数亦可）。
     setenv("BMS_APP__SKIP_DB_INIT", "true")
-    # 运行期改表结构在测试里一律关闭（13_08 T7）：结构只有「数据初始化」一次机会，请求路径只写
+    # 运行期改表结构在测试里一律关闭（测试体系）：结构只有「数据初始化」一次机会，请求路径只写
     # 元数据等初始化补建列。测试加载的 `config.dev.toml` 把这个开关置成了 true（开发态即时建列），
     # 必须在这里显式关回去；需要真跑建列的用例只在 `own_db` 独占临时库上单点置 true。
     setenv("BMS_APP__ALLOW_RUNTIME_DDL", "false")
@@ -418,7 +418,7 @@ def clear_tenant_cache(app: object) -> None:
 def service_settings(service: str) -> Settings:
     """取某服务键对应的配置实例（与全系统装配里该服务应用读到的是**同一个对象**）。
 
-    为什么需要它：`get_settings()` 按当前服务键分槽（13_10）。用例在请求之外调用
+    为什么需要它：`get_settings()` 按当前服务键分槽（测试体系）。用例在请求之外调用
     `get_settings()` 时服务键为空、拿到的是**默认单例**；而装配常驻的应用在请求期由
     服务上下文中间件把服务键切到自身，读的是该服务槽里的实例。两者不是同一个对象，
     在默认单例上改配置不会影响应用（表现为「改了配置但端点行为没变」）。
@@ -642,7 +642,7 @@ _LOCK_STALE = 5.0
 """残留锁判定阈值（秒）：锁文件 mtime 超过该值视为上次进程崩溃。
 
 **必须小于 `_INIT_TIMEOUT`**：两者相等时，等待方会在超时前一刻同时判陈旧、同时 `unlink`、
-同时重建，Windows 上「删除挂起 + 新建同名」会抛 `PermissionError`（13_08 实测：24 路并行
+同时重建，Windows 上「删除挂起 + 新建同名」会抛 `PermissionError`（实测：24 路并行
 一次打出 29 个 setup 错误）。留一半余量，让回收发生在放弃等待之前。
 """
 
@@ -1618,7 +1618,7 @@ async def assembled_system(
     shared_tenant_db_url: str,
     shared_archive_db_url: str,
 ) -> AsyncGenerator[Any]:
-    """全系统装配（13_10）：初始化之后、用例之前，把本仓全部后端服务装配一次。
+    """全系统装配（测试体系）：初始化之后、用例之前，把本仓全部后端服务装配一次。
 
     真实运行形态只有「已装配系统」一种，故本夹具 **autouse + 默认开启**：任何会话都先完成
     「初始化（共享库准备集）→ 装配一次」再跑用例。`BMS_TEST_ASSEMBLED=0` 是反向关闭开关，
@@ -1670,7 +1670,7 @@ async def assembled_system(
     os.environ["BMS_IDP_STATE_STORE__PROVIDER"] = ""
     os.environ["BMS_PLATFORM_TENANT__AUTO_BOOTSTRAP"] = "false"
     _reset_isolated_runtime(_apply_isolated_env(os.environ.__setitem__))
-    # 装配态日志级别固定 INFO（13_10）：装配夹具会清掉全部 `BMS_*`（含 CI 注入的 `BMS_LOG__LEVEL`），
+    # 装配态日志级别固定 INFO（测试体系）：装配夹具会清掉全部 `BMS_*`（含 CI 注入的 `BMS_LOG__LEVEL`），
     # 级别随之回落到 `config.dev.toml` 的 DEBUG，`aiosqlite` / SQLAlchemy 的逐语句 DEBUG 会把 CI job
     # 日志撑爆（实测超过 GitLab 16MB 上限被截断，失败明细整段丢失）。只在本夹具内设置（退出随
     # snapshot 还原），不影响断言配置默认值的用例。应用 INFO 事件仍可见，`log_events` 用例不受影响。

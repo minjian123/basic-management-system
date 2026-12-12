@@ -1,10 +1,10 @@
-"""测试基座插件（13_04）：夹具注册与并行 SQLite 隔离的公共实现。
+"""测试基座插件（测试体系）：夹具注册与并行 SQLite 隔离的公共实现。
 
 加载方式有两种，按仓库形态选择：
 
 - **bms 仓**：`addopts = "-p bms_testing_plugin"`（`backend/bms_testing_plugin.py`）——该启动插件
   在**最早**阶段启动覆盖率采集，再在 `pytest_configure` 里注册本模块；这样被测模块的「导入期执行行」
-  也能被采集（13_02）。
+  也能被采集（测试体系）。
 - **产品仓**：可直接 `-p bms_core.testing.plugin`（本模块）复用夹具；覆盖率采集时机由产品仓自管。
 
 为什么不用各 conftest 写 `pytest_plugins`：pytest 7+ 禁止**非顶层 conftest** 声明
@@ -86,7 +86,7 @@ async def _assembled_system_fixture(
     shared_tenant_db_url: str,
     shared_archive_db_url: str,
 ) -> AsyncIterator[Any]:
-    """全系统装配（13_10）：初始化之后、用例之前，把本仓全部后端服务装配一次。
+    """全系统装配（测试体系）：初始化之后、用例之前，把本仓全部后端服务装配一次。
 
     实现在 `fixtures.assembled_system`；本夹具只负责绑定为 pytest 夹具（autouse session 级），
     这样各服务套件自成 rootdir 时也能取到同一份装配，不依赖根 conftest。
@@ -108,7 +108,7 @@ async def _assembled_system_fixture(
 
 @pytest.fixture(autouse=True)
 def _reset_audit_staging() -> Iterator[None]:
-    """每例清空审计事件暂存区（13_10：装配常驻后的每例复位项）。
+    """每例清空审计事件暂存区（测试体系：装配常驻后的每例复位项）。
 
     装配的系统在后台运行时也会 `stage_event`；暂存区是 ContextVar，与用例同 context 时
     会在用例请求收尾被一并 drain，表现为「本用例多出不属于它的事件」。
@@ -125,7 +125,7 @@ def _reset_audit_staging() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _reset_assembled_per_test() -> Iterator[None]:
-    """每例复位已装配系统里跨用例存活的缓存（不重建应用；13_10）。
+    """每例复位已装配系统里跨用例存活的缓存（不重建应用；测试体系）。
 
     装配常驻后 `service_app` 是会话级的「取实例」夹具，原先挂在它上面的每例清理没有执行点，
     统一收到这里：前后各复位一次，保证用例之间不串租户缓存。
@@ -171,7 +171,7 @@ def _ensure_selector_event_loop() -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """把 pytest basetemp 交给测试基座（并行执行按 worker 派生独立 SQLite 目录；13_02）。
+    """把 pytest basetemp 交给测试基座（并行执行按 worker 派生独立 SQLite 目录；测试体系）。
 
     xdist worker 的 basetemp 形如 `<根>/popen-gwN`，天然按 worker 隔离；交由
     `fixtures.worker_sqlite_dir` 派生 `<basetemp>/sqlite-gwN` 作为该 worker 的 `sqlite_dir`。
@@ -210,7 +210,7 @@ def pytest_configure(config: pytest.Config) -> None:
     if basetemp:
         # `abspath` 结果必然含父目录，无需再判空
         os.makedirs(os.path.dirname(os.path.abspath(os.fspath(basetemp))), exist_ok=True)
-    # 13_10：全系统装配夹具（autouse session 级）随基座插件注册。服务套件自成 rootdir 时只加载
+    # 测试体系：全系统装配夹具（autouse session 级）随基座插件注册。服务套件自成 rootdir 时只加载
     # 本模块，根 conftest 不可见；实现在 `fixtures.assembled_system`，此处只做夹具绑定。
     manager = getattr(config, "pluginmanager", None)
     if manager is not None and manager.get_plugin("bms_testing_assembled_system") is None:

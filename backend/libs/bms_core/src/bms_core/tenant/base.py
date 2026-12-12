@@ -186,7 +186,7 @@ class BaseTenantSelfService(BasePluggable, ABC):
 def get_tenant_self_service(request: Request) -> BaseTenantSelfService:
     """取应用级租户自助服务（依赖注入提供者）。
 
-    **优先取应用装配实例**（13_10 §14.6）：插件注册表是进程级「最后登记者生效」，多服务同进程
+    **优先取应用装配实例**（测试体系）：插件注册表是进程级「最后登记者生效」，多服务同进程
     装配时 `resolve_plugin` 会拿到别家应用绑定的实例（租户请求用到 txn 的关系数据源 → 远端
     契约 401）。应用状态上没有时才回退插件解析（单测自带应用壳 / 未装配场景）。
 
