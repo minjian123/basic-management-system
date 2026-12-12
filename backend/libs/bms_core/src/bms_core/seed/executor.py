@@ -224,14 +224,22 @@ async def resolve_data_value(value: object, session: DbSession) -> object:
 
 
 async def _resolve(value: object, session: DbSession) -> object:
-    """递归解析 `$ref`（查父行）与 `$secret`（未支持即失败）。"""
+    """递归解析 `$ref`（查父行）与 `$secret`（未支持即失败）。
+
+    引用键的值本身也可以是引用（`$ref` 的键内再放 `$ref`）：表单 / 菜单表单关联 / 按钮 / 字段这类表
+    的自然键是父行**运行期主键**，只能先按父行的自然键（业务码 / 路径）找到父行再取主键。
+    """
     if isinstance(value, DataRef):
         table = _table_of(value.table)
         if value.column not in table.c:
             raise ParamError(f"引用列不存在：{value.table}.{value.column}")
-        conditions = [table.c[column] == item for column, item in value.key.items()]
+        conditions: ConcurrentStableList[ColumnElement[bool]] = ConcurrentStableList()
+        for column, item in value.key.items():
+            if column not in table.c:
+                raise ParamError(f"引用自然键列不存在：{value.table}.{column}")
+            conditions.add(table.c[column] == await _resolve(item, session))
         if "deleted_at" in table.c:
-            conditions.append(table.c["deleted_at"].is_(None))
+            conditions.add(table.c["deleted_at"].is_(None))
         result = (await session.execute(select(table.c[value.column]).where(*conditions).limit(1))).scalar_one_or_none()
         if result is None:
             raise ParamError(f"引用无法解析：{value.table}.{value.column}（key={dict(value.key)}）")

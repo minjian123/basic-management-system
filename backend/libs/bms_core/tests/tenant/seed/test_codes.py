@@ -112,7 +112,7 @@ class TestDerivation(UnitCase):
 
         产品只声明权限码，动作码必须已在平台字典里；缺一个就会让通用码种子整体回滚。
         """
-        actions = {code for code, _zh, _en in menu_seed.ACTION_SEEDS}
+        actions = {code for code, _zh, _en in menu_seed.action_seeds()}
 
         assert {"publish", "consume", "rpc"} <= actions
 

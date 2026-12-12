@@ -6,7 +6,7 @@
 **为什么单独一个模块**：种子分支是「运维初始化」用途，与业务编排（用户保存 / 角色保存）
 职责不同；分文件便于按需注册与排障定位。
 
-**数据种子不在此登记**：`seed-config` / `seed-dashboard` / `seed-tasks` 等 `kind=data` 的种子
+**数据种子不在此登记**：`seed-menu` / `seed-config` / `seed-dashboard` / `seed-tasks` 等 `kind=data` 的种子
 由 `bms_core.tenant.seed.executor.SeedExecutor` 按声明动态注册（`application.py` 装配期调用），
 本模块只保留需要专用代码入口的种子。
 """
@@ -29,7 +29,6 @@ SEED_OPS: ConcurrentStableList[str] = ConcurrentStableList(
     (
         "seed-module",
         "seed-tables",
-        "seed-menu",
         "seed-tenant",
         "seed-platform-role",
         "seed-platform-grant",
@@ -42,7 +41,7 @@ SEED_OPS: ConcurrentStableList[str] = ConcurrentStableList(
 
 
 def register_seed_handlers(registry: BranchHandlerRegistry) -> BranchHandlerRegistry:
-    """把 11 个平台种子入口登记进分支处理器注册表（幂等：已登记即跳过）。
+    """把平台代码种子入口登记进分支处理器注册表（幂等：已登记即跳过）。
 
     Args:
         registry: 分支处理器注册表（由 `build_branch_handlers` 传入并复用）。
@@ -52,7 +51,6 @@ def register_seed_handlers(registry: BranchHandlerRegistry) -> BranchHandlerRegi
     """
     from bms_core.i18n.seed import seed_i18n_entry
     from bms_core.tenant.seed.help import seed_help_entry
-    from bms_core.tenant.seed.menu import seed_menu_entry
     from bms_core.tenant.seed.module import seed_modules_entry
     from bms_core.tenant.seed.tables import seed_tables_entry
     from bms_core.tenant.seed.tenant import seed_tenants_entry
@@ -61,7 +59,6 @@ def register_seed_handlers(registry: BranchHandlerRegistry) -> BranchHandlerRegi
     handlers: ConcurrentStableDict[str, BranchHandler] = ConcurrentStableDict()
     handlers.set("seed-module", cast("BranchHandler", seed_modules_entry))
     handlers.set("seed-tables", cast("BranchHandler", seed_tables_entry))
-    handlers.set("seed-menu", cast("BranchHandler", seed_menu_entry))
     handlers.set("seed-tenant", cast("BranchHandler", seed_tenants_entry))
     handlers.set("seed-i18n", cast("BranchHandler", seed_i18n_entry))
     handlers.set("seed-platform-role", cast("BranchHandler", seed_platform_roles_entry))

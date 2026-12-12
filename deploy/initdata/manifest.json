@@ -17,9 +17,9 @@
     "renderable": true
   },
   {
-    "code_reason": "业务码/动作码/权限码/菜单/表单/按钮存在跨表引用解析与层级构建",
-    "data_file": "",
-    "data_sha256": "",
+    "code_reason": "",
+    "data_file": "platform/platform/seed-menu.toml",
+    "data_sha256": "263e5f579570f1a12e3aef7fa46e1193ad5a0ffd4eb49ed2db4c201403f3d98b",
     "db_kind": "platform",
     "declared_version": 1,
     "environments": [
@@ -27,11 +27,11 @@
       "test",
       "prod"
     ],
-    "kind": "code",
+    "kind": "data",
     "name": "seed-menu",
     "owner_level": "platform",
-    "policy": "",
-    "renderable": false
+    "policy": "insert_only",
+    "renderable": true
   },
   {
     "code_reason": "服务目录与产品档案由自注册声明合并派生，需跨表计算与唯一性校验",

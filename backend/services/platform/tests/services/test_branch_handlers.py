@@ -114,7 +114,7 @@ class TestArgumentUnpacking(PlatformUnitCase):
 
 
 class TestBranchRegistry(PlatformSessionCase):
-    """注册表内容（业务两项 + 代码种子十项；数据种子由装配期动态登记）。"""
+    """注册表内容（业务两项 + 代码种子九项；数据种子由装配期动态登记）。"""
 
     def test_registry_contains_business_and_seed_ops(self) -> None:
         """业务分支与种子分支同表共存，业务分支名与常量一致。"""
@@ -124,7 +124,7 @@ class TestBranchRegistry(PlatformSessionCase):
         assert set(BRANCH_OPS) == {USER_ASSIGNMENTS_OP, ROLE_ASSIGNMENTS_OP}
         assert set(BRANCH_OPS) <= ops
         assert set(SEED_OPS) <= ops
-        assert len(ops) == 12
+        assert len(ops) == 11
         for op in ops:
             assert registry.resolve(op) is not None
 

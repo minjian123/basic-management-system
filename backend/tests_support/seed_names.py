@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from bms_core.tenant.seed.menu import ACTION_SEEDS, BUSINESS_SEEDS
+from bms_core.tenant.seed.menu import action_seeds, business_seeds
 
 
 def seed_name(code: str, *, kind: str, fallback: str | None = None) -> str:
@@ -29,9 +29,9 @@ def seed_name(code: str, *, kind: str, fallback: str | None = None) -> str:
         ValueError: `kind` 非 `business` / `action`。
     """
     if kind == "business":
-        seeds = BUSINESS_SEEDS
+        seeds = business_seeds()
     elif kind == "action":
-        seeds = ACTION_SEEDS
+        seeds = action_seeds()
     else:
         raise ValueError(f"未知码类型：{kind!r}（应为 business / action）")
     for item_code, zh, _en in seeds:

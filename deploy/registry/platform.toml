@@ -135,18 +135,17 @@ sys_archive_policy = "table_name"
 
 [[seeds]]
 name = "seed-menu"
-kind = "code"
-code_reason = "业务码/动作码/权限码/菜单/表单/按钮存在跨表引用解析与层级构建"
+kind = "data"
+data = "platform/platform/seed-menu.toml"
 owner_level = "platform"
 db_kind = "platform"
 declared_version = 1
+policy = "insert_only"
 environments = "dev,test,prod"
 service = "platform"
 db_key = "platform_platform"
-module = "ops.seed_menu"
-entry = "seed_menu_entry"
 after = ["seed-module"]
-description = "业务码 / 动作码 / 权限码 / 菜单 / 表单 / 按钮 / 字段"
+description = "业务码 / 动作码 / 权限码 / 菜单 / 表单 / 按钮 / 字段（数据文件；菜单父子按 path 引用）"
 
 [seeds.tables]
 sys_business = "code"
