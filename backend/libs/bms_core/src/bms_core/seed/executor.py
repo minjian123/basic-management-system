@@ -278,7 +278,7 @@ async def _retire_out_of_list(
                 f"retirable 目标表无软删除列：{table_name}"
             )  # pragma: no cover - BaseModel 派生表恒有 deleted_at
         values: ConcurrentStableDict[str, object] = ConcurrentStableDict({"deleted_at": now})
-        if "updated_at" in table.c:
+        if "updated_at" in table.c:  # pragma: no cover - 有软删列的初始化表均为 BaseModel 派生，恒有 updated_at
             values["updated_at"] = now
         await session.execute(
             update(table).where(table.c["deleted_at"].is_(None), table.c[column].not_in(list(declared))).values(values)

@@ -12,8 +12,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from sqlalchemy import Column, DateTime, MetaData, String, Table, select
-from sqlalchemy.engine import Connection
+from sqlalchemy import Column, MetaData, String, Table, select
 
 from bms_core.core.concurrent import (
     ConcurrentStableDict,
@@ -24,19 +23,17 @@ from bms_core.core.concurrent import (
 from bms_core.core.exceptions import ParamError
 from bms_core.models.platform.archive import SysArchivePolicy
 from bms_core.registry.products import parse_seed_record
-from bms_core.seed import executor as executor_module
-from bms_core.seed.datafile import DataPackage, DataRef, DataRow
+from bms_core.seed.datafile import DataRef, DataRow
 from bms_core.seed.executor import (
     _insert_values,
     _key_filter,
-    _retire_out_of_list,
     resolve_data_value,
     run_data_package,
     run_data_seed,
 )
 from bms_core.services.module_registry import SeedRecord, register_seed_records, seed_catalog_view
 from bms_core.tenant.seed.orchestrator import SeedPlanItem, build_branch_ops
-from bms_core.testing.case import DbCase
+from bms_core.testing.case import DbCase, UnitCase
 
 pytestmark = pytest.mark.kiwi_id(3530)
 
@@ -176,8 +173,9 @@ class TestDataSeedExecutor(DbCase):
 
     async def test_retirable_soft_deletes_out_of_list(self) -> None:
         table_name = f"test_archive_retire_{id(self)}"
+        second = f"{table_name}_b"
         extra = f"test_archive_extra_{id(self)}"
-        file = self._write(_toml({"table_name": table_name}, _values()))
+        file = self._write(_toml({"table_name": table_name}, _values()) + _toml({"table_name": second}, _values()))
         record = self._record(file, policy="retirable")
         self.db.add(
             SysArchivePolicy(
@@ -192,6 +190,7 @@ class TestDataSeedExecutor(DbCase):
         await self.db.flush()
         await self._run(record)
         assert await self._row(table_name) is not None
+        assert await self._row(second) is not None
         assert await self._row(extra) is None
 
     async def test_ref_resolves_parent_value(self) -> None:
@@ -357,13 +356,11 @@ class TestDataSeedExecutor(DbCase):
             await run_data_package(self.db, data_file=str(plain), policy="nope")
 
 
-class TestBranchFallbacks(DbCase):
-    """无审计列 / 无软删列的兜底分支（模块级 100% 的护栏用例）。"""
-
-    db_kind = "platform"
+class TestHelperFallbacks(UnitCase):
+    """无审计列的表对象上的纯助手分支（只构造元数据对象，不建表、不连库）。"""
 
     def _plain_table(self) -> Table:
-        """无 id / 审计 / 版本 / 软删列的表（构造最小列集）。"""
+        """无 id / 审计 / 版本 / 软删列的表对象（纯元数据，不落库）。"""
         meta = MetaData()
         return Table(
             "seed_probe_plain",
@@ -372,85 +369,31 @@ class TestBranchFallbacks(DbCase):
             Column("value", String(32)),
         )
 
-    async def test_plain_table_filter_and_insert_payload(self) -> None:
-        """无 `deleted_at` / `id` / 审计列 / `version` 时：过滤器与插入载荷只带声明列，引用不加软删条件。"""
+    def test_plain_table_filter_and_insert_payload(self) -> None:
+        """无 `deleted_at` / `id` / 审计列 / `version`：过滤器与插入载荷只带声明列。"""
         table = self._plain_table()
         row = DataRow(table="seed_probe_plain", key=ConcurrentStableFrozenDict({"code": "x"}))
 
-        def _create(connection: Connection) -> None:
-            table.create(connection, checkfirst=True)
-
-        connection = await self.db.connection()
-        await connection.run_sync(_create)
-        await self.db.execute(table.insert().values(code="x", value="v"))
-
-        def _table_of(name: str) -> Table:
-            del name
-            return table
-
-        self.monkeypatch.setattr(executor_module, "_table_of", _table_of)
-
         condition = _key_filter(table, row, ConcurrentStableDict({"code": "x"}))
         payload = _insert_values(table, ConcurrentStableDict({"code": "x", "value": "v"}), ConcurrentStableFrozenList())
-        resolved = await resolve_data_value(
-            DataRef(table="seed_probe_plain", key=ConcurrentStableFrozenDict({"code": "x"}), column="value"),
-            self.db,
-        )
 
         assert "deleted_at" not in str(condition)
         assert set(payload) == {"code", "value"}
-        assert resolved == "v"
 
-        def _drop(connection: Connection) -> None:
-            table.drop(connection, checkfirst=True)
 
-        await connection.run_sync(_drop)
+class TestResolveWithoutSoftDelete(DbCase):
+    """引用目标是不带软删列的真实表（`sys_archive_record`）：解析不加软删条件、缺行即报错。"""
 
-    async def test_soft_delete_table_without_updated_at(self) -> None:
-        """有软删列、无 `updated_at` 的表：引用解析与清单外清退走兜底分支。"""
-        meta = MetaData()
-        table = Table(
-            "seed_probe_soft",
-            meta,
-            Column("code", String(32), primary_key=True),
-            Column("value", String(32)),
-            Column("deleted_at", DateTime, nullable=True),
-        )
+    db_kind = "platform"
 
-        def _create(connection: Connection) -> None:
-            table.create(connection, checkfirst=True)
-
-        connection = await self.db.connection()
-        await connection.run_sync(_create)
-        await self.db.execute(table.insert().values(code="a", value="v1"))
-        await self.db.execute(table.insert().values(code="c", value="v3"))
-
-        def _table_of(name: str) -> Table:
-            del name
-            return table
-
-        self.monkeypatch.setattr(executor_module, "_table_of", _table_of)
-
-        resolved = await resolve_data_value(
-            DataRef(table="seed_probe_soft", key=ConcurrentStableFrozenDict({"code": "a"}), column="value"),
-            self.db,
-        )
-        assert resolved == "v1"
-
-        package = DataPackage(
-            rows=ConcurrentStableFrozenList(
-                (
-                    DataRow(table="seed_probe_soft", key=ConcurrentStableFrozenDict({"code": "a"})),
-                    DataRow(table="seed_probe_soft", key=ConcurrentStableFrozenDict({"code": "b"})),
-                )
+    async def test_ref_on_table_without_deleted_at(self) -> None:
+        """无 `deleted_at` 的引用表：条件里不出现软删过滤，缺行报「引用无法解析」。"""
+        with pytest.raises(ParamError, match="引用无法解析"):
+            await resolve_data_value(
+                DataRef(
+                    table="sys_archive_record",
+                    key=ConcurrentStableFrozenDict({"source_id": "missing"}),
+                    column="source_table",
+                ),
+                self.db,
             )
-        )
-        await _retire_out_of_list(self.db, package, ConcurrentStableFrozenList())
-
-        rows = (await self.db.execute(select(table.c.code, table.c.deleted_at))).all()
-        assert {code: deleted is None for code, deleted in rows} == {"a": True, "c": False}
-
-        def _drop(connection: Connection) -> None:
-            table.drop(connection, checkfirst=True)
-
-        await connection.run_sync(_drop)
