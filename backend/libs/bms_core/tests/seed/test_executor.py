@@ -373,15 +373,38 @@ class TestBranchFallbacks(DbCase):
         )
 
     async def test_plain_table_filter_and_insert_payload(self) -> None:
-        """无 `deleted_at` / `id` / 审计列 / `version` 时：过滤器与插入载荷只带声明列。"""
+        """无 `deleted_at` / `id` / 审计列 / `version` 时：过滤器与插入载荷只带声明列，引用不加软删条件。"""
         table = self._plain_table()
         row = DataRow(table="seed_probe_plain", key=ConcurrentStableFrozenDict({"code": "x"}))
 
+        def _create(connection: Connection) -> None:
+            table.create(connection, checkfirst=True)
+
+        connection = await self.db.connection()
+        await connection.run_sync(_create)
+        await self.db.execute(table.insert().values(code="x", value="v"))
+
+        def _table_of(name: str) -> Table:
+            del name
+            return table
+
+        self.monkeypatch.setattr(executor_module, "_table_of", _table_of)
+
         condition = _key_filter(table, row, ConcurrentStableDict({"code": "x"}))
         payload = _insert_values(table, ConcurrentStableDict({"code": "x", "value": "v"}), ConcurrentStableFrozenList())
+        resolved = await resolve_data_value(
+            DataRef(table="seed_probe_plain", key=ConcurrentStableFrozenDict({"code": "x"}), column="value"),
+            self.db,
+        )
 
         assert "deleted_at" not in str(condition)
         assert set(payload) == {"code", "value"}
+        assert resolved == "v"
+
+        def _drop(connection: Connection) -> None:
+            table.drop(connection, checkfirst=True)
+
+        await connection.run_sync(_drop)
 
     async def test_soft_delete_table_without_updated_at(self) -> None:
         """有软删列、无 `updated_at` 的表：引用解析与清单外清退走兜底分支。"""
