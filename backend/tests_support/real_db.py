@@ -142,10 +142,17 @@ async def assert_ordered_pagination() -> None:
 
 
 async def assert_archive_table_ready() -> None:
-    """归档库独立存在且建出了归档数据行表（三库拓扑的第三库；空库即 0 行）。"""
-    async with shared_dialect_session(shared_archive_url()) as session:
-        statement = select(func.count()).select_from(SysArchiveRecord)
-        assert int((await session.execute(statement)).scalar() or 0) == 0
+    """归档库独立存在且建出了归档数据行表（三库拓扑的第三库）。
+
+    不假设库为空：共享库长期累积，归档用例写入的行会留在库里，断言「计数 == 0」
+    在累积库上必然红（13_10 禁止的空库前提）。这里改为结构与拓扑口径——归档库与平台库
+    不是同一库，且归档数据行表已按结构建出（跨方言按反射取表名）。
+    """
+    archive_url = shared_archive_url()
+    assert make_url(archive_url).database != make_url(shared_platform_url()).database
+    async with shared_dialect_session(archive_url) as session:
+        tables = await shared_table_names(session)
+        assert SysArchiveRecord.__tablename__ in tables
 
 
 async def assert_write_rollback_leaves_no_row() -> None:
