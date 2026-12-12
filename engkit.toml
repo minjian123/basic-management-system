@@ -189,6 +189,25 @@ test_dir_suffix = "/libs/bms_core/tests/alembic/"
 match_prefix = "backend/libs/bms_core/src/bms_core/testing/"
 test_dir_suffix = "/libs/bms_core/tests/testing/"
 
+# 16-2 去自建引擎后的入口模块：测试文件按主题命名（test_i18n_seed / test_coverage_cli /
+# test_cli_injection），与源码不同名，导入关系也推不到；显式声明，改这些模块时并入同目录用例，
+# 否则提交环会按「无同名测试」跳过、推送环模块级覆盖率自然判缺。
+[[rules.backend.extra_tests]]
+match_prefix = "backend/libs/bms_core/src/bms_core/i18n/"
+test_dir_suffix = "/libs/bms_core/tests/i18n/"
+
+[[rules.backend.extra_tests]]
+match_prefix = "backend/libs/bms_core/src/bms_core/help/"
+test_dir_suffix = "/libs/bms_core/tests/help/"
+
+[[rules.backend.extra_tests]]
+match_prefix = "backend/libs/bms_core/src/bms_core/tenant/seed/"
+test_dir_suffix = "/libs/bms_core/tests/tenant/seed/"
+
+[[rules.backend.extra_tests]]
+match_prefix = "backend/services/platform/src/bms_platform/domains/help/"
+test_dir_suffix = "/services/platform/tests/domains/help/"
+
 [rules.frontend.global]
 exact = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json", ".npmrc"]
 prefixes = ["scripts/"]
