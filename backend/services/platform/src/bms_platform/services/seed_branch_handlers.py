@@ -1,10 +1,14 @@
-"""平台服务 **种子分支处理器**（07B `02_03`）：把 11 个种子入口挂进 XA 分支注册表。
+"""平台服务 **种子分支处理器**（07B `02_03`）：把平台代码种子入口挂进 XA 分支注册表。
 
 与 `branch_handlers.py`（用户 / 角色保存编排）同构：`op` → 本服务已有实现，
 由基座分支执行器在**已开启的两阶段分支事务**的连接上调用。
 
 **为什么单独一个模块**：种子分支是「运维初始化」用途，与业务编排（用户保存 / 角色保存）
 职责不同；分文件便于按需注册与排障定位。
+
+**数据种子不在此登记**：`seed-config` / `seed-dashboard` / `seed-tasks` 等 `kind=data` 的种子
+由 `bms_core.tenant.seed.executor.SeedExecutor` 按声明动态注册（`application.py` 装配期调用），
+本模块只保留需要专用代码入口的种子。
 """
 
 from collections.abc import Iterable
@@ -27,16 +31,14 @@ SEED_OPS: ConcurrentStableList[str] = ConcurrentStableList(
         "seed-tables",
         "seed-menu",
         "seed-tenant",
-        "seed-config",
         "seed-platform-role",
         "seed-platform-grant",
         "seed-rbac-role",
         "seed-rbac-grant",
-        "seed-dashboard",
         "seed-help",
     )
 )
-"""平台侧登记的种子分支操作名（与 `deploy/registry/platform.toml` 的 `name` 一一对应）。"""
+"""平台侧登记的**代码种子**分支操作名（数据种子由声明动态注册，不在此清单）。"""
 
 
 def register_seed_handlers(registry: BranchHandlerRegistry) -> BranchHandlerRegistry:
@@ -49,8 +51,6 @@ def register_seed_handlers(registry: BranchHandlerRegistry) -> BranchHandlerRegi
         BranchHandlerRegistry: 同一个注册表（便于链式调用）。
     """
     from bms_core.i18n.seed import seed_i18n_entry
-    from bms_core.tenant.seed.config import seed_configs_entry
-    from bms_core.tenant.seed.dashboard import seed_dashboard_entry
     from bms_core.tenant.seed.help import seed_help_entry
     from bms_core.tenant.seed.menu import seed_menu_entry
     from bms_core.tenant.seed.module import seed_modules_entry
@@ -63,13 +63,11 @@ def register_seed_handlers(registry: BranchHandlerRegistry) -> BranchHandlerRegi
     handlers.set("seed-tables", cast("BranchHandler", seed_tables_entry))
     handlers.set("seed-menu", cast("BranchHandler", seed_menu_entry))
     handlers.set("seed-tenant", cast("BranchHandler", seed_tenants_entry))
-    handlers.set("seed-config", cast("BranchHandler", seed_configs_entry))
     handlers.set("seed-i18n", cast("BranchHandler", seed_i18n_entry))
     handlers.set("seed-platform-role", cast("BranchHandler", seed_platform_roles_entry))
     handlers.set("seed-platform-grant", cast("BranchHandler", seed_platform_grants_entry))
     handlers.set("seed-rbac-role", cast("BranchHandler", seed_rbac_roles_entry))
     handlers.set("seed-rbac-grant", cast("BranchHandler", seed_rbac_grants_entry))
-    handlers.set("seed-dashboard", cast("BranchHandler", seed_dashboard_entry))
     handlers.set("seed-help", cast("BranchHandler", seed_help_entry))
     for op, handler in handlers.items():
         if registry.resolve(op) is not None:

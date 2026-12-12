@@ -1,7 +1,8 @@
 """数据种子通用执行器（16-2 起）：按数据文件写库，执行器不感知具体业务表。
 
 三类幂等口径：`insert_only`（存在即跳过）、`correct`（按声明校正，跳过 `preserve` 列）、
-`retirable`（校正后软删除清单外行，仅限单列自然键的独占表）。
+`retirable`（校正后软删除清单外行，仅限单列自然键的独占表）。行级 `update_when` 不满足时
+只跳过该行校正（插入不受影响）；自然键可含 `$ref`（附表主键用父行自然键解析）。
 
 边界：不提交事务（由编排分支统一提交 / 回滚）；`$secret` 的真实值注入归密钥源（16-3 起），
 本层遇到即明确失败，不静默写入占位值。
@@ -13,68 +14,101 @@ from datetime import UTC, datetime
 from typing import cast
 
 from sqlalchemy import and_, insert, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.schema import Table
 
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenList, ConcurrentStableList
+from bms_core.core.concurrent import (
+    ConcurrentStableDict,
+    ConcurrentStableFrozenDict,
+    ConcurrentStableFrozenList,
+    ConcurrentStableList,
+)
 from bms_core.core.exceptions import ParamError
 from bms_core.core.id import id_generator
-from bms_core.core.paths import resolve_backend_root
+from bms_core.db.sync import DbSession
 from bms_core.models.base import Base
-from bms_core.seed.datafile import DataPackage, DataRef, DataRow, DataSecret, load_data_file
+from bms_core.seed.datafile import (
+    DataPackage,
+    DataRef,
+    DataRow,
+    DataSecret,
+    data_seed_path,
+    load_data_file,
+)
 from bms_core.services.module_registry import SeedRecord, seed_catalog_view
 
-__all__ = ["data_seed_path", "resolve_data_value", "run_data_seed"]
+__all__ = ["data_seed_path", "resolve_data_value", "run_data_package", "run_data_seed"]
+
+_POLICIES = ("insert_only", "correct", "retirable")
+"""三类幂等口径（与声明校验同源）。"""
 
 
-async def run_data_seed(session: AsyncSession, args: ConcurrentStableDict[str, object]) -> None:
+async def run_data_seed(session: DbSession, args: ConcurrentStableDict[str, object]) -> None:
     """按声明的数据文件写入目标表（分支事务内执行，不提交）。
 
     Args:
-        session: 分支事务会话。
+        session: 分支事务会话（异步或同步门面）。
         args: 编排传入的参数（`seed` = 种子名，`tenant` / `db_key` 由编排填）。
 
     Raises:
         ParamError: 种子未声明 / 非数据载体 / 数据文件非法 / 表列不存在 / 引用或敏感值无法解析。
     """
     record = _record_of(str(args.get("seed") or ""))
-    package = load_data_file(data_seed_path(record.data_file))
-    preserve = ConcurrentStableFrozenList(record.preserve)
+    await run_data_package(
+        session,
+        data_file=record.data_file,
+        policy=record.policy,
+        preserve=ConcurrentStableFrozenList(record.preserve),
+    )
+
+
+async def run_data_package(
+    session: DbSession,
+    *,
+    data_file: str,
+    policy: str,
+    preserve: ConcurrentStableFrozenList[str] | None = None,
+) -> None:
+    """按数据文件写入目标表（不查声明注册表；供初始化通道的薄封装复用）。
+
+    Args:
+        session: 目标库会话（异步或同步门面）。
+        data_file: 数据文件相对路径（相对 `deploy/initdata/`）。
+        policy: 幂等口径（`insert_only` / `correct` / `retirable`）。
+        preserve: 种子级保留列（行级 `preserve` 覆盖本值）。
+
+    Raises:
+        ParamError: 口径非法 / 数据文件非法 / 表列不存在 / 引用或敏感值无法解析。
+    """
+    if policy not in _POLICIES:
+        raise ParamError(f"未知的幂等口径：{policy}")
+    package = load_data_file(data_seed_path(data_file))
+    seed_preserve = preserve or ConcurrentStableFrozenList()
     for row in package.rows:
         table = _table_of(row.table)
+        _ensure_guard(table, row)
+        row_preserve = _effective_preserve(row, seed_preserve)
+        resolved_key = await _resolve_mapping(row.key, session)
         resolved = await _resolve_values(row, session)
-        key_filter = _key_filter(table, row)
+        resolved_guard = await _resolve_mapping(row.update_when, session)
+        key_filter = _key_filter(table, row, resolved_key)
         current = (await session.execute(select(table).where(key_filter).limit(1))).first()
         if current is None:
-            insert_values: ConcurrentStableDict[str, object] = ConcurrentStableDict(dict(row.key))
+            insert_values: ConcurrentStableDict[str, object] = ConcurrentStableDict(dict(resolved_key))
             for name, value in resolved.items():
                 insert_values.set(name, value)
-            await session.execute(insert(table).values(_insert_values(table, insert_values, preserve)))
+            await session.execute(insert(table).values(_insert_values(table, insert_values, row_preserve)))
             continue
-        if record.policy == "insert_only":
+        if policy == "insert_only" or not _guard_holds(current, resolved_guard):
             continue
-        _ensure_columns(table, resolved, preserve)
+        _ensure_columns(table, resolved, row_preserve)
         update_values: ConcurrentStableDict[str, object] = ConcurrentStableDict(
-            {name: value for name, value in resolved.items() if name not in preserve}
+            {name: value for name, value in resolved.items() if name not in row_preserve}
         )
         update_values["updated_at"] = _now()
         await session.execute(update(table).where(key_filter).values(update_values))
-    if record.policy == "retirable":
-        await _retire_out_of_list(session, package, preserve)
-
-
-def data_seed_path(relative: str) -> str:
-    """解析数据文件绝对路径（`deploy/initdata` 相对后端工程根的上层）。
-
-    Args:
-        relative: 声明里的数据文件相对路径。
-
-    Returns:
-        str: 数据文件路径。
-    """
-    backend_root = resolve_backend_root("alembic.ini")
-    return str(backend_root.parent / "deploy" / "initdata" / relative)
+    if policy == "retirable":
+        await _retire_out_of_list(session, package, seed_preserve)
 
 
 def _record_of(name: str) -> SeedRecord:
@@ -95,16 +129,38 @@ def _table_of(name: str) -> Table:
     return table
 
 
-def _key_filter(table: Table, row: DataRow) -> ColumnElement[bool]:
+def _key_filter(table: Table, row: DataRow, values: ConcurrentStableDict[str, object]) -> ColumnElement[bool]:
     """构造自然键条件（含软删除过滤）。"""
     conditions: ConcurrentStableList[ColumnElement[bool]] = ConcurrentStableList()
-    for column, value in row.key.items():
+    for column, value in values.items():
         if column not in table.c:
             raise ParamError(f"表 {row.table} 不存在自然键列：{column}")
         conditions.add(table.c[column] == value)
     if "deleted_at" in table.c:
         conditions.add(table.c["deleted_at"].is_(None))
     return and_(*conditions)
+
+
+def _effective_preserve(
+    row: DataRow, seed_preserve: ConcurrentStableFrozenList[str]
+) -> ConcurrentStableFrozenList[str]:
+    """取生效的保留列（行级声明覆盖种子级）。"""
+    return row.preserve if row.preserve else seed_preserve
+
+
+def _ensure_guard(table: Table, row: DataRow) -> None:
+    """校验行级条件列存在（不满足条件的行只跳过校正，故在查行前统一校验防拼写错误）。"""
+    for name in row.update_when:
+        if name not in table.c:
+            raise ParamError(f"表 {row.table} 不存在行级条件列：{name}")
+
+
+def _guard_holds(current: object, guard: ConcurrentStableDict[str, object]) -> bool:
+    """判断现有行是否满足行级校正条件（空条件恒真）。"""
+    if not guard:
+        return True
+    mapping = cast("dict[str, object]", current._mapping)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    return all(mapping[column] == value for column, value in guard.items())
 
 
 def _ensure_columns(
@@ -136,15 +192,22 @@ def _insert_values(
     return payload
 
 
-async def _resolve_values(row: DataRow, session: AsyncSession) -> ConcurrentStableDict[str, object]:
+async def _resolve_values(row: DataRow, session: DbSession) -> ConcurrentStableDict[str, object]:
     """解析行内引用与敏感占位。"""
+    return await _resolve_mapping(row.values, session)
+
+
+async def _resolve_mapping(
+    values: ConcurrentStableFrozenDict[str, object], session: DbSession
+) -> ConcurrentStableDict[str, object]:
+    """解析映射中的引用与敏感占位（自然键 / 条件 / 值共用）。"""
     resolved: ConcurrentStableDict[str, object] = ConcurrentStableDict()
-    for name, value in row.values.items():
+    for name, value in values.items():
         resolved[name] = await _resolve(value, session)
     return resolved
 
 
-async def resolve_data_value(value: object, session: AsyncSession) -> object:
+async def resolve_data_value(value: object, session: DbSession) -> object:
     """解析单个数据值（`$ref` 查父行 / `$secret` 拒绝 / 容器递归）。
 
     Args:
@@ -160,7 +223,7 @@ async def resolve_data_value(value: object, session: AsyncSession) -> object:
     return await _resolve(value, session)
 
 
-async def _resolve(value: object, session: AsyncSession) -> object:
+async def _resolve(value: object, session: DbSession) -> object:
     """递归解析 `$ref`（查父行）与 `$secret`（未支持即失败）。"""
     if isinstance(value, DataRef):
         table = _table_of(value.table)
@@ -183,7 +246,7 @@ async def _resolve(value: object, session: AsyncSession) -> object:
 
 
 async def _retire_out_of_list(
-    session: AsyncSession, package: DataPackage, preserve: ConcurrentStableFrozenList[str]
+    session: DbSession, package: DataPackage, preserve: ConcurrentStableFrozenList[str]
 ) -> None:
     """清退清单外行（仅单列自然键；独占表由声明方保证）。"""
     by_table: ConcurrentStableDict[str, ConcurrentStableList[object]] = ConcurrentStableDict()

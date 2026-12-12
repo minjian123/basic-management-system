@@ -29,16 +29,20 @@ from bms_core.core.concurrent import (
     ConcurrentStableList,
 )
 from bms_core.core.config import get_settings
-from bms_core.core.exceptions import ServiceUnavailableError
+from bms_core.core.exceptions import ConfigError, ServiceUnavailableError
+from bms_core.core.paths import resolve_backend_root
 from bms_core.core.roots import BaseValueObject
 from bms_core.jobs.client import JobInternalClient, build_service_client
+from bms_core.seed.datafile import DataFileError, DataPackage, load_data_file
 from bms_core.servicecall.base import ServiceRequest
 from bms_core.tasks.spec import TaskContext, TaskResult
 
 __all__ = [
     "BUILTIN_TASK_SPECS",
     "BuiltinTaskSpec",
+    "build_builtin_task_specs",
     "builtin_spec_of",
+    "load_builtin_task_specs",
     "run_archive_audit_logs",
     "run_cleanup_archive_files",
     "run_cleanup_export_artifacts",
@@ -105,91 +109,80 @@ class BuiltinTaskSpec(BaseValueObject):
     """职责一句话（进 `sys_task.remark`）。"""
 
 
-BUILTIN_TASK_SPECS: ConcurrentStableList[BuiltinTaskSpec] = ConcurrentStableList(
-    (
-        BuiltinTaskSpec(
-            code="cleanup_orphan_parts",
-            name="孤儿分片清理",
-            cron="0 3 * * *",
-            handler=f"{_HANDLER_MODULE}:run_cleanup_orphan_parts",
-            owner="03_01（文件管理，经 file.cleanup_orphans 作业执行）",
-            summary="回收上传中断遗留的分片对象与超期上传中记录",
-        ),
-        BuiltinTaskSpec(
-            code="cleanup_export_artifacts",
-            name="导出产物清理",
-            cron="30 3 * * *",
-            handler=f"{_HANDLER_MODULE}:run_cleanup_export_artifacts",
-            owner="04_03（经 platform.export.cleanup 作业执行）",
-            summary="回收过期导出产物（列表导出 Excel / 列表 PDF）",
-        ),
-        BuiltinTaskSpec(
-            code="cleanup_print_artifacts",
-            name="打印产物清理",
-            cron="45 3 * * *",
-            handler=f"{_HANDLER_MODULE}:run_cleanup_print_artifacts",
-            owner="04_03（经 print.artifact.cleanup 作业执行）",
-            summary="回收过期单据打印产物（批量打印 PDF）",
-        ),
-        BuiltinTaskSpec(
-            code="archive_audit_logs",
-            name="审计日志归档",
-            cron="0 4 * * *",
-            handler=f"{_HANDLER_MODULE}:run_archive_audit_logs",
-            owner="14_01（归档管理，经 platform.archive.run 作业执行）",
-            summary="按归档策略迁移四类审计日志（热表 → 归档库 → 对象存储）",
-        ),
-        BuiltinTaskSpec(
-            code="cleanup_archive_files",
-            name="归档文件清理",
-            cron="0 5 * * *",
-            handler=f"{_HANDLER_MODULE}:run_cleanup_archive_files",
-            owner="14_01（归档管理，经 platform.archive.cleanup 作业执行）",
-            summary="清理过期归档冷化文件（数据 + 清单）并留痕",
-        ),
-        BuiltinTaskSpec(
-            code="precreate_shard_tables",
-            name="分片表预创建",
-            cron="0 5 25 * *",
-            handler=f"{_HANDLER_MODULE}:run_precreate_shard_tables",
-            owner="06_01（审计日志分片）、13（其余分片表）",
-            summary="提前创建下月分片表（sys_operation_log_yyyyMM 等）",
-        ),
-        BuiltinTaskSpec(
-            code="verify_audit_chain",
-            name="审计链校验",
-            cron="30 5 * * *",
-            handler=f"{_HANDLER_MODULE}:run_verify_audit_chain",
-            owner="06_01 / 06_02（日志与审计）",
-            summary="逐类校验审计日志哈希链（操作 / 登录 / 字段级变更），断裂即告警",
-        ),
-        BuiltinTaskSpec(
-            code="purge_soft_deleted",
-            name="软删除残留物理清理",
-            cron="30 4 * * *",
-            handler=f"{_HANDLER_MODULE}:run_purge_soft_deleted",
-            owner="13（回收站）、14（归档）",
-            summary="过期回收站数据物理清理",
-        ),
-        BuiltinTaskSpec(
-            code="purge_deleted_tenants",
-            name="注销租户清理",
-            cron="0 2 * * *",
-            handler=f"{_HANDLER_MODULE}:run_purge_deleted_tenants",
-            owner="04_03（经 tenant.purge.scan 作业执行）",
-            summary="回填保留期并清理到期注销租户（逐库删库、落 tenant.purged）",
-        ),
-        BuiltinTaskSpec(
-            code="expire_notices",
-            name="公告过期下线",
-            cron="0 * * * *",
-            handler=f"{_HANDLER_MODULE}:run_expire_notices",
-            owner="07_02（公告管理，经通知服务内部端点执行）",
-            summary="扫描到期公告并置为下线，发布 sys.notice.published（action=offline）",
-        ),
-    )
+_TASK_DATA_FILE = "tenant/platform/seed-tasks.toml"
+"""内置任务数据文件（相对 `deploy/initdata/`；16-1 起为任务目录唯一源）。"""
+
+_TASK_OWNERS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
+    {
+        "cleanup_orphan_parts": "03_01（文件管理，经 file.cleanup_orphans 作业执行）",
+        "cleanup_export_artifacts": "04_03（经 platform.export.cleanup 作业执行）",
+        "cleanup_print_artifacts": "04_03（经 print.artifact.cleanup 作业执行）",
+        "archive_audit_logs": "14_01（归档管理，经 platform.archive.run 作业执行）",
+        "cleanup_archive_files": "14_01（归档管理，经 platform.archive.cleanup 作业执行）",
+        "precreate_shard_tables": "06_01（审计日志分片）、13（其余分片表）",
+        "verify_audit_chain": "06_01 / 06_02（日志与审计）",
+        "purge_soft_deleted": "13（回收站）、14（归档）",
+        "purge_deleted_tenants": "04_03（经 tenant.purge.scan 作业执行）",
+        "expire_notices": "07_02（公告管理，经通知服务内部端点执行）",
+    }
 )
-"""内置任务清单（唯一来源：种子入库与 `--list` 均取此）。"""
+"""任务代码 → 归口任务（追溯元数据，不进 `sys_task`、不进数据文件）。"""
+
+
+def build_builtin_task_specs(package: DataPackage) -> ConcurrentStableList[BuiltinTaskSpec]:
+    """把数据包行投影成任务定义（纯函数，便于用例逐分支校验）。
+
+    Args:
+        package: 数据文件解析结果。
+
+    Returns:
+        ConcurrentStableList[BuiltinTaskSpec]: 任务定义（文件顺序）。
+
+    Raises:
+        ConfigError: 目标表非法 / 缺少任务代码 / 执行体越界。
+    """
+    specs: ConcurrentStableList[BuiltinTaskSpec] = ConcurrentStableList()
+    for row in package.rows:
+        if row.table != "sys_task":
+            raise ConfigError(f"内置任务数据文件目标表非法：{row.table}（应为 sys_task）")
+        code = str(row.key.get("code") or "").strip()
+        handler = str(row.values.get("handler") or "").strip()
+        if not code:
+            raise ConfigError("内置任务数据文件缺少任务代码（key.code）")
+        if not handler.startswith(f"{_HANDLER_MODULE}:"):
+            raise ConfigError(f"内置任务执行体越界：{code} → {handler}（须在 {_HANDLER_MODULE}）")
+        specs.add(
+            BuiltinTaskSpec(
+                code=code,
+                name=str(row.values.get("name") or ""),
+                cron=str(row.values.get("cron") or ""),
+                handler=handler,
+                owner=_TASK_OWNERS.get(code, ""),
+                summary=str(row.values.get("remark") or ""),
+            )
+        )
+    return specs
+
+
+def load_builtin_task_specs() -> ConcurrentStableList[BuiltinTaskSpec]:
+    """从数据文件加载内置任务目录（任务目录唯一源）。
+
+    Returns:
+        ConcurrentStableList[BuiltinTaskSpec]: 任务定义（文件顺序）。
+
+    Raises:
+        ConfigError: 数据文件缺失 / 解析失败 / 内容非法。
+    """
+    path = resolve_backend_root("alembic.ini").parent / "deploy" / "initdata" / _TASK_DATA_FILE
+    try:
+        package = load_data_file(path)
+    except DataFileError as exc:
+        raise ConfigError(f"内置任务数据文件非法：{exc}") from exc
+    return build_builtin_task_specs(package)
+
+
+BUILTIN_TASK_SPECS: ConcurrentStableList[BuiltinTaskSpec] = load_builtin_task_specs()
+"""内置任务清单（唯一来源：`deploy/initdata/tenant/platform/seed-tasks.toml`）。"""
 
 
 def builtin_spec_of(code: str) -> BuiltinTaskSpec | None:

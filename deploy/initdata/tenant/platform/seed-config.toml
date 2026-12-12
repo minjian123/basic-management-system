@@ -1,0 +1,406 @@
+# 系统参数平台默认种子（16-1 第三批；`kind=data`）
+#
+# 口径：命中 `code` 且 `is_overridden = false` 时校正 value / remark；已覆盖行（true）整行跳过，
+# 不覆盖租户改动。启停状态、参数名与 `is_overridden` 由 `preserve` 保留。
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.login.required" }
+values = { form_key = "config", name = "", status = "enabled", value = "false", is_overridden = false, remark = "登录场景是否强制验证码" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.login.fail_threshold" }
+values = { form_key = "config", name = "", status = "enabled", value = "3", is_overridden = false, remark = "登录场景连续失败强制验证码阈值" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.login.ttl" }
+values = { form_key = "config", name = "", status = "enabled", value = "300", is_overridden = false, remark = "登录场景挑战有效期（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.login.cooldown" }
+values = { form_key = "config", name = "", status = "enabled", value = "60", is_overridden = false, remark = "登录场景重发冷却（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.reset_password.required" }
+values = { form_key = "config", name = "", status = "enabled", value = "true", is_overridden = false, remark = "找回密码场景是否强制验证码" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.reset_password.fail_threshold" }
+values = { form_key = "config", name = "", status = "enabled", value = "3", is_overridden = false, remark = "找回密码场景连续失败强制验证码阈值" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.reset_password.ttl" }
+values = { form_key = "config", name = "", status = "enabled", value = "300", is_overridden = false, remark = "找回密码场景挑战有效期（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.reset_password.cooldown" }
+values = { form_key = "config", name = "", status = "enabled", value = "60", is_overridden = false, remark = "找回密码场景重发冷却（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.bind.required" }
+values = { form_key = "config", name = "", status = "enabled", value = "true", is_overridden = false, remark = "绑定手机场景是否强制验证码" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.bind.fail_threshold" }
+values = { form_key = "config", name = "", status = "enabled", value = "3", is_overridden = false, remark = "绑定手机场景连续失败强制验证码阈值" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.bind.ttl" }
+values = { form_key = "config", name = "", status = "enabled", value = "300", is_overridden = false, remark = "绑定手机场景挑战有效期（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.bind.cooldown" }
+values = { form_key = "config", name = "", status = "enabled", value = "60", is_overridden = false, remark = "绑定手机场景重发冷却（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.unbind.required" }
+values = { form_key = "config", name = "", status = "enabled", value = "true", is_overridden = false, remark = "解绑手机场景是否强制验证码" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.unbind.fail_threshold" }
+values = { form_key = "config", name = "", status = "enabled", value = "3", is_overridden = false, remark = "解绑手机场景连续失败强制验证码阈值" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.unbind.ttl" }
+values = { form_key = "config", name = "", status = "enabled", value = "300", is_overridden = false, remark = "解绑手机场景挑战有效期（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.unbind.cooldown" }
+values = { form_key = "config", name = "", status = "enabled", value = "60", is_overridden = false, remark = "解绑手机场景重发冷却（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.register.required" }
+values = { form_key = "config", name = "", status = "enabled", value = "true", is_overridden = false, remark = "注册场景是否强制验证码" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.register.fail_threshold" }
+values = { form_key = "config", name = "", status = "enabled", value = "3", is_overridden = false, remark = "注册场景连续失败强制验证码阈值" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.register.ttl" }
+values = { form_key = "config", name = "", status = "enabled", value = "300", is_overridden = false, remark = "注册场景挑战有效期（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.scene.register.cooldown" }
+values = { form_key = "config", name = "", status = "enabled", value = "60", is_overridden = false, remark = "注册场景重发冷却（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.channel.image" }
+values = { form_key = "config", name = "", status = "enabled", value = "true", is_overridden = false, remark = "图形验证码渠道可用（兜底渠道，恒可用）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.channel.slider" }
+values = { form_key = "config", name = "", status = "enabled", value = "true", is_overridden = false, remark = "滑块验证码渠道可用" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "captcha.channel.sms" }
+values = { form_key = "config", name = "", status = "enabled", value = "false", is_overridden = false, remark = "短信验证码渠道可用（未配通道默认关闭）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "password.min_length" }
+values = { form_key = "config", name = "", status = "enabled", value = "8", is_overridden = false, remark = "密码最小长度" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "password.max_length" }
+values = { form_key = "config", name = "", status = "enabled", value = "128", is_overridden = false, remark = "密码最大长度" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "password.require_upper" }
+values = { form_key = "config", name = "", status = "enabled", value = "true", is_overridden = false, remark = "密码须含大写字母" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "password.require_lower" }
+values = { form_key = "config", name = "", status = "enabled", value = "true", is_overridden = false, remark = "密码须含小写字母" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "password.require_digit" }
+values = { form_key = "config", name = "", status = "enabled", value = "true", is_overridden = false, remark = "密码须含数字" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "password.require_symbol" }
+values = { form_key = "config", name = "", status = "enabled", value = "true", is_overridden = false, remark = "密码须含符号" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "password.forbid_username" }
+values = { form_key = "config", name = "", status = "enabled", value = "true", is_overridden = false, remark = "密码不得包含用户名" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "password.max_age_days" }
+values = { form_key = "config", name = "", status = "enabled", value = "90", is_overridden = false, remark = "密码有效期（天），pwd_changed_at 驱动强制改密" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "password.history_count" }
+values = { form_key = "config", name = "", status = "enabled", value = "5", is_overridden = false, remark = "历史密码不可重复比对条数" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "account.inactive_lock_days" }
+values = { form_key = "config", name = "", status = "enabled", value = "180", is_overridden = false, remark = "未登录自动锁定阈值（天）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "session.max_active" }
+values = { form_key = "config", name = "", status = "enabled", value = "5", is_overridden = false, remark = "单账号活跃会话数上限（超出后最旧会话失效）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "file.upload.max_size" }
+values = { form_key = "config", name = "", status = "enabled", value = "20971520", is_overridden = false, remark = "整包上传大小上限（字节，超限走分片上传）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "file.upload.max_file_size" }
+values = { form_key = "config", name = "", status = "enabled", value = "2147483648", is_overridden = false, remark = "单文件上传上限（字节，分片上传）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "file.upload.whitelist" }
+values = { form_key = "config", name = "", status = "enabled", value = "image/png:png,image/jpeg:jpg|jpeg,image/gif:gif,image/webp:webp,application/pdf:pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document:docx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:xlsx,application/vnd.openxmlformats-officedocument.presentationml.presentation:pptx,text/plain:txt,text/csv:csv", is_overridden = false, remark = "上传类型白名单（MIME:扩展名 逗号分隔；扩展名多个用 | 连接）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "file.download.presign_ttl" }
+values = { form_key = "config", name = "", status = "enabled", value = "3600", is_overridden = false, remark = "预签名下载 / 预览地址有效期上限（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "import.upload.max_size" }
+values = { form_key = "config", name = "", status = "enabled", value = "20971520", is_overridden = false, remark = "Excel 导入单文件大小上限（字节）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "import.upload.max_rows" }
+values = { form_key = "config", name = "", status = "enabled", value = "50000", is_overridden = false, remark = "Excel 导入单次数据行上限（全量原子长事务上界）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "import.sync_max_rows" }
+values = { form_key = "config", name = "", status = "enabled", value = "200", is_overridden = false, remark = "Excel 导入同步内联阈值（超过走异步作业）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "import.batch_size" }
+values = { form_key = "config", name = "", status = "enabled", value = "200", is_overridden = false, remark = "Excel 导入进度上报 / 取消检查粒度" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "import.error_report_ttl" }
+values = { form_key = "config", name = "", status = "enabled", value = "86400", is_overridden = false, remark = "Excel 导入错误明细 token 有效期（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "import.file.max_uncompressed_bytes" }
+values = { form_key = "config", name = "", status = "enabled", value = "104857600", is_overridden = false, remark = "Excel 导入 zip 解压后总大小上限（字节）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "import.file.max_zip_entries" }
+values = { form_key = "config", name = "", status = "enabled", value = "2000", is_overridden = false, remark = "Excel 导入 zip 条目数上限" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "import.rate_limit.limit" }
+values = { form_key = "config", name = "", status = "enabled", value = "10", is_overridden = false, remark = "Excel 导入用户维度窗口内次数上限" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "import.rate_limit.window" }
+values = { form_key = "config", name = "", status = "enabled", value = "60", is_overridden = false, remark = "Excel 导入用户维度限流窗口（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "export.sync_max_rows" }
+values = { form_key = "config", name = "", status = "enabled", value = "5000", is_overridden = false, remark = "列表导出 Excel 同步阈值（超过走异步作业）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "export.max_rows" }
+values = { form_key = "config", name = "", status = "enabled", value = "50000", is_overridden = false, remark = "列表导出单次数据行上限" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "export.fetch_batch_size" }
+values = { form_key = "config", name = "", status = "enabled", value = "500", is_overridden = false, remark = "列表导出取数分批大小（同时是进度上报粒度）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "export.rate_limit.limit" }
+values = { form_key = "config", name = "", status = "enabled", value = "20", is_overridden = false, remark = "列表导出用户维度窗口内次数上限" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "export.rate_limit.window" }
+values = { form_key = "config", name = "", status = "enabled", value = "60", is_overridden = false, remark = "列表导出用户维度限流窗口（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "export.artifact_ttl" }
+values = { form_key = "config", name = "", status = "enabled", value = "604800", is_overridden = false, remark = "异步导出产物保留期（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "export.presign_ttl" }
+values = { form_key = "config", name = "", status = "enabled", value = "3600", is_overridden = false, remark = "导出产物取址有效期（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "export.pdf.sync_max_docs" }
+values = { form_key = "config", name = "", status = "enabled", value = "50", is_overridden = false, remark = "列表 PDF 同步份数上限（超过走异步作业）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "print.artifact_ttl" }
+values = { form_key = "config", name = "", status = "enabled", value = "604800", is_overridden = false, remark = "单据打印产物保留期（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "print.pdf.sync_max_docs" }
+values = { form_key = "config", name = "", status = "enabled", value = "50", is_overridden = false, remark = "单据批量打印同步份数上限（超过走异步作业）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "print.cleanup_batch_size" }
+values = { form_key = "config", name = "", status = "enabled", value = "100", is_overridden = false, remark = "打印产物清理单批作业数" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "menu.tree_cache_ttl" }
+values = { form_key = "config", name = "", status = "enabled", value = "300", is_overridden = false, remark = "菜单树缓存 TTL（秒，含随机偏移）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "role.code_pattern" }
+values = { form_key = "config", name = "", status = "enabled", value = "^[a-z][a-z0-9_-]{1,31}$", is_overridden = false, remark = "角色码格式（正则）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "ai.auto_execute" }
+values = { form_key = "config", name = "", status = "enabled", value = "false", is_overridden = false, remark = "AI 自动执行写操作开关（默认关闭；阶段十九消费）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "ai.auto_approve" }
+values = { form_key = "config", name = "", status = "enabled", value = "false", is_overridden = false, remark = "AI 自动审批开关（默认关闭；依赖 ai.auto_execute 开启）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "audit.archive.operation_log_days" }
+values = { form_key = "config", name = "", status = "enabled", value = "90", is_overridden = false, remark = "操作日志归档保留天数" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "audit.archive.login_log_days" }
+values = { form_key = "config", name = "", status = "enabled", value = "90", is_overridden = false, remark = "登录日志归档保留天数" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "audit.archive.data_audit_log_days" }
+values = { form_key = "config", name = "", status = "enabled", value = "90", is_overridden = false, remark = "数据变更审计归档保留天数" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "audit.archive.open_log_days" }
+values = { form_key = "config", name = "", status = "enabled", value = "90", is_overridden = false, remark = "开放接口审计归档保留天数" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "tenant.deletion.retention_days" }
+values = { form_key = "config", name = "", status = "enabled", value = "30", is_overridden = false, remark = "租户注销保留期（天；改配置即时生效，过期即可物理清理）" }
+update_when = { is_overridden = false }

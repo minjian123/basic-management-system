@@ -1,7 +1,8 @@
-"""种子分支处理器（Kiwi 3083）：十二个入口登记、重复登记幂等与统计探针登记。
+"""种子分支处理器（Kiwi 3083）：代码种子入口登记、重复登记幂等与统计探针登记。
 
 种子分支是「运维初始化」用途，与业务编排（用户 / 角色保存）职责不同，但共用同一张分支注册表；
-统计探针按种子声明的目标表生成，未知表名只警示不阻断。
+统计探针按种子声明的目标表生成，未知表名只警示不阻断。数据种子（`seed-config` / `seed-tasks` /
+`seed-dashboard`）由声明动态注册，不在本清单内。
 """
 
 from __future__ import annotations
@@ -57,7 +58,7 @@ def _record(name: str, *, tables: ConcurrentStableFrozenDict[str, str]) -> SeedR
 
 
 class TestRegisterSeedHandlers(PlatformUnitCase):
-    """十一个种子分支（名单含十二项）的登记。"""
+    """代码种子分支（名单含语言包）的登记。"""
 
     def test_all_seed_ops_registered(self) -> None:
         """清单内每个操作名都可解析到处理器，且返回同一个注册表。"""
@@ -66,12 +67,12 @@ class TestRegisterSeedHandlers(PlatformUnitCase):
         returned = register_seed_handlers(registry)
 
         assert returned is registry
-        assert len(SEED_OPS) == 11
+        assert len(SEED_OPS) == 9
         registered = set(registry.ops())
         assert set(SEED_OPS) <= registered
         # 国际语言包种子随注册表一并登记，但未进 `SEED_OPS` 对外清单（源码口径，见偏差记录）
         assert "seed-i18n" in registered
-        assert len(registered) == 12
+        assert len(registered) == 10
         for op in registered:
             assert registry.resolve(op) is not None
 
@@ -97,7 +98,7 @@ class TestRegisterSeedHandlers(PlatformUnitCase):
         register_seed_handlers(registry)
 
         assert registry.resolve(SEED_OPS[0]) is business_handler
-        assert len(registry.ops()) == 12
+        assert len(registry.ops()) == 10
 
 
 class TestRegisterSeedStats(PlatformUnitCase):

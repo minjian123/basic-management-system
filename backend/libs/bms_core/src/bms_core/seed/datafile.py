@@ -11,12 +11,13 @@ exclusive = false             # 可选，retirable 口径要求独占表
 
 [[rows]]
 table = "sys_config"
-key = { config_key = "password.min_length" }
+key = { code = "password.min_length" }
 # 引用与敏感值（同一 values 内）：
 #   owner_id = { "$ref" = { table = "sys_menu", key = { path = "/x" }, column = "id" } }
 #   secret = { "$secret" = "demo.secret" }
 values = { value = "8", status = "enabled" }
 preserve = ["status"]         # 可选，行级覆盖种子级
+update_when = { is_overridden = false }  # 可选，条件不满足即跳过该行校正
 ```
 """
 
@@ -39,6 +40,7 @@ from bms_core.core.concurrent import (
     ConcurrentStableSet,
 )
 from bms_core.core.objects import BaseValueObject
+from bms_core.core.paths import resolve_backend_root
 
 __all__ = [
     "DataFileError",
@@ -46,6 +48,7 @@ __all__ = [
     "DataRef",
     "DataRow",
     "DataSecret",
+    "data_seed_path",
     "load_data_file",
 ]
 
@@ -58,6 +61,19 @@ _FORBIDDEN_KEY_COLUMNS = ("id", "created_at", "created_by", "updated_at", "updat
 
 class DataFileError(ValueError):
     """数据文件结构非法。"""
+
+
+def data_seed_path(relative: str) -> str:
+    """解析数据文件绝对路径（`deploy/initdata` 相对后端工程根的上层）。
+
+    Args:
+        relative: 声明里的数据文件相对路径。
+
+    Returns:
+        str: 数据文件路径。
+    """
+    backend_root = resolve_backend_root("alembic.ini")
+    return str(backend_root.parent / "deploy" / "initdata" / relative)
 
 
 @dataclass(frozen=True)
@@ -86,6 +102,10 @@ class DataRow(BaseValueObject):
         default_factory=lambda: ConcurrentStableFrozenDict()
     )
     preserve: ConcurrentStableFrozenList[str] = dataclass_field(default_factory=lambda: ConcurrentStableFrozenList())
+    update_when: ConcurrentStableFrozenDict[str, object] = dataclass_field(
+        default_factory=lambda: ConcurrentStableFrozenDict()
+    )
+    """行级校正条件（列 → 期望值）；空表示无条件。不满足时跳过该行校正，插入不受影响。"""
 
 
 @dataclass(frozen=True)
@@ -172,11 +192,21 @@ def _parse_row(
     preserve_raw: Any = data.get("preserve", [])
     if not isinstance(preserve_raw, list):
         raise DataFileError(f"数据行结构非法：{where} → preserve 须为数组")
+    update_when_raw: Any = data.get("update_when", {})
+    if not isinstance(update_when_raw, dict):
+        raise DataFileError(f"数据行结构非法：{where} → update_when 须为表")
+    update_when = _parse_columns(
+        cast("dict[str, Any]", update_when_raw),
+        where=f"{where} update_when",
+        allowed=allowed,
+        forbid_system=True,
+    )
     return DataRow(
         table=table,
         key=key,
         values=values,
         preserve=ConcurrentStableFrozenList(str(item) for item in cast("list[Any]", preserve_raw)),
+        update_when=update_when,
     )
 
 

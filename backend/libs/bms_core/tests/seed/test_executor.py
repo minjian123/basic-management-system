@@ -14,7 +14,7 @@ from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.exceptions import ParamError
 from bms_core.models.platform.archive import SysArchivePolicy
 from bms_core.registry.products import parse_seed_record
-from bms_core.seed.executor import resolve_data_value, run_data_seed
+from bms_core.seed.executor import resolve_data_value, run_data_package, run_data_seed
 from bms_core.services.module_registry import SeedRecord, register_seed_records, seed_catalog_view
 from bms_core.tenant.seed.orchestrator import SeedPlanItem, build_branch_ops
 from bms_core.testing.case import DbCase
@@ -293,3 +293,46 @@ class TestDataSeedExecutor(DbCase):
         register_seed_records(ConcurrentStableList((bad,)))
         with pytest.raises(ParamError, match="未注册的表"):
             await run_data_seed(self.db, ConcurrentStableDict({"seed": bad.name}))
+
+    async def test_row_level_preserve_and_absent_seed_preserve(self) -> None:
+        """行级 `preserve` 覆盖种子级；不传种子级保留列时按空处理。"""
+        table_name = f"test_archive_row_preserve_{id(self)}"
+        body = (
+            f'[[rows]]\ntable = "{_TABLE}"\nkey = {{ table_name = "{table_name}" }}\n'
+            f'values = {_inline(_values())}\npreserve = ["status"]\n'
+        )
+        file = self._write(body)
+
+        await run_data_package(self.db, data_file=str(file), policy="correct")
+
+        row = await self._row(table_name)
+        assert row is not None
+        row.status = "disabled"
+        await self.db.flush()
+
+        file.write_text(
+            body.replace('"remark" = "初版"', '"remark" = "改版"'),
+            encoding="utf-8",
+        )
+        await run_data_package(self.db, data_file=str(file), policy="correct")
+
+        row = await self._row(table_name)
+        assert row is not None
+        assert row.remark == "改版"
+        assert row.status == "disabled"
+
+    async def test_guard_column_and_policy_fail(self) -> None:
+        """行级条件列不存在 / 幂等口径非法均在写入前拒绝。"""
+        name = f"test_archive_guard_{id(self)}"
+        body = (
+            f'[[rows]]\ntable = "{_TABLE}"\nkey = {{ table_name = "{name}" }}\n'
+            f"values = {_inline(_values())}\nupdate_when = {{ nope = 1 }}\n"
+        )
+        record = self._record(self._write(body))
+        register_seed_records(ConcurrentStableList((record,)))
+        with pytest.raises(ParamError, match="不存在行级条件列"):
+            await run_data_seed(self.db, ConcurrentStableDict({"seed": record.name}))
+
+        plain = self._write(_toml({"table_name": f"{name}_policy"}, _values()))
+        with pytest.raises(ParamError, match="未知的幂等口径"):
+            await run_data_package(self.db, data_file=str(plain), policy="nope")

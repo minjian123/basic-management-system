@@ -17,8 +17,14 @@ from typing import Any
 
 import pytest
 
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
-from bms_core.core.exceptions import ServiceUnavailableError
+from bms_core.core.concurrent import (
+    ConcurrentStableDict,
+    ConcurrentStableFrozenDict,
+    ConcurrentStableFrozenList,
+    ConcurrentStableList,
+)
+from bms_core.core.exceptions import ConfigError, ServiceUnavailableError
+from bms_core.seed.datafile import DataFileError, DataPackage, DataRow
 from bms_core.servicecall.base import BaseServiceClient, ServiceRequest, ServiceResponse
 from bms_core.tasks import builtin as builtin_module
 from bms_core.tasks.builtin import (
@@ -27,7 +33,9 @@ from bms_core.tasks.builtin import (
     AUDIT_VERIFY_PATH,
     BUILTIN_TASK_SPECS,
     NOTICE_EXPIRE_PATH,
+    build_builtin_task_specs,
     builtin_spec_of,
+    load_builtin_task_specs,
     run_archive_audit_logs,
     run_cleanup_archive_files,
     run_cleanup_export_artifacts,
@@ -191,6 +199,75 @@ class TestCatalog(UnitCase):
     def test_audit_types_covered(self) -> None:
         """审计巡检覆盖操作 / 登录 / 字段级变更三类。"""
         assert list(AUDIT_LOG_TYPES) == ["operation", "login", "data_audit"]
+
+
+class TestCatalogSource(UnitCase):
+    """任务目录数据文件：投影与非法行拒绝。"""
+
+    def _package(self, *rows: DataRow) -> DataPackage:
+        return DataPackage(rows=ConcurrentStableFrozenList(rows))
+
+    def _row(
+        self,
+        *,
+        table: str = "sys_task",
+        key: ConcurrentStableFrozenDict[str, object] | None = None,
+        values: ConcurrentStableFrozenDict[str, object] | None = None,
+    ) -> DataRow:
+        return DataRow(
+            table=table,
+            key=key or ConcurrentStableFrozenDict(),
+            values=values or ConcurrentStableFrozenDict(),
+        )
+
+    def test_projects_rows_and_owner_map(self) -> None:
+        """数据行投影为任务定义；未登记归口时 owner 为空串。"""
+        row = self._row(
+            key=ConcurrentStableFrozenDict({"code": "custom_task"}),
+            values=ConcurrentStableFrozenDict(
+                {
+                    "name": "自定义",
+                    "cron": "0 * * * *",
+                    "handler": "bms_core.tasks.builtin:run_expire_notices",
+                    "remark": "说明",
+                }
+            ),
+        )
+        specs = build_builtin_task_specs(self._package(row))
+        assert len(specs) == 1
+        assert specs[0].code == "custom_task"
+        assert specs[0].owner == ""
+        assert specs[0].summary == "说明"
+
+    def test_rejects_bad_rows(self) -> None:
+        """目标表 / 代码 / 执行体任一非法即拒。"""
+        with pytest.raises(ConfigError, match="目标表非法"):
+            build_builtin_task_specs(
+                self._package(self._row(table="other", key=ConcurrentStableFrozenDict({"code": "x"})))
+            )
+        with pytest.raises(ConfigError, match="缺少任务代码"):
+            build_builtin_task_specs(
+                self._package(self._row(values=ConcurrentStableFrozenDict({"handler": "bms_core.tasks.builtin:run_x"})))
+            )
+        with pytest.raises(ConfigError, match="执行体越界"):
+            build_builtin_task_specs(
+                self._package(
+                    self._row(
+                        key=ConcurrentStableFrozenDict({"code": "x"}),
+                        values=ConcurrentStableFrozenDict({"handler": "evil.module:run"}),
+                    )
+                )
+            )
+
+    def test_load_wraps_data_file_error(self) -> None:
+        """数据文件缺失 / 解析失败统一转 ConfigError（拒启口径）。"""
+
+        def boom(path: object) -> DataPackage:
+            raise DataFileError("坏文件")
+
+        self.monkeypatch.setattr(builtin_module, "load_data_file", boom)
+        with pytest.raises(ConfigError, match="数据文件非法"):
+            load_builtin_task_specs()
 
 
 class TestSubmitCleanup(_BuiltinCase):

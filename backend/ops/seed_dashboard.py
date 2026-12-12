@@ -1,20 +1,20 @@
-"""首页工作台种子 CLI 薄壳（实现归 `bms_core.tenant.seed.dashboard`；11_01）。
+"""工作台默认模板种子 CLI 薄壳（实现归 `bms_core.tenant.seed.dashboard`；16-1 第三批拆分）。
 
-口径同 `ops/seed_config.py` / `ops/seed_tasks.py`：`ops/` 属运维通道，本脚本只做入口转发，
-实现与种子数据全部归基座，避免运维包与基座两份实现漂移。**统一编排**请用 `python -m ops.seed_platform`
-（租户开通流程按 `deploy/registry/platform.toml` 的 `[[seeds]]` 自动执行本入口）。
+口径同 `ops/seed_config.py`：`ops/` 属运维通道，本脚本只做入口转发。内置卡与英文文案已迁
+数据文件（`seed-dashboard` 走通用执行器），本脚本只保留「平台默认模板」这一派生种子。
+**统一编排**请用 `python -m ops.seed_platform`。
 """
 
 from typing import Any
 
 from bms_core.tenant.seed.dashboard import (
-    seed_dashboard_entry,
+    seed_dashboard_template_entry,
 )
 
 RUN_IMAGE = "*"
 """本脚本只依赖 `bms_core` 与 `ops`（不导入任何服务包），任意服务镜像均可运行。"""
 
-__all__ = ["seed_dashboard_entry"]
+__all__ = ["seed_dashboard_template_entry"]
 
 
 def __getattr__(name: str) -> Any:

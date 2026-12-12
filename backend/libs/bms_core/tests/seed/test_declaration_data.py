@@ -133,6 +133,42 @@ key = { config_key = "b" }
         with pytest.raises(DataFileError, match=message):
             load_data_file(file, columns_of=COLUMNS)
 
+    def test_update_when_parsed_and_validated(self, tmp_path: Path) -> None:
+        """行级条件 `update_when` 解析为字典，非法结构 / 未知列 / 系统列逐项拒。"""
+        file = _write(
+            tmp_path / "seed.toml",
+            """
+[[rows]]
+table = "sys_config"
+key = { config_key = "a" }
+values = { value = "1" }
+update_when = { o = "x" }
+""",
+        )
+        package = load_data_file(file, columns_of=COLUMNS)
+        assert package.rows[0].update_when["o"] == "x"
+
+        not_table = _write(
+            tmp_path / "not_table.toml",
+            '[[rows]]\ntable = "sys_config"\nkey = { config_key = "a" }\nupdate_when = "x"\n',
+        )
+        with pytest.raises(DataFileError, match="update_when 须为表"):
+            load_data_file(not_table, columns_of=COLUMNS)
+
+        unknown = _write(
+            tmp_path / "unknown.toml",
+            '[[rows]]\ntable = "sys_config"\nkey = { config_key = "a" }\nupdate_when = { nope = 1 }\n',
+        )
+        with pytest.raises(DataFileError, match="未知列"):
+            load_data_file(unknown, columns_of=COLUMNS)
+
+        system = _write(
+            tmp_path / "system.toml",
+            '[[rows]]\ntable = "sys_config"\nkey = { config_key = "a" }\nupdate_when = { id = 1 }\n',
+        )
+        with pytest.raises(DataFileError, match="自然键禁用系统列"):
+            load_data_file(system, columns_of=COLUMNS)
+
     def test_rejects_non_mapping_row_and_empty_column(self, tmp_path: Path) -> None:
         not_row = _write(tmp_path / "a.toml", "rows = [1]")
         with pytest.raises(DataFileError, match="rows 元素须为表"):

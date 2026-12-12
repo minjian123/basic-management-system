@@ -1,0 +1,291 @@
+[
+  {
+    "code_reason": "",
+    "data_file": "platform/platform/seed-archive-policies.toml",
+    "data_sha256": "ba102dbe68ce1fb8032216865a700c24e4cfed51d1a33c990b0ce1d30eee4e40",
+    "db_kind": "platform",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "data",
+    "name": "seed-archive-policies",
+    "owner_level": "platform",
+    "policy": "correct",
+    "renderable": true
+  },
+  {
+    "code_reason": "业务码/动作码/权限码/菜单/表单/按钮存在跨表引用解析与层级构建",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "platform",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "code",
+    "name": "seed-menu",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "服务目录与产品档案由自注册声明合并派生，需跨表计算与唯一性校验",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "platform",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "code",
+    "name": "seed-module",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "产品通用码由各产品声明合并后派生",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "platform",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "code",
+    "name": "seed-product-codes",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "产品表单声明需与声明表对齐后写三张主表",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "platform",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "code",
+    "name": "seed-product-forms",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "表归属由模型元数据扫描派生，并做清单双向对账",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "platform",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "code",
+    "name": "seed-tables",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "租户行须与库记录、开通编排同事务创建",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "platform",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "code",
+    "name": "seed-tenant",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "",
+    "data_file": "tenant/platform/seed-config.toml",
+    "data_sha256": "257e581f70394bdfb9e0de4b42b4ef280da7cc03af4501bb1d4111ecde63c94b",
+    "db_kind": "tenant",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "data",
+    "name": "seed-config",
+    "owner_level": "platform",
+    "policy": "correct",
+    "renderable": true
+  },
+  {
+    "code_reason": "",
+    "data_file": "tenant/platform/seed-dashboard.toml",
+    "data_sha256": "93ce7452c628207149698e0876b9a75b6d7c3baee94f42cf2a6a8e6b1300b0d7",
+    "db_kind": "tenant",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "data",
+    "name": "seed-dashboard",
+    "owner_level": "platform",
+    "policy": "insert_only",
+    "renderable": true
+  },
+  {
+    "code_reason": "平台默认模板布局由当前启用卡片派生，不适合固化为数据文件",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "tenant",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "code",
+    "name": "seed-dashboard-template",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "帮助条目由帮助包解析并建分类、锚点与多语言",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "tenant",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "code",
+    "name": "seed-help",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "文案由错误码表与固定语言包派生，需按语言批量生成",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "tenant",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "code",
+    "name": "seed-i18n",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "平台能力分配需按能力清单派生",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "tenant",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "code",
+    "name": "seed-platform-grant",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "内置平台角色与授权需计算权限码闭包",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "tenant",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "code",
+    "name": "seed-platform-role",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "角色授权需按权限码闭包派生",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "tenant",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "code",
+    "name": "seed-rbac-grant",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "三类内置管理员角色与授权需计算权限闭包",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "tenant",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "code",
+    "name": "seed-rbac-role",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "",
+    "data_file": "tenant/platform/seed-tasks.toml",
+    "data_sha256": "ae9108323a45366569455567b0691619140274c08fd2f0032f9ac76c67d0efda",
+    "db_kind": "tenant",
+    "declared_version": 1,
+    "environments": [
+      "dev",
+      "test",
+      "prod"
+    ],
+    "kind": "data",
+    "name": "seed-tasks",
+    "owner_level": "platform",
+    "policy": "correct",
+    "renderable": true
+  }
+]

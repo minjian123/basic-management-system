@@ -224,21 +224,21 @@ sys_tenant = "code"
 
 [[seeds]]
 name = "seed-config"
-kind = "code"
-code_reason = "参数默认值含缺省填充与租户覆盖判定"
+kind = "data"
+data = "tenant/platform/seed-config.toml"
 owner_level = "platform"
 db_kind = "tenant"
 declared_version = 1
+policy = "correct"
+preserve = ["form_key", "name", "status", "is_overridden"]
 environments = "dev,test,prod"
 service = "platform"
 db_key = "tenant_platform_{tenant}"
-module = "ops.seed_config"
-entry = "seed_configs_entry"
 after = ["seed-tenant"]
-description = "系统参数默认值"
+description = "系统参数默认值（已覆盖行由行级条件 update_when 跳过）"
 
 [seeds.tables]
-sys_config = "config_key"
+sys_config = "code"
 
 [[seeds]]
 name = "seed-i18n"
@@ -279,18 +279,18 @@ sys_role = "code"
 
 [[seeds]]
 name = "seed-tasks"
-kind = "code"
-code_reason = "内置任务含调度参数、超时与重试派生"
+kind = "data"
+data = "tenant/platform/seed-tasks.toml"
 owner_level = "platform"
 db_kind = "tenant"
 declared_version = 1
+policy = "correct"
+preserve = ["form_key", "status", "enabled", "next_run_at", "last_run_at", "args", "parent_id"]
 environments = "dev,test,prod"
 service = "platform"
 db_key = "tenant_platform_{tenant}"
-module = "ops.seed_tasks"
-entry = "seed_tasks_entry"
 after = ["seed-menu"]
-description = "内置定时任务定义（sys_task 四条；01_02）"
+description = "内置定时任务定义（sys_task 十条；01_02）"
 
 [seeds.tables]
 sys_task = "code"
@@ -350,22 +350,38 @@ sys_role_permission = "role_id,perm_type,target_id"
 
 [[seeds]]
 name = "seed-dashboard"
+kind = "data"
+data = "tenant/platform/seed-dashboard.toml"
+owner_level = "platform"
+db_kind = "tenant"
+declared_version = 1
+policy = "insert_only"
+environments = "dev,test,prod"
+service = "platform"
+db_key = "tenant_platform_{tenant}"
+after = ["seed-menu"]
+description = "工作台内置卡与英文文案（sys_dashboard_card / sys_dashboard_card_i18n；11_01）"
+
+[seeds.tables]
+sys_dashboard_card = "code"
+sys_dashboard_card_i18n = "mid,locale"
+
+[[seeds]]
+name = "seed-dashboard-template"
 kind = "code"
-code_reason = "内置工作台卡片含布局与多语言文案"
+code_reason = "平台默认模板布局由当前启用卡片派生，不适合固化为数据文件"
 owner_level = "platform"
 db_kind = "tenant"
 declared_version = 1
 environments = "dev,test,prod"
 service = "platform"
 db_key = "tenant_platform_{tenant}"
-module = "ops.seed_dashboard"
-entry = "seed_dashboard_entry"
-after = ["seed-menu"]
-description = "工作台内置卡与平台默认模板（sys_dashboard_card / sys_dashboard_card_i18n / sys_dashboard_template；11_01）"
+module = "bms_core.tenant.seed.dashboard"
+entry = "seed_dashboard_template_entry"
+after = ["seed-dashboard"]
+description = "工作台平台默认模板（布局由启用卡片派生）"
 
 [seeds.tables]
-sys_dashboard_card = "code"
-sys_dashboard_card_i18n = "card_id,locale"
 sys_dashboard_template = "scope,role_id"
 
 [[seeds]]

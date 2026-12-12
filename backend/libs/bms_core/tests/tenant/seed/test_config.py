@@ -12,13 +12,48 @@ from typing import cast
 import pytest
 from sqlalchemy import Table
 
+from bms_core.config import seed as config_seed
 from bms_core.config.models import SysConfig
 from bms_core.config.seed import PLATFORM_CONFIG_DEFAULTS
+from bms_core.core.concurrent import ConcurrentStableFrozenDict, ConcurrentStableFrozenList
+from bms_core.core.exceptions import ConfigError
+from bms_core.seed.datafile import DataFileError, DataPackage, DataRow
 from bms_core.tenant.seed import config as seed_config
 from bms_core.tenant.seed.contract import ExpectedRow
 from bms_core.testing.case import UnitCase
 
 pytestmark = pytest.mark.kiwi_id(3519)
+
+
+class TestConfigDefaultsSource(UnitCase):
+    """参数默认值来自数据文件：非法数据包逐项拒。"""
+
+    def _package(self, *rows: DataRow) -> DataPackage:
+        return DataPackage(rows=ConcurrentStableFrozenList(rows))
+
+    def test_load_defaults_rejects_bad_package(self) -> None:
+        """文件非法 / 目标表非法 / 缺参数键统一转 ConfigError。"""
+
+        def boom(path: object) -> DataPackage:
+            raise DataFileError("坏文件")
+
+        self.monkeypatch.setattr(config_seed, "load_data_file", boom)
+        with pytest.raises(ConfigError, match="数据文件非法"):
+            config_seed._load_config_defaults()  # pyright: ignore[reportPrivateUsage]
+
+        def wrong_table(path: object) -> DataPackage:
+            return self._package(DataRow(table="other", key=ConcurrentStableFrozenDict({"code": "x"})))
+
+        self.monkeypatch.setattr(config_seed, "load_data_file", wrong_table)
+        with pytest.raises(ConfigError, match="目标表非法"):
+            config_seed._load_config_defaults()  # pyright: ignore[reportPrivateUsage]
+
+        def missing_key(path: object) -> DataPackage:
+            return self._package(DataRow(table="sys_config", key=ConcurrentStableFrozenDict()))
+
+        self.monkeypatch.setattr(config_seed, "load_data_file", missing_key)
+        with pytest.raises(ConfigError, match="缺少参数键"):
+            config_seed._load_config_defaults()  # pyright: ignore[reportPrivateUsage]
 
 
 class TestConfigExpectedRows(UnitCase):

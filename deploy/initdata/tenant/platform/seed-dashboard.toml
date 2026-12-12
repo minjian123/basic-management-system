@@ -1,0 +1,64 @@
+# 工作台内置卡与英文文案种子（16-1 第三批；`kind=data`）
+#
+# 口径：只增不改——`code` 已存在的活行一律跳过，租户停用过的卡片不会被重新启用、改过的名称不会被覆盖。
+# 平台默认模板的布局由启用卡片派生，不在本文件；见 `seed-dashboard-template`（kind=code）。
+
+[[rows]]
+table = "sys_dashboard_card"
+key = { code = "todo" }
+values = { name = "待办 / 已办", card_type = "builtin", render_key = "todo", data_endpoint = "", default_width = 4, default_height = 2, mobile_supported = true, sort = 10, status = "enabled" }
+
+[[rows]]
+table = "sys_dashboard_card"
+key = { code = "notification" }
+values = { name = "通知", card_type = "builtin", render_key = "notification", data_endpoint = "/api/v1/notifications", default_width = 4, default_height = 2, mobile_supported = true, sort = 20, status = "enabled" }
+
+[[rows]]
+table = "sys_dashboard_card"
+key = { code = "notice" }
+values = { name = "公告", card_type = "builtin", render_key = "notice", data_endpoint = "/api/v1/notices/published", default_width = 4, default_height = 2, mobile_supported = true, sort = 30, status = "enabled" }
+
+[[rows]]
+table = "sys_dashboard_card"
+key = { code = "quick_links" }
+values = { name = "快捷入口", card_type = "builtin", render_key = "quick_links", data_endpoint = "/api/v1/menus/my", default_width = 2, default_height = 2, mobile_supported = true, sort = 40, status = "enabled" }
+
+[[rows]]
+table = "sys_dashboard_card"
+key = { code = "help" }
+values = { name = "帮助入口", card_type = "builtin", render_key = "help", data_endpoint = "/api/v1/help/context", default_width = 2, default_height = 2, mobile_supported = false, sort = 50, status = "enabled" }
+
+[[rows]]
+table = "sys_dashboard_card"
+key = { code = "stats" }
+values = { name = "数据统计", card_type = "builtin", render_key = "stats", data_endpoint = "", default_width = 6, default_height = 2, mobile_supported = false, sort = 60, status = "enabled" }
+
+[[rows]]
+table = "sys_dashboard_card_i18n"
+key = { mid = { "$ref" = { table = "sys_dashboard_card", key = { code = "todo" }, column = "id" } }, locale = "en-US" }
+values = { name = "To-do / Done" }
+
+[[rows]]
+table = "sys_dashboard_card_i18n"
+key = { mid = { "$ref" = { table = "sys_dashboard_card", key = { code = "notification" }, column = "id" } }, locale = "en-US" }
+values = { name = "Notifications" }
+
+[[rows]]
+table = "sys_dashboard_card_i18n"
+key = { mid = { "$ref" = { table = "sys_dashboard_card", key = { code = "notice" }, column = "id" } }, locale = "en-US" }
+values = { name = "Announcements" }
+
+[[rows]]
+table = "sys_dashboard_card_i18n"
+key = { mid = { "$ref" = { table = "sys_dashboard_card", key = { code = "quick_links" }, column = "id" } }, locale = "en-US" }
+values = { name = "Quick links" }
+
+[[rows]]
+table = "sys_dashboard_card_i18n"
+key = { mid = { "$ref" = { table = "sys_dashboard_card", key = { code = "help" }, column = "id" } }, locale = "en-US" }
+values = { name = "Help" }
+
+[[rows]]
+table = "sys_dashboard_card_i18n"
+key = { mid = { "$ref" = { table = "sys_dashboard_card", key = { code = "stats" }, column = "id" } }, locale = "en-US" }
+values = { name = "Statistics" }

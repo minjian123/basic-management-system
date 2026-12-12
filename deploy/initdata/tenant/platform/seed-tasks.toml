@@ -1,0 +1,55 @@
+# 内置定时任务种子（16-1 第三批；`kind=data`）
+#
+# 口径：命中 `code` 即校正名称 / 执行体 / cron / 备注；启停状态、下次到期、运行痕迹与参数
+# 由 `preserve` 保留，不覆盖运营调整。`handler` 必须是 `bms_core.tasks.builtin` 的执行体
+# （代码侧白名单校验仍生效）。`next_run_at` 留空，由 beat 下一轮按 cron 计算。
+
+[[rows]]
+table = "sys_task"
+key = { code = "cleanup_orphan_parts" }
+values = { form_key = "task", name = "孤儿分片清理", handler = "bms_core.tasks.builtin:run_cleanup_orphan_parts", cron = "0 3 * * *", status = "enabled", enabled = true, remark = "回收上传中断遗留的分片对象与超期上传中记录" }
+
+[[rows]]
+table = "sys_task"
+key = { code = "cleanup_export_artifacts" }
+values = { form_key = "task", name = "导出产物清理", handler = "bms_core.tasks.builtin:run_cleanup_export_artifacts", cron = "30 3 * * *", status = "enabled", enabled = true, remark = "回收过期导出产物（列表导出 Excel / 列表 PDF）" }
+
+[[rows]]
+table = "sys_task"
+key = { code = "cleanup_print_artifacts" }
+values = { form_key = "task", name = "打印产物清理", handler = "bms_core.tasks.builtin:run_cleanup_print_artifacts", cron = "45 3 * * *", status = "enabled", enabled = true, remark = "回收过期单据打印产物（批量打印 PDF）" }
+
+[[rows]]
+table = "sys_task"
+key = { code = "archive_audit_logs" }
+values = { form_key = "task", name = "审计日志归档", handler = "bms_core.tasks.builtin:run_archive_audit_logs", cron = "0 4 * * *", status = "enabled", enabled = true, remark = "按归档策略迁移四类审计日志（热表 → 归档库 → 对象存储）" }
+
+[[rows]]
+table = "sys_task"
+key = { code = "cleanup_archive_files" }
+values = { form_key = "task", name = "归档文件清理", handler = "bms_core.tasks.builtin:run_cleanup_archive_files", cron = "0 5 * * *", status = "enabled", enabled = true, remark = "清理过期归档冷化文件（数据 + 清单）并留痕" }
+
+[[rows]]
+table = "sys_task"
+key = { code = "precreate_shard_tables" }
+values = { form_key = "task", name = "分片表预创建", handler = "bms_core.tasks.builtin:run_precreate_shard_tables", cron = "0 5 25 * *", status = "enabled", enabled = true, remark = "提前创建下月分片表（sys_operation_log_yyyyMM 等）" }
+
+[[rows]]
+table = "sys_task"
+key = { code = "verify_audit_chain" }
+values = { form_key = "task", name = "审计链校验", handler = "bms_core.tasks.builtin:run_verify_audit_chain", cron = "30 5 * * *", status = "enabled", enabled = true, remark = "逐类校验审计日志哈希链（操作 / 登录 / 字段级变更），断裂即告警" }
+
+[[rows]]
+table = "sys_task"
+key = { code = "purge_soft_deleted" }
+values = { form_key = "task", name = "软删除残留物理清理", handler = "bms_core.tasks.builtin:run_purge_soft_deleted", cron = "30 4 * * *", status = "enabled", enabled = true, remark = "过期回收站数据物理清理" }
+
+[[rows]]
+table = "sys_task"
+key = { code = "purge_deleted_tenants" }
+values = { form_key = "task", name = "注销租户清理", handler = "bms_core.tasks.builtin:run_purge_deleted_tenants", cron = "0 2 * * *", status = "enabled", enabled = true, remark = "回填保留期并清理到期注销租户（逐库删库、落 tenant.purged）" }
+
+[[rows]]
+table = "sys_task"
+key = { code = "expire_notices" }
+values = { form_key = "task", name = "公告过期下线", handler = "bms_core.tasks.builtin:run_expire_notices", cron = "0 * * * *", status = "enabled", enabled = true, remark = "扫描到期公告并置为下线，发布 sys.notice.published（action=offline）" }
