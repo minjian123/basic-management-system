@@ -117,16 +117,16 @@ sys_table_ownership = "table_name"
 
 [[seeds]]
 name = "seed-archive-policies"
-kind = "code"
-code_reason = "归档策略含分片与保留期派生逻辑"
+kind = "data"
+data = "platform/platform/seed-archive-policies.toml"
 owner_level = "platform"
 db_kind = "platform"
 declared_version = 1
+policy = "correct"
+preserve = ["status"]
 environments = "dev,test,prod"
 service = "platform"
 db_key = "platform_platform"
-module = "ops.seed_archive_policies"
-entry = "seed_archive_policies_entry"
 after = ["seed-tables"]
 description = "内置归档策略（三类审计日志 90 天归档）"
 

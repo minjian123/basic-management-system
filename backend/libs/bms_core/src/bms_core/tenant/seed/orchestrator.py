@@ -763,6 +763,7 @@ def build_branch_ops(item: SeedPlanItem, *, tenant: str) -> ConcurrentStableFroz
     payload: ConcurrentStableDict[str, object] = ConcurrentStableDict()
     payload.set("tenant", tenant)
     payload.set("db_key", item.db_key)
+    payload.set("seed", item.record.name)
     frozen: ConcurrentStableFrozenDict[str, object] = ConcurrentStableFrozenDict(payload)
     op = BranchOp(op=item.record.op or item.record.name, args=frozen)
     return ConcurrentStableFrozenList((op,))

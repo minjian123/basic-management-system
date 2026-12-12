@@ -320,10 +320,22 @@ class TestSeedChecks(UnitCase):
             assert not len(products_module._check_seed_declaration(record, manifest=manifest, label="L")), db_key
 
     async def test_platform_seed_skips_name_prefix(self) -> None:
-        """平台自身种子不要求产品前缀。"""
-        record = self._seed(service="platform", db_key="platform_platform", name="anything")
+        """平台自身种子不要求产品前缀；但代码载体须写例外理由（16-1）。"""
+        record = self._seed(
+            service="platform",
+            db_key="platform_platform",
+            name="anything",
+            code_reason="历史种子暂以代码入口执行",
+        )
         assert not len(
             products_module._check_seed_declaration(record, manifest=_manifest(product_key="platform"), label="L")
+        )
+        missing_reason = self._seed(service="platform", db_key="platform_platform", name="anything")
+        assert any(
+            "code_reason" in item
+            for item in products_module._check_seed_declaration(
+                missing_reason, manifest=_manifest(product_key="platform"), label="L"
+            )
         )
 
 

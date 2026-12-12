@@ -1,0 +1,19 @@
+# 归档策略内置种子（16-1 数据文件；`kind=data` 的首个归位示例）
+#
+# 口径：命中 `table_name` 即校正阈值 / 保留期 / 目标 / 批次 / 链校验 / 备注；
+# 启停状态由 `preserve = ["status"]` 保留，不覆盖运维调整。
+
+[[rows]]
+table = "sys_archive_policy"
+key = { table_name = "sys_operation_log" }
+values = { time_field = "occurred_at", threshold_days = 90, retention_days = 180, target = "archive_db", batch_size = 1000, require_chain = true, remark = "操作日志 90 天归档（链校验后整月迁出）" }
+
+[[rows]]
+table = "sys_archive_policy"
+key = { table_name = "sys_login_log" }
+values = { time_field = "occurred_at", threshold_days = 90, retention_days = 180, target = "archive_db", batch_size = 1000, require_chain = true, remark = "登录日志 90 天归档（链校验后整月迁出）" }
+
+[[rows]]
+table = "sys_archive_policy"
+key = { table_name = "sys_data_audit_log" }
+values = { time_field = "occurred_at", threshold_days = 90, retention_days = 180, target = "archive_db", batch_size = 1000, require_chain = true, remark = "字段级变更审计 90 天归档（链校验后整月迁出）" }

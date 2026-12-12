@@ -1,0 +1,295 @@
+"""数据种子执行器（Kiwi 3530）：三类幂等口径、引用与失败分支。"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import cast
+
+import pytest
+from sqlalchemy import select
+
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.core.exceptions import ParamError
+from bms_core.models.platform.archive import SysArchivePolicy
+from bms_core.registry.products import parse_seed_record
+from bms_core.seed.executor import resolve_data_value, run_data_seed
+from bms_core.services.module_registry import SeedRecord, register_seed_records, seed_catalog_view
+from bms_core.tenant.seed.orchestrator import SeedPlanItem, build_branch_ops
+from bms_core.testing.case import DbCase
+
+pytestmark = pytest.mark.kiwi_id(3530)
+
+_TABLE = "sys_archive_policy"
+
+
+def record_name(base: str, suffix: str) -> str:
+    """生成唯一测试种子名。"""
+    return f"test-data-seed-{base}-{suffix}"
+
+
+def _inline(value: object) -> str:
+    """把标量 / 映射 / 列表写成 TOML 内联值（键加引号，布尔小写）。"""
+    if hasattr(value, "items"):
+        items = cast("dict[str, object]", value)
+        return "{ " + ", ".join(f'"{key}" = {_inline(item)}' for key, item in items.items()) + " }"
+    if isinstance(value, list):
+        items = cast("list[object]", value)
+        return "[" + ", ".join(_inline(item) for item in items) + "]"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _toml(key: object, values: object) -> str:
+    """生成单行数据文件。"""
+    return f'[[rows]]\ntable = "{_TABLE}"\nkey = {_inline(key)}\nvalues = {_inline(values)}\n'
+
+
+def _values(**overrides: object) -> ConcurrentStableDict[str, object]:
+    base: ConcurrentStableDict[str, object] = ConcurrentStableDict(
+        {
+            "time_field": "occurred_at",
+            "threshold_days": 30,
+            "retention_days": 60,
+            "target": "archive_db",
+            "batch_size": 500,
+            "require_chain": False,
+            "remark": "初版",
+        }
+    )
+    for key, value in overrides.items():
+        base.set(key, value)
+    return base
+
+
+class TestDataSeedExecutor(DbCase):
+    """通用执行器：按数据文件写真实表（用例事务内，回滚隔离）。"""
+
+    db_kind = "platform"
+
+    def _record(self, data_file: Path, *, name: str = "", policy: str = "correct", preserve: object = "") -> SeedRecord:
+        return parse_seed_record(
+            {
+                "name": name or f"test-data-seed-{id(self)}",
+                "kind": "data",
+                "data": str(data_file),
+                "service": "platform",
+                "db_key": "platform_platform",
+                "db_kind": "platform",
+                "owner_level": "platform",
+                "declared_version": 1,
+                "policy": policy,
+                "preserve": preserve,
+                "environments": "dev",
+            },
+            scope="seeds",
+            product_key="platform",
+        )
+
+    def _write(self, body: str) -> Path:
+        assert self.tmp_path is not None
+        path = self.tmp_path / "seed.toml"
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    async def _row(self, table_name: str) -> SysArchivePolicy | None:
+        result = await self.db.execute(
+            select(SysArchivePolicy)
+            .where(SysArchivePolicy.table_name == table_name, SysArchivePolicy.deleted_at.is_(None))
+            .execution_options(populate_existing=True)
+        )
+        return result.scalars().first()
+
+    async def _run(self, record: SeedRecord) -> None:
+        register_seed_records(ConcurrentStableList((record,)))
+        await run_data_seed(self.db, ConcurrentStableDict({"seed": record.name}))
+
+    async def test_insert_then_correct_and_preserve(self) -> None:
+        table_name = f"test_archive_{id(self)}"
+        file = self._write(_toml({"table_name": table_name}, _values()))
+        record = self._record(file, policy="correct", preserve="status")
+        await self._run(record)
+        row = await self._row(table_name)
+        assert row is not None
+        assert row.threshold_days == 30
+        row.status = "disabled"
+        await self.db.flush()
+
+        file.write_text(
+            _toml(
+                {"table_name": table_name},
+                _values(threshold_days=45, retention_days=90, batch_size=800, require_chain=True, remark="改版"),
+            ),
+            encoding="utf-8",
+        )
+        await run_data_seed(self.db, ConcurrentStableDict({"seed": record.name}))
+        row = await self._row(table_name)
+        assert row is not None
+        assert row.threshold_days == 45
+        assert row.remark == "改版"
+        assert row.status == "disabled"
+
+    async def test_insert_only_skips_existing(self) -> None:
+        table_name = f"test_archive_skip_{id(self)}"
+        file = self._write(_toml({"table_name": table_name}, _values(remark="新值")))
+        record = self._record(file, policy="insert_only")
+        self.db.add(
+            SysArchivePolicy(
+                table_name=table_name,
+                time_field="old",
+                threshold_days=1,
+                retention_days=2,
+                target="archive_db",
+                batch_size=3,
+                remark="旧值",
+            )
+        )
+        await self.db.flush()
+        await self._run(record)
+        row = await self._row(table_name)
+        assert row is not None
+        assert row.remark == "旧值"
+        assert row.threshold_days == 1
+
+    async def test_retirable_soft_deletes_out_of_list(self) -> None:
+        table_name = f"test_archive_retire_{id(self)}"
+        extra = f"test_archive_extra_{id(self)}"
+        file = self._write(_toml({"table_name": table_name}, _values()))
+        record = self._record(file, policy="retirable")
+        self.db.add(
+            SysArchivePolicy(
+                table_name=extra,
+                time_field="occurred_at",
+                threshold_days=1,
+                retention_days=2,
+                target="archive_db",
+                batch_size=3,
+            )
+        )
+        await self.db.flush()
+        await self._run(record)
+        assert await self._row(table_name) is not None
+        assert await self._row(extra) is None
+
+    async def test_ref_resolves_parent_value(self) -> None:
+        parent = f"test_archive_parent_{id(self)}"
+        child = f"test_archive_child_{id(self)}"
+        self.db.add(
+            SysArchivePolicy(
+                table_name=parent,
+                time_field="occurred_at",
+                threshold_days=1,
+                retention_days=2,
+                target="archive_db",
+                batch_size=3,
+            )
+        )
+        await self.db.flush()
+        ref = {"$ref": {"table": _TABLE, "key": {"table_name": parent}, "column": "table_name"}}
+        file = self._write(_toml({"table_name": child}, _values(remark=ref)))
+        await self._run(self._record(file))
+        row = await self._row(child)
+        assert row is not None
+        assert row.remark == parent
+
+    async def test_platform_archive_seed_declared_as_data(self) -> None:
+        """真实声明：归档策略种子已切为数据载体，数据文件可被解析并执行。"""
+        record = next(item for item in seed_catalog_view() if item.name == "seed-archive-policies")
+        assert record.kind == "data"
+        assert record.policy == "correct"
+        await run_data_seed(self.db, ConcurrentStableDict({"seed": record.name}))
+        names = ("sys_operation_log", "sys_login_log", "sys_data_audit_log")
+        for name in names:
+            assert await self._row(name) is not None
+        await run_data_seed(self.db, ConcurrentStableDict({"seed": record.name}))
+        assert await self._row(names[0]) is not None
+
+    async def test_resolve_dict_and_list(self) -> None:
+        assert await resolve_data_value({"a": 1}, self.db) == {"a": 1}
+        assert await resolve_data_value([1, "x"], self.db) == [1, "x"]
+
+    async def test_branch_args_carry_seed_name(self) -> None:
+        record = self._record(self._write(_toml({"table_name": "x"}, _values())))
+        item = SeedPlanItem(record=record, branch_id="b", db_key="platform_platform")
+        ops = build_branch_ops(item, tenant="demo")
+        assert ops[0].args["seed"] == record.name
+
+    async def test_invalid_columns_and_refs_fail(self) -> None:
+        name = f"{id(self)}"
+        cases: ConcurrentStableList[tuple[str, str, str]] = ConcurrentStableList(
+            [
+                (
+                    "key",
+                    _toml({"nope": "x"}, _values()),
+                    "不存在自然键列",
+                ),
+                (
+                    "value",
+                    _toml({"table_name": f"t_{name}_v"}, {"nope": 1}),
+                    "不存在列",
+                ),
+                (
+                    "preserve",
+                    _toml({"table_name": f"t_{name}_p"}, _values()),
+                    "不存在保留列",
+                ),
+                (
+                    "ref_col",
+                    _toml(
+                        {"table_name": f"t_{name}_rc"},
+                        _values(remark={"$ref": {"table": _TABLE, "key": {"table_name": "x"}, "column": "nope"}}),
+                    ),
+                    "引用列不存在",
+                ),
+                (
+                    "ref_missing",
+                    _toml(
+                        {"table_name": f"t_{name}_rm"},
+                        _values(
+                            remark={"$ref": {"table": _TABLE, "key": {"table_name": "missing"}, "column": "table_name"}}
+                        ),
+                    ),
+                    "引用无法解析",
+                ),
+            ]
+        )
+        for suffix, body, message in cases:
+            record = self._record(
+                self._write(body),
+                name=f"{record_name(name, suffix)}",
+                preserve=["nope"] if suffix == "preserve" else "",
+            )
+            register_seed_records(ConcurrentStableList((record,)))
+            with pytest.raises(ParamError, match=message):
+                await run_data_seed(self.db, ConcurrentStableDict({"seed": record.name}))
+
+    async def test_retirable_composite_key_fails(self) -> None:
+        file = self._write(_toml({"table_name": f"t_{id(self)}", "time_field": "occurred_at"}, _values()))
+        record = self._record(file, policy="retirable")
+        register_seed_records(ConcurrentStableList((record,)))
+        with pytest.raises(ParamError, match="单列自然键"):
+            await run_data_seed(self.db, ConcurrentStableDict({"seed": record.name}))
+
+    async def test_secret_and_invalid_inputs_fail(self) -> None:
+        secret = self._write(_toml({"table_name": "test_secret"}, {"remark": {"$secret": "demo"}}))
+        record = self._record(secret)
+        register_seed_records(ConcurrentStableList((record,)))
+        with pytest.raises(ParamError, match="敏感值"):
+            await run_data_seed(self.db, ConcurrentStableDict({"seed": record.name}))
+        with pytest.raises(ParamError, match="未找到种子声明"):
+            await run_data_seed(self.db, ConcurrentStableDict({"seed": "missing-seed"}))
+
+        code = replace(record, name=f"{record.name}-code", kind="code", data_file="")
+        register_seed_records(ConcurrentStableList((code,)))
+        with pytest.raises(ParamError, match="不是数据载体"):
+            await run_data_seed(self.db, ConcurrentStableDict({"seed": code.name}))
+
+        unknown = self._write('[[rows]]\ntable = "not_a_table"\nkey = { k = "v" }\nvalues = { v = 1 }\n')
+        bad = replace(record, name=f"{record.name}-unknown", data_file=str(unknown))
+        register_seed_records(ConcurrentStableList((bad,)))
+        with pytest.raises(ParamError, match="未注册的表"):
+            await run_data_seed(self.db, ConcurrentStableDict({"seed": bad.name}))
