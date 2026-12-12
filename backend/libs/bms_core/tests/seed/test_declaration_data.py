@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -65,6 +66,27 @@ preserve = ["status"]
         assert isinstance(secret, DataSecret)
         assert secret.reference == "s"
         assert list(row.preserve) == ["status"]
+
+    def test_parses_array_value(self, tmp_path: Path) -> None:
+        """JSON 数组值解析为冻结列表（语义值由渲染层按方言输出）。"""
+        file = _write(
+            tmp_path / "seed.toml",
+            """
+[[rows]]
+table = "sys_config"
+key = { config_key = "k" }
+values = { tags = ["a", 1, true] }
+""",
+        )
+        package = load_data_file(file)
+        tags = package.rows[0].values["tags"]
+
+        assert isinstance(tags, ConcurrentStableFrozenList)
+        items = cast("ConcurrentStableFrozenList[object]", tags)
+        assert len(items) == 3
+        assert items[0] == "a"
+        assert items[1] == 1
+        assert items[2] is True
 
     def test_without_columns_whitelist_skips_column_check(self, tmp_path: Path) -> None:
         file = _write(

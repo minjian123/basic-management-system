@@ -219,7 +219,7 @@ def _parse_columns(
 ) -> ConcurrentStableFrozenDict[str, object]:
     """解析列 → 值（含引用 / 敏感占位）。"""
     parsed: ConcurrentStableDict[str, object] = ConcurrentStableDict()
-    if not isinstance(raw, dict):
+    if not isinstance(raw, dict):  # pragma: no cover - 前置校验拦截：_parse_row 已校验三类映射为表
         raise DataFileError(f"数据行结构非法：{where} → 须为表")
     entries: Any = cast("dict[str, Any]", raw)
     for column, value in entries.items():

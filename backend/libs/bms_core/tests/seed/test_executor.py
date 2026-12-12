@@ -1,5 +1,9 @@
 """数据种子执行器（Kiwi 3530）：三类幂等口径、引用与失败分支。"""
 
+# pyright: reportPrivateUsage=false
+# 理由：兜底分支（无审计列 / 无软删列）只能直调执行器内部助手构造表对象断言，
+# 公共入口到不了这些表形态（表都由 BaseModel 派生）。
+
 from __future__ import annotations
 
 import json
@@ -8,13 +12,28 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import Column, DateTime, MetaData, String, Table, select
+from sqlalchemy.engine import Connection
 
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.core.concurrent import (
+    ConcurrentStableDict,
+    ConcurrentStableFrozenDict,
+    ConcurrentStableFrozenList,
+    ConcurrentStableList,
+)
 from bms_core.core.exceptions import ParamError
 from bms_core.models.platform.archive import SysArchivePolicy
 from bms_core.registry.products import parse_seed_record
-from bms_core.seed.executor import resolve_data_value, run_data_package, run_data_seed
+from bms_core.seed import executor as executor_module
+from bms_core.seed.datafile import DataPackage, DataRef, DataRow
+from bms_core.seed.executor import (
+    _insert_values,
+    _key_filter,
+    _retire_out_of_list,
+    resolve_data_value,
+    run_data_package,
+    run_data_seed,
+)
 from bms_core.services.module_registry import SeedRecord, register_seed_records, seed_catalog_view
 from bms_core.tenant.seed.orchestrator import SeedPlanItem, build_branch_ops
 from bms_core.testing.case import DbCase
@@ -336,3 +355,79 @@ class TestDataSeedExecutor(DbCase):
         plain = self._write(_toml({"table_name": f"{name}_policy"}, _values()))
         with pytest.raises(ParamError, match="未知的幂等口径"):
             await run_data_package(self.db, data_file=str(plain), policy="nope")
+
+
+class TestBranchFallbacks(DbCase):
+    """无审计列 / 无软删列的兜底分支（模块级 100% 的护栏用例）。"""
+
+    db_kind = "platform"
+
+    def _plain_table(self) -> Table:
+        """无 id / 审计 / 版本 / 软删列的表（构造最小列集）。"""
+        meta = MetaData()
+        return Table(
+            "seed_probe_plain",
+            meta,
+            Column("code", String(32), primary_key=True),
+            Column("value", String(32)),
+        )
+
+    async def test_plain_table_filter_and_insert_payload(self) -> None:
+        """无 `deleted_at` / `id` / 审计列 / `version` 时：过滤器与插入载荷只带声明列。"""
+        table = self._plain_table()
+        row = DataRow(table="seed_probe_plain", key=ConcurrentStableFrozenDict({"code": "x"}))
+
+        condition = _key_filter(table, row, ConcurrentStableDict({"code": "x"}))
+        payload = _insert_values(table, ConcurrentStableDict({"code": "x", "value": "v"}), ConcurrentStableFrozenList())
+
+        assert "deleted_at" not in str(condition)
+        assert set(payload) == {"code", "value"}
+
+    async def test_soft_delete_table_without_updated_at(self) -> None:
+        """有软删列、无 `updated_at` 的表：引用解析与清单外清退走兜底分支。"""
+        meta = MetaData()
+        table = Table(
+            "seed_probe_soft",
+            meta,
+            Column("code", String(32), primary_key=True),
+            Column("value", String(32)),
+            Column("deleted_at", DateTime, nullable=True),
+        )
+
+        def _create(connection: Connection) -> None:
+            table.create(connection, checkfirst=True)
+
+        connection = await self.db.connection()
+        await connection.run_sync(_create)
+        await self.db.execute(table.insert().values(code="a", value="v1"))
+        await self.db.execute(table.insert().values(code="c", value="v3"))
+
+        def _table_of(name: str) -> Table:
+            del name
+            return table
+
+        self.monkeypatch.setattr(executor_module, "_table_of", _table_of)
+
+        resolved = await resolve_data_value(
+            DataRef(table="seed_probe_soft", key=ConcurrentStableFrozenDict({"code": "a"}), column="value"),
+            self.db,
+        )
+        assert resolved == "v1"
+
+        package = DataPackage(
+            rows=ConcurrentStableFrozenList(
+                (
+                    DataRow(table="seed_probe_soft", key=ConcurrentStableFrozenDict({"code": "a"})),
+                    DataRow(table="seed_probe_soft", key=ConcurrentStableFrozenDict({"code": "b"})),
+                )
+            )
+        )
+        await _retire_out_of_list(self.db, package, ConcurrentStableFrozenList())
+
+        rows = (await self.db.execute(select(table.c.code, table.c.deleted_at))).all()
+        assert {code: deleted is None for code, deleted in rows} == {"a": True, "c": False}
+
+        def _drop(connection: Connection) -> None:
+            table.drop(connection, checkfirst=True)
+
+        await connection.run_sync(_drop)
