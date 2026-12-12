@@ -10,6 +10,17 @@
 #   module / entry  入口（签名 async def entry(session, args) -> None）
 #   after    依赖的其他种子名（拓扑排序）
 #   tables   目标表 → 自然键（编排器据此做执行前后对比，生成逐项统计）
+#
+# 16-1 新增（逐项声明，装载期校验）：
+#   kind            载体（data=数据文件 / code=执行入口）
+#   code_reason     代码例外理由（kind=code 的平台声明必填）
+#   data            数据文件路径（kind=data 必填）
+#   owner_level     归属层级（platform / service / product）
+#   db_kind         目标库类别（platform / tenant；须与 db_key 前缀一致）
+#   declared_version 版本戳（正整数，缺省 1）
+#   policy          幂等口径（kind=data 必填：insert_only / correct / retirable）
+#   preserve        correct 时不覆盖的运行期列
+#   environments    适用环境（逗号分隔；空=不限制）
 
 product_key = "platform"
 
@@ -69,6 +80,12 @@ domain_shared_paths = [
 
 [[seeds]]
 name = "seed-module"
+kind = "code"
+code_reason = "服务目录与产品档案由自注册声明合并派生，需跨表计算与唯一性校验"
+owner_level = "platform"
+db_kind = "platform"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "platform_platform"
 module = "ops.seed_module"
@@ -82,6 +99,12 @@ sys_product = "code"
 
 [[seeds]]
 name = "seed-tables"
+kind = "code"
+code_reason = "表归属由模型元数据扫描派生，并做清单双向对账"
+owner_level = "platform"
+db_kind = "platform"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "platform_platform"
 module = "ops.seed_tables"
@@ -94,6 +117,12 @@ sys_table_ownership = "table_name"
 
 [[seeds]]
 name = "seed-archive-policies"
+kind = "code"
+code_reason = "归档策略含分片与保留期派生逻辑"
+owner_level = "platform"
+db_kind = "platform"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "platform_platform"
 module = "ops.seed_archive_policies"
@@ -106,6 +135,12 @@ sys_archive_policy = "table_name"
 
 [[seeds]]
 name = "seed-menu"
+kind = "code"
+code_reason = "业务码/动作码/权限码/菜单/表单/按钮存在跨表引用解析与层级构建"
+owner_level = "platform"
+db_kind = "platform"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "platform_platform"
 module = "ops.seed_menu"
@@ -123,6 +158,12 @@ sys_menu = "path"
 # 只能由平台进程写；产品只负责声明，平台代码里不出现产品字面量（红线三）。动作码复用 seed-menu。
 [[seeds]]
 name = "seed-product-codes"
+kind = "code"
+code_reason = "产品通用码由各产品声明合并后派生"
+owner_level = "platform"
+db_kind = "platform"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "platform_platform"
 module = "bms_core.tenant.seed.codes"
@@ -141,6 +182,12 @@ sys_permission = "business_id,action_id"
 # 且显示名不同时各自报异值错误（不静默择一）。
 [[seeds]]
 name = "seed-product-forms"
+kind = "code"
+code_reason = "产品表单声明需与声明表对齐后写三张主表"
+owner_level = "platform"
+db_kind = "platform"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "platform_platform"
 module = "bms_core.tenant.seed.forms"
@@ -157,6 +204,12 @@ sys_field = "mid,field_key"
 
 [[seeds]]
 name = "seed-tenant"
+kind = "code"
+code_reason = "租户行须与库记录、开通编排同事务创建"
+owner_level = "platform"
+db_kind = "platform"
+declared_version = 1
+environments = "dev,test,prod"
 service = "tenant"
 db_key = "platform_tenant"
 module = "ops.seed_tenant"
@@ -171,6 +224,12 @@ sys_tenant = "code"
 
 [[seeds]]
 name = "seed-config"
+kind = "code"
+code_reason = "参数默认值含缺省填充与租户覆盖判定"
+owner_level = "platform"
+db_kind = "tenant"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "ops.seed_config"
@@ -183,6 +242,12 @@ sys_config = "config_key"
 
 [[seeds]]
 name = "seed-i18n"
+kind = "code"
+code_reason = "文案由错误码表与固定语言包派生，需按语言批量生成"
+owner_level = "platform"
+db_kind = "tenant"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "ops.seed_i18n"
@@ -196,6 +261,12 @@ sys_i18n_message = "code"
 
 [[seeds]]
 name = "seed-platform-role"
+kind = "code"
+code_reason = "内置平台角色与授权需计算权限码闭包"
+owner_level = "platform"
+db_kind = "tenant"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "bms_core.tenant.seed.platform"
@@ -208,6 +279,12 @@ sys_role = "code"
 
 [[seeds]]
 name = "seed-tasks"
+kind = "code"
+code_reason = "内置任务含调度参数、超时与重试派生"
+owner_level = "platform"
+db_kind = "tenant"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "ops.seed_tasks"
@@ -220,6 +297,12 @@ sys_task = "code"
 
 [[seeds]]
 name = "seed-rbac-role"
+kind = "code"
+code_reason = "三类内置管理员角色与授权需计算权限闭包"
+owner_level = "platform"
+db_kind = "tenant"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "bms_core.tenant.seed.rbac"
@@ -231,6 +314,12 @@ description = "三类内置管理员角色与授权（系统 / 安全 / 审计�
 sys_role = "code"
 [[seeds]]
 name = "seed-platform-grant"
+kind = "code"
+code_reason = "平台能力分配需按能力清单派生"
+owner_level = "platform"
+db_kind = "tenant"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "bms_core.tenant.seed.platform"
@@ -243,6 +332,12 @@ sys_role_permission = "role_id,perm_type,target_id"
 
 [[seeds]]
 name = "seed-rbac-grant"
+kind = "code"
+code_reason = "角色授权需按权限码闭包派生"
+owner_level = "platform"
+db_kind = "tenant"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "bms_core.tenant.seed.rbac"
@@ -255,6 +350,12 @@ sys_role_permission = "role_id,perm_type,target_id"
 
 [[seeds]]
 name = "seed-dashboard"
+kind = "code"
+code_reason = "内置工作台卡片含布局与多语言文案"
+owner_level = "platform"
+db_kind = "tenant"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "ops.seed_dashboard"
@@ -269,6 +370,12 @@ sys_dashboard_template = "scope,role_id"
 
 [[seeds]]
 name = "seed-help"
+kind = "code"
+code_reason = "帮助条目由帮助包解析并建分类、锚点与多语言"
+owner_level = "platform"
+db_kind = "tenant"
+declared_version = 1
+environments = "dev,test,prod"
 service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "ops.seed_help"

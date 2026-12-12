@@ -349,6 +349,35 @@ class SeedRecord(BaseValueObject):
     description: str = ""
     """用途说明（中文）。"""
 
+    kind: str = "code"
+    """载体（16-1）：`data` = 数据文件；`code` = 执行入口（缺省，兼容既有产品声明）。"""
+
+    data_file: str = ""
+    """数据文件相对路径（`kind=data` 必填；相对 `deploy/initdata/`）。"""
+
+    code_reason: str = ""
+    """代码例外理由（`kind=code` 且声明方为平台时必填，进数据包清单）。"""
+
+    declared_version: int = 1
+    """声明版本戳（由维护者显式提升；不是乐观锁 `version`）。"""
+
+    policy: str = ""
+    """幂等口径（`kind=data` 必填）：`insert_only` / `correct` / `retirable`。"""
+
+    preserve: ConcurrentStableFrozenList[str] = dataclass_field(default_factory=lambda: ConcurrentStableFrozenList())
+    """`correct` 时不覆盖的运行期列（如 `status`）。"""
+
+    environments: ConcurrentStableFrozenList[str] = dataclass_field(
+        default_factory=lambda: ConcurrentStableFrozenList()
+    )
+    """适用环境（空表示不限制）；演示资产为 `dev`。"""
+
+    owner_level: str = ""
+    """归属层级（`platform` / `service` / `product`；空表示未声明）。"""
+
+    db_kind: str = ""
+    """库类别（`platform` / `tenant`；空表示按 `db_key` 前缀派生）。"""
+
     status: str = CollaborationStatus.ENABLED
     """状态（`enabled` / `disabled` / `deprecated`）。"""
 
@@ -1418,6 +1447,62 @@ def validate_seed_record(record: SeedRecord, *, label: str = "", product_key: st
                 )
     if product_key and product_key != PLATFORM_SERVICE_KEY and not record.name.startswith(f"{product_key}-"):
         errors.add(f'{prefix}：产品种子名须以 "{product_key}-" 开头')
+    errors.extend(_validate_seed_shape(record, prefix=prefix, product_key=product_key))
+    return errors
+
+
+_DATA_SEED_POLICIES = ("insert_only", "correct", "retirable")
+"""数据种子的三类幂等口径（16-1）。"""
+
+_SEED_ENVIRONMENTS = ("dev", "test", "prod")
+"""允许的种子适用环境。"""
+
+_SEED_OWNER_LEVELS = ("platform", "service", "product")
+"""种子归属层级（按变更权划分）。"""
+
+_SEED_DB_KINDS = ("platform", "tenant")
+"""种子目标库类别。"""
+
+
+def _validate_seed_shape(record: SeedRecord, *, prefix: str, product_key: str) -> ConcurrentStableList[str]:
+    """校验 16-1 新增的声明要素（载体 / 版本 / 幂等 / 环境 / 归属 / 库类别）。
+
+    判据只写一处：离线装载与注册期校验共用。
+
+    Args:
+        record: 种子记录。
+        prefix: 错误定位前缀。
+        product_key: 声明方产品键（空表示未指定）。
+
+    Returns:
+        ConcurrentStableList[str]: 非法明细（空表示通过）。
+    """
+    from bms_core.db.keys import PLATFORM_SERVICE_KEY
+
+    errors: ConcurrentStableList[str] = ConcurrentStableList()
+    if record.kind not in ("data", "code"):
+        errors.add(f"{prefix}：载体 kind 非法（{record.kind}）")
+    if record.declared_version < 1:
+        errors.add(f"{prefix}：declared_version 须为正整数（{record.declared_version}）")
+    if record.kind == "data":
+        if not record.data_file:
+            errors.add(f"{prefix}：kind=data 缺少数据文件（data）")
+        if record.policy not in _DATA_SEED_POLICIES:
+            errors.add(f"{prefix}：kind=data 的幂等口径非法或缺失（{record.policy or '空'}）")
+        if not record.module or not record.entry:
+            errors.add(f"{prefix}：kind=data 缺少通用执行器入口（module / entry）")
+    elif product_key == PLATFORM_SERVICE_KEY and not record.code_reason:
+        errors.add(f"{prefix}：kind=code 须填写代码例外理由（code_reason）")
+    if record.owner_level and record.owner_level not in _SEED_OWNER_LEVELS:
+        errors.add(f"{prefix}：归属层级 owner_level 非法（{record.owner_level}）")
+    if record.db_kind:
+        if record.db_kind not in _SEED_DB_KINDS:
+            errors.add(f"{prefix}：库类别 db_kind 非法（{record.db_kind}）")
+        elif record.db_key and not record.db_key.startswith(f"{record.db_kind}_"):
+            errors.add(f"{prefix}：库类别与目标库键前缀不一致（{record.db_kind} / {record.db_key}）")
+    for environment in record.environments:
+        if environment not in _SEED_ENVIRONMENTS:
+            errors.add(f"{prefix}：适用环境非法（{environment}）")
     return errors
 
 

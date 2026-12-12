@@ -556,6 +556,15 @@ class DeclarationRepository(BaseDbRepository[Any]):
             row.after = _json_list(data.after)
             row.description = data.description
             row.tables = _json_mapping(data.tables)
+            row.kind = data.kind or "code"
+            row.data_file = data.data_file or None
+            row.code_reason = data.code_reason or None
+            row.declared_version = data.declared_version
+            row.policy = data.policy
+            row.preserve = _json_list(data.preserve)
+            row.environments = ",".join(data.environments)
+            row.owner_level = data.owner_level or None
+            row.db_kind = data.db_kind or None
             row.status = "enabled"
         elif kind == "errcodes":
             row.code = data.code
@@ -675,6 +684,17 @@ class DeclarationRepository(BaseDbRepository[Any]):
                 description=str(data.description or ""),
                 status=_status_of(data.status),
                 source=str(data.product_key or ""),
+                kind=str(data.kind or "code"),
+                data_file=str(data.data_file or ""),
+                code_reason=str(data.code_reason or ""),
+                declared_version=int(data.declared_version or 1),
+                policy=str(data.policy or ""),
+                preserve=_frozen_list(data.preserve),
+                environments=ConcurrentStableFrozenList(
+                    item.strip() for item in str(data.environments or "").split(",") if item.strip()
+                ),
+                owner_level=str(data.owner_level or ""),
+                db_kind=str(data.db_kind or ""),
             )
         if kind == "domains":
             return DomainEntry(

@@ -455,6 +455,15 @@ def record_from_wire(kind: str, data: ConcurrentStableDict[str, object]) -> obje
             ),
             after=ConcurrentStableFrozenList(str(item) for item in cast("Any", data.get("after") or ())),
             description=str(data.get("description") or ""),
+            kind=str(data.get("kind") or "code"),
+            data_file=str(data.get("data_file") or ""),
+            code_reason=str(data.get("code_reason") or ""),
+            declared_version=int(cast("Any", data.get("declared_version") or 1)),
+            policy=str(data.get("policy") or ""),
+            preserve=ConcurrentStableFrozenList(str(item) for item in cast("Any", data.get("preserve") or ())),
+            environments=ConcurrentStableFrozenList(str(item) for item in cast("Any", data.get("environments") or ())),
+            owner_level=str(data.get("owner_level") or ""),
+            db_kind=str(data.get("db_kind") or ""),
         )
     if kind == "errcodes":
         return ErrorCodeRecord(
@@ -674,6 +683,15 @@ _ELEMENT_FIELDS: ConcurrentStableDict[str, ConcurrentStableFrozenList[str]] = Co
                 "after",
                 "tables",
                 "description",
+                "kind",
+                "data_file",
+                "code_reason",
+                "declared_version",
+                "policy",
+                "preserve",
+                "environments",
+                "owner_level",
+                "db_kind",
                 "status",
             )
         ),

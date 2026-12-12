@@ -278,22 +278,31 @@ def select_seeds(
     only: ConcurrentStableList[str],
     skip: ConcurrentStableList[str],
     require: ConcurrentStableList[str],
+    environment: str = "",
+    db_kinds: ConcurrentStableList[str] | None = None,
+    owner_levels: ConcurrentStableList[str] | None = None,
+    with_demo: bool = False,
 ) -> ConcurrentStableList[SeedRecord]:
-    """按 `--only` / `--skip` / `--require` 筛选执行集合。
+    """按环境 / 库类别 / 归属层级与 `--only` / `--skip` / `--require` 筛选执行集合。
 
     `--only` **不自动补依赖**（显式优于隐式）；`--require` 的目标若不在集合内即拒（约束须可兑现）。
+    `with_demo=True` 跳过环境过滤（显式加载演示资产），其余筛选照常生效。
 
     Args:
         records: 全部种子记录。
         only: 只执行这些（空表示不限制）。
         skip: 跳过这些。
         require: 必须在本批之前完成（空表示无人工强制）。
+        environment: 当前环境（空表示不做环境过滤）。
+        db_kinds: 目标库类别集合（空表示不限制）。
+        owner_levels: 归属层级集合（空表示不限制）。
+        with_demo: 是否显式加载演示资产（跳过环境过滤）。
 
     Returns:
         ConcurrentStableList[SeedRecord]: 执行集合（保持登记序）。
 
     Raises:
-        ParamError: `--only` / `--skip` / `--require` 引用了不存在的种子名。
+        ParamError: 引用不存在的种子名，或筛选结果为空。
     """
     names = ConcurrentStableList(record.name for record in records)
     for label, group in (("--only", only), ("--skip", skip), ("--require", require)):
@@ -301,8 +310,15 @@ def select_seeds(
             if name not in names:
                 raise ParamError(f"{label} 引用了不存在的种子：{name}")
     selected = ConcurrentStableList(
-        record for record in records if (not only or record.name in only) and record.name not in skip
+        record
+        for record in records
+        if (not only or record.name in only)
+        and record.name not in skip
+        and _match_environment(record, environment=environment, with_demo=with_demo)
+        and _match_scope(record, db_kinds=db_kinds, owner_levels=owner_levels)
     )
+    if not selected and (only or environment or (db_kinds and len(db_kinds)) or (owner_levels and len(owner_levels))):
+        raise ParamError("选种结果为空（请检查环境 / 库类别 / 归属层级 / --only 条件）")
     selected_names = ConcurrentStableList(record.name for record in selected)
     for name in require:
         if name not in selected_names:
@@ -318,6 +334,32 @@ def select_seeds(
                     f"（强制前置须可兑现，请一并 --only 选中或去掉 --skip）"
                 )
     return selected
+
+
+def seed_db_kind(record: SeedRecord) -> str:
+    """取种子的目标库类别（声明优先，空则按 `db_key` 前缀派生）。"""
+    return record.db_kind or record.db_key.split("_", 1)[0]
+
+
+def _match_environment(record: SeedRecord, *, environment: str, with_demo: bool) -> bool:
+    """环境筛选：`with_demo` 跳过；未声明环境视为不限制。"""
+    if with_demo or not environment:
+        return True
+    if not record.environments:
+        return True
+    return environment in record.environments
+
+
+def _match_scope(
+    record: SeedRecord,
+    *,
+    db_kinds: ConcurrentStableList[str] | None,
+    owner_levels: ConcurrentStableList[str] | None,
+) -> bool:
+    """库类别与归属层级筛选（空集合表示不限制）。"""
+    if db_kinds and len(db_kinds) and seed_db_kind(record) not in db_kinds:
+        return False
+    return not (owner_levels and len(owner_levels) and record.owner_level not in owner_levels)
 
 
 def require_closure(

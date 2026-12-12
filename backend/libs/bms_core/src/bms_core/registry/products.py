@@ -117,12 +117,19 @@ __all__ = [
     "inspect_product_manifests",
     "load_product_manifest",
     "load_product_manifests",
+    "parse_seed_record",
     "register_manifest",
 ]
 
 _MANIFEST_BASE = resolve_backend_root("alembic.ini", anchor=Path(__file__))
 """清单相对路径的解析基准（**后端工程根**，与 `[registry].product_manifests` 注释及
 `ops.gateway_config` 的解析口径一致；不随进程工作目录变化）。"""
+
+DATA_SEED_MODULE = "bms_core.seed.executor"
+"""数据种子通用执行器模块（`kind=data` 时由装载器填入 `module` / `entry`）。"""
+
+DATA_SEED_ENTRY = "run_data_seed"
+"""数据种子通用执行器入口名。"""
 
 _SERVICE_STRING_FIELDS: ConcurrentStableFrozenList[str] = ConcurrentStableFrozenList(
     ("module_key", "name", "table_prefix", "event_domain")
@@ -664,6 +671,11 @@ def _fill_frontend_prefix(
     return filled
 
 
+def parse_seed_record(raw: object, *, scope: str, product_key: str = "") -> SeedRecord:
+    """解析一条种子声明（装载与测试共用的公开入口）。"""
+    return _seed_record(raw, scope=scope, product_key=product_key)
+
+
 def _seed_record(raw: object, *, scope: str, product_key: str = "") -> SeedRecord:
     """构造种子登记记录（第六类记录）。
 
@@ -681,11 +693,23 @@ def _seed_record(raw: object, *, scope: str, product_key: str = "") -> SeedRecor
     data = _as_mapping(raw)
     name = str(_require(data, "name", scope=scope))
     record_scope = f"{scope}｜种子 {name}"
-    module = str(_require(data, "module", scope=record_scope))
-    entry = str(_require(data, "entry", scope=record_scope))
+    kind = str(data.get("kind") or "code").strip()
+    if kind not in ("data", "code"):
+        raise CatalogError(f"产品清单结构非法：{record_scope} → kind 非法（{kind}）")
+    module = str(data.get("module") or (DATA_SEED_MODULE if kind == "data" else ""))
+    entry = str(data.get("entry") or (DATA_SEED_ENTRY if kind == "data" else ""))
+    if kind == "code":
+        module = str(_require(data, "module", scope=record_scope))
+        entry = str(_require(data, "entry", scope=record_scope))
+    data_file = str(data.get("data") or "").strip()
+    if kind == "data" and not data_file:
+        raise CatalogError(f"产品清单结构非法：{record_scope} → kind=data 缺少数据文件（data）")
     status = str(data.get("status") or CollaborationStatus.ENABLED)
     if status not in tuple(CollaborationStatus):
         raise CatalogError(f"产品清单结构非法：{record_scope} → status 非法（{status}）")
+    declared_version = data.get("declared_version", 1)
+    if not isinstance(declared_version, int) or declared_version < 1:
+        raise CatalogError(f"产品清单结构非法：{record_scope} → declared_version 须为正整数（{declared_version}）")
     return SeedRecord(
         name=name,
         module=module,
@@ -698,7 +722,25 @@ def _seed_record(raw: object, *, scope: str, product_key: str = "") -> SeedRecor
         description=str(data.get("description") or ""),
         status=status,
         source=product_key,
+        kind=kind,
+        data_file=data_file,
+        code_reason=str(data.get("code_reason") or "").strip(),
+        declared_version=declared_version,
+        policy=str(data.get("policy") or "").strip(),
+        preserve=_strings(data.get("preserve"), scope=record_scope, key="preserve"),
+        environments=_seed_environments(data.get("environments"), scope=record_scope),
+        owner_level=str(data.get("owner_level") or "").strip(),
+        db_kind=str(data.get("db_kind") or "").strip(),
     )
+
+
+def _seed_environments(raw: object, *, scope: str) -> ConcurrentStableFrozenList[str]:
+    """解析种子的适用环境（字符串逗号分隔或数组；空表示不限制）。"""
+    if raw is None or raw == "":
+        return ConcurrentStableFrozenList()
+    if isinstance(raw, str):
+        return ConcurrentStableFrozenList(item.strip() for item in raw.split(",") if item.strip())
+    return _strings(raw, scope=scope, key="environments")
 
 
 def _seed_tables(raw: object, *, scope: str) -> ConcurrentStableFrozenDict[str, str]:

@@ -31,21 +31,21 @@
 | `product_key` | VARCHAR(32) | 否 | 索引 | 声明方产品键（执行身份来源） |
 | `service` | VARCHAR(64) | 否 | — | 执行服务键（决定 XA 分支参与方） |
 | `db_key` | VARCHAR(64) | 否 | — | 目标库键（支持 `{tenant}` 占位） |
-| `db_kind` | VARCHAR(16) | 否 | 默认 `platform` | 库类别（`platform` / `tenant`），与 `db_key` 前缀一致，装载期校验 |
-| `owner_level` | VARCHAR(16) | 否 | 默认 `platform` | 归属层级（`platform` / `service` / `product`），决定数据包目录与变更权 |
-| `kind` | VARCHAR(8) | 否 | 默认 `data` | 载体（`data` = 数据文件；`code` = 执行入口，须写理由） |
+| `db_kind` | VARCHAR(16) | 是 | — | 库类别（`platform` / `tenant`）；空表示按 `db_key` 前缀派生，非空时校验前缀一致 |
+| `owner_level` | VARCHAR(16) | 是 | — | 归属层级（`platform` / `service` / `product`），决定数据包目录与变更权 |
+| `kind` | VARCHAR(8) | 否 | 默认 `code` | 载体（`data` = 数据文件；`code` = 执行入口，平台声明须写理由） |
 | `data_file` | VARCHAR(255) | 是 | — | 数据文件相对路径（`kind=data` 必填） |
 | `code_reason` | VARCHAR(500) | 是 | — | 代码例外理由（`kind=code` 必填） |
-| `module` | VARCHAR(255) | 是 | — | 入口模块点分路径（`kind=code` 必填；`kind=data` 由装载器填通用执行器） |
+| `module` | VARCHAR(255) | 是 | — | 入口模块点分路径（`kind=code` 必填；`kind=data` 装载器填通用执行器） |
 | `entry` | VARCHAR(64) | 是 | — | 入口函数名（同上） |
 | `op` | VARCHAR(64) | 是 | 默认同 `name` | 分支操作名（编排器登记用） |
 | `after` | TEXT | 是 | JSON 数组 | 依赖的种子名（拓扑排序） |
 | `description` | VARCHAR(255) | 是 | — | 说明（审计读用） |
 | `tables` | TEXT | 是 | JSON 对象 | 目标表 → 自然键（编排器做执行前后对比、逐项统计） |
 | `declared_version` | INT | 否 | 默认 1 | 版本戳（由维护者显式提升；**不是乐观锁 `version`**） |
-| `policy` | VARCHAR(16) | 否 | 默认 `insert_only` | 幂等口径（`insert_only` / `correct` / `retirable`）；装载期要求声明显式给出 |
+| `policy` | VARCHAR(16) | 否 | 默认空串 | 幂等口径（`insert_only` / `correct` / `retirable`）；`kind=data` 装载期必填，`kind=code` 由入口自持 |
 | `preserve` | TEXT | 是 | JSON 数组 | `correct` 时不覆盖的运行期列（如 `status`） |
-| `environments` | VARCHAR(128) | 否 | 默认 `dev,test,prod` | 适用环境（逗号分隔；演示资产为 `dev`），与 `BMS_ENV` 比对选种 |
+| `environments` | VARCHAR(128) | 否 | 默认空串（不限制） | 适用环境（逗号分隔；演示资产为 `dev`），与 `BMS_ENV` 比对选种 |
 | `status` | VARCHAR(16) | 否 | 默认 `enabled` | 状态（`enabled` / `retired`） |
 | `content_hash` | CHAR(64) | 否 | 索引 | 声明内容稳定哈希（未变不写） |
 | `created_at` / `created_by` | DATETIME / DECIMAL(38,0) | 否 / 是 | 审计 | 创建时间 / 创建人 |
