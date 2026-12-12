@@ -19,7 +19,7 @@
 | `tools/base_check/` | 基座与边界护栏：`check_base.py`、`check_backend_base.py`、`check_service_boundaries.py`、`check_bare_collections.py`、`check_docs_scope.py`、`check_prototype_review.py`、`check_env_example.py`、`check_links.py`（链接自洽，**本地手工跑**，不挂 CI） |
 | `tools/check_docs/` | 项目文档状态一致性核对（`check_status.py`：需求 / 任务 / 计划三处，同挂 `base-integrity`） |
 | `tools/governance/` | 治理脚本（`collect_metrics.py` 阶段度量 + 用例统计、`review_stage.py` 阶段末复盘清单、`boundary_metrics.py` 越界 / 跨库 / 例外计数） |
-| `tools/deploy/` | 服务编排与发布部署（`release.py`：bootstrap / deploy / rollback，在部署机执行） |
+| `tools/deploy/` | 服务编排与发布部署（`release.py`：bootstrap / deploy / rollback，在部署机执行；`stop_services.py`：开发期停业务栈、保留基础设施） |
 | `tools/docker/` | 本地镜像拉取辅助（`拉取镜像` + `镜像清单.txt`：Python 单一实现，Linux `.sh` / Windows `.bat` 薄包装） |
 | `tools/observability/` | 可观测部署辅助（`render_alertmanager.py` 从 `deploy/.env` 渲染配置；产物不入库） |
 | `tools/wol/` | 开发服务器电源控制（远程唤醒 / 睡眠 / 关机 mjbk，睡眠含 RTC 定时唤醒；关机为破坏性操作；Python 单一实现 + `.sh` 薄包装） |
