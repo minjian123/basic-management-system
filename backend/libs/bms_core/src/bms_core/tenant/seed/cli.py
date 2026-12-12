@@ -72,10 +72,22 @@ def build_parser() -> argparse.ArgumentParser:
     """
     parser = _UsageParser(description="种子统一编排（平台 + 产品同构声明，一个 XA 全局事务内串行执行）")
     parser.add_argument("--tenant", default="", help="目标租户（缺省取 [platform_tenant].code）")
+    parser.add_argument("--env", default="", choices=("", "dev", "test", "prod"), help="环境筛选（缺省取 BMS_ENV）")
+    parser.add_argument(
+        "--kind", action="append", default=[], choices=("platform", "tenant"), help="目标库类别筛选（可多次）"
+    )
+    parser.add_argument(
+        "--owner-level",
+        action="append",
+        default=[],
+        choices=("platform", "service", "product"),
+        help="归属层级筛选（可多次）",
+    )
+    parser.add_argument("--with-demo", action="store_true", help="显式加载演示资产（跳过环境过滤）")
     parser.add_argument("--only", action="append", default=[], help="只执行指定种子（可多次）")
     parser.add_argument("--skip", action="append", default=[], help="跳过指定种子（可多次）")
     parser.add_argument("--require", action="append", default=[], help="人工强制前置（可多次）")
-    parser.add_argument("--dry-run", action="store_true", help="只做装载 + 排序 + 冲突预检")
+    parser.add_argument("--dry-run", action="store_true", help="只做装载 + 排序 + 只读冲突预检")
     parser.add_argument("--json", action="store_true", help="输出机器可读 JSON")
     parser.add_argument("--timeout", type=float, default=300.0, help="全局事务超时（秒）")
     parser.add_argument("--base-url", default="", help="platform 服务基址（缺省取环境变量或回环）")
@@ -112,14 +124,22 @@ def render_report(payload: object) -> str:
     reports: Any = data.get("reports") or []
     errors: Any = data.get("errors") or []
     conflicts: Any = data.get("conflicts") or []
+    warnings: Any = data.get("warnings") or []
     lines: ConcurrentStableList[str] = ConcurrentStableList()
     if reports:
-        lines.add(f"{'种子':<24}{'来源':<10}{'状态':<14}说明")
-        lines.add("-" * 78)
+        lines.add(f"{'种子':<24}{'来源':<10}{'状态':<14}{'新建/更新/跳过':<16}说明")
+        lines.add("-" * 96)
         for item in reports:
             note = str(item.get("note") or "")
-            lines.add(f"{item.get('name', '')!s:<24}{item.get('source', '')!s:<10}{item.get('status', '')!s:<14}{note}")
-    for label, group in (("前置错误", errors), ("数据冲突", conflicts)):
+            inserted = int(item.get("created", 0) or 0)
+            updated = int(item.get("updated", 0) or 0)
+            skipped = int(item.get("skipped", 0) or 0)
+            counts = f"{inserted}/{updated}/{skipped}"
+            lines.add(
+                f"{item.get('name', '')!s:<24}{item.get('source', '')!s:<10}"
+                f"{item.get('status', '')!s:<14}{counts:<16}{note}"
+            )
+    for label, group in (("前置错误", errors), ("数据冲突", conflicts), ("告警", warnings)):
         if not group:
             continue
         lines.add("")
@@ -229,8 +249,13 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
         int: 退出码（0 / 1 / 2 / 3 / 64）。
     """
     args = build_parser().parse_args(argv)
+    environment = args.env or os.environ.get("BMS_ENV", "")
     body: ConcurrentStableDict[str, Any] = ConcurrentStableDict()
     body.set("tenant", args.tenant)
+    body.set("environment", environment)
+    body.set("kinds", list(args.kind))
+    body.set("owner_levels", list(args.owner_level))
+    body.set("with_demo", bool(args.with_demo))
     body.set("only", list(args.only))
     body.set("skip", list(args.skip))
     body.set("require", list(args.require))

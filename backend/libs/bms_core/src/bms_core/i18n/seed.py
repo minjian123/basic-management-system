@@ -11,15 +11,9 @@
 
 from __future__ import annotations
 
-import argparse
-import asyncio
-import os
-
 from sqlalchemy import func, select, true
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenDict, ConcurrentStableList
-from bms_core.core.config import get_settings
 from bms_core.core.exceptions import LocaleDefaultConflictError
 from bms_core.db.session import DbSession
 from bms_core.i18n.error_seed import ERROR_MESSAGES
@@ -346,64 +340,6 @@ async def seed_i18n_entry(session: DbSession, args: ConcurrentStableDict[str, ob
     """
     del args
     await seed_i18n_in_session(session)
-
-
-def _database_url() -> str:
-    """取种子目标 URL（环境变量 > 配置租户库模板）。
-
-    Returns:
-        str: 数据库 URL。
-    """
-    env_url = os.environ.get("BMS_MIGRATION_URL", "")
-    if env_url:
-        return env_url
-    return get_settings().database.tenants.url
-
-
-async def _run() -> int:
-    """自建引擎执行种子写入（内部单步排障用）。
-
-    Returns:
-        int: 新增行数。
-    """
-    engine = create_async_engine(_database_url())
-    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
-    try:
-        async with factory() as session:
-            created = await seed_i18n_in_session(session)
-            await session.commit()
-            return created
-    finally:
-        await engine.dispose()
-
-
-def build_parser() -> argparse.ArgumentParser:
-    """构建命令行解析器。
-
-    Returns:
-        argparse.ArgumentParser: 解析器。
-    """
-    parser = argparse.ArgumentParser(description="语言清单与语言包种子（幂等）")
-    parser.add_argument("--dry-run", action="store_true", help="仅输出目标库（不建连）")
-    return parser
-
-
-def main(argv: ConcurrentStableList[str] | None = None) -> int:
-    """入口。
-
-    Args:
-        argv: 命令行参数。
-
-    Returns:
-        int: 退出码。
-    """
-    args = build_parser().parse_args(argv)
-    if args.dry_run:
-        print(f"[seed_i18n] 目标库：{_database_url()}（dry-run）")
-        return 0
-    created = asyncio.run(_run())
-    print(f"[seed_i18n] 新增 {created} 行（幂等；重复执行输出 0）")
-    return 0
 
 
 def expected_rows() -> ConcurrentStableList[ExpectedRow]:

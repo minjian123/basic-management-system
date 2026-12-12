@@ -13,6 +13,7 @@ from typing import cast
 
 import pytest
 from sqlalchemy import Column, MetaData, String, Table, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from bms_core.core.concurrent import (
     ConcurrentStableDict,
@@ -34,6 +35,7 @@ from bms_core.seed.executor import (
 from bms_core.services.module_registry import SeedRecord, register_seed_records, seed_catalog_view
 from bms_core.tenant.seed.orchestrator import SeedPlanItem, build_branch_ops
 from bms_core.testing.case import DbCase, UnitCase
+from tests_support.shared_access import shared_platform_url, shared_session
 
 pytestmark = pytest.mark.kiwi_id(3530)
 
@@ -82,6 +84,16 @@ def _values(**overrides: object) -> ConcurrentStableDict[str, object]:
     return base
 
 
+async def _row_in(session: AsyncSession, table_name: str) -> SysArchivePolicy | None:
+    """在给定会话内按自然键取未软删行（供回滚型用例使用）。"""
+    result = await session.execute(
+        select(SysArchivePolicy)
+        .where(SysArchivePolicy.table_name == table_name, SysArchivePolicy.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
+    )
+    return result.scalars().first()
+
+
 class TestDataSeedExecutor(DbCase):
     """通用执行器：按数据文件写真实表（用例事务内，回滚隔离）。"""
 
@@ -113,12 +125,7 @@ class TestDataSeedExecutor(DbCase):
         return path
 
     async def _row(self, table_name: str) -> SysArchivePolicy | None:
-        result = await self.db.execute(
-            select(SysArchivePolicy)
-            .where(SysArchivePolicy.table_name == table_name, SysArchivePolicy.deleted_at.is_(None))
-            .execution_options(populate_existing=True)
-        )
-        return result.scalars().first()
+        return await _row_in(self.db, table_name)
 
     async def _run(self, record: SeedRecord) -> None:
         register_seed_records(ConcurrentStableList((record,)))
@@ -172,26 +179,30 @@ class TestDataSeedExecutor(DbCase):
         assert row.threshold_days == 1
 
     async def test_retirable_soft_deletes_out_of_list(self) -> None:
+        """清退清单外行：整表减声明集，故在**回滚事务**里验（共享表不能留下整表软删）。"""
         table_name = f"test_archive_retire_{id(self)}"
         second = f"{table_name}_b"
         extra = f"test_archive_extra_{id(self)}"
         file = self._write(_toml({"table_name": table_name}, _values()) + _toml({"table_name": second}, _values()))
         record = self._record(file, policy="retirable")
-        self.db.add(
-            SysArchivePolicy(
-                table_name=extra,
-                time_field="occurred_at",
-                threshold_days=1,
-                retention_days=2,
-                target="archive_db",
-                batch_size=3,
+        register_seed_records(ConcurrentStableList((record,)))
+        async with shared_session(shared_platform_url(), read_only=False) as session:
+            session.add(
+                SysArchivePolicy(
+                    table_name=extra,
+                    time_field="occurred_at",
+                    threshold_days=1,
+                    retention_days=2,
+                    target="archive_db",
+                    batch_size=3,
+                )
             )
-        )
-        await self.db.flush()
-        await self._run(record)
-        assert await self._row(table_name) is not None
-        assert await self._row(second) is not None
-        assert await self._row(extra) is None
+            await session.flush()
+            await run_data_seed(session, ConcurrentStableDict({"seed": record.name}))
+            assert await _row_in(session, table_name) is not None
+            assert await _row_in(session, second) is not None
+            assert await _row_in(session, extra) is None
+            await session.rollback()
 
     async def test_ref_resolves_parent_value(self) -> None:
         parent = f"test_archive_parent_{id(self)}"

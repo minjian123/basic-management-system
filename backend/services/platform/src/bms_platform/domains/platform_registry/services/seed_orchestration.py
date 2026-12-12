@@ -17,6 +17,7 @@ from bms_core.core.concurrent import (
     ConcurrentStableSet,
 )
 from bms_core.core.config import get_settings
+from bms_core.core.exceptions import ParamError
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseDataContract, BaseFrameworkObject
 from bms_core.registry.products import load_product_manifests
@@ -36,6 +37,7 @@ from bms_core.tenant.seed.orchestrator import (
     SeedBranchRunner,
     SeedEngineProvider,
     SeedPlanItem,
+    SeedPrecheckError,
     SeedReport,
     SeedTransactionManager,
     build_plan,
@@ -49,6 +51,15 @@ from bms_platform.services.seed_branch_handlers import register_seed_stats
 
 __all__ = ["SeedEngineProvider", "SeedOrchestrationRequest", "SeedOrchestrationResult", "SeedOrchestrationService"]
 
+_ENVIRONMENTS = ("dev", "test", "prod")
+"""环境取值（与声明校验同源）。"""
+
+_DB_KINDS = ("platform", "tenant")
+"""目标库类别。"""
+
+_OWNER_LEVELS = ("platform", "service", "product")
+"""归属层级。"""
+
 
 @dataclass
 class SeedOrchestrationRequest(BaseDataContract):
@@ -56,6 +67,18 @@ class SeedOrchestrationRequest(BaseDataContract):
 
     tenant: str = ""
     """目标租户（展开 `db_key` 占位）；空串取 `[platform_tenant].code`。"""
+
+    environment: str = ""
+    """环境（`dev` / `test` / `prod`）；空串不过滤。"""
+
+    kinds: ConcurrentStableList[str] = dataclass_field(default_factory=lambda: ConcurrentStableList())
+    """目标库类别筛选（`platform` / `tenant`）。"""
+
+    owner_levels: ConcurrentStableList[str] = dataclass_field(default_factory=lambda: ConcurrentStableList())
+    """归属层级筛选（`platform` / `service` / `product`）。"""
+
+    with_demo: bool = False
+    """显式加载演示资产（跳过环境过滤）。"""
 
     only: ConcurrentStableList[str] = dataclass_field(default_factory=lambda: ConcurrentStableList())
     """只执行这些种子（空表示不限制）。"""
@@ -67,7 +90,7 @@ class SeedOrchestrationRequest(BaseDataContract):
     """人工强制前置（这些种子必须在本批之前完成）。"""
 
     dry_run: bool = False
-    """只做装载 + 排序 + 冲突预检，不开事务不执行。"""
+    """只做装载 + 排序 + 只读冲突预检，不开事务不执行。"""
 
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     """全局事务超时。"""
@@ -166,6 +189,43 @@ class SeedOrchestrationService(BaseFrameworkObject):
             return "服务目录投影为空（产品尚未向本实例上报声明）"
         return f"执行服务未登记（{record.service} 不在本实例服务目录）"
 
+    def _validate_filters(self, request: SeedOrchestrationRequest) -> None:
+        """校验环境 / 库类别 / 归属层级取值（非法即参数错误，CLI 退 64）。
+
+        Args:
+            request: 编排请求。
+
+        Raises:
+            ParamError: 取值越界。
+        """
+        if request.environment and request.environment not in _ENVIRONMENTS:
+            raise ParamError(f"未知环境：{request.environment}（取值 {' / '.join(_ENVIRONMENTS)}）")
+        for kind in request.kinds:
+            if kind not in _DB_KINDS:
+                raise ParamError(f"未知库类别：{kind}（取值 {' / '.join(_DB_KINDS)}）")
+        for level in request.owner_levels:
+            if level not in _OWNER_LEVELS:
+                raise ParamError(f"未知归属层级：{level}（取值 {' / '.join(_OWNER_LEVELS)}）")
+
+    async def _local_precheck_conflicts(
+        self, plan: ConcurrentStableList[SeedPlanItem]
+    ) -> tuple[ConcurrentStableList[str], ConcurrentStableList[str], ConcurrentStableList[str]]:
+        """只预检**本服务**计划项的数据冲突（别的单元由远程分支在执行时暴露）。
+
+        Args:
+            plan: 编排计划。
+
+        Returns:
+            tuple: （前置错误, 冲突明细, 告警）。
+        """
+        if self._engines is None:
+            return ConcurrentStableList(), ConcurrentStableList(), ConcurrentStableList()
+        local_plan: ConcurrentStableList[SeedPlanItem] = ConcurrentStableList(
+            item for item in plan if not item.record.service or item.record.service == self._caller
+        )
+        checked = await precheck_conflicts(local_plan, engines=self._engines)
+        return checked.errors, checked.conflicts, checked.warnings
+
     async def orchestrate(self, request: SeedOrchestrationRequest) -> SeedOrchestrationResult:
         """执行编排：预检 → 排序 → 一个 XA 全局事务内串行执行 → 统一提交 / 整体回滚。
 
@@ -179,14 +239,26 @@ class SeedOrchestrationService(BaseFrameworkObject):
             ParamError: 参数非法（`--only` / `--skip` / `--require` 引用不存在的种子）。
         """
         tenant = request.tenant or get_settings().platform_tenant.code
+        self._validate_filters(request)
         records = self._load_records()
         require = ConcurrentStableList(request.require)
-        selected = select_seeds(
-            records,
-            only=ConcurrentStableList(request.only),
-            skip=ConcurrentStableList(request.skip),
-            require=require,
-        )
+        try:
+            selected = select_seeds(
+                records,
+                only=ConcurrentStableList(request.only),
+                skip=ConcurrentStableList(request.skip),
+                require=require,
+                environment=request.environment,
+                db_kinds=ConcurrentStableList(request.kinds),
+                owner_levels=ConcurrentStableList(request.owner_levels),
+                with_demo=request.with_demo,
+            )
+        except SeedPrecheckError as exc:
+            self._logger.error("seed_selection_rejected", detail=str(exc))
+            return SeedOrchestrationResult(
+                exit_code=EXIT_PRECHECK,
+                errors=ConcurrentStableFrozenList((str(exc),)),
+            )
         # 执行服务未接入本实例时的处置（07B `02_07` 定稿）：显式 skipped + 三档理由，不静默丢弃；
         # 被 `--require` 指名的种子一旦落在这三档里，则「强制前置不可兑现」——直接失败（退出码 3），
         # 不把「本该先完成却没做」的批次当成成功。
@@ -235,6 +307,21 @@ class SeedOrchestrationService(BaseFrameworkObject):
             warnings.update(register_seed_stats(self._participant, local))
         plan = build_plan(selected, tenant=tenant, require=require)
         if request.dry_run:
+            # 只读预检：不建表、不开事务；表未就绪按前置错误退 3（详设 §6）。
+            errors, conflicts, drift = await self._local_precheck_conflicts(plan)
+            if errors:
+                return SeedOrchestrationResult(
+                    exit_code=EXIT_PRECHECK,
+                    errors=ConcurrentStableFrozenList(errors),
+                    warnings=ConcurrentStableFrozenList(warnings),
+                )
+            if conflicts:
+                return SeedOrchestrationResult(
+                    exit_code=EXIT_CONFLICT,
+                    conflicts=ConcurrentStableFrozenList(conflicts),
+                    warnings=ConcurrentStableFrozenList(warnings),
+                )
+            warnings.update(drift)
             self._logger.info("seed_dry_run", count=len(plan), tenant=tenant)
             planned: ConcurrentStableList[SeedReport] = ConcurrentStableList(
                 SeedReport(name=item.record.name, source=item.record.source, status="planned") for item in plan
@@ -258,18 +345,22 @@ class SeedOrchestrationService(BaseFrameworkObject):
         # 数据冲突预检（详设 §3.5）：结构就绪之后、事务之前只读比对，一次看全全部冲突。
         # 只预检**本服务**计划项：别的单元（如 tenant）的库在 platform 进程里连只读查库也会被
         # 单元守卫拒（10008），其冲突由远程分支在执行时按本服务引擎自行暴露。
-        if self._engines is not None:
-            local_plan: ConcurrentStableList[SeedPlanItem] = ConcurrentStableList(
-                item for item in plan if not item.record.service or item.record.service == self._caller
+        errors, conflicts, drift = await self._local_precheck_conflicts(plan)
+        if errors:
+            self._logger.error("seed_conflict_precheck_failed", count=len(errors))
+            return SeedOrchestrationResult(
+                exit_code=EXIT_PRECHECK,
+                errors=ConcurrentStableFrozenList(errors),
+                warnings=ConcurrentStableFrozenList(warnings),
             )
-            conflicts = await precheck_conflicts(local_plan, engines=self._engines)
-            if conflicts:
-                self._logger.error("seed_conflicts_found", count=len(conflicts))
-                return SeedOrchestrationResult(
-                    exit_code=EXIT_CONFLICT,
-                    conflicts=ConcurrentStableFrozenList(conflicts),
-                    warnings=ConcurrentStableFrozenList(warnings),
-                )
+        warnings.update(drift)
+        if conflicts:
+            self._logger.error("seed_conflicts_found", count=len(conflicts))
+            return SeedOrchestrationResult(
+                exit_code=EXIT_CONFLICT,
+                conflicts=ConcurrentStableFrozenList(conflicts),
+                warnings=ConcurrentStableFrozenList(warnings),
+            )
         reports = await execute_plan(
             plan,
             tenant=tenant,

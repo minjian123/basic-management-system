@@ -73,6 +73,10 @@ async def orchestrate_seeds(
     result = await service.orchestrate(
         SeedOrchestrationRequest(
             tenant=payload.tenant,
+            environment=payload.environment,
+            kinds=ConcurrentStableList(payload.kinds),
+            owner_levels=ConcurrentStableList(payload.owner_levels),
+            with_demo=payload.with_demo,
             only=ConcurrentStableList(payload.only),
             skip=ConcurrentStableList(payload.skip),
             require=ConcurrentStableList(payload.require),

@@ -24,10 +24,16 @@ class SeedOrchestrationRequestSchema(BaseSchema):
     """编排请求（内部端点入参）。"""
 
     tenant: str = Field(default="", description="目标租户；空串取 [platform_tenant].code")
+    environment: str = Field(default="", description="环境（dev / test / prod；空串不过滤）")
+    kinds: NameList = Field(default_factory=ConcurrentStableList, description="目标库类别筛选（platform / tenant）")
+    owner_levels: NameList = Field(
+        default_factory=ConcurrentStableList, description="归属层级筛选（platform / service / product）"
+    )
+    with_demo: bool = Field(default=False, description="显式加载演示资产（跳过环境过滤）")
     only: NameList = Field(default_factory=ConcurrentStableList, description="只执行这些种子（空表示不限制）")
     skip: NameList = Field(default_factory=ConcurrentStableList, description="跳过这些种子")
     require: NameList = Field(default_factory=ConcurrentStableList, description="人工强制前置（必须在本批之前完成）")
-    dry_run: bool = Field(default=False, description="只做装载 + 排序 + 冲突预检，不开事务不执行")
+    dry_run: bool = Field(default=False, description="只做装载 + 排序 + 只读冲突预检，不开事务不执行")
     timeout_seconds: float = Field(default=300.0, description="全局事务超时（秒）")
 
 

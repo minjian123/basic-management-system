@@ -207,10 +207,15 @@ class TestLifecycleRefusal(PlatformUnitCase):
     """`load` 的文件层拒收在连库之前发生，可整链验证（不触任何数据源）。"""
 
     async def test_bad_package_path_exits_with_refused_code(self) -> None:
-        """包路径不存在即业务拒收：退出码 1 且错误写 stderr。"""
+        """包路径不存在即业务拒收：退出码 1 且错误写 stderr（依赖已注入，包解析先于连库）。"""
         missing = self.workdir / "no-such-package"
         argv = ConcurrentStableList(("load", "--package", str(missing), "--tenant", "demo"))
-        code = await asyncio.to_thread(cli.main, argv)
+        code = await asyncio.to_thread(
+            cli.main,
+            argv,
+            registry=cast("Any", object()),
+            factory=cast("Any", object()),
+        )
 
         assert code == _EXIT_REFUSED
         assert "失败：" in self.capsys.readouterr().err

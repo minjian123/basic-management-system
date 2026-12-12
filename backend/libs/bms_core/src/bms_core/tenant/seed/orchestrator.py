@@ -51,6 +51,7 @@ __all__ = [
     "ExpectedRow",
     "SeedBranch",
     "SeedPlanItem",
+    "SeedPrecheckError",
     "SeedReport",
     "branch_id_of",
     "build_group_ops",
@@ -74,10 +75,15 @@ EXIT_EXECUTE = 2
 """执行失败（分支 rejected / 抛异常 / commit 失败 / 超时），已整体回滚。"""
 
 EXIT_PRECHECK = 3
-"""编排前置错误（重名 / 环 / 依赖缺失 / 前缀违规 / 入口不可解析）。"""
+"""编排前置错误（结构未就绪 / 选种为空 / 强制前置不可兑现 / 入口不可解析）。"""
 
 EXIT_USAGE = 64
 """参数错误（`EX_USAGE`；避开 argparse 缺省的 2，防与「执行失败」混淆）。"""
+
+
+class SeedPrecheckError(ParamError):
+    """选种 / 强制前置不可兑现（退 3；与「参数写错」的 64 区分）。"""
+
 
 DEFAULT_TIMEOUT_SECONDS = 300.0
 """全局事务超时（秒）：防长锁窗口挂死。"""
@@ -318,18 +324,18 @@ def select_seeds(
         and _match_scope(record, db_kinds=db_kinds, owner_levels=owner_levels)
     )
     if not selected and (only or environment or (db_kinds and len(db_kinds)) or (owner_levels and len(owner_levels))):
-        raise ParamError("选种结果为空（请检查环境 / 库类别 / 归属层级 / --only 条件）")
+        raise SeedPrecheckError("选种结果为空（请检查环境 / 库类别 / 归属层级 / --only 条件）")
     selected_names = ConcurrentStableList(record.name for record in selected)
     for name in require:
         if name not in selected_names:
-            raise ParamError(f"--require 的目标不在执行集合内：{name}")
+            raise SeedPrecheckError(f"--require 的目标不在执行集合内：{name}")
     # 强制前置的依赖闭包必须可兑现（详设 §3.6.5）：require 项的 after 依赖若不在本批，
     # 提升后仍无法保证「在本批全部之前完成」，故直接拒绝而非静默降级。
     for name in require:
         record = next(item for item in selected if item.name == name)
         for dependency in record.after:
             if dependency not in selected_names:
-                raise ParamError(
+                raise SeedPrecheckError(
                     f"--require 的目标 {name} 依赖的种子不在执行集合内：{dependency}"
                     f"（强制前置须可兑现，请一并 --only 选中或去掉 --skip）"
                 )
@@ -564,8 +570,8 @@ async def precheck_conflicts(
     plan: ConcurrentStableList[SeedPlanItem],
     *,
     engines: SeedEngineProvider,
-) -> ConcurrentStableList[str]:
-    """事务**外**的数据冲突预检（详设 §3.5）：按 `tables` 声明只读比对目标表。
+) -> PrecheckResult:
+    """事务**外**的数据冲突预检（详设 §3.5）：按数据文件行 / 期望行只读比对目标表。
 
     **为什么在事务外**：快速失败、一次看全、不浪费 XA 开销。**为什么在结构前置之后**：
     表须先就绪才能查（故调用点在 `ensure_structure` 之后、`TM.begin()` 之前）。
@@ -574,15 +580,23 @@ async def precheck_conflicts(
     额外换驱动 + 线程池，既多一层开销又曾因异步方言误用触发 `MissingGreenlet`
     （07C `11_02` 部署复现）。只读比对用异步引擎即可，与事务内的执行路径同源。
 
+    **数据种子按 policy 分流**（详设 §4）：`correct` / `retirable` 的已有行与声明不一致判冲突
+    （跳过 `preserve` 列、`update_when` 不满足的行不判）；`insert_only` 命中即跳过、不覆盖客户
+    改动，漂移只记告警。`$ref` 解析不到 / 表或列未登记一律 fail-closed 计入冲突。
+
     Args:
         plan: 编排计划（已展开库键）。
         engines: 异步引擎提供者（具备 `get(db_key, read_only=...)`；生产为 `EngineRegistry`）。
 
     Returns:
-        ConcurrentStableList[str]: 冲突明细（空表示无冲突）。
+        PrecheckResult: `conflicts` 为阻断项（退 1）、`warnings` 为不阻断的漂移、
+        `errors` 为目标库结构不可查等前置错误（退 3）。
     """
-    conflicts: ConcurrentStableList[str] = ConcurrentStableList()
+    result = PrecheckResult()
     for item in plan:
+        if item.record.kind == "data":
+            await _precheck_data_seed(item, engines=engines, result=result)
+            continue
         rows = expected_rows_of(item.record)
         if not rows:
             continue
@@ -595,10 +609,180 @@ async def precheck_conflicts(
                 diffs = _compare_row(found, expected)
                 if diffs:
                     key_text = "、".join(f"{column}={value!r}" for column, value in expected.key.items())
-                    conflicts.add(
+                    result.conflicts.add(
                         f"种子 {item.record.name}：{expected.table}（{key_text}）与声明不一致 → {'；'.join(diffs)}"
                     )
-    return conflicts
+    return result
+
+
+async def _precheck_data_seed(
+    item: SeedPlanItem,
+    *,
+    engines: SeedEngineProvider,
+    result: PrecheckResult,
+) -> None:
+    """按数据文件行做只读冲突预检（`kind=data`）。
+
+    Args:
+        item: 编排计划项。
+        engines: 异步引擎提供者。
+        result: 预检结果收集器（原地写入）。
+    """
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from bms_core.seed.datafile import DataFileError, data_seed_path, load_data_file
+
+    record = item.record
+    try:
+        package = load_data_file(data_seed_path(record.data_file))
+    except DataFileError as exc:
+        result.conflicts.add(f"种子 {record.name}：数据文件非法 → {exc}")
+        return
+    if not package.rows:
+        return
+    try:
+        engine = await engines.get(item.db_key, read_only=True)
+        async with engine.connect() as connection:
+            for row in package.rows:
+                await _precheck_data_row(connection, record, row, result)
+    except SQLAlchemyError as exc:
+        result.errors.add(f"种子 {record.name}：目标库结构不可查（{item.db_key}）→ {type(exc).__name__}: {exc}")
+
+
+async def _precheck_data_row(
+    connection: AsyncConnection,
+    record: SeedRecord,
+    row: object,
+    result: PrecheckResult,
+) -> None:
+    """比对单行数据文件声明与库中现状（失败即 fail-closed 计入冲突）。
+
+    Args:
+        connection: 只读异步连接。
+        record: 种子声明（取 policy / preserve）。
+        row: 数据行（`DataRow`）。
+        result: 预检结果收集器。
+    """
+    from sqlalchemy import and_, select
+
+    from bms_core.core.concurrent import ConcurrentStableFrozenList
+    from bms_core.core.exceptions import ParamError
+    from bms_core.seed.datafile import DataRow
+
+    data: DataRow = cast("DataRow", row)
+    key_text = "、".join(f"{column}={value!r}" for column, value in data.key.items())
+    table = _table_for(data.table)
+    if table is None:
+        result.conflicts.add(
+            f"种子 {record.name}：{data.table}（{key_text}）引用了未登记的表（fail-closed，模型未导入或表名写错）"
+        )
+        return
+    for label, columns in (("自然键", data.key), ("值", data.values), ("条件", data.update_when)):
+        for column in columns:
+            if column not in table.c:
+                result.conflicts.add(
+                    f"种子 {record.name}：{data.table}（{key_text}）{label}列不存在 → {column}（fail-closed）"
+                )
+                return
+    try:
+        resolved_key = await _resolve_mapping_for_check(data.key, connection)
+        resolved = await _resolve_mapping_for_check(data.values, connection)
+        resolved_guard = await _resolve_mapping_for_check(data.update_when, connection)
+    except ParamError as exc:
+        result.conflicts.add(f"种子 {record.name}：{data.table}（{key_text}）{exc}")
+        return
+    condition = and_(
+        *(table.c[column] == value for column, value in resolved_key.items()),
+        *((table.c["deleted_at"].is_(None),) if "deleted_at" in table.c else ()),
+    )
+    found = (await connection.execute(select(table).where(condition).limit(1))).first()
+    if found is None:
+        return
+    if record.policy == "insert_only":
+        diffs = _diff_values(found, resolved, preserve=ConcurrentStableFrozenList())
+        if diffs:
+            result.warnings.add(
+                f"种子 {record.name}：{data.table}（{key_text}）已存在且与声明不一致（insert_only 不覆盖）→ "
+                f"{'；'.join(diffs)}"
+            )
+        return
+    if resolved_guard and not _guard_holds_row(found, resolved_guard):
+        return
+    row_preserve = data.preserve if data.preserve else ConcurrentStableFrozenList(record.preserve)
+    diffs = _diff_values(found, resolved, preserve=row_preserve)
+    if diffs:
+        result.conflicts.add(f"种子 {record.name}：{data.table}（{key_text}）与声明不一致 → {'；'.join(diffs)}")
+
+
+async def _resolve_mapping_for_check(
+    values: object,
+    connection: AsyncConnection,
+) -> ConcurrentStableDict[str, object]:
+    """按数据行解析引用 / 敏感占位（预检只读连接）。
+
+    Args:
+        values: 列 → 值映射（`ConcurrentStableFrozenDict`）。
+        connection: 只读异步连接。
+
+    Returns:
+        ConcurrentStableDict[str, object]: 解析后的映射。
+
+    Raises:
+        ParamError: 引用无法解析 / 敏感值未注入。
+    """
+    from bms_core.db.sync import DbSession
+    from bms_core.seed.executor import resolve_data_value
+
+    resolved: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+    entries = cast("ConcurrentStableFrozenDict[str, object]", values)
+    for column, value in entries.items():
+        resolved.set(column, await resolve_data_value(value, cast("DbSession", connection)))
+    return resolved
+
+
+def _diff_values(
+    found: object,
+    values: ConcurrentStableDict[str, object],
+    *,
+    preserve: ConcurrentStableFrozenList[str],
+) -> ConcurrentStableList[str]:
+    """比对现有行与声明值（跳过保留列），返回不一致明细。
+
+    Args:
+        found: 库中现有行（`Row`）。
+        values: 声明值（已解析）。
+        preserve: 不参与比对的保留列。
+
+    Returns:
+        ConcurrentStableList[str]: 不一致明细（空表示全部一致）。
+    """
+    from collections.abc import Mapping
+
+    mapping = cast("Mapping[str, object]", cast("Any", found)._mapping)
+    diffs: ConcurrentStableList[str] = ConcurrentStableList()
+    for column, want in values.items():
+        if column in preserve:
+            continue
+        actual = mapping.get(column)
+        if actual != want:
+            diffs.add(f"{column}：现有 {actual!r} / 期望 {want!r}")
+    return diffs
+
+
+def _guard_holds_row(found: object, guard: ConcurrentStableDict[str, object]) -> bool:
+    """判断现有行是否满足行级校正条件（空条件恒真）。
+
+    Args:
+        found: 库中现有行（`Row`）。
+        guard: 列 → 期望值。
+
+    Returns:
+        bool: 满足返回 True。
+    """
+    from collections.abc import Mapping
+
+    mapping = cast("Mapping[str, object]", cast("Any", found)._mapping)
+    return all(mapping.get(column) == value for column, value in guard.items())
 
 
 async def _fetch_row(connection: AsyncConnection, expected: ExpectedRow) -> Any:

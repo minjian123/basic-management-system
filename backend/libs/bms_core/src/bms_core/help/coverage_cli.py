@@ -1,7 +1,8 @@
 """帮助覆盖率台账命令行实现（08_04）。
 
-入口是 `ops.help_coverage` 薄壳；本模块负责参数解析、平台库连接、豁免 / 基线读取与输出，
-判定逻辑全部在 `bms_core.help.coverage`（纯函数引擎），保证命令行与接口数字一致。
+入口是 `ops.help_coverage` 薄壳；本模块负责参数解析、豁免 / 基线读取与输出，
+平台库连接由 `ops` 注入（本模块只接收会话），判定逻辑全部在 `bms_core.help.coverage`
+（纯函数引擎），保证命令行与接口数字一致。
 
 退出码：`0` 成功（含告警）/ `1` 强档存在豁免后缺口或对账不一致 / `2` 参数、配置、库或豁免文件错误。
 """
@@ -9,7 +10,6 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import os
 from dataclasses import replace
@@ -17,16 +17,14 @@ from datetime import date
 from pathlib import Path
 from typing import cast
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStableList
 from bms_core.core.config import get_settings
-from bms_core.db.keys import PLATFORM_SERVICE_KEY
 from bms_core.help.coverage import (
     COVERAGE_KIND_ACTION,
     COVERAGE_KIND_MENU,
     HelpCoverageBaselineError,
-    HelpCoverageExemptionError,
     HelpCoverageLedger,
     HelpCoverageScope,
     build_baseline_diff,
@@ -38,9 +36,8 @@ from bms_core.help.coverage import (
     render_text,
 )
 from bms_core.repositories.help_coverage import load_help_coverage_snapshot
-from bms_core.tenant.seed.tenant import resolve_url
 
-__all__ = ["build_parser", "main"]
+__all__ = ["build_ledger", "build_parser", "exit_code", "render_output"]
 
 _STRICT_ENV = "BMS_HELP_COVERAGE_STRICT"
 """强档环境变量（`--strict` 优先）。"""
@@ -81,37 +78,20 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: ConcurrentStableList[str] | None = None) -> int:
-    """命令行入口。
+async def build_ledger(session: AsyncSession, args: argparse.Namespace) -> tuple[HelpCoverageLedger, bool]:
+    """按给定平台库会话生成台账（不建连接、不提交）。
 
     Args:
-        argv: 参数（缺省取 `sys.argv`）。
-
-    Returns:
-        int: 退出码。
-    """
-    args = build_parser().parse_args(argv)
-    try:
-        return asyncio.run(_run(args))
-    except (HelpCoverageExemptionError, HelpCoverageBaselineError, ValueError, OSError) as exc:
-        print(f"[help_coverage] 失败：{exc}")
-        return 2
-
-
-async def _run(args: argparse.Namespace) -> int:
-    """执行一次台账生成。
-
-    Args:
+        session: 平台库只读会话（由 `ops.help_coverage` 注入）。
         args: 已解析参数。
 
     Returns:
-        int: 退出码。
+        tuple[HelpCoverageLedger, bool]: （台账, 是否强档）。
 
     Raises:
         HelpCoverageExemptionError: 豁免文件非法。
         HelpCoverageBaselineError: 基线台账不可解析。
         ValueError: 日期 / 配置非法。
-        OSError: 文件读写失败。
     """
     as_of = _parse_as_of(cast("str", args.as_of))
     exemptions = load_help_coverage_exemptions(
@@ -124,30 +104,49 @@ async def _run(args: argparse.Namespace) -> int:
         kinds=ConcurrentStableFrozenList(cast("list[str]", args.kind)),
         include_covered=bool(args.include_covered) or bool(args.baseline),
     )
-    url = resolve_url(cast("str", args.url), service=PLATFORM_SERVICE_KEY)
-    engine = create_async_engine(url)
-    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
-    try:
-        async with factory() as session:
-            snapshot = await load_help_coverage_snapshot(session)
-    finally:
-        await engine.dispose()
+    snapshot = await load_help_coverage_snapshot(session)
     ledger = build_help_coverage_ledger(snapshot, as_of=as_of, exemptions=exemptions, scope=scope)
     if args.baseline:
         if scope.product_keys or scope.module_keys or scope.kinds:
             raise ValueError("--baseline 不能与过滤参数同用（对比须为全量口径）")
         baseline = _load_json(cast("str", args.baseline))
         ledger = replace(ledger, baseline_diff=build_baseline_diff(ledger, baseline))
+    return ledger, bool(args.strict) or _strict_env()
+
+
+def render_output(ledger: HelpCoverageLedger, args: argparse.Namespace) -> str:
+    """渲染台账并按需落文件（输出与写文件同内容）。
+
+    Args:
+        ledger: 台账。
+        args: 已解析参数。
+
+    Returns:
+        str: 渲染结果。
+
+    Raises:
+        OSError: 文件写入失败。
+    """
     rendered = _render(ledger, cast("str", args.format))
     print(rendered, end="")
     if args.output:
         target = Path(cast("str", args.output))
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(rendered, encoding="utf-8")
-    strict = bool(args.strict) or _strict_env()
-    if strict and ledger_is_blocked(ledger):
-        return 1
-    return 0
+    return rendered
+
+
+def exit_code(ledger: HelpCoverageLedger, *, strict: bool) -> int:
+    """按强档与台账缺口计算退出码。
+
+    Args:
+        ledger: 台账。
+        strict: 是否强档。
+
+    Returns:
+        int: `0` 成功（含告警）/ `1` 强档存在缺口或对账不一致。
+    """
+    return 1 if strict and ledger_is_blocked(ledger) else 0
 
 
 def _parse_as_of(raw: str) -> date:

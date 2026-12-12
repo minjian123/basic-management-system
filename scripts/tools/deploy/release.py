@@ -1450,6 +1450,10 @@ def cmd_seed(
     tenant: str,
     dry_run: bool,
     actor: str,
+    environment: str = "",
+    kinds: ConcurrentStableList[str] | None = None,
+    owner_levels: ConcurrentStableList[str] | None = None,
+    with_demo: bool = False,
 ) -> int:
     """种子统一编排（07B `02_03`）：在 platform 容器内调编排端点，逐项报告。
 
@@ -1460,15 +1464,27 @@ def cmd_seed(
         deploy_dir: deploy 目录。
         env: 部署环境变量。
         tenant: 目标租户。
-        dry_run: 只做装载 + 排序 + 冲突预检（不开事务）。
+        dry_run: 只做装载 + 排序 + 只读冲突预检（不开事务）。
         actor: 操作者（记入日志）。
+        environment: 环境筛选（`dev` / `test` / `prod`；空串不过滤）。
+        kinds: 目标库类别筛选（可重复）。
+        owner_levels: 归属层级筛选（可重复）。
+        with_demo: 显式加载演示资产。
 
     Returns:
-        int: 退出码（0 成功 / 1 冲突 / 2 执行失败 / 3 前置错误）。
+        int: 退出码（0 成功 / 1 冲突 / 2 执行失败 / 3 前置错误 / 64 参数）。
     """
     mode = "（dry-run）" if dry_run else ""
     print(f"[seed] 种子统一编排：租户 {tenant}{mode}")
     args = ConcurrentStableList(["python", "-m", "ops.seed_platform", "--tenant", tenant])
+    if environment:
+        args.update(["--env", environment])
+    for kind in kinds or ConcurrentStableList():
+        args.update(["--kind", kind])
+    for level in owner_levels or ConcurrentStableList():
+        args.update(["--owner-level", level])
+    if with_demo:
+        args.update(["--with-demo"])
     if dry_run:
         args.update(["--dry-run"])
     image = _run_image_of(profile, "ops.seed_platform")
@@ -1949,7 +1965,20 @@ def _parse_args(argv: ConcurrentStableList[str] | None) -> argparse.Namespace:
 
     seed = sub.add_parser("seed", help="种子统一编排（须在 deploy 之后执行；一个 XA 全局事务）")
     seed.add_argument("--tenant", required=True, help="目标租户")
-    seed.add_argument("--dry-run", action="store_true", help="只做装载 + 排序 + 冲突预检")
+    seed.add_argument("--dry-run", action="store_true", help="只做装载 + 排序 + 只读冲突预检")
+    seed.add_argument("--env", dest="seed_env", default="", choices=("", "dev", "test", "prod"), help="环境筛选")
+    seed.add_argument(
+        "--kind", dest="seed_kind", action="append", default=[], choices=("platform", "tenant"), help="目标库类别"
+    )
+    seed.add_argument(
+        "--owner-level",
+        dest="seed_owner_level",
+        action="append",
+        default=[],
+        choices=("platform", "service", "product"),
+        help="归属层级",
+    )
+    seed.add_argument("--with-demo", dest="seed_with_demo", action="store_true", help="显式加载演示资产")
 
     exec_parser = sub.add_parser("exec", help="在目标服务镜像内执行一次性命令（种子 / 排障）")
     exec_parser.add_argument("--service", required=True, help="目标服务")
@@ -2068,6 +2097,10 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
                 tenant=args.tenant,
                 dry_run=args.dry_run,
                 actor=args.actor,
+                environment=args.seed_env,
+                kinds=ConcurrentStableList(args.seed_kind),
+                owner_levels=ConcurrentStableList(args.seed_owner_level),
+                with_demo=args.seed_with_demo,
             )
         if args.command == "exec":
             command = ConcurrentStableList(item for item in args.exec_command if item != "--")

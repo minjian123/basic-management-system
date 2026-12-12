@@ -21,7 +21,6 @@ from bms_core.core.concurrent import (
     ConcurrentStableFrozenList,
     ConcurrentStableList,
 )
-from bms_core.core.config import get_settings
 from bms_core.core.exceptions import BizError
 from bms_core.core.logging import get_logger
 from bms_core.db.engine import EngineFactory
@@ -117,11 +116,21 @@ def _add_target_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--all-tenants", action="store_true", help="对所有未软删租户执行")
 
 
-def main(argv: ConcurrentStableList[str] | None = None) -> int:
+def main(
+    argv: ConcurrentStableList[str] | None = None,
+    *,
+    registry: EngineRegistry | None = None,
+    factory: EngineFactory | None = None,
+) -> int:
     """命令行入口。
+
+    **会话注入**：`load` / `unload` 需要引擎注册表与工厂；由 `ops.help_package` 构造后传入，
+    本模块不自行建引擎（详设 §5）。`checksum` 为纯文件操作，不要求注入。
 
     Args:
         argv: 参数（None 取 `sys.argv[1:]`）。
+        registry: 引擎注册表（由运维薄壳注入）。
+        factory: 引擎工厂（由运维薄壳注入；用于解析租户注册库地址）。
 
     Returns:
         int: 退出码。
@@ -130,7 +139,10 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
     try:
         if args.command == "checksum":
             return _run_checksum(args)
-        return asyncio.run(_run_lifecycle(args))
+        if registry is None or factory is None:
+            print("执行错误：帮助包命令需要引擎注册表 / 工厂（请经 ops.help_package 运行）", file=sys.stderr)
+            return _EXIT_FAILED
+        return asyncio.run(_run_lifecycle(args, registry, factory))
     except BizError as exc:
         print(f"失败：{exc}", file=sys.stderr)
         return _EXIT_REFUSED
@@ -157,19 +169,18 @@ def _run_checksum(args: argparse.Namespace) -> int:
     return _EXIT_OK
 
 
-async def _run_lifecycle(args: argparse.Namespace) -> int:
-    """执行 load / unload 子命令（多租户编排）。
+async def _run_lifecycle(args: argparse.Namespace, registry: EngineRegistry, factory: EngineFactory) -> int:
+    """执行 load / unload 子命令（多租户编排；会话依赖由调用方注入）。
 
     Args:
         args: 解析结果。
+        registry: 引擎注册表。
+        factory: 引擎工厂（解析租户注册库地址）。
 
     Returns:
         int: 退出码。
     """
     _require_target(args)
-    settings = get_settings()
-    factory = EngineFactory(settings, allow_cross_service=True)
-    registry = EngineRegistry(factory)
     if args.command == "load":
         return await _run_load(args, registry, factory)
     return await _run_unload(args, registry, factory)

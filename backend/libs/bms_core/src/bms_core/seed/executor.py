@@ -10,10 +10,11 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import cast
 
-from sqlalchemy import and_, insert, select, update
+from sqlalchemy import and_, func, insert, select, update
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.schema import Table
 
@@ -25,6 +26,7 @@ from bms_core.core.concurrent import (
 )
 from bms_core.core.exceptions import ParamError
 from bms_core.core.id import id_generator
+from bms_core.core.objects import BaseValueObject
 from bms_core.db.sync import DbSession
 from bms_core.models.base import Base
 from bms_core.seed.datafile import (
@@ -37,24 +39,50 @@ from bms_core.seed.datafile import (
 )
 from bms_core.services.module_registry import SeedRecord, seed_catalog_view
 
-__all__ = ["data_seed_path", "resolve_data_value", "run_data_package", "run_data_seed"]
+__all__ = [
+    "SeedRowStats",
+    "data_seed_path",
+    "resolve_data_value",
+    "run_data_package",
+    "run_data_seed",
+]
 
 _POLICIES = ("insert_only", "correct", "retirable")
 """三类幂等口径（与声明校验同源）。"""
 
 
-async def run_data_seed(session: DbSession, args: ConcurrentStableDict[str, object]) -> None:
+@dataclass(frozen=True)
+class SeedRowStats(BaseValueObject):
+    """一次数据种子执行的行级计数（供编排报告对账与用例断言）。"""
+
+    inserted: int = 0
+    """新建行数。"""
+
+    updated: int = 0
+    """声明列值确有变化并已校正的行数。"""
+
+    skipped: int = 0
+    """跳过行数（`insert_only` 命中 / `update_when` 不满足 / 值无变化）。"""
+
+    retired: int = 0
+    """清退行数（`retirable` 清单外软删除）。"""
+
+
+async def run_data_seed(session: DbSession, args: ConcurrentStableDict[str, object]) -> SeedRowStats:
     """按声明的数据文件写入目标表（分支事务内执行，不提交）。
 
     Args:
         session: 分支事务会话（异步或同步门面）。
         args: 编排传入的参数（`seed` = 种子名，`tenant` / `db_key` 由编排填）。
 
+    Returns:
+        SeedRowStats: 四类行计数（分支执行器按 `BranchHandler` 忽略返回值，不影响既有编排）。
+
     Raises:
         ParamError: 种子未声明 / 非数据载体 / 数据文件非法 / 表列不存在 / 引用或敏感值无法解析。
     """
     record = _record_of(str(args.get("seed") or ""))
-    await run_data_package(
+    return await run_data_package(
         session,
         data_file=record.data_file,
         policy=record.policy,
@@ -68,7 +96,7 @@ async def run_data_package(
     data_file: str,
     policy: str,
     preserve: ConcurrentStableFrozenList[str] | None = None,
-) -> None:
+) -> SeedRowStats:
     """按数据文件写入目标表（不查声明注册表；供初始化通道的薄封装复用）。
 
     Args:
@@ -77,6 +105,9 @@ async def run_data_package(
         policy: 幂等口径（`insert_only` / `correct` / `retirable`）。
         preserve: 种子级保留列（行级 `preserve` 覆盖本值）。
 
+    Returns:
+        SeedRowStats: 四类行计数。
+
     Raises:
         ParamError: 口径非法 / 数据文件非法 / 表列不存在 / 引用或敏感值无法解析。
     """
@@ -84,6 +115,9 @@ async def run_data_package(
         raise ParamError(f"未知的幂等口径：{policy}")
     package = load_data_file(data_seed_path(data_file))
     seed_preserve = preserve or ConcurrentStableFrozenList()
+    inserted = 0
+    updated = 0
+    skipped = 0
     for row in package.rows:
         table = _table_of(row.table)
         _ensure_guard(table, row)
@@ -98,17 +132,23 @@ async def run_data_package(
             for name, value in resolved.items():
                 insert_values.set(name, value)
             await session.execute(insert(table).values(_insert_values(table, insert_values, row_preserve)))
+            inserted += 1
             continue
         if policy == "insert_only" or not _guard_holds(current, resolved_guard):
+            skipped += 1
             continue
         _ensure_columns(table, resolved, row_preserve)
+        if not _has_changes(current, resolved, row_preserve):
+            skipped += 1
+            continue
         update_values: ConcurrentStableDict[str, object] = ConcurrentStableDict(
             {name: value for name, value in resolved.items() if name not in row_preserve}
         )
         update_values["updated_at"] = _now()
         await session.execute(update(table).where(key_filter).values(update_values))
-    if policy == "retirable":
-        await _retire_out_of_list(session, package, seed_preserve)
+        updated += 1
+    retired = await _retire_out_of_list(session, package, seed_preserve) if policy == "retirable" else 0
+    return SeedRowStats(inserted=inserted, updated=updated, skipped=skipped, retired=retired)
 
 
 def _record_of(name: str) -> SeedRecord:
@@ -161,6 +201,14 @@ def _guard_holds(current: object, guard: ConcurrentStableDict[str, object]) -> b
         return True
     mapping = cast("dict[str, object]", current._mapping)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
     return all(mapping[column] == value for column, value in guard.items())
+
+
+def _has_changes(
+    current: object, values: ConcurrentStableDict[str, object], preserve: ConcurrentStableFrozenList[str]
+) -> bool:
+    """判断声明列（扣 `preserve`）与现有行是否有差异（无差异不发 UPDATE、计 `skipped`）。"""
+    mapping = cast("dict[str, object]", current._mapping)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    return any(value != mapping[name] for name, value in values.items() if name not in preserve)
 
 
 def _ensure_columns(
@@ -255,8 +303,18 @@ async def _resolve(value: object, session: DbSession) -> object:
 
 async def _retire_out_of_list(
     session: DbSession, package: DataPackage, preserve: ConcurrentStableFrozenList[str]
-) -> None:
-    """清退清单外行（仅单列自然键；独占表由声明方保证）。"""
+) -> int:
+    """清退清单外行（仅单列自然键；独占表由声明方保证）。
+
+    Args:
+        session: 目标库会话。
+        package: 数据文件解析结果。
+        preserve: 种子级保留列（本函数不使用；保留签名与调用侧一致）。
+
+    Returns:
+        int: 本次软删除的行数。
+    """
+    del preserve
     by_table: ConcurrentStableDict[str, ConcurrentStableList[object]] = ConcurrentStableDict()
     keys: ConcurrentStableDict[str, str] = ConcurrentStableDict()
     for row in package.rows:
@@ -270,6 +328,7 @@ async def _retire_out_of_list(
             by_table.set(row.table, bucket)
         bucket.add(value)
     now = _now()
+    retired = 0
     for table_name, declared in by_table.items():
         table = _table_of(table_name)
         column = keys[table_name]
@@ -280,9 +339,11 @@ async def _retire_out_of_list(
         values: ConcurrentStableDict[str, object] = ConcurrentStableDict({"deleted_at": now})
         if "updated_at" in table.c:  # pragma: no cover - 有软删列的初始化表均为 BaseModel 派生，恒有 updated_at
             values["updated_at"] = now
-        await session.execute(
-            update(table).where(table.c["deleted_at"].is_(None), table.c[column].not_in(list(declared))).values(values)
-        )
+        out_of_list = and_(table.c["deleted_at"].is_(None), table.c[column].not_in(list(declared)))
+        before = int((await session.execute(select(func.count()).select_from(table).where(out_of_list))).scalar_one())
+        await session.execute(update(table).where(out_of_list).values(values))
+        retired += before
+    return retired
 
 
 def _now() -> datetime:
