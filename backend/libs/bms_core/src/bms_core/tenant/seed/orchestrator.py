@@ -14,7 +14,7 @@
 """
 
 import hashlib
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import Any, Protocol, cast
@@ -27,9 +27,13 @@ from bms_core.core.concurrent import (
     ConcurrentStableFrozenList,
     ConcurrentStableList,
 )
-from bms_core.core.exceptions import ParamError
+from bms_core.core.exceptions import ConfigError, ParamError
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseDataContract
+from bms_core.seed.diff import SeedDiff, SeedDiffReport, diff_row
+from bms_core.seed.fingerprint import seed_fingerprint
+from bms_core.seed.ledger import read_ledger
+from bms_core.seed.state import Decision, Verdict, decide
 from bms_core.services.module_registry import SeedRecord
 from bms_core.tenant.seed.contract import ExpectedRow
 from bms_core.transaction.base import (
@@ -49,6 +53,7 @@ __all__ = [
     "EXIT_PRECHECK",
     "EXIT_USAGE",
     "ExpectedRow",
+    "PrecheckResult",
     "SeedBranch",
     "SeedPlanItem",
     "SeedPrecheckError",
@@ -232,6 +237,12 @@ class SeedReport(BaseDataContract):
     conflicts: int = 0
     """冲突行数（预检阶段已列出明细）。"""
 
+    retired: int = 0
+    """清退行数（`retirable` 清单外软删除；提交后从台账回填）。"""
+
+    decision: str = ""
+    """四态判定（`execute` / `skip` / `version_only` / `conflict`；空表示未判）。"""
+
     note: str = ""
     """说明（失败原因 / 跳过理由）。"""
 
@@ -248,6 +259,12 @@ class PrecheckResult(BaseDataContract):
 
     warnings: ConcurrentStableList[str] = dataclass_field(default_factory=lambda: ConcurrentStableList())
     """警示（不阻断）。"""
+
+    decisions: ConcurrentStableDict[str, str] = dataclass_field(default_factory=lambda: ConcurrentStableDict())
+    """种子名 → 四态判定（供计划剔除、dry-run 展示与报告回填）。"""
+
+    diffs: ConcurrentStableList[SeedDiffReport] = dataclass_field(default_factory=lambda: ConcurrentStableList())
+    """结构化差异报告（拒绝项；文本摘要另进 `conflicts`）。"""
 
 
 def branch_id_of(name: str) -> str:
@@ -597,8 +614,11 @@ async def precheck_conflicts(
         if item.record.kind == "data":
             await _precheck_data_seed(item, engines=engines, result=result)
             continue
+        verdict, first = await _precheck_code_seed(item, engines=engines, result=result)
+        if verdict is not None and verdict.decision is Decision.CONFLICT:
+            continue
         rows = expected_rows_of(item.record)
-        if not rows:
+        if not rows or not first:
             continue
         engine = await engines.get(item.db_key, read_only=True)
         async with engine.connect() as connection:
@@ -621,7 +641,15 @@ async def _precheck_data_seed(
     engines: SeedEngineProvider,
     result: PrecheckResult,
 ) -> None:
-    """按数据文件行做只读冲突预检（`kind=data`）。
+    """按数据文件行做只读冲突预检（`kind=data`），并叠四态判定。
+
+    口径（16-2 详设 §4 + 16-3 详设 §4）：
+
+    - 先按「声明指纹 + 台账版本」判四态：`SKIP` 直接跳过；`CONFLICT`（内容变但版本未升 /
+      版本回退）拒绝并输出结构化差异；
+    - 行级漂移的阻断按「首次应用 / 版本已升」分流：**首次应用**沿用 16-2 口径
+      （`correct` / `retirable` 漂移退 1、`insert_only` 只告警）；**版本已升**属预期变更，
+      漂移只记告警（执行时按声明校正），不阻断。
 
     Args:
         item: 编排计划项。
@@ -631,6 +659,7 @@ async def _precheck_data_seed(
     from sqlalchemy.exc import SQLAlchemyError
 
     from bms_core.seed.datafile import DataFileError, data_seed_path, load_data_file
+    from bms_core.seed.ledger import Executable
 
     record = item.record
     try:
@@ -641,77 +670,245 @@ async def _precheck_data_seed(
     if not package.rows:
         return
     try:
+        fingerprint = seed_fingerprint(record, package)
+    except ParamError as exc:  # pragma: no cover - 数据文件解析已拒绝不支持的值类型，本分支为防御
+        result.conflicts.add(f"种子 {record.name}：指纹计算失败 → {exc}")
+        return
+    try:
         engine = await engines.get(item.db_key, read_only=True)
         async with engine.connect() as connection:
-            for row in package.rows:
-                await _precheck_data_row(connection, record, row, result)
-    except SQLAlchemyError as exc:
+            applied = await read_ledger(cast("Executable", connection), record.name)
+            verdict = decide(applied=applied, content_hash=fingerprint, declared_version=record.declared_version)
+            result.decisions.set(record.name, verdict.decision.value)
+            if verdict.decision is Decision.SKIP:
+                return
+            report, failures = await _collect_data_diff(connection, record, package)
+            for failure in failures:
+                result.conflicts.add(failure)
+            if verdict.decision is Decision.CONFLICT:
+                _record_conflict(result, report, verdict_reason=verdict.reason)
+                return
+            # 版本已升 / 首次应用：漂移是否阻断按 policy 与是否首次应用分流。
+            # **只看已有行的逐列差异**：缺失行是首次应用的正常现象，不构成冲突。
+            blocking = applied is None and record.policy != "insert_only"
+            if blocking and report.diffs:
+                _record_conflict(result, report, verdict_reason="首次应用，库中已有行与声明不一致")
+                return
+            suffix = "（insert_only 不覆盖）" if record.policy == "insert_only" else "（按声明校正）"
+            for line in report.render():
+                result.warnings.add(f"{line}{suffix}")
+    except (SQLAlchemyError, ConfigError) as exc:
         result.errors.add(f"种子 {record.name}：目标库结构不可查（{item.db_key}）→ {type(exc).__name__}: {exc}")
 
 
-async def _precheck_data_row(
+async def _precheck_code_seed(
+    item: SeedPlanItem,
+    *,
+    engines: SeedEngineProvider,
+    result: PrecheckResult,
+) -> tuple[Verdict | None, bool]:
+    """按「声明指纹 + 台账」判代码种子（`kind=code`）的四态。
+
+    代码种子的指纹只覆盖声明要素（不含代码行为），故 `CONFLICT` 只可能是声明要素变化
+    （policy / preserve / tables / 归属 / 库键），没有行值差异可列。
+
+    Args:
+        item: 编排计划项。
+        engines: 异步引擎提供者。
+        result: 预检结果收集器（原地写入）。
+
+    Returns:
+        tuple[Any, bool]: （判定结论，`None` 表示目标库结构不可查；是否首次应用）。
+    """
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from bms_core.seed.ledger import Executable
+
+    record = item.record
+    try:
+        fingerprint = seed_fingerprint(record)
+    except ParamError as exc:  # pragma: no cover - 声明装载校验已保证字段可规范化，本分支为防御
+        result.conflicts.add(f"种子 {record.name}：指纹计算失败 → {exc}")
+        return None, False
+    try:
+        engine = await engines.get(item.db_key, read_only=True)
+        async with engine.connect() as connection:
+            applied = await read_ledger(cast("Executable", connection), record.name)
+            verdict = decide(applied=applied, content_hash=fingerprint, declared_version=record.declared_version)
+            result.decisions.set(record.name, verdict.decision.value)
+            if verdict.decision is Decision.CONFLICT:
+                result.conflicts.add(f"种子 {record.name}：{verdict.reason}（声明要素变化，无行值差异）")
+            return verdict, applied is None
+    except (SQLAlchemyError, ConfigError) as exc:
+        result.errors.add(f"种子 {record.name}：目标库结构不可查（{item.db_key}）→ {type(exc).__name__}: {exc}")
+        return None, False
+
+
+def _record_conflict(result: PrecheckResult, report: SeedDiffReport, *, verdict_reason: str) -> None:
+    """把结构化差异写进预检结果（结构化字段 + 文本摘要）。
+
+    Args:
+        result: 预检结果收集器。
+        report: 结构化差异报告。
+        verdict_reason: 四态判定理由（拼在摘要末尾，说明为何拒绝）。
+    """
+    result.diffs.add(report)
+    rendered = report.render()
+    if not rendered:
+        result.conflicts.add(f"种子 {report.name}：{verdict_reason}（声明要素变化，无行值差异）")
+        return
+    for line in rendered:
+        result.conflicts.add(f"{line}（{verdict_reason}）")
+
+
+async def _collect_data_diff(
     connection: AsyncConnection,
     record: SeedRecord,
-    row: object,
-    result: PrecheckResult,
-) -> None:
-    """比对单行数据文件声明与库中现状（失败即 fail-closed 计入冲突）。
+    package: object,
+) -> tuple[SeedDiffReport, ConcurrentStableList[str]]:
+    """比对数据文件全部行与库中现状，汇总结构化差异与 fail-closed 明细。
 
     Args:
         connection: 只读异步连接。
         record: 种子声明（取 policy / preserve）。
-        row: 数据行（`DataRow`）。
-        result: 预检结果收集器。
+        package: 数据文件解析结果。
+
+    Returns:
+        tuple[SeedDiffReport, ConcurrentStableList[str]]: （结构化差异, 结构失败明细）。
+        结构失败含表未登记 / 列不存在 / `$ref` 解析不到，调用方按 fail-closed 计冲突。
     """
     from sqlalchemy import and_, select
 
-    from bms_core.core.concurrent import ConcurrentStableFrozenList
-    from bms_core.core.exceptions import ParamError
+    from bms_core.core.concurrent import ConcurrentStableFrozenDict, ConcurrentStableFrozenList
+    from bms_core.seed.datafile import DataPackage, DataRow
+
+    data: DataPackage = cast("DataPackage", package)
+    diffs: ConcurrentStableList[SeedDiff] = ConcurrentStableList()
+    missing: ConcurrentStableList[ConcurrentStableFrozenDict[str, object]] = ConcurrentStableList()
+    failures: ConcurrentStableList[str] = ConcurrentStableList()
+    for row in data.rows:
+        item: DataRow = row
+        key_text = "、".join(f"{column}={value!r}" for column, value in item.key.items())
+        table = _table_for(item.table)
+        if table is None:
+            failures.add(
+                f"种子 {record.name}：{item.table}（{key_text}）引用了未登记的表（fail-closed，模型未导入或表名写错）"
+            )
+            continue
+        invalid = _invalid_columns(table, item)
+        if invalid:
+            failures.add(f"种子 {record.name}：{invalid}")
+            continue
+        try:
+            resolved_key = await _resolve_mapping_for_check(item.key, connection)
+            resolved = await _resolve_mapping_for_check(item.values, connection)
+            resolved_guard = await _resolve_mapping_for_check(item.update_when, connection)
+        except ParamError as exc:
+            failures.add(f"种子 {record.name}：{item.table}（{key_text}）{exc}")
+            continue
+        condition = and_(
+            *(table.c[column] == value for column, value in resolved_key.items()),
+            table.c["deleted_at"].is_(None),
+        )
+        found = (await connection.execute(select(table).where(condition).limit(1))).first()
+        if found is None:
+            missing.add(ConcurrentStableFrozenDict(dict(item.key)))
+            continue
+        if resolved_guard and not _guard_holds_row(found, resolved_guard):
+            continue
+        preserve: ConcurrentStableFrozenList[str] = item.preserve or ConcurrentStableFrozenList(record.preserve)
+        diffs.extend(
+            diff_row(
+                table=item.table,
+                key=ConcurrentStableFrozenDict(dict(resolved_key)),
+                declared=ConcurrentStableFrozenDict(resolved),
+                db_row=ConcurrentStableFrozenDict(cast("Mapping[str, object]", cast("Any", found)._mapping)),
+                preserve=preserve,
+            )
+        )
+    unexpected = await _collect_unexpected_rows(connection, record, data)
+    return (
+        SeedDiffReport(
+            name=record.name,
+            diffs=ConcurrentStableFrozenList(diffs),
+            missing_rows=ConcurrentStableFrozenList(missing),
+            unexpected_rows=unexpected,
+        ),
+        failures,
+    )
+
+
+def _invalid_columns(table: object, row: object) -> str:
+    """校验数据行的自然键 / 值 / 条件列都在目标表上（返回中文明细，空表示合法）。
+
+    Args:
+        table: 目标表对象（具备 `c`）。
+        row: 数据行（`DataRow`）。
+
+    Returns:
+        str: 非法的列说明（空表示全部存在）。
+    """
     from bms_core.seed.datafile import DataRow
 
-    data: DataRow = cast("DataRow", row)
-    key_text = "、".join(f"{column}={value!r}" for column, value in data.key.items())
-    table = _table_for(data.table)
-    if table is None:
-        result.conflicts.add(
-            f"种子 {record.name}：{data.table}（{key_text}）引用了未登记的表（fail-closed，模型未导入或表名写错）"
+    item: DataRow = cast("DataRow", row)
+    columns = cast("Any", table).c
+    key_text = "、".join(f"{column}={value!r}" for column, value in item.key.items())
+    for label, entries in (("自然键", item.key), ("值", item.values), ("条件", item.update_when)):
+        for column in entries:
+            if column not in columns:
+                return f"{item.table}（{key_text}）{label}列不存在 → {column}（fail-closed）"
+    return ""
+
+
+async def _collect_unexpected_rows(
+    connection: AsyncConnection,
+    record: SeedRecord,
+    package: object,
+) -> ConcurrentStableFrozenList[ConcurrentStableFrozenDict[str, object]]:
+    """取 `retirable` 口径下库中有、声明无的行（待清退）。
+
+    只支持单列自然键（与执行器清退口径一致）；非 `retirable` 返回空集。
+
+    Args:
+        connection: 只读异步连接。
+        record: 种子声明（取 policy）。
+        package: 数据文件解析结果。
+
+    Returns:
+        ConcurrentStableFrozenList[ConcurrentStableFrozenDict[str, object]]: 待清退行的自然键。
+    """
+    from sqlalchemy import select
+
+    from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenDict
+    from bms_core.seed.datafile import DataPackage
+
+    if record.policy != "retirable":
+        return ConcurrentStableFrozenList()
+    data: DataPackage = cast("DataPackage", package)
+    by_table: ConcurrentStableDict[str, ConcurrentStableList[object]] = ConcurrentStableDict()
+    keys: ConcurrentStableDict[str, str] = ConcurrentStableDict()
+    for row in data.rows:
+        if len(row.key) != 1:
+            return ConcurrentStableFrozenList()
+        column, value = next(iter(row.key.items()))
+        keys.set(row.table, column)
+        bucket = by_table.get(row.table)
+        if bucket is None:
+            bucket = ConcurrentStableList[object]()
+            by_table.set(row.table, bucket)
+        bucket.add(value)
+    unexpected: ConcurrentStableList[ConcurrentStableFrozenDict[str, object]] = ConcurrentStableList()
+    for table_name, declared in by_table.items():
+        table = _table_for(table_name)
+        if table is None:
+            continue
+        column = keys[table_name]
+        statement = select(table.c[column]).where(
+            table.c["deleted_at"].is_(None), table.c[column].not_in(list(declared))
         )
-        return
-    for label, columns in (("自然键", data.key), ("值", data.values), ("条件", data.update_when)):
-        for column in columns:
-            if column not in table.c:
-                result.conflicts.add(
-                    f"种子 {record.name}：{data.table}（{key_text}）{label}列不存在 → {column}（fail-closed）"
-                )
-                return
-    try:
-        resolved_key = await _resolve_mapping_for_check(data.key, connection)
-        resolved = await _resolve_mapping_for_check(data.values, connection)
-        resolved_guard = await _resolve_mapping_for_check(data.update_when, connection)
-    except ParamError as exc:
-        result.conflicts.add(f"种子 {record.name}：{data.table}（{key_text}）{exc}")
-        return
-    condition = and_(
-        *(table.c[column] == value for column, value in resolved_key.items()),
-        *((table.c["deleted_at"].is_(None),) if "deleted_at" in table.c else ()),
-    )
-    found = (await connection.execute(select(table).where(condition).limit(1))).first()
-    if found is None:
-        return
-    if record.policy == "insert_only":
-        diffs = _diff_values(found, resolved, preserve=ConcurrentStableFrozenList())
-        if diffs:
-            result.warnings.add(
-                f"种子 {record.name}：{data.table}（{key_text}）已存在且与声明不一致（insert_only 不覆盖）→ "
-                f"{'；'.join(diffs)}"
-            )
-        return
-    if resolved_guard and not _guard_holds_row(found, resolved_guard):
-        return
-    row_preserve = data.preserve if data.preserve else ConcurrentStableFrozenList(record.preserve)
-    diffs = _diff_values(found, resolved, preserve=row_preserve)
-    if diffs:
-        result.conflicts.add(f"种子 {record.name}：{data.table}（{key_text}）与声明不一致 → {'；'.join(diffs)}")
+        for (value,) in (await connection.execute(statement)).all():
+            unexpected.add(ConcurrentStableFrozenDict({column: value}))
+    return ConcurrentStableFrozenList(unexpected)
 
 
 async def _resolve_mapping_for_check(
@@ -740,35 +937,6 @@ async def _resolve_mapping_for_check(
     return resolved
 
 
-def _diff_values(
-    found: object,
-    values: ConcurrentStableDict[str, object],
-    *,
-    preserve: ConcurrentStableFrozenList[str],
-) -> ConcurrentStableList[str]:
-    """比对现有行与声明值（跳过保留列），返回不一致明细。
-
-    Args:
-        found: 库中现有行（`Row`）。
-        values: 声明值（已解析）。
-        preserve: 不参与比对的保留列。
-
-    Returns:
-        ConcurrentStableList[str]: 不一致明细（空表示全部一致）。
-    """
-    from collections.abc import Mapping
-
-    mapping = cast("Mapping[str, object]", cast("Any", found)._mapping)
-    diffs: ConcurrentStableList[str] = ConcurrentStableList()
-    for column, want in values.items():
-        if column in preserve:
-            continue
-        actual = mapping.get(column)
-        if actual != want:
-            diffs.add(f"{column}：现有 {actual!r} / 期望 {want!r}")
-    return diffs
-
-
 def _guard_holds_row(found: object, guard: ConcurrentStableDict[str, object]) -> bool:
     """判断现有行是否满足行级校正条件（空条件恒真）。
 
@@ -779,8 +947,6 @@ def _guard_holds_row(found: object, guard: ConcurrentStableDict[str, object]) ->
     Returns:
         bool: 满足返回 True。
     """
-    from collections.abc import Mapping
-
     mapping = cast("Mapping[str, object]", cast("Any", found)._mapping)
     return all(mapping.get(column) == value for column, value in guard.items())
 

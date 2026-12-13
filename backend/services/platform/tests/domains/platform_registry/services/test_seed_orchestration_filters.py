@@ -14,10 +14,16 @@ from __future__ import annotations
 
 import pytest
 
-from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStableList
 from bms_core.core.exceptions import ParamError
 from bms_core.services.module_registry import seed_catalog_view
-from bms_core.tenant.seed.orchestrator import EXIT_CONFLICT, EXIT_PRECHECK
+from bms_core.tenant.seed.orchestrator import (
+    EXIT_CONFLICT,
+    EXIT_PRECHECK,
+    PrecheckResult,
+    SeedPlanItem,
+    SeedReport,
+)
 from bms_platform.domains.platform_registry.services import seed_orchestration as module
 from bms_platform.domains.platform_registry.services.seed_orchestration import (
     SeedOrchestrationRequest,
@@ -74,13 +80,9 @@ class TestSeedOrchestrationFilters(PlatformUnitCase):
 
         async def _errors(
             plan: object,
-        ) -> tuple[ConcurrentStableList[str], ConcurrentStableList[str], ConcurrentStableList[str]]:
+        ) -> PrecheckResult:
             del plan
-            return (
-                ConcurrentStableList(("目标库结构不可查",)),
-                ConcurrentStableList(),
-                ConcurrentStableList(),
-            )
+            return PrecheckResult(errors=ConcurrentStableList(("目标库结构不可查",)))
 
         self.monkeypatch.setattr(service, "_local_precheck_conflicts", _errors)
         result = await service.orchestrate(
@@ -95,13 +97,9 @@ class TestSeedOrchestrationFilters(PlatformUnitCase):
 
         async def _conflicts(
             plan: object,
-        ) -> tuple[ConcurrentStableList[str], ConcurrentStableList[str], ConcurrentStableList[str]]:
+        ) -> PrecheckResult:
             del plan
-            return (
-                ConcurrentStableList(),
-                ConcurrentStableList(("种子与声明不一致",)),
-                ConcurrentStableList(),
-            )
+            return PrecheckResult(conflicts=ConcurrentStableList(("种子与声明不一致",)))
 
         self.monkeypatch.setattr(service, "_local_precheck_conflicts", _conflicts)
         result = await service.orchestrate(
@@ -122,13 +120,9 @@ class TestSeedOrchestrationFilters(PlatformUnitCase):
 
         async def _errors(
             plan: object,
-        ) -> tuple[ConcurrentStableList[str], ConcurrentStableList[str], ConcurrentStableList[str]]:
+        ) -> PrecheckResult:
             del plan
-            return (
-                ConcurrentStableList(("预检读取失败",)),
-                ConcurrentStableList(),
-                ConcurrentStableList(),
-            )
+            return PrecheckResult(errors=ConcurrentStableList(("预检读取失败",)))
 
         monkeypatch.setattr(service, "_local_precheck_conflicts", _errors)
         result = await service.orchestrate(
@@ -136,3 +130,118 @@ class TestSeedOrchestrationFilters(PlatformUnitCase):
         )
         assert result.exit_code == EXIT_PRECHECK
         assert list(result.errors) == ["预检读取失败"]
+
+
+class _EmptyResult:
+    """空结果集（台账未应用）。"""
+
+    def first(self) -> None:
+        """无行。"""
+        return None
+
+
+class _EmptyConnection:
+    """只读连接桩：执行任意语句都返回空结果。"""
+
+    async def execute(self, statement: object) -> _EmptyResult:
+        """执行语句（不查库）。
+
+        Args:
+            statement: SQLAlchemy 语句（未使用）。
+
+        Returns:
+            _EmptyResult: 空结果集。
+        """
+        del statement
+        return _EmptyResult()
+
+
+class _ConnectionScope:
+    """`async with engine.connect()` 的上下文桩。"""
+
+    async def __aenter__(self) -> _EmptyConnection:
+        """进入上下文。
+
+        Returns:
+            _EmptyConnection: 只读连接。
+        """
+        return _EmptyConnection()
+
+    async def __aexit__(self, *args: object) -> None:
+        """退出上下文（无资源释放）。"""
+        del args
+
+
+class _ReadOnlyRoute:
+    """只读引擎路由桩（回填清退计数用；不连真实库）。"""
+
+    async def get(self, db_key: str = "", *, read_only: bool = False) -> object:
+        """返回连接作用域。
+
+        Args:
+            db_key: 库键（未使用）。
+            read_only: 只读标记（未使用）。
+
+        Returns:
+            object: 具备 `connect()` 的路由对象。
+        """
+        del db_key, read_only
+        return self
+
+    def connect(self) -> _ConnectionScope:
+        """取只读连接作用域。
+
+        Returns:
+            _ConnectionScope: 上下文。
+        """
+        return _ConnectionScope()
+
+
+class TestRetiredBackfill(PlatformUnitCase):
+    """报告「清退」列：提交后从台账只读回填（不扩 XA 协议）。"""
+
+    async def test_retired_backfilled_from_ledger(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """执行成功的项按台账读回清退数（未应用记 0）。"""
+        name = next(record.name for record in seed_catalog_view() if record.service == "platform" and record.db_key)
+
+        async def _ok_structure(plan: object, *, tenant: str) -> ConcurrentStableList[str]:
+            del plan, tenant
+            return ConcurrentStableList()
+
+        async def _no_conflicts(plan: object) -> PrecheckResult:
+            del plan
+            return PrecheckResult()
+
+        async def _execute(plan: object, **kwargs: object) -> ConcurrentStableFrozenList[SeedReport]:
+            del plan, kwargs
+            return ConcurrentStableFrozenList((SeedReport(name=name, source="platform", status="ok"),))
+
+        monkeypatch.setattr(module, "ensure_structure", _ok_structure)
+        monkeypatch.setattr(module, "execute_plan", _execute)
+        service = SeedOrchestrationService(caller_service="platform", engines=_ReadOnlyRoute())
+        monkeypatch.setattr(service, "_local_precheck_conflicts", _no_conflicts)
+        result = await service.orchestrate(SeedOrchestrationRequest(only=ConcurrentStableList((name,))))
+        assert result.exit_code == 0
+        assert result.reports[0].retired == 0
+
+    async def test_fill_retired_skips_remote_and_unreported(self) -> None:
+        """回填只处理本服务、且有 ok 报告的项（远端 / 无报告项跳过）。"""
+        records = seed_catalog_view()
+        local = next(record for record in records if record.service == "platform" and record.db_key)
+        local_second = next(
+            record for record in records if record.service == "platform" and record.db_key and record.name != local.name
+        )
+        remote = next(record for record in records if record.service and record.service != "platform")
+        plan: ConcurrentStableList[SeedPlanItem] = ConcurrentStableList(
+            (
+                SeedPlanItem(record=remote, branch_id="remote-branch", db_key="tenant_x"),
+                SeedPlanItem(record=local, branch_id="local-branch", db_key="platform_platform"),
+                SeedPlanItem(record=local_second, branch_id="local-branch-2", db_key="platform_platform"),
+            )
+        )
+        reports: ConcurrentStableFrozenList[SeedReport] = ConcurrentStableFrozenList(
+            (SeedReport(name=local.name, source="platform", status="ok"),)
+        )
+        service = SeedOrchestrationService(caller_service="platform", engines=_ReadOnlyRoute())
+        await service._fill_retired(reports, plan)
+        assert reports[0].retired == 0

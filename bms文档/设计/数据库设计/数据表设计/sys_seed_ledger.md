@@ -13,7 +13,7 @@
 | 覆盖模块 | 16-初始化数据与装载（R4 版本控制与幂等重放） |
 | 上游依据 | [需求 16 R4](../../../项目/02_后端基座与服务化地基/需求/16_需求_初始化数据与装载.md#r4)、《[架构设计 · 初始化数据与装载](../../../设计/架构设计/43_架构设计_子系统_初始化数据与装载.md)》§8 |
 | ORM 模型 | `bms_core/models/platform/seed_ledger.py::SysSeedLedger`（继承 `BaseModel`） |
-| 状态 | 待落库（随各目标库建表链自动建表 / `ops.init_schema`） |
+| 状态 | 已落库（16-3：随 `platform:platform` / `platform:tenant` 链幂等建表；归属登记为基础设施表） |
 | 相关表 | [sys_seed](sys_seed.md)（声明）、业务目标表（由种子写入） |
 
 - **语义**：一行 = 「某个初始化项在**本库**的应用状态」——已应用版本、内容指纹、最近一次统计与执行形态。
@@ -58,6 +58,8 @@
 - **分片**：不分片（行数量级 = 种子数，单库几十行）。
 - **归档**：不归档；种子退役时台账行随清退口径软删除。
 - **建表**：平台库随 `platform:platform` 链、租户库随 `platform:tenant` 链幂等建表；运维 / CI 经 `ops.init_schema`。
+  **归属登记为基础设施表**（`bms_core/services/table_registry.py::TABLE_OWNERSHIP`，`owner=*` /
+  `datasource=both` / `domain` 空），故平台库与各租户库的部署单元建表集都会包含本表；归档库不建（无种子写入）。
 - **脚本形态**：SQL 脚本内的台账写入与本表字段同源；脚本只写本库台账，不跨库写平台台账。
 
 ## 5. 变更记录 <a id="revlog"></a>
@@ -65,3 +67,4 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-12-12 | v1 | 新建表结构（每目标库一份；`(name, deleted_at)` 唯一 + `content_hash` 索引；四类统计计数 + 执行形态） | minjian |
+| 2026-12-13 | v2 | 16-3 落库：补 ORM 模型 `SysSeedLedger` 与基础设施表归属登记（`owner=*` / `datasource=both` / `domain` 空），明确平台库与各租户库建表、归档库不建；字段与唯一键不变 | minjian |

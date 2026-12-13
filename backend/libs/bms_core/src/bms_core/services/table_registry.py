@@ -155,6 +155,13 @@ TABLE_OWNERSHIP: ConcurrentStableList[TableRecord] = ConcurrentStableList(
             datasource=Datasource.BOTH,
             note="作业行级错误明细（随 sys_job 同链；01_03）",
         ),
+        TableRecord(
+            table_name="sys_seed_ledger",
+            owner=OWNER_EVERY_SERVICE,
+            domain="",
+            datasource=Datasource.BOTH,
+            note="初始化项应用台账（每个目标库一份；平台库与各租户库同构，16-3）",
+        ),
         # ---- 跨服务事务账本（TM 专属：平台侧独立基础设施库 `bms_txn`；去租户、与业务库物理分离）----
         TableRecord(
             table_name="txn_global",

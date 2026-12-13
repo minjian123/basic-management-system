@@ -26,7 +26,7 @@ import urllib.request
 from collections.abc import Mapping
 from typing import Any, NoReturn, cast
 
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenDict, ConcurrentStableList
 from bms_core.core.serialization import normalize_collections
 from bms_core.db.keys import PLATFORM_SERVICE_KEY
 from bms_core.tenant.seed.orchestrator import EXIT_USAGE
@@ -111,6 +111,17 @@ def _base_url(raw: str) -> str:
     return DEFAULT_BASE_URL
 
 
+_DECISION_LABELS: ConcurrentStableFrozenDict[str, str] = ConcurrentStableFrozenDict(
+    {
+        "execute": "执行",
+        "skip": "跳过",
+        "version_only": "版本刷新",
+        "conflict": "拒绝",
+    }
+)
+"""判定中文标签（`--dry-run` 与冲突报告用；未识别的取值原样输出）。"""
+
+
 def render_report(payload: object) -> str:
     """把编排结果渲染成人类可读表格。
 
@@ -127,17 +138,20 @@ def render_report(payload: object) -> str:
     warnings: Any = data.get("warnings") or []
     lines: ConcurrentStableList[str] = ConcurrentStableList()
     if reports:
-        lines.add(f"{'种子':<24}{'来源':<10}{'状态':<14}{'新建/更新/跳过':<16}说明")
-        lines.add("-" * 96)
+        lines.add(f"{'种子':<24}{'来源':<10}{'状态':<12}{'判定':<10}{'新建/更新/跳过/清退':<24}说明")
+        lines.add("-" * 108)
         for item in reports:
             note = str(item.get("note") or "")
             inserted = int(item.get("created", 0) or 0)
             updated = int(item.get("updated", 0) or 0)
             skipped = int(item.get("skipped", 0) or 0)
-            counts = f"{inserted}/{updated}/{skipped}"
+            retired = int(item.get("retired", 0) or 0)
+            decision = str(item.get("decision") or "")
+            counts = f"{inserted}/{updated}/{skipped}/{retired}"
             lines.add(
                 f"{item.get('name', '')!s:<24}{item.get('source', '')!s:<10}"
-                f"{item.get('status', '')!s:<14}{counts:<16}{note}"
+                f"{item.get('status', '')!s:<12}{_DECISION_LABELS.get(decision, decision):<10}"
+                f"{counts:<24}{note}"
             )
     for label, group in (("前置错误", errors), ("数据冲突", conflicts), ("告警", warnings)):
         if not group:

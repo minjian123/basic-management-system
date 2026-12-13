@@ -28,6 +28,7 @@ MODEL_MODULES: ConcurrentStableList[str] = ConcurrentStableList(
         "bms_core.models.platform.recycle",
         "bms_core.models.platform.release_manifest",
         "bms_core.models.platform.role",
+        "bms_core.models.platform.seed_ledger",
         "bms_core.models.platform.task",
         "bms_core.models.platform.tenant_topology",
         "bms_core.models.platform.user",

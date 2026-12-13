@@ -20,14 +20,20 @@ from typing import cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.core.exceptions import ParamError
 from bms_core.core.objects import BaseFrameworkObject
+from bms_core.seed.datafile import data_seed_path, load_data_file
+from bms_core.seed.executor import SeedRowStats
+from bms_core.seed.fingerprint import seed_fingerprint
+from bms_core.seed.ledger import read_ledger, write_ledger
+from bms_core.seed.state import Decision, decide
 from bms_core.services.module_registry import SeedRecord
 from bms_core.transaction.base import BranchHandler, BranchHandlerRegistry
 
 __all__ = ["SeedExecutor"]
 
-_Entry = Callable[[AsyncSession, ConcurrentStableDict[str, object]], Awaitable[None]]
-"""种子入口的**具体**签名（异步会话）；对外登记时按 `BranchHandler`（异步 / 同步联合）交出。"""
+_Entry = Callable[[AsyncSession, ConcurrentStableDict[str, object]], Awaitable[object | None]]
+"""种子入口的**具体**签名（异步会话，可返回行级计数）；对外登记时按 `BranchHandler` 交出。"""
 
 
 class SeedExecutor(BaseFrameworkObject):
@@ -137,9 +143,34 @@ class SeedExecutor(BaseFrameworkObject):
         """
 
         async def _entry(session: AsyncSession, args: ConcurrentStableDict[str, object]) -> None:
-            """分支入口：前置钩子 → 声明入口 → 后置钩子。"""
+            """分支入口：台账复核 → 前置钩子 → 声明入口 → 写台账 → 后置钩子。
+
+            台账与种子数据同一分支事务：冲突时抛错让分支 rejected（数据与台账一起回滚），
+            写入失败同样整体回滚，不出现「数据已写、台账未记」。
+            """
+            db_key = str(args.get("db_key") or record.db_key)
+            package = load_data_file(data_seed_path(record.data_file)) if record.kind == "data" else None
+            fingerprint = seed_fingerprint(record, package)
+            applied = await read_ledger(session, record.name)
+            verdict = decide(applied=applied, content_hash=fingerprint, declared_version=record.declared_version)
+            if verdict.decision is Decision.CONFLICT:
+                raise ParamError(f"种子 {record.name}：{verdict.reason}（分支内复核拒绝，整体回滚）")
+            if verdict.decision is Decision.SKIP:
+                return
             self.before_entry(record)
-            await handler(session, args)
+            outcome = await handler(session, args)
+            counts = outcome if isinstance(outcome, SeedRowStats) else SeedRowStats()
+            await write_ledger(
+                session,
+                name=record.name,
+                db_key=db_key,
+                declared_version=record.declared_version,
+                content_hash=fingerprint,
+                inserted=counts.inserted,
+                updated=counts.updated,
+                skipped=counts.skipped,
+                retired=counts.retired,
+            )
             self.after_entry(record)
 
         return _entry

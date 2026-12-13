@@ -21,6 +21,8 @@ from bms_core.core.exceptions import ParamError
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseDataContract, BaseFrameworkObject
 from bms_core.registry.products import load_product_manifests
+from bms_core.seed.ledger import Executable, read_retired_count
+from bms_core.seed.state import Decision
 from bms_core.services.module_registry import (
     ModuleRecord,
     SeedRecord,
@@ -34,6 +36,7 @@ from bms_core.tenant.seed.orchestrator import (
     EXIT_EXECUTE,
     EXIT_OK,
     EXIT_PRECHECK,
+    PrecheckResult,
     SeedBranchRunner,
     SeedEngineProvider,
     SeedPlanItem,
@@ -207,24 +210,21 @@ class SeedOrchestrationService(BaseFrameworkObject):
             if level not in _OWNER_LEVELS:
                 raise ParamError(f"未知归属层级：{level}（取值 {' / '.join(_OWNER_LEVELS)}）")
 
-    async def _local_precheck_conflicts(
-        self, plan: ConcurrentStableList[SeedPlanItem]
-    ) -> tuple[ConcurrentStableList[str], ConcurrentStableList[str], ConcurrentStableList[str]]:
+    async def _local_precheck_conflicts(self, plan: ConcurrentStableList[SeedPlanItem]) -> PrecheckResult:
         """只预检**本服务**计划项的数据冲突（别的单元由远程分支在执行时暴露）。
 
         Args:
             plan: 编排计划。
 
         Returns:
-            tuple: （前置错误, 冲突明细, 告警）。
+            PrecheckResult: 前置错误 / 冲突 / 告警 / 四态判定 / 结构化差异。
         """
         if self._engines is None:
-            return ConcurrentStableList(), ConcurrentStableList(), ConcurrentStableList()
+            return PrecheckResult()
         local_plan: ConcurrentStableList[SeedPlanItem] = ConcurrentStableList(
             item for item in plan if not item.record.service or item.record.service == self._caller
         )
-        checked = await precheck_conflicts(local_plan, engines=self._engines)
-        return checked.errors, checked.conflicts, checked.warnings
+        return await precheck_conflicts(local_plan, engines=self._engines)
 
     async def orchestrate(self, request: SeedOrchestrationRequest) -> SeedOrchestrationResult:
         """执行编排：预检 → 排序 → 一个 XA 全局事务内串行执行 → 统一提交 / 整体回滚。
@@ -308,24 +308,33 @@ class SeedOrchestrationService(BaseFrameworkObject):
         plan = build_plan(selected, tenant=tenant, require=require)
         if request.dry_run:
             # 只读预检：不建表、不开事务；表未就绪按前置错误退 3（详设 §6）。
-            errors, conflicts, drift = await self._local_precheck_conflicts(plan)
-            if errors:
+            checked = await self._local_precheck_conflicts(plan)
+            if checked.errors:
                 return SeedOrchestrationResult(
                     exit_code=EXIT_PRECHECK,
-                    errors=ConcurrentStableFrozenList(errors),
+                    errors=ConcurrentStableFrozenList(checked.errors),
                     warnings=ConcurrentStableFrozenList(warnings),
                 )
-            if conflicts:
+            if checked.conflicts:
                 return SeedOrchestrationResult(
                     exit_code=EXIT_CONFLICT,
-                    conflicts=ConcurrentStableFrozenList(conflicts),
+                    conflicts=ConcurrentStableFrozenList(checked.conflicts),
                     warnings=ConcurrentStableFrozenList(warnings),
                 )
-            warnings.update(drift)
+            warnings.update(checked.warnings)
             self._logger.info("seed_dry_run", count=len(plan), tenant=tenant)
-            planned: ConcurrentStableList[SeedReport] = ConcurrentStableList(
-                SeedReport(name=item.record.name, source=item.record.source, status="planned") for item in plan
-            )
+            planned: ConcurrentStableList[SeedReport] = ConcurrentStableList()
+            for item in plan:
+                decision = checked.decisions.get(item.record.name, "")
+                planned.add(
+                    SeedReport(
+                        name=item.record.name,
+                        source=item.record.source,
+                        status="skipped" if decision == Decision.SKIP.value else "planned",
+                        decision=decision,
+                        note="指纹与版本一致（将跳过）" if decision == Decision.SKIP.value else "",
+                    )
+                )
             planned.extend(skipped_reports)
             return SeedOrchestrationResult(
                 exit_code=EXIT_OK,
@@ -345,24 +354,46 @@ class SeedOrchestrationService(BaseFrameworkObject):
         # 数据冲突预检（详设 §3.5）：结构就绪之后、事务之前只读比对，一次看全全部冲突。
         # 只预检**本服务**计划项：别的单元（如 tenant）的库在 platform 进程里连只读查库也会被
         # 单元守卫拒（10008），其冲突由远程分支在执行时按本服务引擎自行暴露。
-        errors, conflicts, drift = await self._local_precheck_conflicts(plan)
-        if errors:
-            self._logger.error("seed_conflict_precheck_failed", count=len(errors))
+        checked = await self._local_precheck_conflicts(plan)
+        if checked.errors:
+            self._logger.error("seed_conflict_precheck_failed", count=len(checked.errors))
             return SeedOrchestrationResult(
                 exit_code=EXIT_PRECHECK,
-                errors=ConcurrentStableFrozenList(errors),
+                errors=ConcurrentStableFrozenList(checked.errors),
                 warnings=ConcurrentStableFrozenList(warnings),
             )
-        warnings.update(drift)
-        if conflicts:
-            self._logger.error("seed_conflicts_found", count=len(conflicts))
+        warnings.update(checked.warnings)
+        if checked.conflicts:
+            self._logger.error("seed_conflicts_found", count=len(checked.conflicts))
             return SeedOrchestrationResult(
                 exit_code=EXIT_CONFLICT,
-                conflicts=ConcurrentStableFrozenList(conflicts),
+                conflicts=ConcurrentStableFrozenList(checked.conflicts),
+                warnings=ConcurrentStableFrozenList(warnings),
+            )
+        ledger_skipped: ConcurrentStableList[SeedReport] = ConcurrentStableList(
+            SeedReport(
+                name=item.record.name,
+                source=item.record.source,
+                status="skipped",
+                decision=Decision.SKIP.value,
+                note="指纹与版本一致（台账跳过）",
+            )
+            for item in plan
+            if checked.decisions.get(item.record.name) == Decision.SKIP.value
+        )
+        active_plan: ConcurrentStableList[SeedPlanItem] = ConcurrentStableList(
+            item for item in plan if checked.decisions.get(item.record.name) != Decision.SKIP.value
+        )
+        if not active_plan:
+            merged = ConcurrentStableList(ledger_skipped)
+            merged.extend(skipped_reports)
+            return SeedOrchestrationResult(
+                exit_code=EXIT_OK,
+                reports=ConcurrentStableFrozenList(merged),
                 warnings=ConcurrentStableFrozenList(warnings),
             )
         reports = await execute_plan(
-            plan,
+            active_plan,
             tenant=tenant,
             caller_service=self._caller,
             timeout_seconds=request.timeout_seconds,
@@ -370,7 +401,11 @@ class SeedOrchestrationService(BaseFrameworkObject):
             manager=self._manager,
             service_client=self._client,
         )
+        for report in reports:
+            report.decision = checked.decisions.get(report.name, "")
+        await self._fill_retired(reports, active_plan)
         merged: ConcurrentStableList[SeedReport] = ConcurrentStableList(reports)
+        merged.extend(ledger_skipped)
         merged.extend(skipped_reports)
         exit_code = EXIT_OK if all(report.status in ("ok", "skipped") for report in merged) else EXIT_EXECUTE
         return SeedOrchestrationResult(
@@ -378,3 +413,27 @@ class SeedOrchestrationService(BaseFrameworkObject):
             reports=ConcurrentStableFrozenList(merged),
             warnings=ConcurrentStableFrozenList(warnings),
         )
+
+    async def _fill_retired(
+        self, reports: ConcurrentStableFrozenList[SeedReport], plan: ConcurrentStableList[SeedPlanItem]
+    ) -> None:
+        """提交后从台账回填「清退」计数（不扩 XA 分支协议）。
+
+        只回填**本服务**、本次 `ok` 的项：`retired` 由执行器单独计数并落台账，统计探针按存活行
+        快照求差算不出软删除行（16-2 详设 §3.4）。
+
+        Args:
+            reports: 逐项执行报告（原地写入 `retired`）。
+            plan: 本次执行的计划项（取库键与归属服务）。
+        """
+        if self._engines is None:
+            return
+        for item in plan:
+            if item.record.service and item.record.service != self._caller:
+                continue
+            target = next((report for report in reports if report.name == item.record.name), None)
+            if target is None or target.status != "ok":
+                continue
+            engine = await self._engines.get(item.db_key, read_only=True)
+            async with engine.connect() as connection:
+                target.retired = await read_retired_count(cast("Executable", connection), target.name)

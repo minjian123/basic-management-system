@@ -191,6 +191,17 @@ test_dir_suffix = "/services/txn/tests/"
 match_prefix = "backend/libs/bms_core/src/bms_core/msgclient/"
 test_dir_suffix = "/libs/bms_core/tests/msgclient/"
 
+# 初始化数据（16-3）：指纹 / 四态 / 差异 / 台账与租户种子执行器按**主题**命名测试
+# （`test_seed_fingerprint.py` 等，与模块名不同构），按同名推导会漏掉——显式声明按目录并入，
+# 否则改种子基座时提交环选测为空，覆盖率门禁把「没人跑」误判成「没测」。
+[[rules.backend.extra_tests]]
+match_prefix = "backend/libs/bms_core/src/bms_core/seed/"
+test_dir_suffix = "/libs/bms_core/tests/seed/"
+
+[[rules.backend.extra_tests]]
+match_prefix = "backend/libs/bms_core/src/bms_core/tenant/seed/"
+test_dir_suffix = "/libs/bms_core/tests/seed/"
+
 # 测试体系：建表 / 自动建表入口（`db/bootstrap.py`）的用例按主题放在 `tests/alembic/`，
 # 与模块不同构、导入关系也推不到（测试导入的是入口函数而非反向依赖）——显式声明，
 # 否则改 bootstrap 时选测为空，覆盖率门禁会把「没人跑」误判成「没测」。

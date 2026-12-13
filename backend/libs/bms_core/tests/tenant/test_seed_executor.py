@@ -97,6 +97,30 @@ class TestDefaultRegister(UnitCase):
             SeedExecutor(service_key="platform").register(BranchHandlerRegistry())
 
 
+class _EmptyResult:
+    """空结果集桩（台账读取恒为「未应用」）。"""
+
+    def first(self) -> None:
+        """无行。"""
+        return None
+
+
+class _NoLedgerSession:
+    """无台账的会话桩：读恒空、写忽略（钩子时序用；真库台账路径由 `test_seed_ledger` 覆盖）。"""
+
+    async def execute(self, statement: object) -> _EmptyResult:
+        """执行语句（不落库）。
+
+        Args:
+            statement: SQLAlchemy 语句（未使用）。
+
+        Returns:
+            _EmptyResult: 空结果集。
+        """
+        del statement
+        return _EmptyResult()
+
+
 class _HookProbe(SeedExecutor):
     """记录钩子时序的执行器（入口为桩，不碰库）。"""
 
@@ -147,8 +171,8 @@ class TestExtensionHooks(UnitCase):
         handler = registry.resolve("seed-demo")
         assert handler is not None
 
-        await cast("Any", handler)(None, ConcurrentStableDict())
-        await cast("Any", handler)(None, ConcurrentStableDict())
+        await cast("Any", handler)(_NoLedgerSession(), ConcurrentStableDict())
+        await cast("Any", handler)(_NoLedgerSession(), ConcurrentStableDict())
 
         assert list(probe.events) == [
             "prepare",
