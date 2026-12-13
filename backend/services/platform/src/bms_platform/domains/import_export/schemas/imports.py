@@ -9,7 +9,7 @@ from pydantic import ConfigDict, Field
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.schemas.base import CONTRACT_COLLECTION, CONTRACT_STABLE_LIST, BaseSchema, SnowflakeIdStr
 
-__all__ = ["ImportErrorItem", "ImportExecuteResult", "ImportJobStatus"]
+__all__ = ["ImportErrorItem", "ImportExecuteResult", "ImportJobStatus", "ImportPrecheckResult"]
 
 
 class ImportErrorItem(BaseSchema):
@@ -47,6 +47,25 @@ class ImportExecuteResult(BaseSchema):
     job_id: SnowflakeIdStr | None = Field(default=None, description="作业主键（异步 / 幂等命中）")
     report_token: str | None = Field(default=None, description="错误明细 token（有错误时返回）")
     duplicate: bool = Field(default=False, description="是否命中幂等键、返回首次结果")
+
+
+class ImportPrecheckResult(BaseSchema):
+    """预检结果（同解析同校验、不写库、不建作业）。"""
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        str_strip_whitespace=True,
+        extra="forbid",
+        populate_by_name=True,
+    )
+
+    total: int = Field(default=0, ge=0, description="数据行数（整行为空的行不计）")
+    valid_count: int = Field(default=0, ge=0, description="通过行数")
+    invalid_count: int = Field(default=0, ge=0, description="有错行数（按行去重）")
+    errors: Annotated[ConcurrentStableList[ImportErrorItem], CONTRACT_COLLECTION] = Field(
+        default_factory=CONTRACT_STABLE_LIST, description="前 N 条错误（N 取 import.precheck.error_limit）"
+    )
+    truncated: bool = Field(default=False, description="错误是否被截断")
 
 
 class ImportJobStatus(BaseSchema):

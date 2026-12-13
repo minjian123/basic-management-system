@@ -146,6 +146,7 @@ class _LoadPlan(BaseValueObject):
     categories_unchanged: int
     articles_new: ConcurrentStableList[HelpArticleSpec]
     articles_updated: ConcurrentStableList[tuple[int, HelpArticleSpec]]
+    content_only_updates: ConcurrentStableList[tuple[int, HelpArticleSpec]]
     offline_ids: ConcurrentStableList[int]
     skipped_override: ConcurrentStableList[str]
     skipped_conflict: ConcurrentStableList[str]
@@ -161,7 +162,7 @@ class _LoadPlan(BaseValueObject):
         """
         return HelpLoadCounts(
             articles_new=len(self.articles_new),
-            articles_updated=len(self.articles_updated),
+            articles_updated=len(self.articles_updated) + len(self.content_only_updates),
             articles_offline=len(self.offline_ids),
             articles_skipped_override=len(self.skipped_override),
             articles_skipped_conflict=len(self.skipped_conflict),
@@ -303,6 +304,7 @@ class HelpPackageService(BaseFrameworkObject):
                 categories_unchanged=0,
                 articles_new=ConcurrentStableList(),
                 articles_updated=ConcurrentStableList(),
+                content_only_updates=ConcurrentStableList(),
                 offline_ids=ConcurrentStableList(),
                 skipped_override=ConcurrentStableList(),
                 skipped_conflict=ConcurrentStableList(),
@@ -331,6 +333,10 @@ class HelpPackageService(BaseFrameworkObject):
         records = await self._repo.load_package_articles(spec.product_key)
         existing_by_key = _records_by_source_key(records)
         spec_keys = ConcurrentStableSet(article.source_key for article in tenant_filtered.articles)
+        placeholders = await self._repo.load_import_placeholders(ConcurrentStableList(spec_keys))
+        placeholder_by_key: ConcurrentStableDict[str, SysHelpArticle] = ConcurrentStableDict(
+            (str(row.source_key), row) for row in placeholders
+        )
         offline_records = ConcurrentStableList(
             record
             for key, record in existing_by_key.items()
@@ -341,6 +347,9 @@ class HelpPackageService(BaseFrameworkObject):
         existing_ids = ConcurrentStableList(
             int(record.article.id) for key, record in existing_by_key.items() if key in spec_keys
         )
+        for placeholder in placeholders:
+            if int(placeholder.id) not in existing_ids:
+                existing_ids.add(int(placeholder.id))
         targets_map = await self._repo.load_article_targets(existing_ids)
         i18n_map = await self._repo.load_article_i18n(existing_ids)
         pairs = ConcurrentStableList(
@@ -368,12 +377,38 @@ class HelpPackageService(BaseFrameworkObject):
 
         articles_new: ConcurrentStableList[HelpArticleSpec] = ConcurrentStableList()
         articles_updated: ConcurrentStableList[tuple[int, HelpArticleSpec]] = ConcurrentStableList()
+        content_only_updates: ConcurrentStableList[tuple[int, HelpArticleSpec]] = ConcurrentStableList()
         skipped_override: ConcurrentStableList[str] = ConcurrentStableList()
         skipped_conflict: ConcurrentStableList[str] = ConcurrentStableList()
         unchanged = 0
         for article in tenant_filtered.articles:
             existing = existing_by_key.get(article.source_key)
+            placeholder = placeholder_by_key.get(article.source_key)
+            if existing is None and placeholder is not None:
+                if _content_differs(
+                    placeholder,
+                    article,
+                    default_locale=default_locale,
+                    i18n_map=i18n_map,
+                    source=spec.source,
+                ):
+                    content_only_updates.add((int(placeholder.id), article))
+                else:  # pragma: no cover - 占位行 source=tenant 恒与包 source 不同，正文相同也会走更新分支
+                    unchanged += 1
+                continue
             if existing is not None:
+                if existing.article.metadata_locked:
+                    if _content_differs(
+                        existing.article,
+                        article,
+                        default_locale=default_locale,
+                        i18n_map=i18n_map,
+                        source=spec.source,
+                    ):
+                        content_only_updates.add((int(existing.article.id), article))
+                    else:
+                        unchanged += 1
+                    continue
                 differs = _article_differs(
                     existing.article,
                     article,
@@ -430,6 +465,7 @@ class HelpPackageService(BaseFrameworkObject):
             categories_unchanged=categories_unchanged,
             articles_new=articles_new,
             articles_updated=articles_updated,
+            content_only_updates=content_only_updates,
             offline_ids=offline_ids,
             skipped_override=skipped_override,
             skipped_conflict=skipped_conflict,
@@ -512,6 +548,19 @@ class HelpPackageService(BaseFrameworkObject):
             )
             await self._repo.replace_targets(article_id, _targets(article))
             await self._repo.replace_i18n(article_id, _locales(article))
+
+        for article_id, article in plan.content_only_updates:
+            row = await self._repo.get_article(article_id)
+            await self._repo.update_article_content_only(
+                row,
+                content=_default_content(article, default_locale),
+                contents=_contents(article),
+                source=spec.source,
+                package_id=int(package.id),
+                generated_by=article.provenance.author,
+                ai_model=article.provenance.model,
+                reviewed_by=article.provenance.reviewed_by,
+            )
 
         for article_id in plan.offline_ids:
             row = await self._repo.get_article(article_id)
@@ -636,6 +685,51 @@ def _records_by_source_key(
         if current is None or parse_version(record.package_version) >= parse_version(current.package_version):
             result.set(str(key), record)
     return result
+
+
+def _content_differs(
+    row: SysHelpArticle,
+    spec: HelpArticleSpec,
+    *,
+    default_locale: str,
+    i18n_map: ConcurrentStableDict[int, ConcurrentStableFrozenDict[str, tuple[str, str]]],
+    source: str,
+) -> bool:
+    """判断「只补正文」行是否需要更新（只看正文与来源，不看元数据）。
+
+    Args:
+        row: 现有文章行（导入占位行或元数据锁定的包行）。
+        spec: 期望文章。
+        default_locale: 租户默认语言。
+        i18n_map: 文章 → 语言 → (标题, 正文)。
+        source: 包来源（`builtin` / `product`）。
+
+    Returns:
+        bool: 需要更新为 True。
+    """
+    text = spec.locales.get(default_locale)
+    if text is None:  # pragma: no cover - 按租户过滤已保证默认语言存在（防御分支）
+        return True
+    if str(row.content) != text.content or str(row.source) != source:
+        return True
+    existing = i18n_map.get(int(row.id), ConcurrentStableFrozenDict[str, tuple[str, str]]())
+    for locale, locale_text in spec.locales.items():
+        current = existing.get(locale)
+        if current is None or current[1] != locale_text.content:
+            return True
+    return False
+
+
+def _contents(article: HelpArticleSpec) -> ConcurrentStableDict[str, str]:
+    """取各语言正文映射。
+
+    Args:
+        article: 文章规格。
+
+    Returns:
+        ConcurrentStableDict[str, str]: 语言 → 正文。
+    """
+    return ConcurrentStableDict[str, str]((locale, text.content) for locale, text in article.locales.items())
 
 
 def _article_differs(

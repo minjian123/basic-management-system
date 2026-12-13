@@ -21,6 +21,7 @@ __all__ = [
     "DEFAULT_MAX_SIZE",
     "DEFAULT_MAX_UNCOMPRESSED_BYTES",
     "DEFAULT_MAX_ZIP_ENTRIES",
+    "DEFAULT_PRECHECK_ERROR_LIMIT",
     "DEFAULT_RATE_LIMIT_LIMIT",
     "DEFAULT_RATE_LIMIT_WINDOW",
     "DEFAULT_SYNC_MAX_ROWS",
@@ -29,6 +30,7 @@ __all__ = [
     "MAX_SIZE_KEY",
     "MAX_UNCOMPRESSED_BYTES_KEY",
     "MAX_ZIP_ENTRIES_KEY",
+    "PRECHECK_ERROR_LIMIT_KEY",
     "RATE_LIMIT_KEY",
     "RATE_LIMIT_WINDOW_KEY",
     "SYNC_MAX_ROWS_KEY",
@@ -64,6 +66,9 @@ RATE_LIMIT_KEY = "import.rate_limit.limit"
 RATE_LIMIT_WINDOW_KEY = "import.rate_limit.window"
 """用户维度限流窗口参数键（秒）。"""
 
+PRECHECK_ERROR_LIMIT_KEY = "import.precheck.error_limit"
+"""预检返回错误条数上限参数键。"""
+
 DEFAULT_MAX_SIZE = 20 * 1024 * 1024
 """单文件大小代码默认（20MB；与平台默认清单同值）。"""
 
@@ -90,6 +95,9 @@ DEFAULT_RATE_LIMIT_LIMIT = 10
 
 DEFAULT_RATE_LIMIT_WINDOW = 60
 """用户维度限流窗口代码默认（60 秒）。"""
+
+DEFAULT_PRECHECK_ERROR_LIMIT = 100
+"""预检返回错误条数代码默认（100 条）。"""
 
 
 @dataclass(frozen=True)
@@ -123,6 +131,9 @@ class ImportLimits(BaseValueObject):
     rate_limit_window: int = DEFAULT_RATE_LIMIT_WINDOW
     """用户维度限流窗口（秒）。"""
 
+    precheck_error_limit: int = DEFAULT_PRECHECK_ERROR_LIMIT
+    """预检返回错误条数上限。"""
+
     @classmethod
     async def load(cls, source: BaseConfigSource | None) -> ImportLimits:
         """从系统参数源加载（源为 None / 不可达 / 值非法时回落代码默认）。
@@ -146,6 +157,7 @@ class ImportLimits(BaseValueObject):
                 MAX_ZIP_ENTRIES_KEY,
                 RATE_LIMIT_KEY,
                 RATE_LIMIT_WINDOW_KEY,
+                PRECHECK_ERROR_LIMIT_KEY,
             )
         )
         values = await source.get_many(keys)
@@ -159,6 +171,7 @@ class ImportLimits(BaseValueObject):
             max_zip_entries=_as_int(values, MAX_ZIP_ENTRIES_KEY, DEFAULT_MAX_ZIP_ENTRIES),
             rate_limit=_as_int(values, RATE_LIMIT_KEY, DEFAULT_RATE_LIMIT_LIMIT),
             rate_limit_window=_as_int(values, RATE_LIMIT_WINDOW_KEY, DEFAULT_RATE_LIMIT_WINDOW),
+            precheck_error_limit=_as_int(values, PRECHECK_ERROR_LIMIT_KEY, DEFAULT_PRECHECK_ERROR_LIMIT),
         )
 
 

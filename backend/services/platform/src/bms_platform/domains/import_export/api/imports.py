@@ -10,6 +10,7 @@ from bms_core.api.base import BaseRouter, require_auth
 from bms_core.api.deps import (
     get_audit_capturer,
     get_cache_region,
+    get_config_cache_region,
     get_config_source,
     get_idempotency_store,
     get_importer,
@@ -18,13 +19,14 @@ from bms_core.api.deps import (
     get_password_hasher,
     get_password_policy,
     get_permission_checker,
+    get_platform_uow,
     get_rate_limiter,
     get_service_client,
     get_uow,
 )
 from bms_core.audit.base import AuditCapturer
 from bms_core.cache.base import CacheRegion
-from bms_core.config.base import BaseConfigSource
+from bms_core.config.base import BaseConfigSource, ConfigCacheRegion
 from bms_core.core.context import current_tenant, current_user_id
 from bms_core.core.objects import BaseFrameworkObject
 from bms_core.db.session import DbSession
@@ -46,17 +48,23 @@ from bms_core.transfer.importer import BaseImporter
 from bms_core.transfer.limits import ImportLimits
 from bms_core.transfer.openpyxl_io import XLSX_CONTENT_TYPE
 from bms_core.transfer.source import ObjectStorageImportSourceStore
-from bms_platform.domains.import_export.schemas.imports import ImportExecuteResult, ImportJobStatus
+from bms_platform.domains.import_export.schemas.imports import (
+    ImportExecuteResult,
+    ImportJobStatus,
+    ImportPrecheckResult,
+)
 from bms_platform.domains.import_export.services.imports import ImportExecutor, ImportService
 
 __all__ = ["build_import_router"]
 
 UowDep = Annotated[UnitOfWork, Depends(get_uow)]
+PlatformUowDep = Annotated[UnitOfWork, Depends(get_platform_uow)]
 ImporterDep = Annotated[BaseImporter, Depends(get_importer)]
 StorageDep = Annotated[BaseObjectStorage, Depends(get_object_storage)]
 IdempotencyDep = Annotated[IdempotencyStore, Depends(get_idempotency_store)]
 ConfigDep = Annotated[BaseConfigSource, Depends(get_config_source)]
 CacheDep = Annotated[CacheRegion, Depends(get_cache_region)]
+ConfigCacheDep = Annotated[ConfigCacheRegion, Depends(get_config_cache_region)]
 PermissionDep = Annotated[BasePermissionChecker, Depends(get_permission_checker)]
 AuditDep = Annotated[AuditCapturer, Depends(get_audit_capturer)]
 OutboxDep = Annotated[BaseOutboxStore, Depends(get_outbox_store)]
@@ -79,11 +87,13 @@ class _ImportDeps(BaseFrameworkObject):
         self,
         *,
         uow: UnitOfWork,
+        platform_uow: UnitOfWork,
         importer: BaseImporter,
         storage: BaseObjectStorage,
         idempotency: IdempotencyStore,
         config: BaseConfigSource,
         cache: CacheRegion,
+        config_cache: ConfigCacheRegion,
         permission: BasePermissionChecker,
         audit: AuditCapturer,
         outbox: BaseOutboxStore,
@@ -95,11 +105,13 @@ class _ImportDeps(BaseFrameworkObject):
         runner_factory: Callable[[], JobRunner],
     ) -> None:
         self.uow = uow
+        self.platform_uow = platform_uow
         self.importer = importer
         self.storage = storage
         self.idempotency = idempotency
         self.config = config
         self.cache = cache
+        self.config_cache = config_cache
         self.permission = permission
         self.audit = audit
         self.outbox = outbox
@@ -121,6 +133,9 @@ async def _service(deps: _ImportDeps) -> ImportService:
         service_client=deps.client,
         audit=deps.audit,
         config=deps.config,
+        cache=deps.cache,
+        config_cache=deps.config_cache,
+        platform_session=cast("DbSession", deps.platform_uow.session),
     )
     quota = TenantQuotaClient(
         deps.client,
@@ -184,11 +199,13 @@ def build_import_router(
 
     def deps_of(
         uow: UowDep,
+        platform_uow: PlatformUowDep,
         importer: ImporterDep,
         storage: StorageDep,
         idempotency: IdempotencyDep,
         config: ConfigDep,
         cache: CacheDep,
+        config_cache: ConfigCacheDep,
         permission: PermissionDep,
         audit: AuditDep,
         outbox: OutboxDep,
@@ -200,11 +217,13 @@ def build_import_router(
         """收集请求依赖。"""
         return _ImportDeps(
             uow=uow,
+            platform_uow=platform_uow,
             importer=importer,
             storage=storage,
             idempotency=idempotency,
             config=config,
             cache=cache,
+            config_cache=config_cache,
             permission=permission,
             audit=audit,
             outbox=outbox,
@@ -235,6 +254,33 @@ def build_import_router(
             headers={"Content-Disposition": _disposition(filename)},
         )
 
+    @router.post("/{biz}/precheck", dependencies=[_REQUIRE_IMPORT])
+    async def precheck_import(
+        biz: str,
+        deps: Annotated[_ImportDeps, Depends(deps_of)],
+        file: UploadBody,
+    ) -> ApiResponse[ImportPrecheckResult]:
+        """预检（multipart xlsx；同解析同校验、不写库、不建作业）。
+
+        Args:
+            biz: 业务标识。
+            deps: 请求依赖。
+            file: 上传文件。
+
+        Returns:
+            ApiResponse: 行数统计与前 N 条错误。
+        """
+        await _rate_limit(deps)
+        content = await file.read()
+        result = await (await _service(deps)).precheck(
+            biz=biz,
+            data=content,
+            file_name=file.filename or "precheck.xlsx",
+            uow=deps.uow,
+            platform_uow=deps.platform_uow,
+        )
+        return ApiResponse.ok(result)
+
     @router.post("/{biz}/execute", dependencies=[_REQUIRE_IMPORT])
     async def execute_import(
         biz: str,
@@ -262,6 +308,7 @@ def build_import_router(
             file_name=file.filename or "import.xlsx",
             idem_key=idem_key,
             uow=deps.uow,
+            platform_uow=deps.platform_uow,
             tenant_id=tenant.tenant_id,
             tenant_code=tenant.code,
             actor=current_user_id.get(),
@@ -286,7 +333,9 @@ def build_import_router(
             ApiResponse: 状态。
         """
         await _rate_limit(deps)
-        status = await (await _service(deps)).status(biz=biz, job_id=job_id, uow=deps.uow)
+        status = await (await _service(deps)).status(
+            biz=biz, job_id=job_id, uow=deps.uow, platform_uow=deps.platform_uow
+        )
         return ApiResponse.ok(status)
 
     @router.get("/{biz}/error-report/{token}", dependencies=[_REQUIRE_IMPORT])
@@ -308,7 +357,7 @@ def build_import_router(
         await _rate_limit(deps)
         tenant = current_tenant_context()
         content, filename = await (await _service(deps)).error_report(
-            biz=biz, token=token, uow=deps.uow, tenant_code=tenant.code
+            biz=biz, token=token, uow=deps.uow, platform_uow=deps.platform_uow, tenant_code=tenant.code
         )
         return Response(
             content=content,

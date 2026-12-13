@@ -26,7 +26,7 @@ from bms_core.transfer.definition import ImportDefinitionRegistry
 from bms_core.transfer.limits import ImportLimits
 from bms_core.transfer.openpyxl import OpenpyxlImporter
 from bms_core.transfer.source import ObjectStorageImportSourceStore
-from bms_platform.domains.import_export.jobs import ImportExecuteJob
+from bms_platform.domains.import_export.jobs import ImportExecuteJob, reset_platform_registry
 from bms_platform.domains.import_export.services.imports import JOB_TYPE
 from tests_support.cases import PlatformTenantSessionCase
 from tests_support.import_export import RecordingImportDefinition, build_import_file
@@ -90,6 +90,34 @@ class TestImportExecuteJob(PlatformTenantSessionCase):
             ),
             cancel_flag=flags,
         )
+
+    async def test_platform_scope_uses_job_session(self) -> None:
+        """平台库作业（菜单导入）用作业库会话构造定义，不另开平台只读会话。"""
+        key = await self._seed_source(ConcurrentStableList([("a1", "甲")]))
+        ctx = job_context(
+            self.session,
+            job_id=self.user_id(),
+            job_type=JOB_TYPE,
+            db_key="platform",
+            payload=ConcurrentStableDict[str, object](
+                {
+                    "biz": "recorded",
+                    "source_key": key,
+                    "file_name": "s.xlsx",
+                    "actor": None,
+                    "tenant_code": None,
+                    "db_scope": "platform",
+                }
+            ),
+        )
+
+        result = await self.job(RecordingImportDefinition()).run(ctx)
+
+        assert result.status == "succeeded"
+
+    def test_reset_platform_registry(self) -> None:
+        """懒建注册表可重置（测试隔离入口）。"""
+        reset_platform_registry()
 
     async def test_missing_source_fails_without_retry(self) -> None:
         """源文件不存在即失败、不可重试。"""

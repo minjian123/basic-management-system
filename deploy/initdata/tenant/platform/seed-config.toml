@@ -287,6 +287,12 @@ update_when = { is_overridden = false }
 
 [[rows]]
 table = "sys_config"
+key = { code = "import.precheck.error_limit" }
+values = { form_key = "config", name = "", status = "enabled", value = "100", is_overridden = false, remark = "导入预检返回错误条数上限" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
 key = { code = "export.sync_max_rows" }
 values = { form_key = "config", name = "", status = "enabled", value = "5000", is_overridden = false, remark = "列表导出 Excel 同步阈值（超过走异步作业）" }
 update_when = { is_overridden = false }

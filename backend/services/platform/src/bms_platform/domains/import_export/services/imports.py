@@ -28,6 +28,7 @@ from bms_core.core.exceptions import (
 )
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseFrameworkObject
+from bms_core.db.keys import PLATFORM_DB_KEY
 from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import UnitOfWork
 from bms_core.idempotency.base import IdempotencyStore, build_idempotency_key
@@ -54,9 +55,14 @@ from bms_core.transfer.openpyxl_io import (
 )
 from bms_core.transfer.source import ImportSourceStore, build_import_source_key
 from bms_platform.domains.import_export.repositories.job import ImportJobRepository
-from bms_platform.domains.import_export.schemas.imports import ImportExecuteResult, ImportJobStatus
+from bms_platform.domains.import_export.schemas.imports import (
+    ImportExecuteResult,
+    ImportJobStatus,
+    ImportPrecheckResult,
+)
 from bms_platform.domains.import_export.services.report import (
     build_error_items,
+    build_row_error_items,
     parse_job_result,
     report_filename,
     report_key,
@@ -339,6 +345,58 @@ class ImportService(BaseFrameworkObject):
         columns = await definition.columns_for(session)
         return build_template(columns), f"{definition.title}-导入模板.xlsx"
 
+    async def precheck(
+        self,
+        *,
+        biz: str,
+        data: bytes,
+        file_name: str,
+        uow: UnitOfWork,
+        platform_uow: UnitOfWork,
+    ) -> ImportPrecheckResult:
+        """预检（同解析、同校验、不写库、不占配额、不发事件、不建作业）。
+
+        Args:
+            biz: 业务标识。
+            data: 文件字节。
+            file_name: 原始文件名。
+            uow: 租户库工作单元（定义 `db_scope=tenant` 时使用）。
+            platform_uow: 平台库工作单元（定义 `db_scope=platform` 时使用）。
+
+        Returns:
+            ImportPrecheckResult: 行数统计与前 N 条错误。
+
+        Raises:
+            ImportBizNotRegisteredError: 业务未注册（`50307`）。
+            ImportFileInvalidError: 文件非法 / 后缀不支持（`50302`）。
+            ImportFileTooLargeError: 文件超限（`50303`）。
+            ImportRowLimitExceededError: 数据行数超限（`50304`）。
+            ImportTemplateMismatchError: 模板不匹配（`50301`）。
+            PermissionError: 缺少业务写权限（`30001`）。
+        """
+        definition = self._executor.definition(biz)
+        self._require_write(definition)
+        if not file_name.lower().endswith(".xlsx"):
+            raise ImportFileInvalidError("仅支持 .xlsx 文件")
+        if len(data) > self._limits.max_size:
+            raise ImportFileTooLargeError(f"文件大小超限（>{self._limits.max_size} 字节）")
+        target = self._target_uow(definition, uow, platform_uow)
+        session = cast("DbSession", target.session)
+        columns = await self._executor.columns(definition, session=session)
+        rows = await self._executor.parse(data, definition=definition, columns=columns)
+        valid, errors = await self._executor.validate(definition, rows, session=session, columns=columns)
+        items = build_row_error_items(errors)
+        limit = self._limits.precheck_error_limit
+        return ImportPrecheckResult.model_validate(
+            {
+                "total": len(rows),
+                "valid_count": len(valid),
+                "invalid_count": len({error.row for error in errors}),
+                "errors": ConcurrentStableList(items[:limit]),
+                "truncated": len(items) > limit,
+            }
+        )
+
     async def execute(
         self,
         *,
@@ -347,6 +405,7 @@ class ImportService(BaseFrameworkObject):
         file_name: str,
         idem_key: str | None,
         uow: UnitOfWork,
+        platform_uow: UnitOfWork,
         tenant_id: int | None,
         tenant_code: str | None,
         actor: int | None,
@@ -386,10 +445,12 @@ class ImportService(BaseFrameworkObject):
                 raise ConflictError("同一幂等键的请求正在处理中，请稍后重试")
             return ImportExecuteResult.model_validate({**cached, "duplicate": True})
         definition = self._executor.definition(biz)
-        if definition.write_permission is not None and self._checker is not None:
-            self._checker.require(definition.write_permission)
+        self._require_write(definition)
         if len(data) > self._limits.max_size:
             raise ImportFileTooLargeError(f"文件大小超限（>{self._limits.max_size} 字节）")
+        target = self._target_uow(definition, uow, platform_uow)
+        target_db_key = PLATFORM_DB_KEY if definition.db_scope == PLATFORM_DB_KEY else db_key
+        target_tenant_id = None if definition.db_scope == PLATFORM_DB_KEY else tenant_id
         token = secrets.token_urlsafe(24)
         source_key = build_import_source_key(tenant_code, token)
         try:
@@ -404,11 +465,12 @@ class ImportService(BaseFrameworkObject):
                     total_rows=len(rows),
                     token=token,
                     idem_scope=idem_scope,
-                    uow=uow,
-                    tenant_id=tenant_id,
+                    uow=target,
+                    tenant_id=target_tenant_id,
                     tenant_code=tenant_code,
                     actor=actor,
-                    db_key=db_key,
+                    db_key=target_db_key,
+                    db_scope=definition.db_scope,
                 )
             else:
                 result = await self._submit_async(
@@ -419,10 +481,11 @@ class ImportService(BaseFrameworkObject):
                     total_rows=len(rows),
                     token=token,
                     idem_scope=idem_scope,
-                    uow=uow,
-                    tenant_id=tenant_id,
+                    uow=target,
+                    tenant_id=target_tenant_id,
                     tenant_code=tenant_code,
                     actor=actor,
+                    db_scope=definition.db_scope,
                 )
             await self._idempotency.save(redis_key, result.model_dump(by_alias=True, mode="json"))
             return result
@@ -446,9 +509,20 @@ class ImportService(BaseFrameworkObject):
         tenant_code: str | None,
         actor: int | None,
         db_key: str,
+        db_scope: str,
     ) -> ImportExecuteResult:
         """同步内联执行。"""
-        payload = _job_payload(biz, source_key, file_name, file_size, total_rows, actor, tenant_code, token)
+        payload = _job_payload(
+            biz,
+            source_key,
+            file_name,
+            file_size,
+            total_rows,
+            actor,
+            tenant_code,
+            token,
+            db_scope=db_scope,
+        )
         submission = JobSubmission(
             job_type=JOB_TYPE,
             payload=payload,
@@ -524,9 +598,20 @@ class ImportService(BaseFrameworkObject):
         tenant_id: int | None,
         tenant_code: str | None,
         actor: int | None,
+        db_scope: str,
     ) -> ImportExecuteResult:
         """提交异步作业。"""
-        payload = _job_payload(biz, source_key, file_name, file_size, total_rows, actor, tenant_code, token)
+        payload = _job_payload(
+            biz,
+            source_key,
+            file_name,
+            file_size,
+            total_rows,
+            actor,
+            tenant_code,
+            token,
+            db_scope=db_scope,
+        )
         submission = JobSubmission(
             job_type=JOB_TYPE,
             payload=payload,
@@ -557,13 +642,14 @@ class ImportService(BaseFrameworkObject):
             }
         )
 
-    async def status(self, *, biz: str, job_id: int, uow: UnitOfWork) -> ImportJobStatus:
+    async def status(self, *, biz: str, job_id: int, uow: UnitOfWork, platform_uow: UnitOfWork) -> ImportJobStatus:
         """异步导入状态。
 
         Args:
             biz: 业务标识。
             job_id: 作业主键。
-            uow: 请求级工作单元。
+            uow: 租户库工作单元。
+            platform_uow: 平台库工作单元。
 
         Returns:
             ImportJobStatus: 状态与汇总。
@@ -571,9 +657,10 @@ class ImportService(BaseFrameworkObject):
         Raises:
             ImportBizNotRegisteredError: 作业不属于该业务（`50307`）。
         """
-        self._executor.definition(biz)
-        async with uow.begin():
-            session = cast("DbSession", uow.session)
+        definition = self._executor.definition(biz)
+        target = self._target_uow(definition, uow, platform_uow)
+        async with target.begin():
+            session = cast("DbSession", target.session)
             repository = ImportJobRepository(session)
             job = await repository.get_job(job_id)
             if job is None or job.job_type != JOB_TYPE:
@@ -602,14 +689,21 @@ class ImportService(BaseFrameworkObject):
         )
 
     async def error_report(
-        self, *, biz: str, token: str, uow: UnitOfWork, tenant_code: str | None
+        self,
+        *,
+        biz: str,
+        token: str,
+        uow: UnitOfWork,
+        platform_uow: UnitOfWork,
+        tenant_code: str | None,
     ) -> tuple[bytes, str]:
         """生成错误明细 xlsx。
 
         Args:
             biz: 业务标识。
             token: 错误明细 token。
-            uow: 请求级工作单元。
+            uow: 租户库工作单元。
+            platform_uow: 平台库工作单元。
             tenant_code: 租户编码（缓存 key）。
 
         Returns:
@@ -620,6 +714,7 @@ class ImportService(BaseFrameworkObject):
             ImportReportNotReadyError: 作业未终态（`50308`）。
         """
         definition = self._executor.definition(biz)
+        target = self._target_uow(definition, uow, platform_uow)
         raw = await self._cache.aget(report_key(self._cache, tenant_code, token))
         if not isinstance(raw, Mapping):
             raise ImportReportNotFoundError("错误明细不存在或已过期")
@@ -627,8 +722,8 @@ class ImportService(BaseFrameworkObject):
         if data.get("biz") != biz:
             raise ImportReportNotFoundError("错误明细不存在或已过期")
         job_id = int(str(data.get("job_id")))
-        async with uow.begin():
-            session = cast("DbSession", uow.session)
+        async with target.begin():
+            session = cast("DbSession", target.session)
             repository = ImportJobRepository(session)
             job = await repository.get_job(job_id)
             if job is None or job.job_type != JOB_TYPE:
@@ -646,6 +741,34 @@ class ImportService(BaseFrameworkObject):
             column_titles=titles,
         )
         return report, report_filename(definition.title)
+
+    def _require_write(self, definition: BaseImportDefinition) -> None:
+        """校验定义的业务写权限（单值 + 集合，逐个 require）。
+
+        Args:
+            definition: 业务定义。
+
+        Raises:
+            PermissionError: 缺任一业务写权限（`30001`）。
+        """
+        if self._checker is None:
+            return
+        for code in definition.permission_codes():
+            self._checker.require(code)
+
+    @staticmethod
+    def _target_uow(definition: BaseImportDefinition, tenant_uow: UnitOfWork, platform_uow: UnitOfWork) -> UnitOfWork:
+        """按定义目标库选工作单元。
+
+        Args:
+            definition: 业务定义。
+            tenant_uow: 租户库工作单元。
+            platform_uow: 平台库工作单元。
+
+        Returns:
+            UnitOfWork: 生效工作单元。
+        """
+        return platform_uow if definition.db_scope == PLATFORM_DB_KEY else tenant_uow
 
 
 def _runner(factory: Callable[[], JobRunner]) -> JobRunner:
@@ -669,6 +792,8 @@ def _job_payload(
     actor: int | None,
     tenant_code: str | None,
     token: str,
+    *,
+    db_scope: str,
 ) -> ConcurrentStableDict[str, object]:
     """构造作业负载。"""
     return ConcurrentStableDict[str, object](
@@ -681,6 +806,7 @@ def _job_payload(
             "actor": actor,
             "tenant_code": tenant_code,
             "report_token": token,
+            "db_scope": db_scope,
         }
     )
 

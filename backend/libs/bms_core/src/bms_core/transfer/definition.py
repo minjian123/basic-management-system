@@ -40,8 +40,8 @@ __all__ = [
     "ImportSummary",
 ]
 
-_BIZ_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
-"""业务标识格式（路径段；小写字母开头）。"""
+_BIZ_PATTERN = re.compile(r"^[a-z][a-z0-9_-]*$")
+"""业务标识格式（路径段；小写字母开头，允许数字 / 下划线 / 连字符，如 help-meta）。"""
 
 
 @dataclass(frozen=True)
@@ -132,8 +132,28 @@ class BaseImportDefinition(BaseFrameworkObject, ABC):
     write_permission: str | None = None
     """业务写权限码（None = 仅入口 `import:execute`）。"""
 
+    write_permissions: ConcurrentStableFrozenList[str] = ConcurrentStableFrozenList()
+    """业务写权限码集合（多权限码场景，如菜单 create + update；与 `write_permission` 合并校验）。"""
+
     quota_key: str | None = None
     """租户配额维度（None = 不占配额；users 为 `user_count`）。"""
+
+    db_scope: str = "tenant"
+    """目标库类别（`tenant` = 租户库；`platform` = 平台库；编排按此选工作单元与作业库键）。"""
+
+    def permission_codes(self) -> ConcurrentStableFrozenList[str]:
+        """取生效业务写权限码（单值 + 集合合并、去重保序）。
+
+        Returns:
+            ConcurrentStableFrozenList[str]: 需逐个校验的权限码（空表示仅入口权限）。
+        """
+        codes: ConcurrentStableList[str] = ConcurrentStableList()
+        if self.write_permission is not None:
+            codes.add(self.write_permission)
+        for code in self.write_permissions:
+            if code not in codes:
+                codes.add(code)
+        return ConcurrentStableFrozenList(codes)
 
     @property
     @abstractmethod

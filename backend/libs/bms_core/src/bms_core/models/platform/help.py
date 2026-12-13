@@ -75,6 +75,9 @@ class SysHelpArticle(BaseModel):
         String(128), nullable=True, comment="包内稳定键（升级比对主键；租户自建为 NULL）"
     )
     local_override: Mapped[bool] = mapped_column(Boolean, default=False, comment="租户本地编辑标记（升级不覆盖内容）")
+    metadata_locked: Mapped[bool] = mapped_column(
+        Boolean, default=False, comment="元数据锁定（导入维护；包升级只补正文，不覆盖分类 / 标题 / 锚点 / 状态 / 置顶）"
+    )
     generated_by: Mapped[str] = mapped_column(String(16), default=GENERATED_BY_MANUAL, comment="生成方式（manual/ai）")
     ai_model: Mapped[str | None] = mapped_column(
         String(64), nullable=True, comment="AI 生成模型（generated_by=ai 时填写）"

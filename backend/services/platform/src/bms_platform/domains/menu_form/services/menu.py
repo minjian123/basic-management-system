@@ -33,6 +33,7 @@ from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import UnitOfWork
 from bms_core.events.base import EventEnvelope
 from bms_core.help.anchors import ANCHOR_TABLES, HelpAnchorKind, validate_help_key
+from bms_core.i18n.base import get_default_locale
 from bms_core.menu import menu_tree_key
 from bms_core.models.platform.menu_form import SysButton, SysField, SysForm, SysMenu
 from bms_core.outbox.base import BaseOutboxStore
@@ -721,6 +722,146 @@ class MenuFormService(BaseFrameworkObject):
             await self._publish_form_updated(form_id=None, menu_id=row.id, business_id=None, changed_type=CHANGED_MENU)
         await self.invalidate()
         return row, i18n_out(names, name=name, locale=locale)
+
+    async def upsert_menu_for_import(
+        self,
+        *,
+        path: str,
+        i18n: ConcurrentStableDict[str, str],
+        parent_id: int,
+        component: str | None,
+        icon: str | None,
+        sort: int,
+        hidden: bool,
+        status: str,
+        help_key: str | None,
+    ) -> SysMenu:
+        """导入专用：按路径 upsert 菜单（默认语言 = 租户默认语言；文案按语言合并）。
+
+        与 `create_menu` / `update_menu` 的差异只有两点：语言取租户默认语言而非请求语言；
+        更新时 `sys_menu_i18n` 按语言**合并**（保留其它语言文案），不整体替换。
+
+        Args:
+            path: 前端路由路径。
+            i18n: 语言 → 文案（至少含租户默认语言）。
+            parent_id: 父菜单 ID（0 为根）。
+            component: 视图组件标识。
+            icon: 完整 icon key。
+            sort: 同级排序。
+            hidden: 是否仅隐藏侧栏入口。
+            status: 状态。
+            help_key: 帮助锚点（可空）。
+
+        Returns:
+            SysMenu: 新建或更新后的菜单。
+
+        Raises:
+            MenuI18nRequiredError: 缺少默认语言文案（40208）。
+            MenuPathConflictError: 路由路径已存在（40203）。
+            MenuNotFoundError: 父菜单不存在（40201）。
+            MenuHelpKeyInvalidError: 锚点格式 / 唯一性非法（40211）。
+        """
+        locale = get_default_locale()
+        names = clean_i18n(i18n)
+        require_i18n_name(names, locale=locale)
+        name = derive_default_name(names, required_locale=locale)
+        existing = await self._menus.get_by_path(path)
+        async with self._uow.begin():
+            checked = await self._checked_help_key(
+                help_key,
+                kind=HelpAnchorKind.MENU,
+                exclude_id=None if existing is None else int(existing.id),
+            )
+            await self._ensure_parent(parent_id)
+            if existing is None:
+                row = await self._menus.create(
+                    parent_id=parent_id,
+                    name=name,
+                    path=path,
+                    component=component,
+                    icon=icon,
+                    sort=sort,
+                    hidden=hidden,
+                    status=status,
+                    help_key=checked,
+                )
+                await self._menus.replace_i18n(int(row.id), names)
+            else:
+                previous_help_key = existing.help_key
+                updated = await self._menus.update(
+                    int(existing.id),
+                    parent_id=parent_id,
+                    name=name,
+                    path=path,
+                    component=component,
+                    icon=icon,
+                    sort=sort,
+                    hidden=hidden,
+                    status=status,
+                    help_key=checked,
+                )
+                if updated is None:  # pragma: no cover - 并发软删窗口：取行成功、更新前被删，单进程不可复现
+                    raise MenuNotFoundError(f"菜单不存在：{existing.id}")
+                await self._menus.replace_i18n(int(existing.id), await self._merged_i18n(int(existing.id), names))
+                self._capture_help_key(
+                    kind=HelpAnchorKind.MENU,
+                    model_id=int(existing.id),
+                    old=previous_help_key,
+                    new=checked,
+                )
+                row = updated
+            await self._publish_form_updated(
+                form_id=None, menu_id=int(row.id), business_id=None, changed_type=CHANGED_MENU
+            )
+        await self.invalidate()
+        return row
+
+    async def _merged_i18n(self, menu_id: int, names: ConcurrentStableDict[str, str]) -> ConcurrentStableDict[str, str]:
+        """把给定语言文案合并进既有文案（保留其它语言）。
+
+        Args:
+            menu_id: 菜单 ID。
+            names: 待写入的语言 → 文案。
+
+        Returns:
+            ConcurrentStableDict[str, str]: 合并后的完整映射。
+        """
+        existing = await self._menus.list_i18n_all(ConcurrentStableList((menu_id,)))
+        merged = ConcurrentStableDict[str, str](existing.get(menu_id, ConcurrentStableDict[str, str]()))
+        for locale, text in names.items():
+            merged.set(locale, text)
+        return merged
+
+    async def ensure_form_for_menu(self, *, menu_id: int, business_id: int) -> SysForm:
+        """导入专用：确保业务码有表单并挂上菜单入口（已存在即复用，已关联即跳过）。
+
+        调用方持批次事务（本方法不自行开启事务）。
+
+        Args:
+            menu_id: 菜单 ID。
+            business_id: 业务码 ID。
+
+        Returns:
+            SysForm: 业务码对应表单。
+
+        Raises:
+            MenuNotFoundError: 菜单或业务码不存在（40201）。
+        """
+        form = await self._forms.get_by_business(business_id)
+        if form is None:
+            return await self.create_form(
+                menu_ids=ConcurrentStableList((menu_id,)),
+                business_id=business_id,
+                component=None,
+                status="enabled",
+            )
+        if await self._menu_forms.get_by_menu_form(menu_id, int(form.id)) is None:
+            await self._menu_forms.create(menu_id=menu_id, form_id=int(form.id))
+            await self._publish_form_updated(
+                form_id=int(form.id), menu_id=menu_id, business_id=business_id, changed_type=CHANGED_FORM
+            )
+            await self.invalidate()
+        return form
 
     async def update_menu(self, menu_id: int, req: MenuUpdateRequest) -> tuple[SysMenu, ConcurrentStableDict[str, str]]:
         """更新菜单（整体替换；只收多语言文案映射，主表默认文案重新派生）。

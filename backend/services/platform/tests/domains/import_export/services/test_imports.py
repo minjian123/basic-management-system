@@ -530,8 +530,10 @@ class TestImportService(_ServiceCase):
         )
         service = self.service(definition, cache=cache)
 
-        status = await service.status(biz="recorded", job_id=int(job.id), uow=self.uow)
-        content, file_name = await service.error_report(biz="recorded", token=token, uow=self.uow, tenant_code=None)
+        status = await service.status(biz="recorded", job_id=int(job.id), uow=self.uow, platform_uow=self.uow)
+        content, file_name = await service.error_report(
+            biz="recorded", token=token, uow=self.uow, platform_uow=self.uow, tenant_code=None
+        )
 
         assert status.status == JOB_STATUS_FAILED
         assert status.fail_count == 1
@@ -544,7 +546,7 @@ class TestImportService(_ServiceCase):
         service = self.service(RecordingImportDefinition())
 
         with pytest.raises(ImportBizNotRegisteredError):
-            await service.status(biz="recorded", job_id=9_000_000_000_000_000_088, uow=self.uow)
+            await service.status(biz="recorded", job_id=9_000_000_000_000_000_088, uow=self.uow, platform_uow=self.uow)
         await self.session.rollback()
 
     async def test_status_rejects_foreign_biz(self) -> None:
@@ -560,7 +562,7 @@ class TestImportService(_ServiceCase):
         service = self.service(RecordingImportDefinition())
 
         with pytest.raises(ImportBizNotRegisteredError):
-            await service.status(biz="recorded", job_id=int(job.id), uow=self.uow)
+            await service.status(biz="recorded", job_id=int(job.id), uow=self.uow, platform_uow=self.uow)
         await self.session.rollback()
 
     async def test_error_report_rejects_invalid_token_and_states(self) -> None:
@@ -571,25 +573,35 @@ class TestImportService(_ServiceCase):
         token = self.ns.code("bad-token")
 
         with pytest.raises(ImportReportNotFoundError):
-            await service.error_report(biz="recorded", token=token, uow=self.uow, tenant_code=None)
+            await service.error_report(
+                biz="recorded", token=token, uow=self.uow, platform_uow=self.uow, tenant_code=None
+            )
 
         await cache.aset(report_key(cache, None, token), token_payload(1, "other"), ttl=60)
         with pytest.raises(ImportReportNotFoundError):
-            await service.error_report(biz="recorded", token=token, uow=self.uow, tenant_code=None)
+            await service.error_report(
+                biz="recorded", token=token, uow=self.uow, platform_uow=self.uow, tenant_code=None
+            )
 
         await cache.aset(report_key(cache, None, token), token_payload(9_000_000_000_000_000_099, "recorded"), ttl=60)
         with pytest.raises(ImportReportNotFoundError):
-            await service.error_report(biz="recorded", token=token, uow=self.uow, tenant_code=None)
+            await service.error_report(
+                biz="recorded", token=token, uow=self.uow, platform_uow=self.uow, tenant_code=None
+            )
 
         running = await self._seed_running_job()
         await cache.aset(report_key(cache, None, token), token_payload(int(running.id), "recorded"), ttl=60)
         with pytest.raises(ImportReportNotReadyError):
-            await service.error_report(biz="recorded", token=token, uow=self.uow, tenant_code=None)
+            await service.error_report(
+                biz="recorded", token=token, uow=self.uow, platform_uow=self.uow, tenant_code=None
+            )
 
         clean = await self._seed_finished_job(with_errors=False)
         await cache.aset(report_key(cache, None, token), token_payload(int(clean.id), "recorded"), ttl=60)
         with pytest.raises(ImportReportNotFoundError):
-            await service.error_report(biz="recorded", token=token, uow=self.uow, tenant_code=None)
+            await service.error_report(
+                biz="recorded", token=token, uow=self.uow, platform_uow=self.uow, tenant_code=None
+            )
 
     async def _execute(
         self,
@@ -607,6 +619,7 @@ class TestImportService(_ServiceCase):
             file_name=file_name,
             idem_key=idem_key,
             uow=self.uow,
+            platform_uow=self.uow,
             tenant_id=None,
             tenant_code=None,
             actor=None,
@@ -738,6 +751,7 @@ class TestImportExecutorInternals(_ServiceCase):
             file_name="import.xlsx",
             idem_key=self.ns.code("retry"),
             uow=flaky,
+            platform_uow=flaky,
             tenant_id=None,
             tenant_code=None,
             actor=None,
@@ -769,6 +783,7 @@ class TestImportExecutorInternals(_ServiceCase):
                 file_name="import.xlsx",
                 idem_key=self.ns.code("no-retry"),
                 uow=broken,
+                platform_uow=broken,
                 tenant_id=None,
                 tenant_code=None,
                 actor=None,
@@ -804,6 +819,7 @@ class TestImportServiceCleanup(_ServiceCase):
                 file_name="import.xlsx",
                 idem_key=self.ns.code("cleanup"),
                 uow=FlakyUnitOfWork(self.session, failures=5, message="syntax error at or near"),
+                platform_uow=FlakyUnitOfWork(self.session, failures=5, message="syntax error at or near"),
                 tenant_id=None,
                 tenant_code=None,
                 actor=None,

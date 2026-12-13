@@ -2164,6 +2164,33 @@
         "title": "ApiResponse[ImportJobStatus]",
         "type": "object"
       },
+      "ApiResponse_ImportPrecheckResult_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportPrecheckResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ImportPrecheckResult]",
+        "type": "object"
+      },
       "ApiResponse_InactiveScanResult_": {
         "additionalProperties": false,
         "properties": {
@@ -4630,6 +4657,21 @@
           "file"
         ],
         "title": "Body_execute_import_api_v1_imports__biz__execute_post",
+        "type": "object"
+      },
+      "Body_precheck_import_api_v1_imports__biz__precheck_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "Excel 文件（表单字段 file）",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_precheck_import_api_v1_imports__biz__precheck_post",
         "type": "object"
       },
       "BranchExecuteRequest": {
@@ -12151,6 +12193,49 @@
           "status"
         ],
         "title": "ImportJobStatus",
+        "type": "object"
+      },
+      "ImportPrecheckResult": {
+        "additionalProperties": false,
+        "description": "预检结果（同解析同校验、不写库、不建作业）。",
+        "properties": {
+          "errors": {
+            "description": "前 N 条错误（N 取 import.precheck.error_limit）",
+            "items": {
+              "$ref": "#/components/schemas/ImportErrorItem"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "invalid_count": {
+            "default": 0,
+            "description": "有错行数（按行去重）",
+            "minimum": 0.0,
+            "title": "Invalid Count",
+            "type": "integer"
+          },
+          "total": {
+            "default": 0,
+            "description": "数据行数（整行为空的行不计）",
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "description": "错误是否被截断",
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "valid_count": {
+            "default": 0,
+            "description": "通过行数",
+            "minimum": 0.0,
+            "title": "Valid Count",
+            "type": "integer"
+          }
+        },
+        "title": "ImportPrecheckResult",
         "type": "object"
       },
       "InactiveScanRequest": {
@@ -32646,6 +32731,109 @@
           }
         },
         "summary": "Get Import Job",
+        "tags": [
+          "import"
+        ]
+      }
+    },
+    "/api/v1/imports/{biz}/precheck": {
+      "post": {
+        "description": "预检（multipart xlsx；同解析同校验、不写库、不建作业）。\n\nArgs:\n    biz: 业务标识。\n    deps: 请求依赖。\n    file: 上传文件。\n\nReturns:\n    ApiResponse: 行数统计与前 N 条错误。",
+        "operationId": "precheck_import_api_v1_imports__biz__precheck_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "biz",
+            "required": true,
+            "schema": {
+              "title": "Biz",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_precheck_import_api_v1_imports__biz__precheck_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ImportPrecheckResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Precheck Import",
         "tags": [
           "import"
         ]

@@ -18,6 +18,7 @@ from fastapi.routing import APIRoute
 
 from bms_core.audit.null import NullAuditCapturer
 from bms_core.cache.memory import MemoryCacheRegion
+from bms_core.config.cache import MemoryConfigCacheRegion
 from bms_core.config.null import NullConfigSource
 from bms_core.core.concurrent import ConcurrentStableDict
 from bms_core.db.session import DbSession
@@ -144,7 +145,7 @@ class TestImportRouterShape(PlatformTenantSessionCase):
     """路由表。"""
 
     async def test_four_endpoints(self) -> None:
-        """四条端点：模板 / 执行 / 状态 / 错误明细。"""
+        """五条端点：模板 / 预检 / 执行 / 状态 / 错误明细。"""
         router = _router()
         paths = {
             (method, route.path)
@@ -156,6 +157,7 @@ class TestImportRouterShape(PlatformTenantSessionCase):
         assert router.prefix == "/imports"
         assert paths == {
             ("GET", "/imports/{biz}/template"),
+            ("POST", "/imports/{biz}/precheck"),
             ("POST", "/imports/{biz}/execute"),
             ("GET", "/imports/{biz}/jobs/{job_id}"),
             ("GET", "/imports/{biz}/error-report/{token}"),
@@ -199,11 +201,13 @@ class TestImportApiDirect(PlatformTenantSessionCase):
         hasher = Pbkdf2PasswordHasher(iterations=100_000)
         return SimpleNamespace(
             uow=self.uow,
+            platform_uow=self.uow,
             importer=OpenpyxlImporter(),
             storage=LocalObjectStorage(root=self.workdir),
             idempotency=NullIdempotencyCompatible(),
             config=NullConfigSource(),
             cache=cache if cache is not None else MemoryCacheRegion(),
+            config_cache=MemoryConfigCacheRegion(),
             permission=NullPermissionChecker(),
             audit=NullAuditCapturer(),
             outbox=SqlOutboxStore(),

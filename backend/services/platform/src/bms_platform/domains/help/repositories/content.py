@@ -30,7 +30,9 @@ from bms_core.help.content import (
     HelpLevel,
 )
 from bms_core.help.values import (
+    ARTICLE_SOURCE_TENANT,
     ARTICLE_STATUS_PUBLISHED,
+    GENERATED_BY_MANUAL,
     SOURCE_PRIORITY,
     TARGET_TYPE_ACTION,
     TARGET_TYPE_FIELD,
@@ -511,6 +513,171 @@ class HelpContentRepository(BaseFrameworkObject):
                 )
             )
         return grouped
+
+    async def list_by_source_keys(self, source_keys: ConcurrentStableList[str]) -> ConcurrentStableList[SysHelpArticle]:
+        """按 `source_key` 取任意来源的未删文章（导入预取与包装载接管用）。
+
+        Args:
+            source_keys: 稳定键集合。
+
+        Returns:
+            ConcurrentStableList[SysHelpArticle]: 命中文章行。
+        """
+        if not source_keys:
+            return ConcurrentStableList()
+        statement = select(SysHelpArticle).where(
+            SysHelpArticle.source_key.in_(ConcurrentStableList(source_keys)),
+            SysHelpArticle.deleted_at.is_(None),
+        )
+        return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
+
+    async def load_import_placeholders(
+        self, source_keys: ConcurrentStableList[str]
+    ) -> ConcurrentStableList[SysHelpArticle]:
+        """取导入占位行（同键、元数据锁定、尚未被包接管）。
+
+        Args:
+            source_keys: 包内稳定键集合。
+
+        Returns:
+            ConcurrentStableList[SysHelpArticle]: 占位文章行。
+        """
+        if not source_keys:  # pragma: no cover - 装载计划只在包内有文章时查占位行，仅防御
+            return ConcurrentStableList()
+        statement = select(SysHelpArticle).where(
+            SysHelpArticle.source_key.in_(ConcurrentStableList(source_keys)),
+            SysHelpArticle.metadata_locked.is_(True),
+            SysHelpArticle.package_id.is_(None),
+            SysHelpArticle.deleted_at.is_(None),
+        )
+        return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
+
+    async def create_import_article(
+        self,
+        *,
+        category_id: int,
+        title: str,
+        status: str,
+        is_top: bool,
+        source_key: str,
+        author_id: int | None,
+    ) -> SysHelpArticle:
+        """新建租户占位文章（导入元数据、正文留空，等待内容包接管）。
+
+        Args:
+            category_id: 分类主键。
+            title: 默认语言标题。
+            status: 状态（draft / offline）。
+            is_top: 是否置顶。
+            source_key: 包内稳定键。
+            author_id: 导入人（人工作者）。
+
+        Returns:
+            SysHelpArticle: 新行。
+        """
+        row = SysHelpArticle(
+            category_id=category_id,
+            title=title,
+            content="",
+            status=status,
+            is_top=is_top,
+            source=ARTICLE_SOURCE_TENANT,
+            package_id=None,
+            source_key=source_key,
+            local_override=False,
+            metadata_locked=True,
+            generated_by=GENERATED_BY_MANUAL,
+            author_id=author_id,
+            view_count=0,
+            helpful_count=0,
+            unhelpful_count=0,
+        )
+        self._session.add(row)
+        await self._session.flush()
+        return row
+
+    async def update_import_meta(
+        self,
+        row: SysHelpArticle,
+        *,
+        category_id: int,
+        title: str,
+        status: str,
+        is_top: bool,
+    ) -> None:
+        """更新导入元数据（分类 / 标题 / 状态 / 置顶；正文与来源不动）。
+
+        Args:
+            row: 文章行。
+            category_id: 分类主键。
+            title: 默认语言标题。
+            status: 状态。
+            is_top: 是否置顶。
+        """
+        row.category_id = category_id
+        row.title = title
+        row.status = status
+        row.is_top = is_top
+        row.metadata_locked = True
+        await self._session.flush()
+
+    async def merge_i18n_titles(self, article_id: int, titles: ConcurrentStableDict[str, str]) -> None:
+        """合并多语言标题（保留各语言正文）。
+
+        Args:
+            article_id: 文章主键。
+            titles: 语言 → 标题（空标题表示清除该语言标题）。
+        """
+        existing = await self.load_article_i18n(ConcurrentStableList((article_id,)))
+        by_locale = existing.get(article_id, ConcurrentStableFrozenDict[str, tuple[str, str]]())
+        merged = ConcurrentStableDict[str, tuple[str, str]]()
+        for locale, (_title, content) in by_locale.items():
+            merged.set(locale, (titles.get(locale, _title), content))
+        for locale, title in titles.items():
+            if locale not in merged:
+                merged.set(locale, (title, ""))
+        await self.replace_i18n(article_id, ConcurrentStableFrozenDict[str, tuple[str, str]](merged))
+
+    async def update_article_content_only(
+        self,
+        row: SysHelpArticle,
+        *,
+        content: str,
+        contents: ConcurrentStableDict[str, str],
+        source: str,
+        package_id: int,
+        generated_by: str,
+        ai_model: str | None,
+        reviewed_by: str | None,
+    ) -> None:
+        """只更新正文与来源（接管导入占位行 / 元数据锁定行的包升级）。
+
+        Args:
+            row: 文章行。
+            content: 默认语言正文。
+            contents: 语言 → 正文（仅覆盖给定语言，其余保留）。
+            source: 来源（接管后为包来源）。
+            package_id: 包版本主键。
+            generated_by: 生成方式。
+            ai_model: AI 模型。
+            reviewed_by: 审核人。
+        """
+        existing = await self.load_article_i18n(ConcurrentStableList((int(row.id),)))
+        by_locale = existing.get(int(row.id), ConcurrentStableFrozenDict[str, tuple[str, str]]())
+        merged = ConcurrentStableDict[str, tuple[str, str]]()
+        for locale, (title, old_content) in by_locale.items():
+            merged.set(locale, (title, contents.get(locale, old_content)))
+        for locale, new_content in contents.items():
+            if locale not in merged:  # pragma: no cover - 租户语言过滤后包内语言与占位行一致，仅防御
+                merged.set(locale, ("", new_content))
+        row.content = content
+        row.source = source
+        row.package_id = package_id
+        row.generated_by = generated_by
+        row.ai_model = ai_model
+        row.reviewed_by = reviewed_by
+        await self.replace_i18n(int(row.id), ConcurrentStableFrozenDict[str, tuple[str, str]](merged))
+        await self._session.flush()
 
     async def create_article(
         self,

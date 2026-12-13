@@ -10,10 +10,12 @@ from typing import cast
 from bms_core.cache.base import CacheRegion
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.models.job import SysJobError
+from bms_core.transfer.importer import RowError
 from bms_platform.domains.import_export.schemas.imports import ImportErrorItem
 
 __all__ = [
     "build_error_items",
+    "build_row_error_items",
     "parse_job_result",
     "report_filename",
     "report_key",
@@ -37,6 +39,20 @@ def build_error_items(errors: Iterable[SysJobError]) -> ConcurrentStableList[Imp
             message=error.message,
         )
         for error in errors
+    )
+
+
+def build_row_error_items(errors: Iterable[RowError]) -> ConcurrentStableList[ImportErrorItem]:
+    """预检行错误 → API 错误项。
+
+    Args:
+        errors: 定义层 `RowError`。
+
+    Returns:
+        ConcurrentStableList[ImportErrorItem]: 错误项（保持行序）。
+    """
+    return ConcurrentStableList(
+        ImportErrorItem(row=error.row, column=error.field, message=error.message) for error in errors
     )
 
 

@@ -9,13 +9,19 @@ from typing import cast
 
 from bms_core.audit.base import AuditCapturer
 from bms_core.audit.null import NullAuditCapturer
-from bms_core.config.base import BaseConfigSource
+from bms_core.cache.base import CacheRegion
+from bms_core.config.base import BaseConfigSource, ConfigCacheRegion
 from bms_core.config.http import HttpConfigSource
 from bms_core.config.null import NullConfigSource
 from bms_core.core.config import Settings, get_settings
+from bms_core.core.context import current_user_id
 from bms_core.core.exceptions import NotFoundError, ServiceUnavailableError
 from bms_core.core.logging import get_logger
 from bms_core.core.plugin import resolve_plugin
+from bms_core.db.engine import EngineFactory
+from bms_core.db.keys import PLATFORM_DB_KEY
+from bms_core.db.registry import EngineRegistry
+from bms_core.db.session import DbSession, session_scope
 from bms_core.jobs.base import BaseJobHandler, JobContext, JobResult
 from bms_core.jobs.client import build_service_client
 from bms_core.jobs.plugins import ensure_job_plugins
@@ -42,6 +48,26 @@ from bms_platform.imports import build_import_definitions
 __all__ = ["ImportExecuteJob"]
 
 _LOGGER = get_logger("bms")
+
+_registry_cache: EngineRegistry | None = None
+
+
+def _platform_registry() -> EngineRegistry:
+    """取（懒建）平台库引擎注册表（帮助锚点只读会话用）。
+
+    Returns:
+        EngineRegistry: 引擎注册表。
+    """
+    global _registry_cache
+    if _registry_cache is None:
+        _registry_cache = EngineRegistry(EngineFactory(get_settings()))
+    return _registry_cache
+
+
+def reset_platform_registry() -> None:
+    """清空懒建注册表（测试隔离用）。"""
+    global _registry_cache
+    _registry_cache = None
 
 
 class ImportExecuteJob(BaseJobHandler):
@@ -98,30 +124,16 @@ class ImportExecuteJob(BaseJobHandler):
         hasher = _hasher(settings)
         policy = DefaultPasswordPolicy(config=config, hasher=hasher)
         outbox = SqlOutboxStore()
-        definitions = self._definitions_factory(
-            hasher=hasher,
-            policy=policy,
-            outbox=outbox,
-            service_client=service_client,
-            audit=audit,
-            config=config,
-        )
+        cache = _cache(settings)
+        config_cache = _config_cache(settings)
         tenant_code = str(ctx.payload.get("tenant_code") or "") or None
         quota = TenantQuotaClient(
             service_client,
             tenant_id=None if ctx.tenant_id is None else str(ctx.tenant_id),
             tenant_code=tenant_code,
         )
-        executor = ImportExecutor(
-            definitions=definitions,
-            importer=importer,
-            limits=limits,
-            config=config,
-            audit=audit,
-            quota=quota,
-        )
         biz = str(ctx.payload.get("biz") or "")
-        definition = executor.definition(biz)
+        db_scope = str(ctx.payload.get("db_scope") or "tenant")
         source_key = str(ctx.payload.get("source_key") or "")
         actor_raw = ctx.payload.get("actor")
         actor = int(str(actor_raw)) if actor_raw not in (None, "") else None
@@ -129,8 +141,50 @@ class ImportExecuteJob(BaseJobHandler):
             data = await source_store.get(source_key)
         except (NotFoundError, ServiceUnavailableError, OSError) as exc:
             return JobResult.failed(f"导入源文件不存在或不可读：{exc}", retryable=False)
+
+        def executor_of(definitions: ImportDefinitionRegistry) -> ImportExecutor:
+            return ImportExecutor(
+                definitions=definitions,
+                importer=importer,
+                limits=limits,
+                config=config,
+                audit=audit,
+                quota=quota,
+            )
+
         try:
-            return await _run(ctx, executor, definition, data, actor, tenant_code)
+            if db_scope == PLATFORM_DB_KEY:
+                async with ctx.session() as job_session:
+                    definitions = self._definitions_factory(
+                        hasher=hasher,
+                        policy=policy,
+                        outbox=outbox,
+                        service_client=service_client,
+                        audit=audit,
+                        config=config,
+                        cache=cache,
+                        config_cache=config_cache,
+                        platform_session=cast("DbSession", job_session),
+                    )
+                    executor = executor_of(definitions)
+                    return await _run(ctx, executor, executor.definition(biz), data, actor, tenant_code)
+            async with (
+                ctx.session() as job_session,
+                session_scope(_platform_registry(), db_key=PLATFORM_DB_KEY, read_only=True) as platform_session,
+            ):
+                definitions = self._definitions_factory(
+                    hasher=hasher,
+                    policy=policy,
+                    outbox=outbox,
+                    service_client=service_client,
+                    audit=audit,
+                    config=config,
+                    cache=cache,
+                    config_cache=config_cache,
+                    platform_session=platform_session,
+                )
+                executor = executor_of(definitions)
+                return await _run(ctx, executor, executor.definition(biz), data, actor, tenant_code)
         finally:
             with contextlib.suppress(Exception):
                 await source_store.delete(source_key)
@@ -145,58 +199,62 @@ async def _run(
     tenant_code: str | None,
 ) -> JobResult:
     """执行核心流程（拆方法便于测试）。"""
-    async with ctx.session() as session:
-        columns = await executor.columns(definition, session=session)
-        rows = await executor.parse(data, definition=definition, columns=columns)
-        valid, errors = await executor.validate(definition, rows, session=session, columns=columns)
-        error_rows = len({error.row for error in errors})
-        if errors:
-            for error in errors:
-                await ctx.add_error(error.message, row_no=error.row, column_key=error.field)
-            summary = ImportSummary(
-                total=len(rows),
-                success_count=0,
-                fail_count=error_rows,
-                blocked_count=max(len(rows) - error_rows, 0),
-                committed=False,
-            )
-            return JobResult.failed("存在非法行，整批未导入", retryable=False, output=summary.to_output())
-        try:
-            # 外层必有事务（同步 = 调用方请求事务；异步 = 作业执行事务）：批次用 savepoint 保证
-            # 「任一行失败整批回滚」且作业记录 / 错误明细不受影响。
-            async with session.begin_nested():
-                await executor.write(
-                    definition,
-                    valid,
-                    session=session,
-                    uow=ImportBatchUnitOfWork(session),
-                    actor=actor,
-                    tenant_id=ctx.tenant_id,
-                    tenant_code=tenant_code,
-                    job_ctx=ctx,
+    token = current_user_id.set(actor)
+    try:
+        async with ctx.session() as session:
+            columns = await executor.columns(definition, session=session)
+            rows = await executor.parse(data, definition=definition, columns=columns)
+            valid, errors = await executor.validate(definition, rows, session=session, columns=columns)
+            error_rows = len({error.row for error in errors})
+            if errors:
+                for error in errors:
+                    await ctx.add_error(error.message, row_no=error.row, column_key=error.field)
+                summary = ImportSummary(
+                    total=len(rows),
+                    success_count=0,
+                    fail_count=error_rows,
+                    blocked_count=max(len(rows) - error_rows, 0),
+                    committed=False,
                 )
-        except asyncio.CancelledError:
-            return JobResult.canceled("导入已取消")
-        except Exception as exc:  # 整批回滚；不可重试
-            _LOGGER.warning("导入整批写入失败", error=str(exc), error_type=type(exc).__name__)
-            await ctx.add_error(f"整批写入失败：{exc}", item_ref="batch")
+                return JobResult.failed("存在非法行，整批未导入", retryable=False, output=summary.to_output())
+            try:
+                # 外层必有事务（同步 = 调用方请求事务；异步 = 作业执行事务）：批次用 savepoint 保证
+                # 「任一行失败整批回滚」且作业记录 / 错误明细不受影响。
+                async with session.begin_nested():
+                    await executor.write(
+                        definition,
+                        valid,
+                        session=session,
+                        uow=ImportBatchUnitOfWork(session),
+                        actor=actor,
+                        tenant_id=ctx.tenant_id,
+                        tenant_code=tenant_code,
+                        job_ctx=ctx,
+                    )
+            except asyncio.CancelledError:
+                return JobResult.canceled("导入已取消")
+            except Exception as exc:  # 整批回滚；不可重试
+                _LOGGER.warning("导入整批写入失败", error=str(exc), error_type=type(exc).__name__)
+                await ctx.add_error(f"整批写入失败：{exc}", item_ref="batch")
+                summary = ImportSummary(
+                    total=len(rows),
+                    success_count=0,
+                    fail_count=0,
+                    blocked_count=len(rows),
+                    committed=False,
+                )
+                return JobResult.failed("整批写入失败，已回滚", retryable=False, output=summary.to_output())
             summary = ImportSummary(
                 total=len(rows),
-                success_count=0,
+                success_count=len(valid),
                 fail_count=0,
-                blocked_count=len(rows),
-                committed=False,
+                blocked_count=0,
+                committed=True,
             )
-            return JobResult.failed("整批写入失败，已回滚", retryable=False, output=summary.to_output())
-        summary = ImportSummary(
-            total=len(rows),
-            success_count=len(valid),
-            fail_count=0,
-            blocked_count=0,
-            committed=True,
-        )
-        await ctx.report_progress(len(rows), len(rows))
-        return JobResult.success(summary.to_output(), message=f"导入完成：{len(valid)} 行")
+            await ctx.report_progress(len(rows), len(rows))
+            return JobResult.success(summary.to_output(), message=f"导入完成：{len(valid)} 行")
+    finally:
+        current_user_id.reset(token)
 
 
 def _service_client(settings: Settings) -> BaseServiceClient:
@@ -227,5 +285,25 @@ def _storage(settings: Settings) -> BaseObjectStorage:
         "BaseObjectStorage",
         resolve_plugin(
             "object_storage", settings.storage.provider, expected_version=BaseObjectStorage.contract_version
+        ),
+    )
+
+
+def _cache(settings: Settings) -> CacheRegion:
+    """解析缓存域（菜单失效 / 帮助内容版本）。"""
+    return cast(
+        "CacheRegion",
+        resolve_plugin("cache", settings.cache.provider, expected_version=CacheRegion.contract_version),
+    )
+
+
+def _config_cache(settings: Settings) -> ConfigCacheRegion:
+    """解析系统参数缓存域（参数写后失效）。"""
+    return cast(
+        "ConfigCacheRegion",
+        resolve_plugin(
+            "config_cache_region",
+            settings.config_cache_region.provider,
+            expected_version=ConfigCacheRegion.contract_version,
         ),
     )

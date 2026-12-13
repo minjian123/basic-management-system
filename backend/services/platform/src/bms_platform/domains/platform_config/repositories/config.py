@@ -36,6 +36,20 @@ class ConfigRepository(BaseDbRepository[SysConfig]):
         statement = self._select().where(self._column("config_key") == config_key)
         return (await self._session.execute(statement)).scalars().first()
 
+    async def list_by_keys(self, config_keys: ConcurrentStableList[str]) -> ConcurrentStableList[SysConfig]:
+        """按参数键批量取未删除行（导入预取用）。
+
+        Args:
+            config_keys: 参数键集合。
+
+        Returns:
+            ConcurrentStableList[SysConfig]: 命中行（未命中不含）。
+        """
+        if not config_keys:
+            return ConcurrentStableList()
+        statement = self._select().where(self._column("config_key").in_(ConcurrentStableList(config_keys)))
+        return ConcurrentStableList((await self._session.execute(statement)).scalars().all())
+
     async def get_including_deleted(self, item_id: int) -> SysConfig | None:
         """按主键取行（含已软删，恢复与审计用）。
 

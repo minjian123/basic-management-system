@@ -35,6 +35,7 @@ __all__ = [
     "IMPORT_COLUMNS",
     "RecordingImportDefinition",
     "build_import_file",
+    "build_import_rows_file",
     "seed_job",
     "seed_job_error",
 ]
@@ -73,6 +74,31 @@ def build_import_file(
     sheet = workbook[DATA_SHEET_NAME]
     for row in rows:
         sheet.append([row[0], row[1]])
+    output = BytesIO()
+    workbook.save(output)
+    workbook.close()
+    return output.getvalue()
+
+
+def build_import_rows_file(
+    rows: Iterable[Iterable[object]],
+    *,
+    columns: ConcurrentStableFrozenList[ColumnSpec],
+) -> bytes:
+    """按任意列集生成 xlsx（多列业务定义用；每行按列序填值）。
+
+    Args:
+        rows: 数据行（每行值顺序与列集一致）。
+        columns: 列集。
+
+    Returns:
+        bytes: xlsx 字节。
+    """
+    template = build_template(ConcurrentStableList(columns))
+    workbook = load_workbook(BytesIO(template))
+    sheet = workbook[DATA_SHEET_NAME]
+    for row in rows:
+        sheet.append(list(row))
     output = BytesIO()
     workbook.save(output)
     workbook.close()

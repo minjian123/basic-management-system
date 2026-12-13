@@ -28,6 +28,7 @@ from bms_core.transfer.limits import (
     MAX_SIZE_KEY,
     MAX_UNCOMPRESSED_BYTES_KEY,
     MAX_ZIP_ENTRIES_KEY,
+    PRECHECK_ERROR_LIMIT_KEY,
     RATE_LIMIT_KEY,
     RATE_LIMIT_WINDOW_KEY,
     SYNC_MAX_ROWS_KEY,
@@ -73,7 +74,7 @@ class TestImportLimitsLoad(UnitCase):
         assert await ImportLimits.load(None) == ImportLimits()
 
     async def test_all_keys_parsed_in_one_batch(self) -> None:
-        """九个键一次取回并逐项解析。"""
+        """十个键一次取回并逐项解析。"""
         source = _Source(
             ConcurrentStableDict[str, str](
                 {
@@ -86,16 +87,18 @@ class TestImportLimitsLoad(UnitCase):
                     MAX_ZIP_ENTRIES_KEY: "20",
                     RATE_LIMIT_KEY: "3",
                     RATE_LIMIT_WINDOW_KEY: "30",
+                    PRECHECK_ERROR_LIMIT_KEY: "77",
                 }
             )
         )
 
         limits = await ImportLimits.load(cast("Any", source))
 
-        assert len(source.requested) == 9
+        assert len(source.requested) == 10
         assert (limits.max_size, limits.max_rows, limits.sync_max_rows, limits.batch_size) == (1024, 100, 10, 5)
         assert (limits.error_report_ttl, limits.max_uncompressed_bytes, limits.max_zip_entries) == (60, 2048, 20)
         assert (limits.rate_limit, limits.rate_limit_window) == (3, 30)
+        assert limits.precheck_error_limit == 77
 
     async def test_missing_keys_fall_back(self) -> None:
         """缺失键回落代码默认。"""
