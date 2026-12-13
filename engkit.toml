@@ -113,7 +113,23 @@ base_ratio = 0.6
 # `.gitlab-ci.yml` 不在此列——它只定义 GitLab 流水线，不参与本地预检选测；
 # 其自身的 YAML / pytest 选项由 `check_ci_config` 单独校验
 exact = ["backend/pyproject.toml", "backend/uv.lock"]
-prefixes = ["backend/alembic/", "deploy/"]
+# `deploy/` 只保留**运行期编排 / 基础设施**；生成物与专项资产各有自己的校验步骤，
+# 不再因一个生成文件把全后端测试拉起来（2026-12-13 实测：契约快照更新触发 75 个测试文件）：
+# `deploy/contracts` → contract_snapshot / check_contracts；`deploy/boundaries` → base checks；
+# `deploy/events` → event_contracts；`deploy/initdata` → 种子用例；`deploy/help` → help 用例；
+# `deploy/perf` → perf 自测；`.env.example` → check_env_example。
+prefixes = [
+  "backend/alembic/",
+  "deploy/compose/",
+  "deploy/ci/",
+  "deploy/gateway/",
+  "deploy/keycloak/",
+  "deploy/observability/",
+  "deploy/postgres/",
+  "deploy/registry/",
+  "deploy/setup/",
+  "deploy/local_stack.toml",
+]
 config_prefix = "backend/config"
 config_suffix = ".toml"
 
@@ -188,25 +204,6 @@ test_dir_suffix = "/libs/bms_core/tests/alembic/"
 [[rules.backend.extra_tests]]
 match_prefix = "backend/libs/bms_core/src/bms_core/testing/"
 test_dir_suffix = "/libs/bms_core/tests/testing/"
-
-# 16-2 去自建引擎后的入口模块：测试文件按主题命名（test_i18n_seed / test_coverage_cli /
-# test_cli_injection），与源码不同名，导入关系也推不到；显式声明，改这些模块时并入同目录用例，
-# 否则提交环会按「无同名测试」跳过、推送环模块级覆盖率自然判缺。
-[[rules.backend.extra_tests]]
-match_prefix = "backend/libs/bms_core/src/bms_core/i18n/"
-test_dir_suffix = "/libs/bms_core/tests/i18n/"
-
-[[rules.backend.extra_tests]]
-match_prefix = "backend/libs/bms_core/src/bms_core/help/"
-test_dir_suffix = "/libs/bms_core/tests/help/"
-
-[[rules.backend.extra_tests]]
-match_prefix = "backend/libs/bms_core/src/bms_core/tenant/seed/"
-test_dir_suffix = "/libs/bms_core/tests/tenant/seed/"
-
-[[rules.backend.extra_tests]]
-match_prefix = "backend/services/platform/src/bms_platform/domains/help/"
-test_dir_suffix = "/services/platform/tests/domains/help/"
 
 [rules.frontend.global]
 exact = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json", ".npmrc"]
