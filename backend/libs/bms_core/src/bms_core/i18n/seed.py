@@ -304,7 +304,7 @@ async def _ensure_single_default(session: DbSession) -> None:
         .scalars()
         .first()
     )
-    if fallback is not None:
+    if fallback is not None:  # pragma: no branch - 种子行由本轮 upsert 重建，候选恒存在
         fallback.is_default = True
 
 

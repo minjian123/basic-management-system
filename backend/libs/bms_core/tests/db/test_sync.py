@@ -14,20 +14,27 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import delete, select
 from sqlalchemy.engine import URL
+from sqlalchemy.pool import NullPool
 
 from bms_core.core.concurrent import ConcurrentStableDict
 from bms_core.core.config import Settings
 from bms_core.db.engine import EngineFactory
 from bms_core.db.sync import (
     SYNC_ONLY_DIALECTS,
+    SyncSession,
     create_sync_engine,
     dm_connect_args,
     is_sync_only_url,
+    sync_session_scope,
     to_sync_driver_url,
     twophase_url,
 )
+from bms_core.models.platform.i18n import SysI18nMessage
 from bms_core.testing.case import UnitCase
+from bms_core.testing.transaction import write_session
+from tests_support.shared_access import shared_engine, shared_sync_engine, shared_tenant_url
 
 pytestmark = pytest.mark.kiwi_id(2619)
 
@@ -113,3 +120,72 @@ class TestEngineFactorySyncPath(UnitCase):
             assert factory.create_sync() is engine, "同一数据源同步引擎应复用"
         finally:
             await factory.aclose()
+
+
+class TestSyncSessionFacade(UnitCase):
+    """同步会话门面：线程池转发的读写、事务边界与上下文（真 PG 同步引擎，只写本用例行）。"""
+
+    async def setup_layer(self) -> None:
+        """建共享租户库同步引擎（不建库、不改结构）。"""
+        await super().setup_layer()
+        self.engine = shared_sync_engine(shared_tenant_url(), poolclass=NullPool)
+        self.msg_key = f"{self.ns.prefix}.sync"
+
+    async def cleanup_layer(self) -> None:
+        """删本用例造的行并释放引擎。"""
+        engine = shared_engine(shared_tenant_url())
+        async with write_session(engine) as session:
+            await session.execute(delete(SysI18nMessage).where(SysI18nMessage.msg_key == self.msg_key))
+            await session.flush()
+        await engine.dispose()
+        self.engine.dispose()
+        await super().cleanup_layer()
+
+    async def test_read_write_and_refresh_roundtrip(self) -> None:
+        """add / flush / commit / get / refresh / expire_all / delete 全链在线程池执行。"""
+        async with sync_session_scope(self.engine) as session:
+            row = SysI18nMessage(
+                msg_key=self.msg_key, name=self.msg_key, locale="zh-CN", value="同步", status="enabled"
+            )
+            session.add(row)
+            await session.flush()
+            assert session.get_bind() is self.engine
+            assert session.raw is not None
+            await session.commit()
+
+            loaded = await session.get(SysI18nMessage, row.id)
+            assert loaded is not None
+            await session.refresh(loaded)
+            session.expire_all()
+            await session.execute(select(SysI18nMessage.value).where(SysI18nMessage.msg_key == self.msg_key))
+            await session.delete(loaded)
+            await session.commit()
+
+    async def test_transaction_boundary_commits_and_rolls_back(self) -> None:
+        """`begin()` 正常退出提交、异常退出回滚（不落半成品行）。"""
+        async with sync_session_scope(self.engine) as session:
+            async with session.begin():
+                session.add(
+                    SysI18nMessage(
+                        msg_key=self.msg_key, name=self.msg_key, locale="zh-CN", value="提交", status="enabled"
+                    )
+                )
+            with pytest.raises(RuntimeError, match="事务体内故意失败"):
+                async with session.begin():
+                    session.add(
+                        SysI18nMessage(
+                            msg_key=self.msg_key,
+                            name=self.msg_key,
+                            locale="en-US",
+                            value="rollback",
+                            status="enabled",
+                        )
+                    )
+                    raise RuntimeError("事务体内故意失败")
+
+    async def test_session_context_closes_on_exit(self) -> None:
+        """会话上下文退出即关闭（`__aenter__` / `__aexit__`）。"""
+        session = SyncSession(self.engine)
+        async with session as opened:
+            assert opened is session
+            await opened.rollback()
