@@ -202,6 +202,17 @@ test_dir_suffix = "/libs/bms_core/tests/seed/"
 match_prefix = "backend/libs/bms_core/src/bms_core/tenant/seed/"
 test_dir_suffix = "/libs/bms_core/tests/seed/"
 
+# 初始化数据（16-4）：数据文件与生成物改动必须跑种子执行 / 渲染 / 清单用例。
+# 数据文件在 `deploy/initdata/` 下、不是 Python 模块，按导入关系推不到任何测试；不显式声明时
+# 只改数据文件会选测为空（16-1 清单漂移也只在用例里发现）。渲染清单与脚本另由预检 `--check` 兜底。
+[[rules.backend.extra_tests]]
+match_prefix = "deploy/initdata/"
+test_dir_suffix = "/libs/bms_core/tests/seed/"
+test_files = [
+  "libs/bms_core/tests/ops/test_render_seed_sql.py",
+  "libs/bms_core/tests/ops/test_seed_package.py",
+]
+
 # 测试体系：建表 / 自动建表入口（`db/bootstrap.py`）的用例按主题放在 `tests/alembic/`，
 # 与模块不同构、导入关系也推不到（测试导入的是入口函数而非反向依赖）——显式声明，
 # 否则改 bootstrap 时选测为空，覆盖率门禁会把「没人跑」误判成「没测」。
@@ -421,6 +432,20 @@ cmd = ["{python}", "scripts/tools/check_docs/check_status.py", "--root", "{root}
 label = "记录：任务实施 / 测试记录随批与完成闸门"
 cmd = ["{python}", "scripts/tools/base_check/check_task_records.py", "{root}"]
 
+# 初始化数据（16-4）：声明 / 数据文件 / 渲染器任一改动后，生成物与清单必须同步重生成。
+# 用 `scoped` 档：纯文档提交（快速档）不加载全量模型、不重算种子。
+[[preflight.steps]]
+label = "初始化数据：数据包清单零漂移（ops.seed_package --check）"
+cmd = ["uv", "run", "python", "-m", "ops.seed_package", "--check"]
+cwd = "backend"
+preset = "scoped"
+
+[[preflight.steps]]
+label = "初始化数据：脚本生成物零漂移（ops.render_seed_sql --check）"
+cmd = ["uv", "run", "python", "-m", "ops.render_seed_sql", "--check"]
+cwd = "backend"
+preset = "scoped"
+
 [[preflight.steps]]
 label = "网关：gateway_config check（服务目录零漂移）"
 cmd = ["uv", "run", "python", "-m", "ops.gateway_config", "check", "--root", "{root}"]
@@ -532,6 +557,17 @@ label = "性能：test_perf_baseline --self-test（分批切分 / 基线对比 /
 # deps 指向脚本目录，只在脚本改动时触发。
 cmd = ["{python}", "scripts/tools/perf/test_perf_baseline.py", "--self-test"]
 deps = ["scripts/tools/perf/"]
+
+# 初始化数据（16-4）：SQLite 串行档已废止，SQLite 方言的「真库执行」放在渲染器自测里——
+# 用标准库内存库建最小表结构、连跑两遍、再验证冲突守卫，不碰共享测试库与测试库隔离红线。
+[[preflight.self_tests]]
+label = "初始化数据：render_seed_sql --self-test（SQLite 内存库真执行）"
+cmd = ["{python}", "backend/ops/render_seed_sql.py", "--self-test"]
+deps = [
+  "backend/ops/render_seed_sql.py",
+  "backend/libs/bms_core/src/bms_core/seed/render/",
+]
+
 
 [guard]
 scripts = ["check_preflight.py", "check_base.py", "check_links.py", "check_docs_scope.py"]

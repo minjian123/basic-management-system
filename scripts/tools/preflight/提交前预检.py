@@ -172,6 +172,10 @@ PUSH_ONLY_STEPS: ConcurrentStableFrozenSet[str] = ConcurrentStableFrozenSet(
         "api-types",
         "ops.gateway_config",
         "ops.check_modules",
+        # 初始化数据（16-4）：清单与 SQL 生成物都是「整份投影」，只能全仓重算；
+        # 提交环由 `tests/ops/test_render_seed_sql.py` 的 --check 用例覆盖，推送环再完整复判。
+        "ops.seed_package",
+        "ops.render_seed_sql",
         # —— 越界 / 度量 / 平台禁入面：全仓口径统计，只为「零漂移」出结论 ——
         "check_service_boundaries.py",
         "boundary_metrics.py",
@@ -283,6 +287,25 @@ STEP_SCOPES: ConcurrentStableFrozenDict[str, ConcurrentStableFrozenList[str]] = 
         "boundary_metrics.py": ConcurrentStableFrozenList(("backend/", "deploy/")),
         "ops.gateway_config": ConcurrentStableFrozenList(("backend/", "deploy/")),
         "ops.check_modules": ConcurrentStableFrozenList(("backend/", "deploy/")),
+        # 初始化数据：声明 / 数据文件 / 渲染层 / 两个生成命令任一改动才可能漂移
+        "ops.seed_package": ConcurrentStableFrozenList(
+            (
+                "deploy/initdata/",
+                "backend/libs/bms_core/src/bms_core/seed/",
+                "backend/libs/bms_core/src/bms_core/registry/",
+                "backend/libs/bms_core/src/bms_core/services/module_registry.py",
+                "backend/ops/seed_package.py",
+            )
+        ),
+        "ops.render_seed_sql": ConcurrentStableFrozenList(
+            (
+                "deploy/initdata/",
+                "backend/libs/bms_core/src/bms_core/seed/",
+                "backend/libs/bms_core/src/bms_core/registry/",
+                "backend/libs/bms_core/src/bms_core/services/module_registry.py",
+                "backend/ops/render_seed_sql.py",
+            )
+        ),
         "ops.contract_snapshot": ConcurrentStableFrozenList(("backend/",)),
         "ops.check_contracts": ConcurrentStableFrozenList(("backend/",)),
         "ops.event_contracts": ConcurrentStableFrozenList(("backend/", "deploy/")),
