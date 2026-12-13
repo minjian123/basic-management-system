@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "待补用例的覆盖率豁免登记（2026-11-28 业主口径 a）：这些模块的用例按「结构变更只归初始化通道」「初始化数据代码不写用例」删除，覆盖恢复随 16_初始化数据与装载 立项的初始化功能用例一并补齐；补齐后逐条删除本清单条目，清单只减不增。",
+  "note": "待补用例的覆盖率豁免登记（2026-11-28 业主口径 a）：这些模块的用例按「结构变更只归初始化通道」「初始化数据代码不写用例」删除，覆盖恢复随 16_初始化数据与装载 立项的初始化功能用例一并补齐；补齐后逐条删除本清单条目，清单只减不增。2026-12-13 16-2 收口复核：bms_core.i18n.error_seed 已达 100% 并删除；其余入口模块记录选测行覆盖（i18n.seed 43% / help.coverage_cli 88% / help.cli 64%），留 16-7 销账。",
   "owner": "bms文档/项目/02_后端基座与服务化地基/需求/16_需求_初始化数据与装载.md",
   "entries": [
     {
@@ -60,22 +60,17 @@
     },
     {
       "module": "bms_core.i18n.seed",
-      "reason": "含自建引擎（create_async_engine）、幂等播种 upsert 与 __main__ 入口，属初始化通道（结构 / 数据初始化只归初始化通道）；2026-11-29 业主拍板登记，用例随「16_初始化数据与装载」立项补齐",
-      "since": "2026-11-29"
-    },
-    {
-      "module": "bms_core.i18n.error_seed",
-      "reason": "缺错误码 ↔ 中英文案一致性护栏用例（覆盖率本身已达 100%，随 16 立项补齐后删除该条）",
+      "reason": "去自建引擎已落地（单跑入口迁 ops.seed_i18n，基座只接收会话）；2026-12-13 选测复核行覆盖 43%（缺 52 行 / 34 分支），seed_i18n_in_session 的 upsert / 默认语言分支仍缺用例，留 16-7 销账",
       "since": "2026-11-29"
     },
     {
       "module": "bms_core.help.coverage_cli",
-      "reason": "命令行入口自建引擎连平台库取覆盖率快照，属初始化 / 运维通道（结构变更与库连接归初始化）；2026-11-29 业主拍板登记，判定引擎 bms_core.help.coverage 已由 B2 第 60 批用例覆盖，CLI 编排随「16_初始化数据与装载」立项补齐",
+      "reason": "去自建引擎已落地（ops.help_coverage 建会话，基座 build_ledger 只接收会话）；2026-12-13 选测复核行覆盖 88%（缺 6 行 / 3 分支），豁免文件 / 基线 / 强档环境变量分支留 16-7 销账",
       "since": "2026-11-29"
     },
     {
       "module": "bms_platform.domains.help.cli",
-      "reason": "帮助包命令行入口自建引擎（EngineFactory）+ 读租户注册表 + 逐租户编排（_run_lifecycle / _run_load / _run_unload / _load_for_tenant / _unload_for_tenant / _load_anchors / _resolve_tenants），属运维通道；用例侧禁自建引擎、禁改 Settings；纯函数层（子命令解析 / checksum / 退出码推导 / 打印 / JSON 结构 / 失败占位）已全部真跑覆盖。2026-12-01 业主拍板登记，随「16_初始化数据与装载」立项补齐",
+      "reason": "依赖注入已落地（ops.help_package 提供 EngineFactory / EngineRegistry，基座 main 只接收注入）；2026-12-13 选测复核行覆盖 64%（缺 69 行 / 40 分支），多租户装载 / 卸载编排仍缺用例，留 16-7 销账",
       "since": "2026-12-01"
     },
     {
