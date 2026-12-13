@@ -29,7 +29,6 @@ SEED_OPS: ConcurrentStableList[str] = ConcurrentStableList(
     (
         "seed-module",
         "seed-tables",
-        "seed-tenant",
         "seed-platform-role",
         "seed-platform-grant",
         "seed-rbac-role",
@@ -53,13 +52,11 @@ def register_seed_handlers(registry: BranchHandlerRegistry) -> BranchHandlerRegi
     from bms_core.tenant.seed.help import seed_help_entry
     from bms_core.tenant.seed.module import seed_modules_entry
     from bms_core.tenant.seed.tables import seed_tables_entry
-    from bms_core.tenant.seed.tenant import seed_tenants_entry
 
     # 种子入口签名统一为 `async def entry(session, args) -> None`（详设 §3.9），与 BranchHandler 一致
     handlers: ConcurrentStableDict[str, BranchHandler] = ConcurrentStableDict()
     handlers.set("seed-module", cast("BranchHandler", seed_modules_entry))
     handlers.set("seed-tables", cast("BranchHandler", seed_tables_entry))
-    handlers.set("seed-tenant", cast("BranchHandler", seed_tenants_entry))
     handlers.set("seed-i18n", cast("BranchHandler", seed_i18n_entry))
     handlers.set("seed-platform-role", cast("BranchHandler", seed_platform_roles_entry))
     handlers.set("seed-platform-grant", cast("BranchHandler", seed_platform_grants_entry))

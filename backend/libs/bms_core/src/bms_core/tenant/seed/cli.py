@@ -29,7 +29,7 @@ from typing import Any, NoReturn, cast
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenDict, ConcurrentStableList
 from bms_core.core.serialization import normalize_collections
 from bms_core.db.keys import PLATFORM_SERVICE_KEY
-from bms_core.tenant.seed.orchestrator import EXIT_USAGE
+from bms_core.tenant.seed.orchestrator import EXIT_USAGE, resolve_environment
 
 __all__ = ["build_parser", "main", "render_report"]
 
@@ -263,7 +263,7 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
         int: 退出码（0 / 1 / 2 / 3 / 64）。
     """
     args = build_parser().parse_args(argv)
-    environment = args.env or os.environ.get("BMS_ENV", "")
+    environment = resolve_environment(args.env)
     body: ConcurrentStableDict[str, Any] = ConcurrentStableDict()
     body.set("tenant", args.tenant)
     body.set("environment", environment)

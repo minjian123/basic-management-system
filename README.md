@@ -59,7 +59,7 @@ BMS 作为平台支撑独立业务产品按"平台扩展"复用（产品仓库�
 ```bash
 # 后端三服务（identity / tenant / platform，绑 127.0.0.2 / 4 / 5 别名，统一端口 8000；org 已退役归 mdm 产品）
 python3 scripts/tools/dev/本地全套.py up        # 启动（幂等 + 有界起停；自愈 hosts 别名与开发密钥）
-python3 scripts/tools/dev/本地全套.py seed      # 建演示租户与管理员账号（口令见《本地资源》，不写入本文件）
+python3 scripts/tools/dev/本地全套.py seed      # 本地开发：显式创建演示租户与管理员账号（演示资产不进产品初始化数据；口令见《本地资源》，不写入本文件）
 python3 scripts/tools/dev/本地全套.py status    # 进程与 /healthz、/readyz 一览
 python3 scripts/tools/dev/本地全套.py logs      # 打印日志尾部（追看用 tail -f）
 python3 scripts/tools/dev/本地全套.py down      # 停止（或 stop <服务> 单独腾位给调试）

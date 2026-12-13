@@ -14,6 +14,7 @@
 """
 
 import hashlib
+import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -26,7 +27,9 @@ from bms_core.core.concurrent import (
     ConcurrentStableFrozenDict,
     ConcurrentStableFrozenList,
     ConcurrentStableList,
+    ConcurrentStableSet,
 )
+from bms_core.core.config import get_settings
 from bms_core.core.exceptions import ConfigError, ParamError
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseDataContract
@@ -47,6 +50,7 @@ from bms_core.transaction.base import (
 )
 
 __all__ = [
+    "DEMO_SOURCE",
     "EXIT_CONFLICT",
     "EXIT_EXECUTE",
     "EXIT_OK",
@@ -66,9 +70,17 @@ __all__ = [
     "group_plan",
     "precheck_conflicts",
     "precheck_seeds",
+    "resolve_environment",
     "select_seeds",
     "topological_order",
 ]
+
+DEMO_SOURCE = "demo"
+"""演示资产声明方标识（`deploy/registry/demo.toml` 的 `product_key`）。
+
+演示种子**只由 `--with-demo` 显式选中**，与环境无关；`environments` 只作清单标记与
+第二重约束，避免「环境变量未设时默认装载演示资产」。
+"""
 
 EXIT_OK = 0
 """全部成功（含 skipped）。"""
@@ -295,6 +307,27 @@ def expand_db_key(db_key: str, *, tenant: str) -> str:
     return db_key.replace("{" + "tenant" + "}", tenant)
 
 
+def resolve_environment(explicit: str = "") -> str:
+    """解析生效环境：显式参数 → 进程 `BMS_ENV` → 配置 `[app].env`（最终缺省 `dev`）。
+
+    **为什么不能只读进程环境变量**：CLI 未设 `--env` 且进程未注入 `BMS_ENV` 时会得到空串，
+    `select_seeds` 将按「不限制」处理，演示资产（以及 dev-only 种子）会被默认选中。统一走本
+    函数后，报告与运行时实际环境一致。
+
+    Args:
+        explicit: 显式环境（`--env` / 请求体）；空串表示未指定。
+
+    Returns:
+        str: 生效环境（`dev` / `test` / `prod`）。
+    """
+    if explicit:
+        return explicit
+    env = os.environ.get("BMS_ENV", "").strip()
+    if env:
+        return env
+    return get_settings().app.env
+
+
 def select_seeds(
     records: ConcurrentStableList[SeedRecord],
     *,
@@ -309,29 +342,38 @@ def select_seeds(
     """按环境 / 库类别 / 归属层级与 `--only` / `--skip` / `--require` 筛选执行集合。
 
     `--only` **不自动补依赖**（显式优于隐式）；`--require` 的目标若不在集合内即拒（约束须可兑现）。
-    `with_demo=True` 跳过环境过滤（显式加载演示资产），其余筛选照常生效。
+
+    **演示资产硬隔离**（16-6）：来源为 `demo` 的种子只有 `with_demo=True` 才选，与环境无关；
+    `environments` 只作清单标记与第二重约束。这样即使 `BMS_ENV` 未设、环境为空，也不会
+    默认装载演示租户 / 演示身份源 / 演示客户端。
 
     Args:
         records: 全部种子记录。
         only: 只执行这些（空表示不限制）。
         skip: 跳过这些。
         require: 必须在本批之前完成（空表示无人工强制）。
-        environment: 当前环境（空表示不做环境过滤）。
+        environment: 当前环境（空表示不做环境过滤；非演示种子适用）。
         db_kinds: 目标库类别集合（空表示不限制）。
         owner_levels: 归属层级集合（空表示不限制）。
-        with_demo: 是否显式加载演示资产（跳过环境过滤）。
+        with_demo: 是否显式加载演示资产（来源 `demo`）。
 
     Returns:
         ConcurrentStableList[SeedRecord]: 执行集合（保持登记序）。
 
     Raises:
         ParamError: 引用不存在的种子名，或筛选结果为空。
+        SeedPrecheckError: 演示种子未显式开启 / 强制前置不可兑现。
     """
     names = ConcurrentStableList(record.name for record in records)
     for label, group in (("--only", only), ("--skip", skip), ("--require", require)):
         for name in group:
             if name not in names:
                 raise ParamError(f"{label} 引用了不存在的种子：{name}")
+    if not with_demo:
+        demo_names = ConcurrentStableSet(record.name for record in records if record.source == DEMO_SOURCE)
+        blocked = ConcurrentStableList(name for name in (*only, *require) if name in demo_names)
+        if blocked:
+            raise SeedPrecheckError(f"演示种子须显式加载：{'、'.join(blocked)}（请加 --with-demo）")
     selected = ConcurrentStableList(
         record
         for record in records
@@ -365,8 +407,10 @@ def seed_db_kind(record: SeedRecord) -> str:
 
 
 def _match_environment(record: SeedRecord, *, environment: str, with_demo: bool) -> bool:
-    """环境筛选：`with_demo` 跳过；未声明环境视为不限制。"""
-    if with_demo or not environment:
+    """环境筛选：演示种子只认 `with_demo`；非演示种子按 `environments` 匹配。"""
+    if record.source == DEMO_SOURCE:
+        return with_demo
+    if not environment:
         return True
     if not record.environments:
         return True
@@ -1387,7 +1431,6 @@ async def ensure_structure(
     Returns:
         ConcurrentStableList[str]: 错误明细（空表示结构就绪）。
     """
-    from bms_core.core.config import get_settings
     from bms_core.db.bootstrap import ensure_unit_schema
 
     del plan, tenant  # 建表按「单元 × 数据源 × 租户」矩阵，不逐种子推导

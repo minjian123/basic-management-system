@@ -5,12 +5,14 @@ CLI 是薄客户端：本用例只验参数解析、请求体与退出码映射�
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.tenant.seed import cli as module
+from bms_core.tenant.seed import orchestrator
 from bms_core.testing.case import UnitCase
 
 pytestmark = pytest.mark.kiwi_id(3534)
@@ -66,6 +68,13 @@ class TestSeedPlatformCli(UnitCase):
         self.monkeypatch.setenv("BMS_ENV", "prod")
         _, captured = self._run(ConcurrentStableList())
         assert captured.get("body")["environment"] == "prod"
+
+    def test_environment_falls_back_to_settings(self) -> None:
+        """进程未设 `BMS_ENV` 时回退配置 `app.env`（不再留空）。"""
+        self.monkeypatch.delenv("BMS_ENV", raising=False)
+        self.monkeypatch.setattr(orchestrator, "get_settings", lambda: SimpleNamespace(app=SimpleNamespace(env="test")))
+        _, captured = self._run(ConcurrentStableList())
+        assert captured.get("body")["environment"] == "test"
 
     def test_dry_run_is_read_only_by_default(self) -> None:
         """未给 `--dry-run` 时请求体为 False（执行档）。"""

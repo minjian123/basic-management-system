@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pytest
 
+from bms_core.tenant.seed.demo import DEMO_TENANT_SEEDS
 from bms_core.tenant.seed.tenant import seed_tenants
 from bms_core.testing import fixtures
 from bms_core.testing.case import UnitCase
@@ -21,8 +22,8 @@ class TestSeedTenants(UnitCase):
         """首次按种子清单写入、再次执行不重复写（对照行按 `mid` 判在）。"""
         url = fixtures.shared_db_url("platform")
 
-        first = await seed_tenants(url)
-        second = await seed_tenants(url)
+        first = await seed_tenants(url, DEMO_TENANT_SEEDS)
+        second = await seed_tenants(url, DEMO_TENANT_SEEDS)
 
         assert first >= 0
         assert second == 0

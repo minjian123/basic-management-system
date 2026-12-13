@@ -1,5 +1,18 @@
 [
   {
+    "code_reason": "演示租户需同时写 sys_tenant 与 sys_tenant_database 注册行（库开通沿用 provisioning，不做 DDL）",
+    "content_hash": "e2344a5e6705969def3babd4f1077a1a9ba4d1291f2c9300e1edcd98698f75d2",
+    "db_kind": "platform",
+    "declared_version": 1,
+    "dialect": "",
+    "name": "demo-tenant",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false,
+    "sql_file": "",
+    "sql_sha256": ""
+  },
+  {
     "code_reason": "服务目录与产品档案由自注册声明合并派生，需跨表计算与唯一性校验",
     "content_hash": "46c554ee101a783cd42c1bcb385579bdab26441e62a42e6093d681f4cd7051b1",
     "db_kind": "platform",
@@ -52,12 +65,25 @@
     "sql_sha256": ""
   },
   {
-    "code_reason": "租户行须与库记录、开通编排同事务创建",
-    "content_hash": "c632b104542b0ecb496769491746903d9838538f79a52bfb3a6b60314409810a",
-    "db_kind": "platform",
+    "code_reason": "演示 IdP 配置为 JSON 且密钥只存引用，需代码生成",
+    "content_hash": "7c3e376f115f848ce24a34a39549bf1c5b1030bb2ab58e21fcbba88911046b54",
+    "db_kind": "tenant",
     "declared_version": 1,
     "dialect": "",
-    "name": "seed-tenant",
+    "name": "demo-idp",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false,
+    "sql_file": "",
+    "sql_sha256": ""
+  },
+  {
+    "code_reason": "演示 OIDC 客户端密钥须哈希落库，无法用纯数据行表达",
+    "content_hash": "c05a50a342dbcfd85dddd42f282ff88c190f12242c42451a508735d63afb0401",
+    "db_kind": "tenant",
+    "declared_version": 1,
+    "dialect": "",
+    "name": "demo-oidc-client",
     "owner_level": "platform",
     "policy": "",
     "renderable": false,

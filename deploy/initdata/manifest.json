@@ -1,5 +1,20 @@
 [
   {
+    "code_reason": "演示租户需同时写 sys_tenant 与 sys_tenant_database 注册行（库开通沿用 provisioning，不做 DDL）",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "platform",
+    "declared_version": 1,
+    "environments": [
+      "dev"
+    ],
+    "kind": "code",
+    "name": "demo-tenant",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
     "code_reason": "",
     "data_file": "platform/platform/seed-archive-policies.toml",
     "data_sha256": "ba102dbe68ce1fb8032216865a700c24e4cfed51d1a33c990b0ce1d30eee4e40",
@@ -102,18 +117,31 @@
     "renderable": false
   },
   {
-    "code_reason": "租户行须与库记录、开通编排同事务创建",
+    "code_reason": "演示 IdP 配置为 JSON 且密钥只存引用，需代码生成",
     "data_file": "",
     "data_sha256": "",
-    "db_kind": "platform",
+    "db_kind": "tenant",
     "declared_version": 1,
     "environments": [
-      "dev",
-      "test",
-      "prod"
+      "dev"
     ],
     "kind": "code",
-    "name": "seed-tenant",
+    "name": "demo-idp",
+    "owner_level": "platform",
+    "policy": "",
+    "renderable": false
+  },
+  {
+    "code_reason": "演示 OIDC 客户端密钥须哈希落库，无法用纯数据行表达",
+    "data_file": "",
+    "data_sha256": "",
+    "db_kind": "tenant",
+    "declared_version": 1,
+    "environments": [
+      "dev"
+    ],
+    "kind": "code",
+    "name": "demo-oidc-client",
     "owner_level": "platform",
     "policy": "",
     "renderable": false

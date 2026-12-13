@@ -21,6 +21,7 @@ def _record(
     after: ConcurrentStableList[str] | None = None,
     environments: ConcurrentStableList[str] | None = None,
     owner_level: str = "platform",
+    source: str = "",
 ) -> SeedRecord:
     """构造最小种子声明。"""
     return SeedRecord(
@@ -30,6 +31,7 @@ def _record(
         service="platform",
         db_key="platform_platform",
         owner_level=owner_level,
+        source=source,
         environments=ConcurrentStableFrozenList(environments or ConcurrentStableList(("dev",))),
         after=ConcurrentStableFrozenList(after or ConcurrentStableList()),
     )
@@ -86,17 +88,23 @@ class TestSeedSelection(UnitCase):
                 require=ConcurrentStableList(("seed-a",)),
             )
 
-    def test_with_demo_bypasses_environment(self) -> None:
-        """`with_demo` 跳过环境过滤（显式加载演示资产）。"""
+    def test_with_demo_selects_demo_source_in_prod(self) -> None:
+        """`with_demo` 只放行来源 `demo` 的种子（非演示的 dev-only 种子仍被环境过滤）。"""
+        records = ConcurrentStableList(
+            (
+                _record("demo-tenant", source="demo"),
+                _record("seed-dev-only", environments=ConcurrentStableList(("dev",))),
+            )
+        )
         selected = select_seeds(
-            ConcurrentStableList((_record("seed-a"),)),
+            records,
             only=ConcurrentStableList(),
             skip=ConcurrentStableList(),
             require=ConcurrentStableList(),
             environment="prod",
             with_demo=True,
         )
-        assert [record.name for record in selected] == ["seed-a"]
+        assert [record.name for record in selected] == ["demo-tenant"]
 
     def test_owner_level_and_db_kind_filters(self) -> None:
         """库类别 / 归属层级筛选按声明生效。"""

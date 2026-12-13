@@ -199,27 +199,9 @@ sys_business = "code"
 sys_form = "business_id"
 sys_field = "mid,field_key"
 
-# ---- 平台库：租户注册 ----
-
-[[seeds]]
-name = "seed-tenant"
-kind = "code"
-code_reason = "租户行须与库记录、开通编排同事务创建"
-owner_level = "platform"
-db_kind = "platform"
-declared_version = 1
-environments = "dev,test,prod"
-service = "tenant"
-db_key = "platform_tenant"
-module = "ops.seed_tenant"
-entry = "seed_tenants_entry"
-after = []
-description = "租户注册库（sys_tenant + sys_tenant_database）"
-
-[seeds.tables]
-sys_tenant = "code"
-
 # ---- 租户库：系统参数 / 平台 RBAC / 内置管理员角色 ----
+# 16-6：租户注册行（demo / acme）属演示资产，已迁出到 deploy/registry/demo.toml；
+# 生产租户由开通流程创建，平台种子不再创建租户注册行。
 
 [[seeds]]
 name = "seed-config"
@@ -233,7 +215,7 @@ preserve = ["form_key", "name", "status", "is_overridden"]
 environments = "dev,test,prod"
 service = "platform"
 db_key = "tenant_platform_{tenant}"
-after = ["seed-tenant"]
+after = []
 description = "系统参数默认值（已覆盖行由行级条件 update_when 跳过）"
 
 [seeds.tables]
@@ -251,7 +233,7 @@ service = "platform"
 db_key = "tenant_platform_{tenant}"
 module = "ops.seed_i18n"
 entry = "seed_i18n_entry"
-after = ["seed-tenant"]
+after = []
 description = "语言清单与固定文案语言包（平台默认，05_01）"
 
 [seeds.tables]

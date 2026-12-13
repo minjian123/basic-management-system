@@ -48,6 +48,7 @@ from bms_core.tenant.seed.orchestrator import (
     execute_plan,
     precheck_conflicts,
     precheck_seeds,
+    resolve_environment,
     select_seeds,
 )
 from bms_platform.services.seed_branch_handlers import register_seed_stats
@@ -239,6 +240,7 @@ class SeedOrchestrationService(BaseFrameworkObject):
             ParamError: 参数非法（`--only` / `--skip` / `--require` 引用不存在的种子）。
         """
         tenant = request.tenant or get_settings().platform_tenant.code
+        environment = resolve_environment(request.environment)
         self._validate_filters(request)
         records = self._load_records()
         require = ConcurrentStableList(request.require)
@@ -248,7 +250,7 @@ class SeedOrchestrationService(BaseFrameworkObject):
                 only=ConcurrentStableList(request.only),
                 skip=ConcurrentStableList(request.skip),
                 require=require,
-                environment=request.environment,
+                environment=environment,
                 db_kinds=ConcurrentStableList(request.kinds),
                 owner_levels=ConcurrentStableList(request.owner_levels),
                 with_demo=request.with_demo,
@@ -292,6 +294,10 @@ class SeedOrchestrationService(BaseFrameworkObject):
             for record, reason in skipped
         )
         precheck = precheck_seeds(selected)
+        if request.with_demo and environment == "prod":
+            note = "演示资产已显式加载到生产环境（--with-demo），请核对执行报告与审计"
+            self._logger.warning("seed_demo_in_prod", tenant=tenant)
+            precheck.warnings.add(note)
         if precheck.errors:
             self._logger.error("seed_precheck_failed", count=len(precheck.errors))
             return SeedOrchestrationResult(

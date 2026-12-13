@@ -22,7 +22,7 @@ class TestSeedPackageManifest(UnitCase):
         text = seed_package.build_manifest_text()
         payload = json.loads(text)
 
-        assert len(payload) == 17
+        assert len(payload) == 19
         data_entries = [item for item in payload if item["kind"] == "data"]
         code_entries = [item for item in payload if item["kind"] == "code"]
         assert {item["name"] for item in data_entries} >= {

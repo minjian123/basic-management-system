@@ -1,0 +1,69 @@
+# 演示资产自持声明（16-6）
+#
+# 与 platform.toml / 产品清单同一形态、同一解析器；**不属于产品初始化数据**：
+# - `product_key = "demo"`：演示声明独立成册，由 `_source_of()` 标为来源 `demo`；
+# - `environments = "dev"`：清单标记适用环境，默认任何环境都不选种；
+# - 只有编排入口显式 `--with-demo` 才装载（任意环境；prod 会醒目提示并写执行报告）。
+#
+# 客户环境初始化后不存在演示租户、演示身份源、演示 OIDC 客户端；生产租户一律由
+# 开通流程创建。字段口径见 16-1 详设 §3；演示资产边界见架构 43 §3 / §9。
+
+product_key = "demo"
+
+# ---- 演示租户（只写注册行；库开通沿用 provisioning）----
+
+[[seeds]]
+name = "demo-tenant"
+kind = "code"
+code_reason = "演示租户需同时写 sys_tenant 与 sys_tenant_database 注册行（库开通沿用 provisioning，不做 DDL）"
+owner_level = "platform"
+db_kind = "platform"
+declared_version = 1
+environments = "dev"
+service = "tenant"
+db_key = "platform_tenant"
+module = "bms_core.tenant.seed.demo"
+entry = "seed_demo_tenants_entry"
+after = []
+description = "演示租户（demo / acme 注册行，仅演示环境）"
+
+[seeds.tables]
+sys_tenant = "code"
+
+# ---- 演示身份源 / 演示 OIDC 客户端（identity 租户库，固定落 demo 租户）----
+
+[[seeds]]
+name = "demo-idp"
+kind = "code"
+code_reason = "演示 IdP 配置为 JSON 且密钥只存引用，需代码生成"
+owner_level = "platform"
+db_kind = "tenant"
+declared_version = 1
+environments = "dev"
+service = "identity"
+db_key = "tenant_identity_demo"
+module = "bms_core.tenant.seed.demo"
+entry = "seed_demo_idp_entry"
+after = ["demo-tenant"]
+description = "演示身份源（Keycloak 启用态，仅演示环境）"
+
+[seeds.tables]
+sys_identity_provider = "code"
+
+[[seeds]]
+name = "demo-oidc-client"
+kind = "code"
+code_reason = "演示 OIDC 客户端密钥须哈希落库，无法用纯数据行表达"
+owner_level = "platform"
+db_kind = "tenant"
+declared_version = 1
+environments = "dev"
+service = "identity"
+db_key = "tenant_identity_demo"
+module = "bms_core.tenant.seed.demo"
+entry = "seed_demo_client_entry"
+after = ["demo-tenant"]
+description = "演示 OIDC 客户端（密钥取 OIDC_DEMO_CLIENT_SECRET，仅演示环境）"
+
+[seeds.tables]
+sys_client = "client_id"

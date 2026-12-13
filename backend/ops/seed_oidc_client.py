@@ -1,40 +1,35 @@
-"""OIDC 测试客户端种子脚本（幂等）：写入 BMS 兼作 IdP 联调演示客户端（仅 dev / E2E 显式执行）。
+"""OIDC 客户端种子脚本（幂等）：写入 BMS 兼作 IdP 的联调客户端（仅 dev / E2E 显式执行）。
+
+**16-6 变更**：不再内建 `bms-demo-client` / `bms-demo-secret` 缺省值——客户端标识必填，
+密钥只从环境变量 `OIDC_DEMO_CLIENT_SECRET` 读取；生产配置不含演练凭据。
+演示客户端由 `deploy/registry/demo.toml` 的 `demo-oidc-client` 声明装载。
 
 用法：
 
 ```bash
 cd backend
-# identity 租户库（先迁移/建表）：
-uv run python -m ops.seed_oidc_client
-# 自定义回调地址 / 密钥：
-OIDC_DEMO_CLIENT_SECRET=my-secret uv run python -m ops.seed_oidc_client --redirect-uri http://localhost:8080/callback
+OIDC_DEMO_CLIENT_SECRET=my-secret uv run python -m ops.seed_oidc_client \\
+    --client-id bms-demo-client --redirect-uri http://localhost:8080/callback
 ```
 
 - URL 解析：租户库 `--url` > `BMS_MIGRATION_URL` > 配置租户库 URL；
-- 幂等：按 `client_id` 判存——存在即更新（回调 / scope / 状态），不存在即创建；
-- 生产不自种子（设计决策 15）；`client_secret` 落库只存 PBKDF2 哈希，明文在输出打印供联调。
+- 幂等：按 `client_id` 判存——存在即更新（回调 / scope / 状态 / 密钥哈希），不存在即创建；
+- `client_secret` 落库只存 PBKDF2 哈希，明文在输出打印供联调。
 """
 
 import argparse
-import json
 import os
-from typing import cast
 
-from sqlalchemy import Table, select
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import get_settings
-from bms_core.models.identity.client import SysClient
-from bms_core.security.pbkdf2 import PBKDF2_ITERATIONS, Pbkdf2PasswordHasher
+from bms_core.tenant.seed.demo import DEMO_CLIENT_REDIRECT_URI, DEMO_CLIENT_SECRET_ENV
+from bms_core.tenant.seed.sso import seed_client
 from ops._worker import run_with_worker_id
 
 RUN_IMAGE = "*"
 """本脚本只依赖 `bms_core` 与 `ops`（不导入任何服务包），任意服务镜像均可运行。"""
-DEFAULT_CLIENT_ID = "bms-demo-client"
-DEFAULT_SECRET = "bms-demo-secret"
-DEFAULT_REDIRECT_URI = "http://localhost:8080/callback"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -43,12 +38,12 @@ def build_parser() -> argparse.ArgumentParser:
     Returns:
         argparse.ArgumentParser: 解析器。
     """
-    parser = argparse.ArgumentParser(description="OIDC 测试客户端种子（sys_client，幂等）")
+    parser = argparse.ArgumentParser(description="OIDC 客户端种子（sys_client，幂等；标识必填）")
     parser.add_argument("--url", default="", help="identity 租户库连接串（缺省读 BMS_MIGRATION_URL / 配置）")
-    parser.add_argument("--client-id", default=DEFAULT_CLIENT_ID, help="客户端标识（缺省 bms-demo-client）")
+    parser.add_argument("--client-id", required=True, help="客户端标识（必填）")
     parser.add_argument("--name", default="BMS Demo Client", help="应用名称")
     parser.add_argument(
-        "--redirect-uri", default=None, help="回调地址（可多次传入；缺省单条默认回调）", action="append"
+        "--redirect-uri", default=None, help="回调地址（可多次传入；缺省单条本地回调）", action="append"
     )
     parser.add_argument("--scope", default="openid", help="scope（空格分隔；缺省 openid）")
     parser.add_argument("--dry-run", action="store_true", help="仅输出目标库与种子清单")
@@ -72,66 +67,6 @@ def _tenant_url(url: str) -> str:
     return get_settings().database.tenants.url
 
 
-async def seed_client(
-    url: str,
-    *,
-    client_id: str,
-    name: str,
-    redirect_uris: ConcurrentStableList[str],
-    scopes: ConcurrentStableList[str],
-    secret: str,
-) -> tuple[int, int]:
-    """建表并按 `client_id` 幂等写入演示客户端。
-
-    Args:
-        url: identity 租户库连接串。
-        client_id: 客户端标识。
-        name: 应用名称。
-        redirect_uris: 回调地址白名单。
-        scopes: scope 集合。
-        secret: 客户端密钥明文（落库只存哈希）。
-
-    Returns:
-        tuple[int, int]: (新增行数, 更新行数)；重复执行为 (0, 0)。
-    """
-    hasher = Pbkdf2PasswordHasher(iterations=PBKDF2_ITERATIONS)
-    engine = create_async_engine(url)
-    factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
-    created = 0
-    updated = 0
-    try:
-        async with engine.begin() as connection:
-            await connection.run_sync(cast("Table", SysClient.__table__).create, checkfirst=True)
-        async with factory() as session:
-            statement = select(SysClient).where(SysClient.client_id == client_id, SysClient.deleted_at.is_(None))
-            existing = (await session.execute(statement)).scalar_one_or_none()
-            payload = {
-                "name": name,
-                "redirect_uris": json.dumps(list(redirect_uris), ensure_ascii=False),
-                "grant_types": json.dumps(["authorization_code"], ensure_ascii=False),
-                "scopes": json.dumps(list(scopes), ensure_ascii=False),
-                "ip_whitelist": "[]",
-                "status": "enabled",
-            }
-            if existing is None:
-                session.add(SysClient(client_id=client_id, client_secret_hash=hasher.hash(secret), **payload))
-                created = 1
-            else:
-                changed = False
-                for field, value in payload.items():
-                    if getattr(existing, field) != value:
-                        setattr(existing, field, value)
-                        changed = True
-                if not hasher.verify(secret, existing.client_secret_hash or ""):
-                    existing.client_secret_hash = hasher.hash(secret)
-                    changed = True
-                updated = 1 if changed else 0
-            await session.commit()
-    finally:
-        await engine.dispose()
-    return created, updated
-
-
 def main(argv: ConcurrentStableList[str] | None = None) -> int:
     """入口。
 
@@ -142,12 +77,17 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
         int: 退出码。
     """
     args = build_parser().parse_args(argv)
+    secret = os.environ.get(DEMO_CLIENT_SECRET_ENV, "").strip()
+    if not secret:
+        print(f"[seed_oidc_client] 缺少客户端密钥：请设置环境变量 {DEMO_CLIENT_SECRET_ENV}")
+        return 2
     url = _tenant_url(args.url)
     redirect_uris = (
-        ConcurrentStableList(args.redirect_uri) if args.redirect_uri else ConcurrentStableList([DEFAULT_REDIRECT_URI])
+        ConcurrentStableList(args.redirect_uri)
+        if args.redirect_uri
+        else ConcurrentStableList([DEMO_CLIENT_REDIRECT_URI])
     )
     scopes = ConcurrentStableList(item for item in args.scope.split() if item)
-    secret = os.environ.get("OIDC_DEMO_CLIENT_SECRET", DEFAULT_SECRET)
     if args.dry_run:
         print(f"[seed_oidc_client] 租户库：{make_url(url).render_as_string(hide_password=True)}")
         print(f"[seed_oidc_client] 客户端：{args.client_id}（redirect_uris={redirect_uris} scopes={scopes}）")

@@ -67,12 +67,12 @@ class TestRegisterSeedHandlers(PlatformUnitCase):
         returned = register_seed_handlers(registry)
 
         assert returned is registry
-        assert len(SEED_OPS) == 8
+        assert len(SEED_OPS) == 7
         registered = set(registry.ops())
         assert set(SEED_OPS) <= registered
         # 国际语言包种子随注册表一并登记，但未进 `SEED_OPS` 对外清单（源码口径，见偏差记录）
         assert "seed-i18n" in registered
-        assert len(registered) == 9
+        assert len(registered) == 8
         for op in registered:
             assert registry.resolve(op) is not None
 
@@ -98,7 +98,7 @@ class TestRegisterSeedHandlers(PlatformUnitCase):
         register_seed_handlers(registry)
 
         assert registry.resolve(SEED_OPS[0]) is business_handler
-        assert len(registry.ops()) == 9
+        assert len(registry.ops()) == 8
 
 
 class TestRegisterSeedStats(PlatformUnitCase):

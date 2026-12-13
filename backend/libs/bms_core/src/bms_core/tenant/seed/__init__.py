@@ -30,13 +30,12 @@ from bms_core.tenant.seed.rbac import (
 from bms_core.tenant.seed.rbac import (
     SeedOutcome as RbacSeedOutcome,
 )
-from bms_core.tenant.seed.sso import DEFAULT_IDP_KEY, seed_identity_provider, seed_user_mapping
+from bms_core.tenant.seed.sso import seed_identity_provider, seed_user_mapping
 from bms_core.tenant.seed.user import SeedOutcome as UserSeedOutcome
 from bms_core.tenant.seed.user import seed_user
 
 __all__ = [
     "BUILTIN_ADMIN_ROLES",
-    "DEFAULT_IDP_KEY",
     "PLATFORM_ADMIN_ROLE_CODE",
     "PLATFORM_OPS_ROLE_CODE",
     "ROLE_AUDIT_ADMIN",

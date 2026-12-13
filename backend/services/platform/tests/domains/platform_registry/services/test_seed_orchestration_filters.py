@@ -16,7 +16,7 @@ import pytest
 
 from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStableList
 from bms_core.core.exceptions import ParamError
-from bms_core.services.module_registry import seed_catalog_view
+from bms_core.services.module_registry import SeedRecord, seed_catalog_view
 from bms_core.tenant.seed.orchestrator import (
     EXIT_CONFLICT,
     EXIT_PRECHECK,
@@ -45,6 +45,30 @@ class TestSeedOrchestrationFilters(PlatformUnitCase):
         """取一条本服务可执行种子名。"""
         record = next(record for record in seed_catalog_view() if record.service == "platform" and record.db_key)
         return record.name
+
+    async def test_with_demo_in_prod_adds_warning(self) -> None:
+        """`prod + --with-demo` 在报告告警（演示资产进入生产环境）。"""
+        service = self._service()
+        record = SeedRecord(
+            name="demo-tenant",
+            module="m",
+            entry="e",
+            service="platform",
+            db_key="platform_platform",
+            source="demo",
+            kind="code",
+            environments=ConcurrentStableFrozenList(("dev",)),
+        )
+        self.monkeypatch.setattr(service, "_load_records", lambda: ConcurrentStableList((record,)))
+
+        async def _empty(plan: object) -> PrecheckResult:
+            del plan
+            return PrecheckResult()
+
+        self.monkeypatch.setattr(service, "_local_precheck_conflicts", _empty)
+        result = await service.orchestrate(SeedOrchestrationRequest(environment="prod", with_demo=True, dry_run=True))
+
+        assert any("生产环境" in item for item in result.warnings)
 
     async def test_invalid_filters_raise_param_error(self) -> None:
         """环境 / 库类别 / 归属层级越界 → `ParamError`（不经预检）。"""
