@@ -35,7 +35,7 @@
     },
     {
       "module": "bms_core.testing.shared_db",
-      "reason": "被测物即初始化通道（建库 / 建表 / 播种），用例迁 16 立项",
+      "reason": "2026-12-13 16-7 批 3 起步：新增受控初始化通道（tests_support/init_channel.py，临时库开用删）并在空库上真跑准备集，模块由 32.9% → 73.6%（缺 37 行 / 7 分支）；剩余为达梦同步方言分流（`create_tables` / `open_shared_session` 的 `is_sync_only_url` 分支，异步测试档不可达）与同步版包装入口（`asyncio.run` 版本），达梦档由 CI `integration-dm8` 覆盖，故保留挂账。",
       "since": "2026-11-28"
     },
     {

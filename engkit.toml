@@ -823,6 +823,9 @@ base_modules = [
     # 测试体系：结构变更声明与测试专用模型，均由初始化阶段建表 / 建列，用例只读结果
     "backend/tests_support/form_design_changes.py",
     "backend/tests_support/widget_model.py",
+    # 16-7 受控初始化通道（2026-12-13 拍板）：结构类用例唯一允许动库结构的入口——
+    # 只建 / 删**唯一后缀的一次性临时库**，共享库上仍禁任何 DDL。
+    "backend/tests_support/init_channel.py",
 ]
 # 直连共享库（G5）：这些根下的**全部** .py 不得自己 create_async_engine 开共享库——
 # 直连不取读写门，长读事务会在 SQLite 层挡住走门的写者（表现为「有人持写门很久」）。
