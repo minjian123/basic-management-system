@@ -299,6 +299,13 @@ class TestDemoSeedEntries(UnitCase):
         )
         assert not skip.added
 
+    async def test_compat_tenant_entry_seeds_demo_tenants(self) -> None:
+        """共享测试库兼容入口：内部仍播种 demo / acme 注册行。"""
+        session = _Session()
+        await tenant_module.seed_tenants_entry(cast("DbSession", session), ConcurrentStableDict())
+
+        assert len(session.added) == 4
+
     async def test_seed_tenants_from_loops_seeds(self) -> None:
         """批量写入按传入集合逐条执行。"""
         session = _Session()

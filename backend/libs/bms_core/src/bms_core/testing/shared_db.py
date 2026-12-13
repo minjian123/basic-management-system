@@ -9,8 +9,7 @@
 - 每个逻辑数据源**只有一套库**，全 worker 共用，用例叠加；
 - 准备集只在抢到初始化锁的 worker 上执行一次，其余 worker 等 `.ready`（锁与版本戳在
   `bms_core.testing.fixtures::ensure_shared_db`，本模块只提供「建什么、播什么」）；
-- 种子固定主键（`demo` → 1001 / `acme` → 2002）是**测试拓扑自造数据**（16-6 起演示租户不再进入
-  产品初始化数据），用例只读引用、不得改主键；
+- 种子固定主键（`demo` → 1001 / `acme` → 2002）是平台全局基础数据，用例只读引用、不得改主键；
 - 幂等：重复执行行数增量为 0。
 
 调用方式：各仓 `backend/tests_support/shared_db.py` 转发到本模块并在 `prepare` 夹具里传入参数，
@@ -45,7 +44,7 @@ from bms_core.db.sync import DbSession, SyncSession, create_sync_engine, is_sync
 from bms_core.models.base import Base
 from bms_core.models.ownership import SysTableOwnership
 from bms_core.services.table_registry import table_ownership_view
-from bms_core.tenant.seed.demo import seed_demo_tenants_entry
+from bms_core.tenant.seed.tenant import seed_tenants_entry
 
 __all__ = [
     "SEED_TENANT_IDS",
@@ -253,7 +252,7 @@ async def _seed_tenants(url: str) -> None:
         url: 共享平台库连接串。
     """
     async with open_shared_session(url) as session:
-        await seed_demo_tenants_entry(session, ConcurrentStableDict())
+        await seed_tenants_entry(session, ConcurrentStableDict())
         await session.commit()
 
 

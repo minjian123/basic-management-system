@@ -18,7 +18,7 @@ from typing import cast
 from sqlalchemy import Table, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.config import get_settings
 from bms_core.core.objects import BaseValueObject
 from bms_core.db.engine import EngineFactory
@@ -30,6 +30,7 @@ __all__ = [
     "TenantSeed",
     "resolve_url",
     "seed_tenants",
+    "seed_tenants_entry",
     "seed_tenants_from",
     "upsert_tenant",
 ]
@@ -95,6 +96,22 @@ async def seed_tenants_from(session: DbSession, seeds: ConcurrentStableList[Tena
     """
     for seed in seeds:
         await upsert_tenant(session, seed)
+
+
+async def seed_tenants_entry(session: DbSession, args: ConcurrentStableDict[str, object]) -> None:
+    """兼容入口：在给定会话内幂等播种演示租户注册行（16-6 起演示资产集中在 `demo.py`）。
+
+    **为什么保留本名称**：共享测试库准备集按「种子租户入口」调用它（测试拓扑自造数据）；
+    产品编排不再登记 `seed-tenant`，演示租户由 `demo.toml` 的 `demo-tenant` 显式装载。
+
+    Args:
+        session: 已绑定连接的会话。
+        args: 分支参数（本入口不消费）。
+    """
+    del args
+    from bms_core.tenant.seed.demo import DEMO_TENANT_SEEDS
+
+    await seed_tenants_from(session, DEMO_TENANT_SEEDS)
 
 
 async def seed_tenants(url: str, seeds: ConcurrentStableList[TenantSeed]) -> int:
