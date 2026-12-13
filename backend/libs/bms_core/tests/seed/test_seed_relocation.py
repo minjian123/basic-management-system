@@ -155,7 +155,11 @@ class TestSeedDashboard(DbCase):
         assert len(templates) == 1
         layout = json.loads(templates[0].layout_config)
         codes = [item["code"] for item in layout["cards"]]
-        assert codes == ["todo", "notification", "notice", "quick_links", "help", "stats"]
+        # 共享库并行用例会留下自己的卡片；只断言本用例六张内置卡的相对顺序与去重，
+        # 不要求布局恰好等于六张（否则会被他人卡片的数量淹没）。
+        expected = ["todo", "notification", "notice", "quick_links", "help", "stats"]
+        assert [code for code in codes if code in expected] == expected
+        assert len(codes) == len(set(codes))
 
         await seed_dashboard_template_entry(self.db, ConcurrentStableDict())
         templates = (await self.db.execute(statement)).scalars().all()
