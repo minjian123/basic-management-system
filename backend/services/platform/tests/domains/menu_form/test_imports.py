@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
 from bms_core.audit.null import NullAuditCapturer
@@ -19,6 +21,7 @@ from bms_core.transfer.importer import ParsedRow
 from bms_core.transfer.limits import ImportLimits
 from bms_core.transfer.openpyxl import OpenpyxlImporter
 from bms_platform.domains.import_export.services.imports import ImportExecutor
+from bms_platform.domains.menu_form import imports as menu_imports
 from bms_platform.domains.menu_form.imports import MenuImportDefinition
 from bms_platform.domains.menu_form.repositories.menu import (
     ButtonRepository,
@@ -27,6 +30,7 @@ from bms_platform.domains.menu_form.repositories.menu import (
     MenuRepository,
 )
 from bms_platform.domains.menu_form.services.menu import MenuFormService
+from bms_platform.domains.permission_meta.repositories.business import ActionRepository
 from bms_platform.wiring import build_menu_service
 from tests_support.cases import PlatformDualDbCase
 
@@ -155,6 +159,35 @@ class TestMenuValidation(_MenuCase):
         messages = await self.validate(definition, rows)
 
         assert any("help_key" in message for message in messages)
+
+    async def test_preload_tolerates_empty_path_and_help_key(self) -> None:
+        """空路径 / 空锚点的行不参与重复统计（防御分支）。"""
+        definition = self.definition()
+        state = await definition.preload(self.platform_session, ConcurrentStableList((_row(2, path="", help_key=""),)))
+
+        assert len(state.first_rows) == 0
+        assert len(state.help_key_first_rows) == 0
+
+
+class _FakeActionRepo:
+    """动作码仓储替身：默认语言名为空，触发回退分支。"""
+
+    async def list_i18n_all(
+        self, ids: ConcurrentStableList[int]
+    ) -> ConcurrentStableDict[int, ConcurrentStableDict[str, str]]:
+        """返回默认语言空串的文案映射。"""
+        del ids
+        return ConcurrentStableDict({1: ConcurrentStableDict({get_default_locale(): ""})})
+
+
+class TestMenuImportHelpers(_MenuCase):
+    """菜单导入的模块级助手。"""
+
+    async def test_action_name_falls_back_when_default_locale_empty(self) -> None:
+        """默认语言名为空时回落动作码。"""
+        name = await menu_imports._action_name(cast("ActionRepository", _FakeActionRepo()), 1, "fallback")
+
+        assert name == "fallback"
 
 
 class TestMenuWrite(_MenuCase):

@@ -143,6 +143,23 @@ class TestPackageTakeover(_TakeoverCase):
         assert row.metadata_locked is True
         assert row.package_id is not None
 
+    async def test_duplicate_placeholder_ids_are_deduped(self) -> None:
+        """占位行被重复返回时不重复加入待查主键（防御分支）。"""
+        source_key = f"{self.product()}.art"
+        category_id = await self.seed_category()
+        placeholder = await self.seed_placeholder(source_key=source_key, category_id=category_id)
+        spec = self.build_spec(source_key=source_key)
+        service = HelpPackageService(self.session)
+        anchors = ConcurrentStableDict({self.action_key(): HelpAnchorKind.ACTION})
+
+        async def _twice(_keys: ConcurrentStableList[str]) -> ConcurrentStableList[SysHelpArticle]:
+            return ConcurrentStableList((placeholder, placeholder))
+
+        self.monkeypatch.setattr(service._repo, "load_import_placeholders", _twice)
+        outcome = await service.load(spec, anchors=anchors, apply=False, lenient=False)
+
+        assert outcome.counts.articles_updated == 1
+
     async def test_metadata_locked_package_row_updates_content_only(self) -> None:
         """元数据锁定的包行在升级时只更新正文，保留导入维护的标题。"""
         source_key = f"{self.product()}.art"

@@ -141,6 +141,14 @@ class TestDefinitionDefaults(UnitCase):
 
         assert "demo" in str(excinfo.value)
 
+    def test_permission_codes_dedupes_single_and_set(self) -> None:
+        """单值权限码与集合合并去重保序（同一码重复出现只保留一次）。"""
+        definition = _Definition()
+        definition.write_permission = "demo:create"
+        definition.write_permissions = ConcurrentStableFrozenList(("demo:create", "demo:update"))
+
+        assert definition.permission_codes().to_list() == ["demo:create", "demo:update"]
+
 
 class TestImportBatchUnitOfWork(UnitCase):
     """批次工作单元：并入外层事务，自身不提交 / 不回滚。"""

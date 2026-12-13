@@ -145,9 +145,27 @@ def _package(seed: str, rows: ConcurrentStableFrozenList[DataRow] | None = None)
     return DataPackage(seed=seed, rows=rows or ConcurrentStableFrozenList())
 
 
+def _probe_table() -> Table:
+    """构造无 `updated_at` / `deleted_at` 的探针表（覆盖渲染器的审计列分支）。"""
+    metadata = MetaData()
+    return Table(
+        "t6_probe",
+        metadata,
+        Column("id", String(64), primary_key=True),
+        Column("code", String(64), nullable=False),
+        Column("value", String(128), nullable=False),
+    )
+
+
+def _with_probe_tables() -> ConcurrentStableFrozenDict[str, Table]:
+    """在现有表集合上追加探针表。"""
+    merged: ConcurrentStableDict[str, Table] = ConcurrentStableDict(dict(_tables()))
+    merged.set("t6_probe", _probe_table())
+    return ConcurrentStableFrozenDict(merged)
+
+
 def _config_row(code: str = "test.key", *, status: str = "enabled") -> DataRow:
     """构造 sys_config 行。
-
     Args:
         code: 参数键。
         status: 状态。
@@ -620,6 +638,60 @@ class TestStatementShape(UnitCase):
                 dialect_name="postgres",
                 tables=_tables(),
             )
+
+    def test_plain_json_and_no_audit_columns(self) -> None:
+        """普通 JSON 对象 / 数组按字面量渲染；无审计列的表不补 `updated_at`。"""
+        record = _record("test-probe", policy="correct")
+        row = _row(
+            "t6_probe",
+            ConcurrentStableFrozenDict({"code": "x"}),
+            ConcurrentStableFrozenDict({"code": "x", "value": {"a": [1, 2]}}),
+        )
+        rendered = render_seed(
+            record,
+            _package(record.name, ConcurrentStableFrozenList([row])),
+            dialect_name="postgres",
+            tables=_with_probe_tables(),
+        )
+
+        update = next(item for item in rendered.statements if item.startswith('UPDATE "t6_probe"'))
+        assert '"updated_at"' not in update
+        insert = next(item for item in rendered.statements if item.startswith('INSERT INTO "t6_probe"'))
+        assert insert.startswith('INSERT INTO "t6_probe" ("id", "code", "value")')
+        assert '"value"' in insert
+
+    def test_ref_to_table_without_deleted_at(self) -> None:
+        """引用目标表无 `deleted_at` 时子查询不补软删条件。"""
+        record = _record("test-ref-probe", policy="insert_only")
+        target = _row(
+            "t6_probe",
+            ConcurrentStableFrozenDict({"code": "p"}),
+            ConcurrentStableFrozenDict({"value": "v"}),
+        )
+        row = _row(
+            "sys_config",
+            ConcurrentStableFrozenDict({"code": "x"}),
+            ConcurrentStableFrozenDict(
+                {
+                    "value": DataRef(
+                        table="t6_probe",
+                        key=ConcurrentStableFrozenDict({"code": "p"}),
+                        column="value",
+                    )
+                }
+            ),
+        )
+        rendered = render_seed(
+            record,
+            _package(record.name, ConcurrentStableFrozenList([target, row])),
+            dialect_name="postgres",
+            tables=_with_probe_tables(),
+        )
+
+        insert = next(item for item in rendered.statements if item.startswith('INSERT INTO "sys_config"'))
+        start = insert.index("(SELECT")
+        end = insert.index("LIMIT 1)", start) + len("LIMIT 1)")
+        assert '"deleted_at"' not in insert[start:end]
 
     def test_declaration_and_metadata_failures(self) -> None:
         """非数据载体 / 口径非法 / 种子名不一致 / 缺表缺列 / 缺台账表均 fail-closed。"""

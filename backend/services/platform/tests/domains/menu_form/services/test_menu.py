@@ -626,6 +626,23 @@ class TestFormWrites(_ServiceCase):
                 status="enabled",
             )
 
+    async def test_ensure_form_for_menu_reuses_existing_form_and_link(self) -> None:
+        """已有表单 + 已关联即复用，不重复建关联（导入反复挂同一菜单）。"""
+        menu = await self.own_menu(suffix="ef-menu")
+        business_id = await self.own_business(suffix="ef-biz")
+        form = await seed_form(
+            self.platform_session,
+            business_id=business_id,
+            menu_ids=ConcurrentStableList([int(menu.id)]),
+        )
+        await self.platform_session.commit()
+
+        result = await self.service().ensure_form_for_menu(menu_id=int(menu.id), business_id=business_id)
+
+        assert int(result.id) == int(form.id)
+        links = await self.links().list_by_form(int(form.id))
+        assert [int(link.menu_id) for link in links] == [int(menu.id)]
+
     async def test_create_form_links_deduped_entries(self) -> None:
         """新增表单：重复入口去重保序后逐条挂接，事件按表单聚合。"""
         menu = await self.own_menu(suffix="cf-link")
