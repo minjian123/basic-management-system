@@ -119,3 +119,49 @@ class TestHelpCoverageCli(UnitCase):
 
         self.monkeypatch.setattr(module, "ledger_is_blocked", _blocked)
         assert module.exit_code(ledger, strict=True) == 1
+
+    def test_explicit_exemptions_override_configuration(self) -> None:
+        """显式给出豁免路径即覆盖配置（不再读配置项）。"""
+        resolved = module._exemption_paths(ConcurrentStableList(("a.json", "b.json")))  # pyright: ignore[reportPrivateUsage]
+        assert list(resolved) == ["a.json", "b.json"]
+
+    def test_exemption_paths_fall_back_to_configuration(self) -> None:
+        """未给显式路径：回落配置里的豁免清单（返回副本，不共享可变对象）。"""
+        settings = module.get_settings()
+        configured = list(settings.help_coverage.exemption_paths)
+        resolved = module._exemption_paths(ConcurrentStableList())  # pyright: ignore[reportPrivateUsage]
+        assert list(resolved) == configured
+
+    def test_load_json_rejects_unreadable_and_malformed(self) -> None:
+        """基线台账不可读 / 非法 JSON 一律转 `HelpCoverageBaselineError`（不裸抛原始异常）。"""
+        with pytest.raises(module.HelpCoverageBaselineError, match="不可读或不是合法 JSON"):
+            module._load_json(str(self.workdir / "missing.json"))  # pyright: ignore[reportPrivateUsage]
+        broken = self.workdir / "broken.json"
+        broken.write_text("{not json", encoding="utf-8")
+        with pytest.raises(module.HelpCoverageBaselineError, match="不可读或不是合法 JSON"):
+            module._load_json(str(broken))  # pyright: ignore[reportPrivateUsage]
+
+    def test_render_selects_markdown_and_text(self) -> None:
+        """渲染器按格式分派：markdown 与缺省 text 各走自己的渲染（json 已由落文件用例覆盖）。"""
+        ledger = module.build_help_coverage_ledger(_empty_snapshot(), as_of=date(2026, 1, 2))
+        markdown = module._render(ledger, "markdown")  # pyright: ignore[reportPrivateUsage]
+        text = module._render(ledger, "text")  # pyright: ignore[reportPrivateUsage]
+        assert markdown != text
+        assert markdown
+        assert text
+
+    def test_render_output_without_output_file_only_prints(self) -> None:
+        """未给 `--output`：只打印不落文件（返回渲染结果）。"""
+        args = module.build_parser().parse_args(
+            ConcurrentStableList(
+                (
+                    "--format",
+                    "text",
+                )
+            )
+        )
+        args.as_of = "2026-01-02"
+        ledger = module.build_help_coverage_ledger(_empty_snapshot(), as_of=date(2026, 1, 2))
+        rendered = module.render_output(ledger, args)
+        assert rendered
+        assert args.output == ""

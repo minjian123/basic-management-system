@@ -243,12 +243,17 @@ class TestLocalPayloads(_BootstrapCase):
     """本仓自持清单发现：平台自身在前、同仓内建服务在后（只读本仓）。"""
 
     async def test_includes_sibling_manifest(self) -> None:
-        """本仓内建服务清单（`notification.toml`）随平台清单一并进入上报序列。"""
+        """本仓内建服务清单随平台清单一并进入上报序列。
+
+        演示声明 `demo.toml`（16-6 引入）同为本仓自持清单，一并被发现并按来源 `demo` 标记；
+        来源隔离在选种阶段做，发现阶段不按来源过滤（否则 `--with-demo` 无声明可读）。
+        """
         payloads = local_declaration_payloads("platform")
+        by_key = {payload.product_key: payload for payload in payloads}
 
         assert payloads[0].product_key == "platform"
-        assert [payload.product_key for payload in payloads] == ["platform", "notification"]
-        assert any(record.name == "notification.send" for record in payloads[1].collaborations)
+        assert set(by_key) == {"platform", "demo", "notification"}
+        assert any(record.name == "notification.send" for record in by_key["notification"].collaborations)
 
     async def test_skips_repeated_own_manifest(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """同一路径在发现结果里重复出现也只上报一次（按文件名排除自身）。"""

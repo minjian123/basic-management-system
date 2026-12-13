@@ -38,6 +38,7 @@ from bms_core.transaction.base import (
     BRANCH_ROLLED_BACK,
     BranchHandlerRegistry,
     BranchOp,
+    BranchStats,
 )
 from bms_core.transaction.xa import BRANCH_CLEANUP_ATTEMPTS, XaTransactionParticipant
 from tests_support.shared_access import shared_platform_url, shared_sync_engine
@@ -267,3 +268,44 @@ class TestBranchCleanupOnRealDb(UnitCase):
         xid = _xid()
 
         assert await self.participant.rollback_branch(xid=xid, db_key="platform") == BRANCH_ROLLED_BACK
+
+    async def test_branch_with_stats_probe_collects_on_branch_connection(self) -> None:
+        """单 op 且登记统计探针：探针在**分支连接**前后各取一次快照并求差。
+
+        探针是业务端口实现（`StatsProbe`），不是引擎 / 会话替身：`snapshot` 在分支连接上
+        执行只读语句，证明采集发生在两阶段事务内（分支外看不到未提交写入）。
+        """
+        calls = ConcurrentStableList[str]()
+        probe = _ReadOnlyProbe(calls)
+        self.participant.register_stats_probe(OP, probe)
+        xid = _xid()
+
+        state, stats = await self.participant.execute_branch_with_stats(xid=xid, db_key="platform", ops=_ops(OP, xid))
+        self.xids.add(xid)
+
+        assert state == BRANCH_PREPARED
+        assert stats.created == 0
+        assert list(calls) == ["snapshot", "snapshot", "diff"]
+
+
+class _ReadOnlyProbe:
+    """统计探针（业务端口实现）：在分支连接上取只读快照，前后同值即零增量。"""
+
+    def __init__(self, calls: ConcurrentStableList[str]) -> None:
+        """初始化。
+
+        Args:
+            calls: 调用记录（断言采集发生在分支连接内）。
+        """
+        self._calls = calls
+
+    def snapshot(self, connection: object) -> int:
+        """在分支连接上取快照（只读，不写库）。"""
+        self._calls.add("snapshot")
+        scalar = connection.exec_driver_sql("SELECT 1").scalar_one()  # type: ignore[attr-defined]
+        return int(scalar)
+
+    def diff(self, before: object, after: object) -> BranchStats:
+        """前后快照求差（本例前后同值 → 零增量）。"""
+        self._calls.add("diff")
+        return BranchStats(created=int(after) - int(before))  # type: ignore[arg-type]

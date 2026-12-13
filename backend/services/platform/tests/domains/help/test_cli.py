@@ -14,13 +14,19 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 import yaml
+from sqlalchemy import delete
+from sqlalchemy.exc import SQLAlchemyError
 
 from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStableList
+from bms_core.db.engine import EngineFactory
+from bms_core.models.platform.help import SysHelpPackage
+from bms_core.testing.transaction import write_session
 from bms_platform.domains.help import cli, package_spec
 from bms_platform.domains.help.services.package import (
     HelpLoadCounts,
@@ -28,7 +34,9 @@ from bms_platform.domains.help.services.package import (
     HelpUnloadCounts,
     HelpUnloadOutcome,
 )
-from tests_support.cases import PlatformUnitCase
+from tests_support.cases import FlowCaseBase, PlatformUnitCase
+from tests_support.help import seed_package
+from tests_support.shared_access import shared_engine, shared_platform_url, shared_tenant_url
 
 pytestmark = pytest.mark.kiwi_id(3123)
 
@@ -53,6 +61,7 @@ def _write_package(root: Path) -> Path:
         "product_key": "demo",
         "package_version": "1.0.0",
         "checksum": "sha256:" + "0" * 64,
+        "categories": [{"path": "指南", "sort": 1}],
         "includes": {"articles": ["articles/a.yaml"]},
     }
     article = {
@@ -335,3 +344,193 @@ class TestFailurePlaceholders(PlatformUnitCase):
         assert outcome.applied is False
         assert outcome.counts.articles_offline == 0
         assert outcome.counts.packages_unloaded == 0
+
+
+class _TenantAwareRouter:
+    """按库键分派到平台库 / 租户库真引擎（路由适配器，不建引擎、不改会话工厂）。
+
+    对齐 `tests_support/db_key_router.py` 的口径：只把库键映射到**已被共享测试基座打开**的
+    真引擎，`tenant_*` 走租户库、其余走平台库；共享库无副本，读写同引擎。
+    """
+
+    def __init__(self, platform_engine: Any, tenant_engine: Any, *, fail_tenant: str = "") -> None:
+        """初始化。
+
+        Args:
+            platform_engine: 平台库真引擎。
+            tenant_engine: 租户库真引擎。
+            fail_tenant: 需要模拟执行期错误的租户键（空串表示不注入）。
+        """
+        self._platform = platform_engine
+        self._tenant = tenant_engine
+        self._fail_tenant = fail_tenant
+
+    async def get(self, db_key: str = "platform", *, read_only: bool = False) -> Any:
+        """按库键取引擎。"""
+        return self._engine_of(db_key, read_only=read_only)
+
+    def is_sync_only(self, db_key: str = "platform") -> bool:
+        """共享测试库走异步路径（恒 False）。"""
+        del db_key
+        return False
+
+    async def get_sync(self, db_key: str = "platform", *, read_only: bool = False) -> Any:
+        """不提供同步引擎（与共享测试库口径一致）。"""
+        del db_key, read_only
+        raise RuntimeError("共享测试库不提供同步引擎")
+
+    async def release(self, db_key: str) -> None:
+        """释放库键（空操作：引擎由用例栈统一释放）。"""
+        del db_key
+
+    def _engine_of(self, db_key: str, *, read_only: bool) -> Any:
+        """库键 → 引擎（`tenant_*` 走租户库）。"""
+        del read_only
+        if self._fail_tenant and self._fail_tenant in db_key:
+            raise SQLAlchemyError("模拟租户库执行期错误")
+        return self._tenant if db_key.startswith("tenant_") else self._platform
+
+
+class TestTenantOrchestration(FlowCaseBase):
+    """多租户装载 / 卸载编排：真库只读预演（`--apply` 不开启，不写任何行）。"""
+
+    async def setup_layer(self) -> None:
+        """建真引擎、库键路由与真实引擎工厂（只解析地址，不建连）。"""
+        await super().setup_layer()
+        self.platform_engine = shared_engine(shared_platform_url())
+        self.tenant_engine = shared_engine(shared_tenant_url())
+        self.registry = _TenantAwareRouter(self.platform_engine, self.tenant_engine)
+        self.factory = EngineFactory(allow_cross_service=True)
+        self.package = _write_package(self.workdir / "pkg")
+
+    async def cleanup_layer(self) -> None:
+        """释放两条引擎（不删任何数据）。"""
+        await self.platform_engine.dispose()
+        await self.tenant_engine.dispose()
+        await super().cleanup_layer()
+
+    async def test_resolve_tenants_reads_registry(self) -> None:
+        """显式租户编码与「全部租户」都经租户注册库解析（未知编码按编码本身派生库基）。"""
+        explicit = await cli._resolve_tenants(self.factory, ConcurrentStableList(("demo",)), False)
+        assert [ref.code for ref in explicit] == ["demo"]
+
+        unknown = await cli._resolve_tenants(self.factory, ConcurrentStableList(("nope",)), False)
+        assert unknown[0].db_basis == "nope"
+
+        all_refs = await cli._resolve_tenants(self.factory, ConcurrentStableList(), True)
+        assert {ref.code for ref in all_refs} >= {"demo"}
+
+    async def test_load_anchors_reads_platform_help_anchors(self) -> None:
+        """锚点清单从平台库归集成 `help_key → 节点类型`。"""
+        anchors = await cli._load_anchors(cast("Any", self.registry))
+        assert len(anchors) > 0
+
+    async def test_run_load_dry_run_over_tenants(self) -> None:
+        """`load` 预演：逐租户算计划、不写库，退出码 0 且 JSON 列出租户。"""
+        args = cli.build_parser().parse_args(
+            ["load", "--package", str(self.package), "--tenant", "demo", "--json", "--lenient"]
+        )
+        code = await cli._run_load(args, cast("Any", self.registry), self.factory)
+
+        assert code == 0
+        payload = json.loads(self.stdout_text(self.capsys))
+        assert [item["tenant"] for item in payload] == ["demo"]
+        assert payload[0]["applied"] is False
+
+    async def test_run_unload_dry_run_over_tenants(self) -> None:
+        """`unload` 预演：逐租户算计划、不写库，退出码 0 且文本可读。
+
+        共享租户库里只有用例命名空间造过的包行（真实产品包不在测试库），本用例按命名空间
+        造一条登记行再卸载预演，收尾只删自己造的那一行。
+        """
+        product_key = f"{self.ns.prefix}unload"
+        async with write_session(self.tenant_engine) as session:
+            await seed_package(session, product_key=product_key)
+        try:
+            args = cli.build_parser().parse_args(["unload", "--product", product_key, "--tenant", "demo"])
+            code = await cli._run_unload(args, cast("Any", self.registry), self.factory)
+
+            assert code == 0
+            output = self.stdout_text(self.capsys)
+            assert f"卸载产品 {product_key}" in output
+        finally:
+            async with write_session(self.tenant_engine) as session:
+                await session.execute(delete(SysHelpPackage).where(SysHelpPackage.product_key == product_key))
+
+    async def test_run_unload_refuses_absent_package(self) -> None:
+        """产品包未装载：该租户记拒收（退出码 1），不误报成功。"""
+        args = cli.build_parser().parse_args(
+            ["unload", "--product", f"{self.ns.prefix}missing", "--tenant", "demo", "--json"]
+        )
+        code = await cli._run_unload(args, cast("Any", self.registry), self.factory)
+
+        assert code == _EXIT_REFUSED
+        payload = json.loads(self.stdout_text(self.capsys))
+        assert payload[0]["applied"] is False
+
+    async def test_tenant_execution_error_yields_failed_code(self) -> None:
+        """单租户执行期错误（`SQLAlchemyError`）：该租户记失败、整体退出码 2（不中断其余）。"""
+        router = _TenantAwareRouter(self.platform_engine, self.tenant_engine, fail_tenant="demo")
+        args = cli.build_parser().parse_args(
+            ["load", "--package", str(self.package), "--tenant", "demo", "--json", "--lenient"]
+        )
+        code = await cli._run_load(args, cast("Any", router), self.factory)
+
+        assert code == _EXIT_FAILED
+        payload = json.loads(self.stdout_text(self.capsys))
+        assert payload[0]["package_action"] == "failed"
+
+    async def test_run_load_refuses_unresolvable_category(self) -> None:
+        """非宽松模式下分类路径不可解析：该租户记拒收（退出码 1），不只报执行错误。"""
+        package = self.workdir / "bad-category"
+        package.mkdir(parents=True, exist_ok=True)
+        manifest = {
+            "schema_version": 1,
+            "product_key": "bad",
+            "package_version": "1.0.0",
+            "includes": {"articles": ["articles/a.yaml"]},
+        }
+        article = {
+            "source_key": "bad.article",
+            "title": "坏分类",
+            "category_path": "no-such-category",
+            "status": "published",
+            "targets": [{"type": "global"}],
+            "locales": {"zh-CN": {"title": "坏分类", "content": "<p>正文</p>"}},
+            "provenance": {"author": "manual"},
+        }
+        (package / "package.yaml").write_text(
+            yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False), encoding="utf-8"
+        )
+        (package / "articles").mkdir(parents=True, exist_ok=True)
+        (package / "articles" / "a.yaml").write_text(
+            yaml.safe_dump(article, allow_unicode=True, sort_keys=False), encoding="utf-8"
+        )
+        package_spec.write_checksum(package)
+
+        args = cli.build_parser().parse_args(["load", "--package", str(package), "--tenant", "demo"])
+        code = await cli._run_load(args, cast("Any", self.registry), self.factory)
+
+        assert code == _EXIT_REFUSED
+        output = self.stdout_text(self.capsys)
+        assert "包状态 failed" in output
+        assert "分类路径不可解析" in output
+
+    async def test_run_load_text_output(self) -> None:
+        """非 `--json` 输出：按文本打印预演计划（含「预演（未写入）」标题）。"""
+        args = cli.build_parser().parse_args(["load", "--package", str(self.package), "--tenant", "demo", "--lenient"])
+        code = await cli._run_load(args, cast("Any", self.registry), self.factory)
+
+        assert code == 0
+        output = self.stdout_text(self.capsys)
+        assert "预演（未写入）" in output
+
+    async def test_run_unload_execution_error_yields_failed_code(self) -> None:
+        """卸载执行期错误（`SQLAlchemyError`）：记失败、退出码 2。"""
+        router = _TenantAwareRouter(self.platform_engine, self.tenant_engine, fail_tenant="demo")
+        args = cli.build_parser().parse_args(["unload", "--product", "demo", "--tenant", "demo", "--json"])
+        code = await cli._run_unload(args, cast("Any", router), self.factory)
+
+        assert code == _EXIT_FAILED
+        payload = json.loads(self.stdout_text(self.capsys))
+        assert payload[0]["applied"] is False

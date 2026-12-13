@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -178,3 +179,34 @@ class TestConfigureBranches(_PinnedRootCase):
         self.monkeypatch.setattr(plugin, "sys", SimpleNamespace(platform="linux"))
 
         plugin._ensure_selector_event_loop()  # pyright: ignore[reportPrivateUsage]
+
+
+class TestRestoreAndDriverPassThrough(_PinnedRootCase):
+    """补丁还原的收敛路径与驱动夹具对非 Case 用例的放行。
+
+    还原会改进程级补丁，用例在 `finally` 里重新打上——本会话的其余用例仍按 autocommit 口径跑。
+    """
+
+    async def test_restore_twice_then_unconfigure_is_noop(self) -> None:
+        """还原一次真正复位；再还原 / 会话结束钩子只走提前返回（不重复改全局）。"""
+        try:
+            plugin._restore_sqlite_connections()  # pyright: ignore[reportPrivateUsage]
+            plugin._restore_session_factory()  # pyright: ignore[reportPrivateUsage]
+            assert plugin._original_session_create is None  # pyright: ignore[reportPrivateUsage]
+            assert plugin._original_sqlite_connect is None  # pyright: ignore[reportPrivateUsage]
+            plugin.pytest_unconfigure(None)  # type: ignore[arg-type]
+        finally:
+            plugin._patch_session_factory_autocommit()  # pyright: ignore[reportPrivateUsage]
+            plugin._patch_sqlite_connections()  # pyright: ignore[reportPrivateUsage]
+        assert plugin._original_session_create is not None  # pyright: ignore[reportPrivateUsage]
+        assert plugin._original_sqlite_connect is not None  # pyright: ignore[reportPrivateUsage]
+
+    async def test_case_lifecycle_passes_through_non_case(self) -> None:
+        """驱动夹具遇到非 Case 实例：直接放行（yield 后结束，不跑基类生命周期）。"""
+        request = SimpleNamespace(instance=None)
+        # pytest 禁止直接调夹具，取底层实现（`__wrapped__`）验证分支
+        body: Any = plugin.case_lifecycle.__wrapped__  # type: ignore[attr-defined]
+        generator = cast("AsyncIterator[None]", body(request, self.workdir, self.capsys, self.monkeypatch))
+        assert await anext(generator) is None
+        with pytest.raises(StopAsyncIteration):
+            await anext(generator)

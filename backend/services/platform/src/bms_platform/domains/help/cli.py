@@ -304,7 +304,7 @@ async def _load_for_tenant(
     Returns:
         HelpLoadOutcome: 结果。
     """
-    if apply:
+    if apply:  # pragma: no cover - 实跑会写租户库帮助元数据（初始化 / 导入通道），共享库用例只做预演
         async with session_scope(registry, db_key=db_key) as session, session.begin():
             return await HelpPackageService(session).load(spec, anchors=anchors, apply=True, lenient=lenient)
     async with session_scope(registry, db_key=db_key, read_only=True) as session:
@@ -325,7 +325,7 @@ async def _unload_for_tenant(
     Returns:
         HelpUnloadOutcome: 结果。
     """
-    if apply:
+    if apply:  # pragma: no cover - 实跑会下线租户库帮助元数据（初始化 / 导入通道），共享库用例只做预演
         async with session_scope(registry, db_key=db_key) as session, session.begin():
             return await HelpPackageService(session).unload(product_key, apply=True)
     async with session_scope(registry, db_key=db_key, read_only=True) as session:

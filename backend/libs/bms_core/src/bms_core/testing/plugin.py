@@ -316,11 +316,15 @@ def _patch_session_factory_autocommit() -> None:
     _original_session_create = original
 
     def _create(self: SessionFactory, engine: Any) -> Any:
-        """SQLite 下按 autocommit 建会话工厂；正式数据库保持原事务语义。"""
+        """SQLite 下按 autocommit 建会话工厂；正式数据库保持原事务语义。
+
+        SQLite 测试档已于 2026-11-30 废止、测试库唯一连 PostgreSQL，故 `AUTOCOMMIT` 分支在
+        测试路径不可达，故该分支标注豁免。
+        """
         typed = cast("AsyncEngine", engine)
         if typed.url.get_backend_name() != "sqlite":  # pragma: no cover - 正式数据库不经测试基座的 autocommit 包装
             return original(self, typed)
-        return original(self, typed.execution_options(isolation_level="AUTOCOMMIT"))
+        return original(self, typed.execution_options(isolation_level="AUTOCOMMIT"))  # pragma: no cover - 档已废止
 
     SessionFactory.create = _create  # type: ignore[method-assign]
 
@@ -356,8 +360,8 @@ def _patch_sqlite_connections() -> None:
     original = sqlite3.connect
     _original_sqlite_connect = original
 
-    def _connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
-        """建连时注入自动提交与测试 pragma。
+    def _connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:  # pragma: no cover - 档已废止
+        """建连时注入自动提交与测试 pragma（SQLite 测试档已废止，测试路径不再建 SQLite 连接）。
 
         Args:
             *args: 透传 `sqlite3.connect`。

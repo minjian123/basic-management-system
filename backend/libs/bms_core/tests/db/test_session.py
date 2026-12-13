@@ -14,11 +14,23 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from starlette.requests import Request
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.config import Settings
-from bms_core.core.exceptions import ConfigError
+from bms_core.core.exceptions import ConfigError, DatabaseUnavailableError
 from bms_core.db import tenant_source as tenant_source_module
+from bms_core.db.session import (
+    get_archive_read_db,
+    get_archive_write_db,
+    get_db,
+    get_platform_read_db,
+    get_platform_uow,
+    get_platform_write_db,
+    get_read_db,
+    get_uow,
+    get_write_db,
+)
 from bms_core.db.tenant_source import (
     DEFAULT_TENANT_SOURCE,
     TENANT_SERVICE_KEY,
@@ -129,3 +141,141 @@ class TestTenantSourceRegistry(FlowCase):
         tenant_source_module._LOOKUP_FACTORIES.clear()
         with pytest.raises(ConfigError, match="已登记 （无）"):
             build_tenant_lookup("nope", **self._build_kwargs("platform"))
+
+
+class TestRequestSessionDeps(FlowCase):
+    """请求级会话依赖：按请求选库 / 读写角色、归档库固定键、主库降级守卫。
+
+    请求对象只带 ASGI scope（`app` 槽位指向装配态应用），引擎与会话工厂一律取装配态实例——
+    不新建引擎、不写任何 `app.state`（《测试规范》P5 / G7）。
+    """
+
+    def _request(self, *, tenant: Any = None) -> Request:
+        """造一个最小请求（`app` 槽位＝装配态平台应用）。
+
+        Args:
+            tenant: 租户上下文对象（缺省无租户上下文，回落平台库）。
+
+        Returns:
+            Request: 请求对象。
+        """
+        scope: ConcurrentStableDict[str, Any] = ConcurrentStableDict(
+            {
+                "type": "http",
+                "method": "GET",
+                "path": "/",
+                "headers": ConcurrentStableList(),
+                "app": self.system.app("platform"),
+                "state": ConcurrentStableDict(),
+            }
+        )
+        if tenant is not None:
+            scope["state"]["tenant"] = tenant
+        return Request(scope)  # pyright: ignore[reportArgumentType]
+
+    async def _take(self, dependency: Any, request: Request) -> Any:
+        """取依赖产出的会话并立即关闭生成器（关闭即释放会话）。"""
+        generator = dependency(request)
+        session = await anext(generator)
+        await generator.aclose()
+        return session
+
+    async def test_get_db_opens_request_session(self) -> None:
+        """`get_db` 按上下文标记选引擎并产出可用会话（缺省主库）。"""
+        session = await self._take(get_db, self._request())
+        assert session is not None
+
+    async def test_get_read_db_forces_read_only(self) -> None:
+        """`get_read_db` 强制只读角色（共享库无副本时回落主库）。"""
+        session = await self._take(get_read_db, self._request())
+        assert session is not None
+
+    async def test_archive_read_and_write_deps_use_archive_key(self) -> None:
+        """归档库读写依赖固定走归档库键（不受请求租户上下文影响）。"""
+        tenant = ConcurrentStableDict({"db_key": "tenant_demo"})
+        read_session = await self._take(get_archive_read_db, self._request(tenant=tenant))
+        write_session_obj = await self._take(get_archive_write_db, self._request(tenant=tenant))
+        assert read_session is not None
+        assert write_session_obj is not None
+
+    async def test_degraded_primary_rejects_write(self) -> None:
+        """主库降级且探测失败：写路径抛 `DatabaseUnavailableError`（只读不校验）。"""
+        request = self._request()
+        health = request.app.state.primary_health
+
+        def _degraded(db_key: str) -> bool:
+            """所有库键都报降级。"""
+            del db_key
+            return True
+
+        async def _probe_failed(db_key: str) -> bool:
+            """主库探测失败。"""
+            del db_key
+            return False
+
+        self.monkeypatch.setattr(health, "is_degraded", _degraded)
+        self.monkeypatch.setattr(health, "probe", _probe_failed)
+        with pytest.raises(DatabaseUnavailableError, match="只读降级模式"):
+            await self._take(get_db, request)
+
+    async def test_degraded_primary_allows_read_only(self) -> None:
+        """降级态只读路径不探测主库（读不因写不可用而失败）。"""
+        request = self._request()
+        health = request.app.state.primary_health
+        probes: ConcurrentStableList[str] = ConcurrentStableList()
+
+        async def _probe(db_key: str) -> bool:
+            """记录探测调用（只读路径不应触发）。"""
+            probes.add(db_key)
+            return False
+
+        def _always_degraded(db_key: str) -> bool:
+            """所有库键都报降级。"""
+            del db_key
+            return True
+
+        self.monkeypatch.setattr(health, "is_degraded", _always_degraded)
+        self.monkeypatch.setattr(health, "probe", _probe)
+        session = await self._take(get_read_db, request)
+        assert session is not None
+        assert list(probes) == []
+
+    async def test_degraded_primary_recovered_allows_write(self) -> None:
+        """降级但探测成功：写路径放行（主库已恢复）。"""
+        request = self._request()
+        health = request.app.state.primary_health
+
+        async def _probe_ok(db_key: str) -> bool:
+            """主库探测成功。"""
+            del db_key
+            return True
+
+        def _always_degraded(db_key: str) -> bool:
+            """所有库键都报降级。"""
+            del db_key
+            return True
+
+        self.monkeypatch.setattr(health, "is_degraded", _always_degraded)
+        self.monkeypatch.setattr(health, "probe", _probe_ok)
+        session = await self._take(get_db, request)
+        assert session is not None
+
+    async def test_platform_deps_pin_platform_key(self) -> None:
+        """平台库读写依赖固定平台库键（带租户上下文时不误连租户库）。"""
+        tenant = ConcurrentStableDict({"db_key": "tenant_demo"})
+        read_session = await self._take(get_platform_read_db, self._request(tenant=tenant))
+        write_session_obj = await self._take(get_platform_write_db, self._request(tenant=tenant))
+        assert read_session is not None
+        assert write_session_obj is not None
+
+    async def test_uow_deps_wrap_write_sessions(self) -> None:
+        """工作单元依赖绑定主库会话（租户库与平台库各一个）。"""
+        request = self._request()
+        tenant_write = await self._take(get_write_db, request)
+        platform_write = await self._take(get_platform_write_db, request)
+
+        tenant_uow = await get_uow(tenant_write)
+        platform_uow = await get_platform_uow(platform_write)
+
+        assert tenant_uow is not None
+        assert platform_uow is not None

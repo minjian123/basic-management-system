@@ -10,6 +10,8 @@
   同步门面 `SyncSession` 承载（阻塞调用经 `asyncio.to_thread`），对外仍以 `DbSession`
   公共契约暴露，`session_scope` / HTTP 依赖的调用方无须感知差异。
 - 禁止异步会话跨请求共享；每请求独立会话，退出即释放。
+- 请求依赖的 `async for ... in _open_session(...)` 行尾标注 `# pragma: no branch`：生成器必
+  `yield` 或抛异常，循环无产出退出的分支不可达。
 - 主库故障只读降级：写路径在降级态先探测，失败抛 `DatabaseUnavailableError`。
 - 工厂链：`SessionFactory → BaseDbFactory → BaseFactory → BasePluggable`（02-54）；实现可替换
   （插件键 `session_factory`，配置经 `[session_factory].provider` 选择，缺省 `default`）。
@@ -163,7 +165,7 @@ async def get_db(request: Request) -> AsyncIterator[DbSession]:
     Yields:
         DbSession: 请求级会话（异步会话或同步方言下的同步门面）。
     """
-    async for session in _open_session(request, read_only=is_read_only()):
+    async for session in _open_session(request, read_only=is_read_only()):  # pragma: no branch
         yield session
 
 
@@ -176,7 +178,7 @@ async def get_read_db(request: Request) -> AsyncIterator[DbSession]:
     Yields:
         DbSession: 只读会话。
     """
-    async for session in _open_session(request, read_only=True):
+    async for session in _open_session(request, read_only=True):  # pragma: no branch
         yield session
 
 
@@ -189,7 +191,7 @@ async def get_write_db(request: Request) -> AsyncIterator[DbSession]:
     Yields:
         DbSession: 主库会话。
     """
-    async for session in _open_session(request, read_only=False):
+    async for session in _open_session(request, read_only=False):  # pragma: no branch
         yield session
 
 
@@ -205,7 +207,7 @@ async def get_platform_read_db(request: Request) -> AsyncIterator[DbSession]:
     Yields:
         DbSession: 平台库只读会话（异步会话或同步方言下的同步门面）。
     """
-    async for session in _open_session(request, read_only=True, db_key=PLATFORM_DB_KEY):
+    async for session in _open_session(request, read_only=True, db_key=PLATFORM_DB_KEY):  # pragma: no branch
         yield session
 
 
@@ -233,7 +235,7 @@ async def get_platform_write_db(request: Request) -> AsyncIterator[DbSession]:
     Yields:
         DbSession: 平台库主库会话（异步会话或同步方言下的同步门面）。
     """
-    async for session in _open_session(request, read_only=False, db_key=PLATFORM_DB_KEY):
+    async for session in _open_session(request, read_only=False, db_key=PLATFORM_DB_KEY):  # pragma: no branch
         yield session
 
 
@@ -260,7 +262,7 @@ async def get_archive_read_db(request: Request) -> AsyncIterator[DbSession]:
     Yields:
         DbSession: 归档库只读会话（异步会话或同步方言下的同步门面）。
     """
-    async for session in _open_session(request, read_only=True, db_key=ARCHIVE_DB_KEY):
+    async for session in _open_session(request, read_only=True, db_key=ARCHIVE_DB_KEY):  # pragma: no branch
         yield session
 
 
@@ -273,7 +275,7 @@ async def get_archive_write_db(request: Request) -> AsyncIterator[DbSession]:
     Yields:
         DbSession: 归档库主库会话。
     """
-    async for session in _open_session(request, read_only=False, db_key=ARCHIVE_DB_KEY):
+    async for session in _open_session(request, read_only=False, db_key=ARCHIVE_DB_KEY):  # pragma: no branch
         yield session
 
 
