@@ -32,6 +32,7 @@
 | `package_id` | DECIMAL(38,0) | 是 | — | 来源包版本（逻辑外键 → `sys_help_package.id`；租户自建为 NULL） |
 | `source_key` | VARCHAR(128) | 是 | — | 包内稳定键（升级比对主键；租户自建为 NULL） |
 | `local_override` | BOOLEAN | 否 | 默认 false | 租户本地编辑标记（升级不覆盖内容） |
+| `metadata_locked` | BOOLEAN | 否 | 默认 false | 元数据锁定（导入维护；包升级只补正文，不覆盖分类 / 标题 / 锚点 / 状态 / 置顶） |
 | `generated_by` | VARCHAR(16) | 否 | 默认 `manual` | 生成方式：`manual` 人工 / `ai` AI 草稿 |
 | `ai_model` | VARCHAR(64) | 是 | — | AI 生成模型（`generated_by=ai` 时填写） |
 | `reviewed_by` | VARCHAR(128) | 是 | — | 人工审核人标识（`generated_by=ai` 时必填） |
@@ -45,6 +46,7 @@
 - **多语言**：标题 / 正文的逐语言文案存 [sys_help_article_i18n](sys_help_article_i18n.md)；本表两列为**系统默认语言派生快照**，由装载器或维护入口按租户默认语言写入。
 - **多锚点**：文章与页面 / 模块 / 表单 / 字段 / 动作的关联落 [sys_help_article_target](sys_help_article_target.md)，**本表不存 `target_type` / `target_key`**（一篇可挂多个锚点）。
 - **来源优先级**：解析按 `builtin > product > tenant`；`local_override` 只改内容、不改 `source`，本地编辑过的产品文章仍按 `product` 参与优先级。
+- **元数据锁定（16-5）**：`metadata_locked=true` 表示元数据由表格导入维护；包装载 / 升级只更新正文与多语言正文，不覆盖分类、标题、锚点、状态与置顶。导入行在包未装载时为 `tenant` 占位行（`package_id` 为 NULL、正文空），包装载按 `source_key` 接管为包来源并补齐正文。
 - **包来源身份**：`source_key` 在「同一产品」内唯一（代码与装载器校验，不建 DB 唯一——租户自建为 NULL，达梦会把 NULL 视同相等）；`source_key` 一经发布不得修改。
 - **状态迁移**：`draft → published`（发布）、`published → offline`（下架 / 包内移除）、`offline → published`（重新发布 / 包内重新出现）；草稿不进入解析。
 - **删除**：复用软删除（`deleted_at`），`deleted_at` 非空不参与解析与列表；包内移除只置 `offline`，不软删。
@@ -72,3 +74,4 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-11-17 | v1 | 新建（08_03 产品帮助包装载注册）：文章主体，三态 + 来源 / 包版本 / 本地覆盖 + 阅读反馈计数；多锚点拆附表 | minjian |
+| 2026-12-13 | v2 | 增 `metadata_locked`（16-5 业务侧表格导入通道）：导入维护元数据，包升级只补正文 | minjian |
