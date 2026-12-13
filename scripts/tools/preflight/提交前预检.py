@@ -126,6 +126,7 @@ RUNNABLE_STEPS: ConcurrentStableFrozenSet[str] = ConcurrentStableFrozenSet(
         "check_service_boundaries.py",
         "check_i18n_attachments.py",
         "check_mid_columns.py",
+        "check_task_records.py",
         "ops.check_contracts",
         "ops.contract_snapshot",
         "ops.event_contracts",

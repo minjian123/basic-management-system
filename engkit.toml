@@ -407,6 +407,10 @@ label = "文档：check_status"
 cmd = ["{python}", "scripts/tools/check_docs/check_status.py", "--root", "{root}"]
 
 [[preflight.steps]]
+label = "记录：任务实施 / 测试记录随批与完成闸门"
+cmd = ["{python}", "scripts/tools/base_check/check_task_records.py", "{root}"]
+
+[[preflight.steps]]
 label = "网关：gateway_config check（服务目录零漂移）"
 cmd = ["uv", "run", "python", "-m", "ops.gateway_config", "check", "--root", "{root}"]
 cwd = "backend"
@@ -496,6 +500,11 @@ deps = ["scripts/tools/base_check/check_product_literals.py", "backend/libs/bms_
 label = "文档：check_docs_scope --self-test"
 cmd = ["{python}", "scripts/tools/base_check/check_docs_scope.py", "--self-test"]
 deps = ["scripts/tools/base_check/check_docs_scope.py", "backend/libs/bms_core/"]
+
+[[preflight.self_tests]]
+label = "记录：check_task_records --self-test"
+cmd = ["{python}", "scripts/tools/base_check/check_task_records.py", "--self-test"]
+deps = ["scripts/tools/base_check/check_task_records.py"]
 
 [[preflight.self_tests]]
 label = "界面：check_prototype_review --self-test"
