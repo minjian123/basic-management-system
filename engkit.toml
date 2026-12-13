@@ -210,10 +210,10 @@ test_dir_suffix = "/services/platform/tests/domains/help/"
 
 [rules.frontend.global]
 exact = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json", ".npmrc"]
-# 只认前端实际依赖的根 scripts（各 vitest.config.ts 的 globalSetup）。
-# `scripts/tools/**` 属后端 / 运维工具，改它不应触发前端 typecheck 与 vitest——
-# 2026-12-13 实测 `release.py` 透传参数因 `scripts/` 前缀被当成前端全局输入，推送多跑 307 秒。
-prefixes = ["scripts/testing/"]
+# 根 `scripts/` 属工具链（后端 / 运维工具与 vitest 守卫），一律不纳入前端测试触发面。
+# 2026-12-13 业主拍板：改 `scripts/tools/**` 不跑前端 typecheck / vitest；改 vitest 守卫本身
+# 也不触发全部前端包（守卫的验证归工具链自测，不靠前端用例兜底）。
+prefixes = []
 
 [coverage]
 # 待补用例的覆盖率豁免登记（2026-11-28 业主口径 a）：清单见
