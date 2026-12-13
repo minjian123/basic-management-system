@@ -124,7 +124,8 @@ class TestBranchRegistry(PlatformSessionCase):
         assert set(BRANCH_OPS) == {USER_ASSIGNMENTS_OP, ROLE_ASSIGNMENTS_OP}
         assert set(BRANCH_OPS) <= ops
         assert set(SEED_OPS) <= ops
-        assert len(ops) == 11
+        # 16-6：`seed-tenant` 已迁出（演示租户改由 demo.toml 的 demo-tenant 承载），总数 11 → 10
+        assert len(ops) == 10
         for op in ops:
             assert registry.resolve(op) is not None
 

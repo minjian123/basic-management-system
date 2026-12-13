@@ -200,17 +200,27 @@ class TestSeedConfig(DbCase):
         await _run(self.db, _SEED_CONFIG)
         row = await self._config("password.min_length")
         assert row is not None
-        row.value = "12"
-        row.remark = "租户改过"
-        row.is_overridden = True
-        await self.db.flush()
+        try:
+            row.value = "12"
+            row.remark = "租户改过"
+            row.is_overridden = True
+            await self.db.flush()
 
-        await _run(self.db, _SEED_CONFIG)
+            await _run(self.db, _SEED_CONFIG)
 
-        row = await self._config("password.min_length")
-        assert row is not None
-        assert row.value == "12"
-        assert row.remark == "租户改过"
+            row = await self._config("password.min_length")
+            assert row is not None
+            assert row.value == "12"
+            assert row.remark == "租户改过"
+        finally:
+            # 共享库「成功即提交」：本用例改的是种子行，收尾必须还原为声明默认值，
+            # 否则后续口令策略用例会读到 12 并失败（推送环实测）。
+            row = await self._config("password.min_length")
+            if row is not None:
+                row.value = "8"
+                row.remark = "密码最小长度"
+                row.is_overridden = False
+                await self.db.commit()
 
     async def test_unoverridden_row_is_corrected(self) -> None:
         """`is_overridden=false` 的行按声明校正值与备注，但保留启停状态。"""

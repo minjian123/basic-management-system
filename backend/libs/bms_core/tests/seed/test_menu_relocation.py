@@ -30,7 +30,6 @@ from bms_core.seed.executor import run_data_package
 from bms_core.services.module_registry import seed_catalog_view
 from bms_core.tenant.seed import menu as menu_seed
 from bms_core.testing.case import DbCase, UnitCase
-from tests_support.shared_access import shared_platform_url
 
 pytestmark = [
     pytest.mark.kiwi_id(3533),
@@ -228,23 +227,17 @@ class TestMenuSeedExecution(DbCase):
 
     db_kind = "platform"
 
-    async def _count(self, model: Any) -> int:
-        statement = select(func.count()).select_from(model).where(model.deleted_at.is_(None))
-        return int((await self.db.execute(statement)).scalar_one())
-
-    async def _counts(self) -> ConcurrentStableDict[str, int]:
-        counts: ConcurrentStableDict[str, int] = ConcurrentStableDict()
-        for model in (SysBusiness, SysAction, SysPermission, SysMenu, SysForm, SysMenuForm, SysButton, SysField):
-            counts.set(cast("str", model.__tablename__), await self._count(model))
-        return counts
-
     async def test_real_execution_is_idempotent(self) -> None:
-        """共享库上整份数据文件执行两遍：引用可解析、行数不变。"""
-        await menu_seed.seed(shared_platform_url())
-        first = await self._counts()
-        await menu_seed.seed(shared_platform_url())
+        """共享库上整份数据文件执行两遍：引用可解析、第二遍零新增 / 零校正。"""
+        await run_data_package(self.db, data_file=menu_seed.DATA_FILE, policy=menu_seed.POLICY)
+        await self.db.commit()
+        second = await run_data_package(self.db, data_file=menu_seed.DATA_FILE, policy=menu_seed.POLICY)
+        await self.db.commit()
 
-        assert await self._counts() == first
+        # 不用全表计数：其他 worker 可能并发新增菜单行，会让「行数不变」误判；
+        # 执行器行级统计只统计本数据文件的行，跨 worker 稳定。
+        assert second.inserted == 0
+        assert second.updated == 0
         menu = (
             (await self.db.execute(select(SysMenu).where(SysMenu.path == "/sys/users", SysMenu.deleted_at.is_(None))))
             .scalars()
