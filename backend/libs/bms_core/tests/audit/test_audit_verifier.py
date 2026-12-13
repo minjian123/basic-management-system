@@ -14,13 +14,16 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from bms_core.audit.hashchain import GENESIS_HASH
 from bms_core.audit.sha256 import Sha256HashChain
 from bms_core.audit.shards import LOG_TYPE_DATA_AUDIT, LOG_TYPE_LOGIN, LOG_TYPE_OPERATION
 from bms_core.audit.verifier import LOG_TYPES, AuditChainVerifier, ChainVerifyOutcome
-from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.models.platform.log import SHARD_STATUS_ARCHIVED
 from bms_core.testing.case import DbCase
 
 pytestmark = pytest.mark.kiwi_id(3006)
@@ -74,3 +77,54 @@ class TestVerifier(DbCase):
         tails = await self.verifier._tails_before(LOG_TYPE_OPERATION, "199901")
 
         assert list(tails.items()) == []
+
+
+class TestArchivedTailsAndBroken(DbCase):
+    """归档链尾取数与断裂定位字段（用业务端口替身喂台账，不污染共享台账、不删他人数据）。
+
+    为什么替身：归档状态需要把台账行改 `archived` 并造 `sys_archive_chain_tail` 行，
+    共享库上会与并行用例互相看到彼此的半成品状态。这里只替换**仓储端口**（返回什么台账），
+    会话仍是共享平台库真会话，`_tails_before` 的取数逻辑照常执行。
+    """
+
+    async def setup_layer(self) -> None:
+        """建校验器（共享平台库真会话 + SHA256 链）。"""
+        await super().setup_layer()
+        self.verifier = AuditChainVerifier(self.db, Sha256HashChain())
+
+    async def test_tails_before_follows_archived_shard(self) -> None:
+        """更早分片已归档：改从归档链尾取数（不再读已删的分片表）。"""
+        archived = SimpleNamespace(shard_month="202601", status=SHARD_STATUS_ARCHIVED)
+        active = SimpleNamespace(shard_month="202612", status="active")
+        asked: ConcurrentStableList[str] = ConcurrentStableList()
+
+        async def _ledger(_log_type: str) -> ConcurrentStableList[SimpleNamespace]:
+            """按月份升序给出「一个已归档 + 一个活跃」的台账。"""
+            del _log_type
+            return ConcurrentStableList((archived, active))
+
+        async def _archived_tails(_log_type: str, month: str) -> ConcurrentStableList[SimpleNamespace]:
+            """归档月份按租户给出链尾。"""
+            del _log_type
+            asked.add(month)
+            return ConcurrentStableList((SimpleNamespace(tenant_key="tenant_a", last_record_hash="a" * 64),))
+
+        self.monkeypatch.setattr(self.verifier._repo, "ledger", _ledger)
+        self.monkeypatch.setattr(self.verifier._repo, "archived_tails", _archived_tails)
+
+        tails = await self.verifier._tails_before(LOG_TYPE_OPERATION, "202612")
+
+        assert list(asked) == ["202601"]
+        assert dict(tails) == {"tenant_a": "a" * 64}
+
+    async def test_broken_returns_located_fields(self) -> None:
+        """断裂定位：月份 / 行号 / 记录主键与已校验数如实回显。"""
+        values: ConcurrentStableDict[str, object] = ConcurrentStableDict({"id": 4242, "tenant_id": None})
+        outcome = AuditChainVerifier._broken("202612", 7, values, ConcurrentStableList(["202612"]), 6)
+
+        assert outcome.valid is False
+        assert outcome.broken_month == "202612"
+        assert outcome.broken_index == 7
+        assert outcome.broken_record_id == 4242
+        assert outcome.checked_records == 6
+        assert list(outcome.checked_months) == ["202612"]
