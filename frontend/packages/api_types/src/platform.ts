@@ -3107,6 +3107,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/{biz}/precheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Precheck Import
+         * @description 预检（multipart xlsx；同解析同校验、不写库、不建作业）。
+         *
+         *     Args:
+         *         biz: 业务标识。
+         *         deps: 请求依赖。
+         *         file: 上传文件。
+         *
+         *     Returns:
+         *         ApiResponse: 行数统计与前 N 条错误。
+         */
+        post: operations["precheck_import_api_v1_imports__biz__precheck_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/{biz}/template": {
         parameters: {
             query?: never;
@@ -7585,6 +7613,20 @@ export interface components {
              */
             message: string;
         };
+        /** ApiResponse[ImportPrecheckResult] */
+        ApiResponse_ImportPrecheckResult_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["ImportPrecheckResult"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
         /** ApiResponse[InactiveScanResult] */
         ApiResponse_InactiveScanResult_: {
             /**
@@ -8885,6 +8927,14 @@ export interface components {
         };
         /** Body_execute_import_api_v1_imports__biz__execute_post */
         Body_execute_import_api_v1_imports__biz__execute_post: {
+            /**
+             * File
+             * @description Excel 文件（表单字段 file）
+             */
+            file: string;
+        };
+        /** Body_precheck_import_api_v1_imports__biz__precheck_post */
+        Body_precheck_import_api_v1_imports__biz__precheck_post: {
             /**
              * File
              * @description Excel 文件（表单字段 file）
@@ -13702,6 +13752,41 @@ export interface components {
              * @description 数据行数（未终态为 null）
              */
             total?: number | null;
+        };
+        /**
+         * ImportPrecheckResult
+         * @description 预检结果（同解析同校验、不写库、不建作业）。
+         */
+        ImportPrecheckResult: {
+            /**
+             * Errors
+             * @description 前 N 条错误（N 取 import.precheck.error_limit）
+             */
+            errors?: components["schemas"]["ImportErrorItem"][];
+            /**
+             * Invalid Count
+             * @description 有错行数（按行去重）
+             * @default 0
+             */
+            invalid_count: number;
+            /**
+             * Total
+             * @description 数据行数（整行为空的行不计）
+             * @default 0
+             */
+            total: number;
+            /**
+             * Truncated
+             * @description 错误是否被截断
+             * @default false
+             */
+            truncated: boolean;
+            /**
+             * Valid Count
+             * @description 通过行数
+             * @default 0
+             */
+            valid_count: number;
         };
         /**
          * InactiveScanRequest
@@ -27522,6 +27607,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_ImportJobStatus_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    precheck_import_api_v1_imports__biz__precheck_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                biz: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_precheck_import_api_v1_imports__biz__precheck_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ImportPrecheckResult_"];
                 };
             };
             /** @description 未认证 */

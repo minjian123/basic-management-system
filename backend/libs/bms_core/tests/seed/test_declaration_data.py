@@ -404,6 +404,23 @@ def _selection_records() -> ConcurrentStableList[SeedRecord]:
             _record("seed-any", owner_level="service"),
             _record("seed-tenant", db_kind="tenant", db_key="tenant_platform_demo", owner_level="product"),
             _record("seed-derived", db_kind="", db_key="tenant_platform_demo", owner_level="product"),
+            # 16-6：演示资产按来源 `demo` 硬隔离，只有 --with-demo 才选（名称须带 product_key 前缀）
+            parse_seed_record(
+                {
+                    "name": "demo-seed",
+                    "kind": "code",
+                    "module": "ops.seed_demo",
+                    "entry": "seed_demo_entry",
+                    "service": "platform",
+                    "db_key": "platform_platform",
+                    "db_kind": "platform",
+                    "owner_level": "platform",
+                    "declared_version": 1,
+                    "environments": "dev",
+                },
+                scope="seeds",
+                product_key="demo",
+            ),
         )
     )
 
@@ -420,6 +437,10 @@ class TestSelection(Case):
         assert (
             len(select_seeds(records, only=empty, skip=empty, require=empty, environment="prod", with_demo=True)) == 5
         )
+        assert "demo-seed" in [
+            item.name
+            for item in select_seeds(records, only=empty, skip=empty, require=empty, environment="prod", with_demo=True)
+        ]
         assert len(select_seeds(records, only=empty, skip=empty, require=empty, environment="")) == 5
 
     def test_scope_filters(self) -> None:
