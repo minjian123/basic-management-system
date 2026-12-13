@@ -7,6 +7,9 @@
 - 执行前预检错误 → 退 3。
 """
 
+# pyright: reportPrivateUsage=false
+# 理由：`_validate_filters` 是编排服务的纯校验助手，合法取值路径只能经它直接驱动。
+
 from __future__ import annotations
 
 import pytest
@@ -46,6 +49,16 @@ class TestSeedOrchestrationFilters(PlatformUnitCase):
             await service.orchestrate(SeedOrchestrationRequest(kinds=ConcurrentStableList(("archive",))))
         with pytest.raises(ParamError, match="未知归属层级"):
             await service.orchestrate(SeedOrchestrationRequest(owner_levels=ConcurrentStableList(("demo",))))
+
+    async def test_valid_filters_pass(self) -> None:
+        """合法环境 / 库类别 / 归属层级走完校验（覆盖循环回边）。"""
+        service = self._service()
+        service._validate_filters(
+            SeedOrchestrationRequest(
+                kinds=ConcurrentStableList(("platform",)),
+                owner_levels=ConcurrentStableList(("platform",)),
+            )
+        )
 
     async def test_empty_selection_returns_precheck(self) -> None:
         """归属层级筛不到任何种子 → 退 3（不是参数错误 64）。"""

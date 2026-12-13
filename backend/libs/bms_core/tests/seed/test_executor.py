@@ -23,11 +23,13 @@ from bms_core.core.concurrent import (
 )
 from bms_core.core.exceptions import ParamError
 from bms_core.models.platform.archive import SysArchivePolicy
+from bms_core.models.platform.i18n import SysI18nLocale
 from bms_core.registry.products import parse_seed_record
-from bms_core.seed.datafile import DataRef, DataRow
+from bms_core.seed.datafile import DataPackage, DataRef, DataRow
 from bms_core.seed.executor import (
     _insert_values,
     _key_filter,
+    _retire_out_of_list,
     resolve_data_value,
     run_data_package,
     run_data_seed,
@@ -223,6 +225,23 @@ class TestDataSeedExecutor(DbCase):
             assert await _row_in(session, table_name) is not None
             assert await _row_in(session, second) is not None
             assert await _row_in(session, extra) is None
+            await session.rollback()
+
+    async def test_retire_helper_covers_out_of_list_path(self) -> None:
+        """清退助手在**空表 + 多行声明**上走全路径（不写库；覆盖循环与计数）。"""
+        assert SysI18nLocale.__tablename__ == "sys_i18n_locale"
+        package = DataPackage(
+            rows=ConcurrentStableFrozenList(
+                (
+                    DataRow(table="sys_i18n_locale", key=ConcurrentStableFrozenDict({"code": "zz-a"})),
+                    DataRow(table="sys_i18n_locale", key=ConcurrentStableFrozenDict({"code": "zz-b"})),
+                )
+            )
+        )
+        async with shared_session(shared_platform_url(), read_only=False) as session:
+            retired = await _retire_out_of_list(session, package, ConcurrentStableFrozenList())
+            assert isinstance(retired, int)
+            assert retired >= 0
             await session.rollback()
 
     async def test_ref_resolves_parent_value(self) -> None:

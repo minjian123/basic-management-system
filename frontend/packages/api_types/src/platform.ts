@@ -16671,15 +16671,31 @@ export interface components {
         SeedOrchestrationRequestSchema: {
             /**
              * Dry Run
-             * @description 只做装载 + 排序 + 冲突预检，不开事务不执行
+             * @description 只做装载 + 排序 + 只读冲突预检，不开事务不执行
              * @default false
              */
             dry_run: boolean;
+            /**
+             * Environment
+             * @description 环境（dev / test / prod；空串不过滤）
+             * @default
+             */
+            environment: string;
+            /**
+             * Kinds
+             * @description 目标库类别筛选（platform / tenant）
+             */
+            kinds?: string[];
             /**
              * Only
              * @description 只执行这些种子（空表示不限制）
              */
             only?: string[];
+            /**
+             * Owner Levels
+             * @description 归属层级筛选（platform / service / product）
+             */
+            owner_levels?: string[];
             /**
              * Require
              * @description 人工强制前置（必须在本批之前完成）
@@ -16702,6 +16718,12 @@ export interface components {
              * @default 300
              */
             timeout_seconds: number;
+            /**
+             * With Demo
+             * @description 显式加载演示资产（跳过环境过滤）
+             * @default false
+             */
+            with_demo: boolean;
         };
         /**
          * SqlValidateRequest
