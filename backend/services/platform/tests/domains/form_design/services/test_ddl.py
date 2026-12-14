@@ -1,20 +1,25 @@
-"""动态建列执行器（Kiwi 3178）：按方言编译加列语句与执行前的四道校验。
+"""动态建列执行器（Kiwi 3178）：方言编译、执行前四道校验与临时库上真建列。
 
-**本用例绝不执行任何 DDL**：`FormDdlExecutor.add_column` 真正执行 `ALTER TABLE` 的那一段属
-「结构变更只归初始化通道」，已登记 `deploy/boundaries/coverage_pending_modules.json`；
-这里覆盖的是进入执行之前的全部判定——表名 / 列名 / 字段键 / 类型白名单与取锁失败。
+**结构变更只归初始化通道**：`add_column` 真执行 `ALTER TABLE` 的整段（探列 → 编译 → 执行 →
+幂等命中 / 失败回写）只在 `tests_support.init_channel` 开出的**一次性临时库**上验证，退出即删；
+共享库上仍只跑到执行前判定——表名 / 列名 / 字段键 / 类型白名单与取锁失败。
 """
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
+from sqlalchemy import Column, Integer, MetaData, Table
 from sqlalchemy.dialects import mysql, postgresql, sqlite
 
-from bms_core.core.exceptions import ConcurrentConflictError, NotFoundError, ParamError
+from bms_core.core.exceptions import ConcurrentConflictError, FormDdlFailedError, NotFoundError, ParamError
+from bms_core.db.bootstrap import apply_metadata_schema
 from bms_core.fieldtype.mapping import ext_column_type
 from bms_core.formdesign.identifier import derive_column_name
 from bms_core.lock.base import DEFAULT_LOCK_TTL, DEFAULT_WAIT, BaseDistributedLock
 from bms_core.models.platform.form_design import SysFieldExt
+from bms_core.testing.shared_db import open_shared_session
 from bms_platform.domains.form_design.services.ddl import (
     DDL_LOCK_TTL,
     DDL_LOCK_WAIT,
@@ -23,6 +28,7 @@ from bms_platform.domains.form_design.services.ddl import (
     compile_add_column,
 )
 from tests_support.cases import PlatformTenantDbCase
+from tests_support.init_channel import temporary_databases
 
 pytestmark = pytest.mark.kiwi_id(3178)
 
@@ -186,3 +192,108 @@ class TestAddColumnGuards(PlatformTenantDbCase):
         """取不到 DDL 锁时报并发冲突（10004，可重试），不执行任何语句。"""
         with pytest.raises(ConcurrentConflictError):
             await self._executor().add_column(_field(), comment="备注")
+
+
+class _OpenLock(BaseDistributedLock):
+    """分布式锁替身：恒取到锁（验证建列主路径；真锁语义由锁专项用例覆盖）。"""
+
+    auto_register = False
+    key = "open_lock"
+    plugin_name = "open_lock"
+
+    async def acquire(self, key: str, *, ttl: int = DEFAULT_LOCK_TTL, wait: float = DEFAULT_WAIT) -> str | None:
+        """恒取锁成功。
+
+        Args:
+            key: 锁键。
+            ttl: 持有时长。
+            wait: 等待上限。
+
+        Returns:
+            str | None: 持有令牌。
+        """
+        del key, ttl, wait
+        return "open-token"
+
+    async def release(self, key: str, token: str) -> bool:
+        """恒释放成功。
+
+        Args:
+            key: 锁键。
+            token: 持有令牌。
+
+        Returns:
+            bool: 恒 True。
+        """
+        del key, token
+        return True
+
+    async def extend(self, key: str, token: str, *, ttl: int = DEFAULT_LOCK_TTL) -> bool:
+        """恒续期成功。
+
+        Args:
+            key: 锁键。
+            token: 持有令牌。
+            ttl: 持有时长。
+
+        Returns:
+            bool: 恒 True。
+        """
+        del key, token, ttl
+        return True
+
+
+_PROBE_TABLE = "probe_field_table"
+"""临时库上的探针表名（形态合法即可，不依赖归属登记）。"""
+
+
+class TestAddColumnExecution(PlatformTenantDbCase):
+    """一次性临时库上真执行加列（探列 / 编译 / ALTER / 幂等命中 / 失败回写）。
+
+    结构变更只归初始化通道：目标表与列都只建在通道开出的临时库里，退出即删。
+    """
+
+    async def _prepare(self, url: str) -> None:
+        """在临时库建探针表（只有主键列，加列由被测执行器完成）。
+
+        Args:
+            url: 临时库连接串。
+        """
+        metadata = MetaData()
+        Table(_PROBE_TABLE, metadata, Column("id", Integer, primary_key=True))
+        await asyncio.to_thread(apply_metadata_schema, url, metadata, target="form-ddl-probe")
+
+    async def test_adds_column_then_hits_idempotent_branch(self) -> None:
+        """首次建列 created=True；同字段再建命中「列已存在」返回 created=False。"""
+        async with temporary_databases("form_ddl", count=1) as urls:
+            url = urls[0]
+            await self._prepare(url)
+
+            async with open_shared_session(url) as session:
+                executor = FormDdlExecutor(session, lock=_OpenLock(), tenant="ns_tenant")
+                field = _field(table_name=_PROBE_TABLE)
+
+                first = await executor.add_column(field, comment="备注")
+                # 提交后再探列：未提交的 ALTER 会持有该表排他锁，而探测走 inspect(engine) 新连接，
+                # 同会话不提交就会自己等自己（实测卡死）。
+                await session.commit()
+                second = await executor.add_column(field, comment="备注")
+
+                assert first == DdlOutcome(column_name=derive_column_name(_FIELD_KEY), created=True)
+                assert second == DdlOutcome(column_name=derive_column_name(_FIELD_KEY), created=False)
+
+    async def test_execution_failure_is_wrapped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """执行期异常包成 FormDdlFailedError（含表 / 列 / 语句），不吞错。"""
+        async with temporary_databases("form_ddl_fail", count=1) as urls:
+            url = urls[0]
+            await self._prepare(url)
+
+            async def _boom(self: FormDdlExecutor, sql: str) -> None:
+                raise RuntimeError(f"ddl boom: {sql}")
+
+            monkeypatch.setattr(FormDdlExecutor, "_execute_ddl", _boom)
+            async with open_shared_session(url) as session:
+                executor = FormDdlExecutor(session, lock=_OpenLock(), tenant=None)
+
+                with pytest.raises(FormDdlFailedError, match="建列失败"):
+                    await executor.add_column(_field(table_name=_PROBE_TABLE), comment="备注")
