@@ -282,7 +282,7 @@ base-integrity:
     # 产品字面量护栏：平台禁入面（源码 / 种子 / 前端常量）不得出现产品标识；存量基线只减不增（07B 04_01）
     - python scripts/tools/base_check/check_product_literals.py
     - python scripts/tools/base_check/check_product_literals.py --self-test
-    # 排期与工时落点护栏：只允许出现在《总体项目规划》与各阶段计划文档（《计划文档规范》「排期唯一落点与边界」）
+    # 工时与排期字样护栏：过程文档一律不得出现（《计划文档规范》「进度唯一落点与边界」）
     - python scripts/tools/base_check/check_docs_scope.py
     - python scripts/tools/base_check/check_docs_scope.py --self-test
     # 界面交付原型对照护栏：本次改动含界面源码（frontend 视图 / 组件 / ui-ep / *.vue）时，变更集内必须有

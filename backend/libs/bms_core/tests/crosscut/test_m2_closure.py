@@ -161,21 +161,15 @@ class TestM2Closure(UnitCase):
         assert "2026-12-14" in text and "域十六" in text, "报告缺域十六收口追加段"
 
     def test_plan_closure_state(self) -> None:
-        """计划收口状态：两表任务编号互斥、统计行按任务行实测自洽、甘特里程碑与报告引用齐备。"""
+        """计划收口状态：两表任务编号互斥、头部项数自洽、验收门禁与报告引用齐备。"""
         text = _PLAN.read_text(encoding="utf-8")
         done_section = text.split("## 2. 已完成任务", 1)[1].split("## 3.", 1)[0]
         done_rows = _table_rows(done_section, "编号")
-        todo_section = text.split("## 3. 剩余任务排期", 1)[1].split("## 4.", 1)[0]
+        todo_section = text.split("## 3. 剩余任务", 1)[1].split("## 4.", 1)[0]
         todo_rows = _table_rows(todo_section, "编号")
         assert done_rows, "已完成任务表不得为空"
         assert not (_row_ids(done_rows) & _row_ids(todo_rows)), "同一任务不得同时登记在已完成与剩余两表"
-        assert "M2" in text and "milestone" in text
-        hours = re.search(
-            r"已完成\s*\*{0,2}(\d+)h\*{0,2}；剩余\s*\*{0,2}(\d+)h\*{0,2}.*?阶段合计\s*\*{0,2}(\d+)h\*{0,2}",
-            text,
-        )
-        assert hours, "计划统计行应为「已完成 / 剩余 / 阶段合计」可校验形态"
-        assert int(hours.group(1)) + int(hours.group(2)) == int(hours.group(3)), "统计行：已完成 + 剩余 应等于阶段合计"
+        assert "M2" in text and "验收门禁" in text
         assert "01_测试报告_后端基座与服务化地基.md" in text
 
     def test_task_and_domain_status_consistent(self) -> None:
@@ -188,6 +182,6 @@ class TestM2Closure(UnitCase):
             "域总览子任务表不得承载状态列（进度唯一落点为计划表）"
         )
         plan_text = _PLAN.read_text(encoding="utf-8")
-        assert re.search(r"^\| 10_01 \|[^|]*\|[^|]*\| 2026-09-24 \|", plan_text, re.M), (
+        assert re.search(r"^\| 10_01 \|[^|]*\| 2026-09-24 \|", plan_text, re.M), (
             "阶段计划表须登记 10_01 已完成与完成日期（域十六收口回写不改该行时点）"
         )

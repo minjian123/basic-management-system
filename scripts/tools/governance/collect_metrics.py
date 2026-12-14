@@ -5,7 +5,7 @@
 （报告结论与经验教训由 AI 汇总，再交第二 AI 交叉审核；见 §25.3）。默认不写仓库文件
 （`--out` 显式指定才落 JSON）；跑测试会生成 `.coverage` / `coverage/` 等本地产物，均已被 `.gitignore` 忽略。
 
-采集三项（进度与排期不采集：唯一落点为《总体项目规划》与各阶段计划）：
+采集三项（过程进度类指标不在采集范围）：
 
 1. **缺陷分布与收敛**：GitLab Issue（`state=all`，按 `defect-auto` / 其他标签聚合）
 2. **覆盖率**：后端 `pytest --cov`（TOTAL 行）+ 前端双端 `coverage-summary.json`
@@ -205,7 +205,7 @@ def collect_coverage(root: Path, skip_tests: bool, with_frontend: bool) -> Concu
 
 
 def main(argv: ConcurrentStableList[str] | None = None) -> int:
-    """入口：采集四项并分区打印（可选落 JSON）。"""
+    """入口：采集三项并分区打印（可选落 JSON）。"""
     parser = argparse.ArgumentParser(description="阶段度量与用例执行统计采集（只读）")
     parser.add_argument("--stage", default="01_项目骨架", help="阶段目录名（默认 01_项目骨架）")
     parser.add_argument("--root", default=".", help="仓库根目录（默认当前目录）")
