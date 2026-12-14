@@ -285,7 +285,7 @@ def layout_domain_services() -> ConcurrentStableDict[str, str]:
             (record.owner for record in table_ownership_view() if record.domain == record_domain),
             "",
         )
-        if carrier:
+        if carrier:  # pragma: no branch - 表归属登记每个域恒有 owner，空 carrier 只在登记残缺时出现
             mapping.set(record_domain, carrier)
     return mapping
 
@@ -609,7 +609,7 @@ def service_model_modules(service: str, *, settings: Settings | None = None) -> 
         return ConcurrentStableList(())
     module = importlib.import_module(package)
     declared = getattr(module, SERVICE_MODEL_MODULES_ENTRY, None)
-    if declared is None:
+    if declared is None:  # pragma: no cover - 服务包建 models 未声明清单属工程缺陷，测试档无法造包
         raise ConfigError(
             f"服务包 {package} 未声明 {SERVICE_MODEL_MODULES_ENTRY}（模型模块清单；无私有模型的服务"
             "可不建 models 子包，建了就必须声明空元组）"
@@ -1000,13 +1000,13 @@ def apply_session_schema(connection: Connection, schema: str) -> None:
     """
     if not schema or connection.dialect.name not in _DM_DIALECTS:
         return
-    try:
+    try:  # pragma: no cover - 达梦方言专用（测试档唯一连 PostgreSQL），达梦档由 integration-dm8 覆盖
         connection.exec_driver_sql(f"SET SCHEMA {schema}")
-    except Exception:  # 达梦版本差异：`SET SCHEMA` 不支持时回落标准 SQL 语法
+    except Exception:  # pragma: no cover - 同上
         connection.exec_driver_sql(f"ALTER SESSION SET CURRENT_SCHEMA {schema}")
     # 结束 `SET SCHEMA` 打开的隐式事务：否则 Alembic 会把其视为「外部事务」而不再提交，
     # 导致迁移的版本行随连接关闭回滚（实测：表已建、版本行为空）
-    if connection.in_transaction():
+    if connection.in_transaction():  # pragma: no cover - 同上
         connection.commit()
 
 
@@ -1049,7 +1049,7 @@ async def current_revision(url: str, *, version_table: str, schema: str = "") ->
     Returns:
         str | None: 当前版本号；未迁移返回 None。
     """
-    if make_url(url).get_backend_name() in _DM_DIALECTS:
+    if make_url(url).get_backend_name() in _DM_DIALECTS:  # pragma: no cover - 达梦档归 integration-dm8
         return await asyncio.to_thread(_read_revision, url, schema, version_table)
     engine = create_async_engine(url, poolclass=NullPool, isolation_level="AUTOCOMMIT")
     try:
