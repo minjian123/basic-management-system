@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from sqlalchemy import Column, MetaData, String, Table, select
+from sqlalchemy import Column, MetaData, String, Table, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bms_core.core.concurrent import (
@@ -91,6 +91,10 @@ def _values(**overrides: object) -> ConcurrentStableDict[str, object]:
     return base
 
 
+_REAL_SEED_POLICY_TABLES = ("sys_operation_log", "sys_login_log", "sys_data_audit_log")
+"""真实 `seed-archive-policies` 数据文件写入的三张审计分片表（用例收尾清理用）。"""
+
+
 async def _row_in(session: AsyncSession, table_name: str) -> SysArchivePolicy | None:
     """在给定会话内按自然键取未软删行（供回滚型用例使用）。"""
     result = await session.execute(
@@ -112,7 +116,19 @@ class TestDataSeedExecutor(DbCase):
         self._baseline = ConcurrentStableList(seed_catalog_view())
 
     async def cleanup_layer(self) -> None:
-        """恢复种子目录基线。"""
+        """收尾：清掉真实归档策略种子写入的三条平台全局行，并恢复种子目录基线。
+
+        2026-12-14 起因：`test_platform_archive_seed_declared_as_data` 直接执行真实
+        `seed-archive-policies`（该种子按 `correct` 会提交），残留的 `sys_operation_log` 等三条
+        策略行让 `archive/services/test_policy.py::test_accepts_compliant_shard_policy` 撞唯一约束
+        （CI 流水线 2125 实证）。
+        """
+        await self.db.execute(
+            delete(SysArchivePolicy).where(
+                SysArchivePolicy.table_name.in_(_REAL_SEED_POLICY_TABLES),
+            )
+        )
+        await self.db.commit()
         reset_seed_records()
         if self._baseline:
             register_seed_records(self._baseline)

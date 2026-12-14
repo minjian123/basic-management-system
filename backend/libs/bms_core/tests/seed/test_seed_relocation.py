@@ -105,7 +105,7 @@ class TestSeedDashboard(DbCase):
         return (await self.db.execute(statement)).scalars().first()
 
     async def _clear_dashboard(self) -> None:
-        """清掉本用例事务内的六张内置卡与平台模板（限定范围；回滚恢复）。"""
+        """清掉本用例事务内的六张内置卡与平台模板（限定范围；提交后即恢复共享库原貌）。"""
         codes = ["todo", "notification", "notice", "quick_links", "help", "stats"]
         await self.db.execute(
             delete(SysDashboardCardI18n).where(
@@ -116,6 +116,17 @@ class TestSeedDashboard(DbCase):
         await self.db.execute(delete(SysDashboardTemplate).where(SysDashboardTemplate.scope == SCOPE_PLATFORM))
         await self.db.execute(delete(SysDashboardCard).where(SysDashboardCard.code.in_(codes)))
         await self.db.flush()
+
+    async def cleanup_layer(self) -> None:
+        """收尾清掉本类写入的平台模板与内置卡并提交（防止共享库残留影响布局解析用例）。
+
+        2026-12-14 起因：`test_template_derived_from_cards` 落下的 scope=platform 模板行会让
+        `dashboard/services/test_dashboard.py::test_resolve_layout_falls_back_to_empty` 解析到
+        `platform` 而非 `empty`（CI 流水线 2125 实证）。
+        """
+        await self._clear_dashboard()
+        await self.db.commit()
+        await super().cleanup_layer()
 
     async def test_cards_and_i18n_insert_only(self) -> None:
         """首次写入六卡六文案；重复执行不覆盖租户改过的名称与停用状态。"""
