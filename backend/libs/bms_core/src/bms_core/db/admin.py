@@ -271,7 +271,7 @@ async def _execute(admin_url: str, statements: str) -> None:
         admin_url: 管理连接串。
         statements: 单条管理语句。
     """
-    if make_url(admin_url).get_backend_name() in _DM_BACKENDS:
+    if make_url(admin_url).get_backend_name() in _DM_BACKENDS:  # pragma: no cover - 达梦同步方言，异步测试档不可达
         await asyncio.to_thread(_execute_sync, admin_url, statements)
         return
     engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
@@ -282,7 +282,7 @@ async def _execute(admin_url: str, statements: str) -> None:
         await engine.dispose()
 
 
-def _execute_sync(admin_url: str, statements: str) -> None:
+def _execute_sync(admin_url: str, statements: str) -> None:  # pragma: no cover - 达梦同步方言，异步测试档不可达
     """同步执行管理语句（达梦等无异步方言的驱动）。
 
     Args:
@@ -308,7 +308,7 @@ async def _fetch(admin_url: str, statement: str, *, name: str) -> ConcurrentStab
     Returns:
         ConcurrentStableList[object]: 结果行列表。
     """
-    if make_url(admin_url).get_backend_name() in _DM_BACKENDS:
+    if make_url(admin_url).get_backend_name() in _DM_BACKENDS:  # pragma: no cover - 达梦同步方言，异步测试档不可达
         return await asyncio.to_thread(_fetch_sync, admin_url, statement, name)
     engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
     try:
@@ -319,7 +319,9 @@ async def _fetch(admin_url: str, statement: str, *, name: str) -> ConcurrentStab
         await engine.dispose()
 
 
-def _fetch_sync(admin_url: str, statement: str, name: str) -> ConcurrentStableList[object]:
+def _fetch_sync(
+    admin_url: str, statement: str, name: str
+) -> ConcurrentStableList[object]:  # pragma: no cover - 达梦同步方言，异步测试档不可达
     """同步执行存在性查询（达梦等无异步方言的驱动）。
 
     Args:

@@ -5,13 +5,15 @@
 `db.sync` / `testing.shared_db`）长期只能挂账。16-7 按拍板新开一条**受控**通道：结构变更只允许
 发生在**本文件建出的临时库**里，用例本身不出现建库 / 建表 / SQLite 串字面量。
 
-能力只有一项（用例不得另写建库 / 建表字面量）：
+能力只有两项（用例不得另写建库 / 建表 / SQLite 字面量）：
 
 - `temporary_databases(hint, count=1)`：开 N 个唯一后缀的临时 PostgreSQL 库并给出连接串，
   退出即删（删除失败只告警并打印库名，不否定已通过的用例）。
+- `temporary_sqlite_url(name)`：给一个临时目录下的 SQLite **文件**连接串（只给「文件型目标建删」
+  类用例用，如 `db.admin` 的 SQLite 分支；**不接入测试套件库**，套件库仍唯一连 PostgreSQL）。
 
-`db.sqlite` 的 SQLite 引擎入口**暂不提供**：该模块的被测物就是 `create_async_engine` 本身，
-而 G7 零基线禁止用例出现引擎工厂字面量；放开需改护栏，留业主定。
+`db.sqlite` 的 SQLite **引擎**入口**不提供**：该模块的被测物就是 `create_async_engine` 本身，
+而 G7 零基线禁止用例出现引擎工厂字面量；按拍板该模块保留挂账。
 
 约束：
 
@@ -24,9 +26,12 @@
 from __future__ import annotations
 
 import os
+import shutil
+import tempfile
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from sqlalchemy.engine import make_url
 
@@ -34,7 +39,7 @@ from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.db.admin import create_database, drop_database, resolve_target
 from bms_core.testing.fixtures import shared_db_url
 
-__all__ = ["temporary_databases"]
+__all__ = ["temporary_databases", "temporary_sqlite_url"]
 
 _DB_PREFIX = "bms_tmp"
 """临时库名前缀（与三个常驻测试库 `bms_test_*` 区分，便于人工识别与清理）。"""
@@ -52,7 +57,9 @@ def _database_url(base_url: str, name: str) -> str:
 
 
 @asynccontextmanager
-async def temporary_databases(hint: str, *, count: int = 1) -> AsyncGenerator[ConcurrentStableList[str]]:
+async def temporary_databases(
+    hint: str, *, count: int = 1, create: bool = True
+) -> AsyncGenerator[ConcurrentStableList[str]]:
     """开 `count` 个唯一后缀的临时库，退出时逐个删除。
 
     用途：结构类用例（建删库 / 建表 / 迁移链 / 两库搬运）需要「空库」前提，共享库无法提供。
@@ -60,6 +67,7 @@ async def temporary_databases(hint: str, *, count: int = 1) -> AsyncGenerator[Co
     Args:
         hint: 名字提示（只进库名，便于人工定位是哪条用例留下的）。
         count: 需要的库个数（跨库搬运传 2）。
+        create: 是否立刻建库；False 时只给 URL（供测「建库」本身的用例自己调 `create_database`）。
 
     Yields:
         ConcurrentStableList[str]: 临时库连接串（插入序）。
@@ -75,17 +83,39 @@ async def temporary_databases(hint: str, *, count: int = 1) -> AsyncGenerator[Co
         f"{_DB_PREFIX}_{_worker_tag()}_{hint}_{stamp}_{index}" for index in range(count)
     )
     urls: ConcurrentStableList[str] = ConcurrentStableList()
-    created: ConcurrentStableList[str] = ConcurrentStableList()
     try:
         for name in names:
             url = _database_url(base, name.lower())
-            await create_database(resolve_target(url))
-            created.add(url)
+            if create:
+                await create_database(resolve_target(url))
             urls.add(url)
         yield urls
     finally:
-        for url in created:
+        for url in urls:
             try:
                 await drop_database(resolve_target(url))
             except Exception as exc:  # 清理失败只告警：不让偶发网络抖动否定已通过的用例
                 print(f"[init-channel] 临时库删除失败，请人工清理：{make_url(url).database}（{exc}）")
+
+
+@asynccontextmanager
+async def temporary_sqlite_url(name: str = "probe", *, include_path: bool = True) -> AsyncGenerator[str]:
+    """给一个临时目录下的 SQLite 文件连接串，退出即删目录。
+
+    只用于「文件型目标」的建删 / 形态解析（`db.admin`），不建引擎、不作为测试套件库。
+
+    Args:
+        name: 文件名（不含扩展名）。
+        include_path: False 时给出**缺文件段**的串（供「配置错误」分支断言）。
+
+    Yields:
+        str: `sqlite+aiosqlite:///<临时目录>/<name>.db`（或 `sqlite+aiosqlite://`）。
+    """
+    directory = Path(tempfile.mkdtemp(prefix="bms-init-channel-"))
+    try:
+        if include_path:
+            yield f"sqlite+aiosqlite:///{(directory / f'{name}.db').as_posix()}"
+            return
+        yield "sqlite+aiosqlite://"
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
