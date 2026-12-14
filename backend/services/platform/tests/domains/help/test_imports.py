@@ -205,6 +205,59 @@ class TestHelpValidation(_HelpCase):
 
         assert dict(state.articles) == {}
 
+    async def test_preload_keeps_package_row_when_lower_priority_row_follows(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """同键包行先到、租户占位行后到时保留包行（去重的「不覆盖」分支）。
+
+        2026-12-14 补覆盖率：`load_articles` 的 `current is None or package_id 更大` 判定需要有
+        「已选中包行、后续行 package_id 更小」的走向；此前用例只覆盖了「租户行先到、包行覆盖」。
+        库内取数顺序不保证，故本用例固定仓储返回序（真实行，只固定顺序）。
+        """
+        path = f"{self.ns.code('cat')}"
+        category_id = await self.category(path)
+        key = f"{self.ns.prefix}-order"
+        package_row = SysHelpArticle(
+            category_id=category_id,
+            title="包行",
+            content="<p>包正文</p>",
+            status=ARTICLE_STATUS_DRAFT,
+            is_top=False,
+            source="product",
+            package_id=1,
+            source_key=key,
+            local_override=False,
+            metadata_locked=False,
+            generated_by="manual",
+        )
+        self.session.add(package_row)
+        await self.session.flush()
+        repo = HelpContentRepository(self.session)
+        tenant = await repo.create_import_article(
+            category_id=category_id,
+            title="租户行",
+            status=ARTICLE_STATUS_DRAFT,
+            is_top=False,
+            source_key=key,
+            author_id=self.actor,
+        )
+        ordered = ConcurrentStableList((package_row, tenant))
+
+        async def _ordered(
+            self: HelpContentRepository, source_keys: ConcurrentStableList[str]
+        ) -> ConcurrentStableList[SysHelpArticle]:
+            del self, source_keys
+            return ordered
+
+        monkeypatch.setattr(HelpContentRepository, "list_by_source_keys", _ordered)
+        definition = self.definition()
+
+        state = await definition.preload(
+            self.session, ConcurrentStableList((_row(2, source_key=key, category_path=path),))
+        )
+
+        assert state.articles[key].title == "包行"
+
     async def test_upsert_prefers_package_row_over_tenant_row(self) -> None:
         """同键同时存在包行与租户行时更新包行（包来源优先）。"""
         path = f"{self.ns.code('cat')}"

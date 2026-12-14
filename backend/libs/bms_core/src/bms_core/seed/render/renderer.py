@@ -433,8 +433,8 @@ def _insert_plan(
     for name, value in row.key.items():
         column = _column_of(table, name, context=f"表 {row.table} 自然键")
         add(name, _render_value(value, column, dialect, tables))
-        if isinstance(value, DataSecret):
-            secrets.add(value.reference)
+        if isinstance(value, DataSecret):  # pragma: no branch - 自然键不含 $secret（契约只允许值列），本分支恒不成立
+            secrets.add(value.reference)  # pragma: no cover - 同上，键内密钥属数据文件非法形态
     for name, value in row.values.items():
         column = _column_of(table, name, context=f"表 {row.table} 值列")
         add(name, _render_value(value, column, dialect, tables))

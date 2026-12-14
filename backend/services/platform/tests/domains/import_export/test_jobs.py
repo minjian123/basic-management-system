@@ -224,6 +224,17 @@ class TestImportExecuteJob(PlatformTenantSessionCase):
         assert jobs_module._hasher(settings) is not None
         assert jobs_module._storage(settings) is not None
 
+    async def test_platform_registry_reuses_cached_instance(self) -> None:
+        """平台库注册表懒建一次即复用（第二次调用命中缓存分支）。"""
+        import bms_platform.domains.import_export.jobs as jobs_module
+
+        reset_platform_registry()
+        first = jobs_module._platform_registry()
+        second = jobs_module._platform_registry()
+
+        assert second is first
+        reset_platform_registry()
+
     async def test_cancel_at_batch_boundary(self) -> None:
         """批次边界命中取消转 `canceled`。"""
         key = await self._seed_source(ConcurrentStableList([("a1", "甲"), ("a2", "乙")]))
