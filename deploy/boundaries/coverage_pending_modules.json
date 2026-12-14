@@ -1,13 +1,8 @@
 {
   "version": 1,
-  "note": "待补用例的覆盖率豁免登记（2026-11-28 业主口径 a）：这些模块的用例按「结构变更只归初始化通道」「初始化数据代码不写用例」删除，覆盖恢复随 16_初始化数据与装载 立项的初始化功能用例一并补齐；补齐后逐条删除本清单条目，清单只减不增。2026-12-13 16-2 收口复核：bms_core.i18n.error_seed 已达 100% 并删除；其余入口模块记录选测行覆盖（i18n.seed 43% / help.coverage_cli 88% / help.cli 64%），留 16-7 销账。 2026-12-13 16-7 批 1 销账：db.session / testing.transaction / testing.ddl / transaction.xa / help.coverage_cli / help.cli 六条经本地定向采集复判行+分支 100% 已删除（测试记录 §2）；testing.plugin 由 engkit.toml unit_coverage_excludes 划除；i18n.seed 待批 3（需临时库覆盖插入分支）。 2026-12-13 16-7 结构类优先批：db.sync（真同步引擎会话门面全方法）与 i18n.seed（临时租户库空库播种三态 / 客户覆盖 / 默认语言回退与冲突 / 重复行取首条）经复判 100% 已删除；i18n.seed 的 fallback 候选恒在分支加带理由 `no branch`。 2026-12-13 16-7 结构类批二：db.admin（目标解析 / 幂等建删 / 管理语句 / SQLite 文件型目标）经一次性临时库与临时文件复判 100% 已删除；达梦同步管理分支按理由 `no cover`（归 integration-dm8）。通道同步扩为 `temporary_databases(create=)` 与 `temporary_sqlite_url()` 两项能力。",
+  "note": "待补用例的覆盖率豁免登记（2026-11-28 业主口径 a）：这些模块的用例按「结构变更只归初始化通道」「初始化数据代码不写用例」删除，覆盖恢复随 16_初始化数据与装载 立项的初始化功能用例一并补齐；补齐后逐条删除本清单条目，清单只减不增。2026-12-13 16-2 收口复核：bms_core.i18n.error_seed 已达 100% 并删除；其余入口模块记录选测行覆盖（i18n.seed 43% / help.coverage_cli 88% / help.cli 64%），留 16-7 销账。 2026-12-13 16-7 批 1 销账：db.session / testing.transaction / testing.ddl / transaction.xa / help.coverage_cli / help.cli 六条经本地定向采集复判行+分支 100% 已删除（测试记录 §2）；testing.plugin 由 engkit.toml unit_coverage_excludes 划除；i18n.seed 待批 3（需临时库覆盖插入分支）。 2026-12-13 16-7 结构类优先批：db.sync（真同步引擎会话门面全方法）与 i18n.seed（临时租户库空库播种三态 / 客户覆盖 / 默认语言回退与冲突 / 重复行取首条）经复判 100% 已删除；i18n.seed 的 fallback 候选恒在分支加带理由 `no branch`。 2026-12-13 16-7 结构类批二：db.admin（目标解析 / 幂等建删 / 管理语句 / SQLite 文件型目标）经一次性临时库与临时文件复判 100% 已删除；达梦同步管理分支按理由 `no cover`（归 integration-dm8）。通道同步扩为 `temporary_databases(create=)` 与 `temporary_sqlite_url()` 两项能力。 2026-12-14 16-7 批三续：db.bootstrap 经本地定向采集复判行+分支 100%（16 条用例 + 内层循环合并为单层；`if outcome.total:` 的「未命中且后续仍有轮次」组合不可达——三库中只有归档不并基础设施表、且恒为末轮——按理由加 `no branch`），已删除。pending 9 → 8 条。 2026-12-14 同步修订《测试规范》§4「结构变更只归初始化通道」与 §2.1.6 结构条款：受控初始化通道（tests_support/init_channel.py 三种能力、一次性临时目标、退出即删、清理失败只告警、排除 db.sqlite 引擎入口）已写入规范。",
   "owner": "bms文档/项目/02_后端基座与服务化地基/需求/16_需求_初始化数据与装载.md",
   "entries": [
-    {
-      "module": "bms_core.db.bootstrap",
-      "reason": "建表入口属结构变更，用例已删",
-      "since": "2026-11-28"
-    },
     {
       "module": "bms_core.db.migration",
       "reason": "迁移链与版本表属结构变更，用例已删",

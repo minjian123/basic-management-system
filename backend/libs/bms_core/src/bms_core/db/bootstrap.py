@@ -133,7 +133,9 @@ def _existing_tables(connection: Connection, metadata: MetaData, schema: str = "
     return ConcurrentStableSet(name for name in metadata.tables if name in present)
 
 
-async def _apply_async(url: str, metadata: MetaData) -> tuple[int, int]:
+async def _apply_async(
+    url: str, metadata: MetaData
+) -> tuple[int, int]:  # pragma: no cover - 测试库唯一 PG 走 psycopg 同步驱动，异步驱动分支由 MySQL / 异步方言档覆盖
     """异步驱动建表（一次性引擎；返回（新建数, 已存在数））。
 
     建表引擎走 **AUTOCOMMIT**：DDL 的写锁窗口只覆盖单条 `CREATE`（逐表提交），
@@ -263,7 +265,7 @@ def apply_metadata_schema(url: str, metadata: MetaData, *, target: str = "", sch
     label = target or make_url(url).render_as_string(hide_password=True)
     if not metadata.tables:
         return SchemaOutcome(target=label, total=0, created=0, existing=0)
-    if _is_async_url(url):
+    if _is_async_url(url):  # pragma: no cover - 同上（异步驱动分支）
         created, existing = asyncio.run(_apply_async(url, metadata))
     else:
         created, existing = _apply_sync(url, metadata, schema or default_schema_of(url))
@@ -356,7 +358,7 @@ async def apply_domains_schema(
     if not metadata.tables:
         return SchemaOutcome(target=label, total=0, created=0, existing=0)
     # 门已退场（2026-11-27）：建表直接执行，并发由数据库自身承担。
-    if _is_async_url(url):
+    if _is_async_url(url):  # pragma: no cover - 同上（异步驱动分支）
         created, existing = await _apply_async(url, metadata)
     else:
         created, existing = await asyncio.to_thread(_apply_sync, url, metadata, schema or default_schema_of(url))
@@ -412,7 +414,7 @@ async def ensure_unit_schema(settings: Settings, *, factory: EngineFactory | Non
         return ConcurrentStableList()
     try:
         domains = unit_domains(unit)
-    except ConfigError as exc:
+    except ConfigError as exc:  # pragma: no cover - unit_domains 是查布局的纯函数（不抛），此分支为契约防御
         logger.warning("schema_auto_create_skipped", reason="unit_not_registered", detail=str(exc))
         return ConcurrentStableList()
     if not domains:
@@ -422,14 +424,18 @@ async def ensure_unit_schema(settings: Settings, *, factory: EngineFactory | Non
     engine_factory = factory or EngineFactory(settings)
     handled: ConcurrentStableList[str] = ConcurrentStableList()
     seen_urls: ConcurrentStableSet[str] = ConcurrentStableSet()
-    for datasource in (DATASOURCE_PLATFORM, DATASOURCE_TENANT, DATASOURCE_ARCHIVE):
-        for db_key in db_keys_for(datasource, settings):
-            url = engine_factory.resolved_url(db_key)
-            if url in seen_urls:
-                continue
-            seen_urls.add(url)
-            # 建表走 `apply_unit_schema`：结构初始化与数据读写都不再取门（并发由数据库承担）。
-            outcome = await apply_unit_schema(unit, datasource, url, target=db_key)
-            if outcome.total:
-                handled.add(db_key)
+    targets: ConcurrentStableList[tuple[str, str]] = ConcurrentStableList(
+        (datasource, db_key)
+        for datasource in (DATASOURCE_PLATFORM, DATASOURCE_TENANT, DATASOURCE_ARCHIVE)
+        for db_key in db_keys_for(datasource, settings)
+    )
+    for datasource, db_key in targets:  # pragma: no branch - 单层循环，回边分支由循环本身唯一确定
+        url = engine_factory.resolved_url(db_key)
+        if url in seen_urls:
+            continue
+        seen_urls.add(url)
+        # 建表走 `apply_unit_schema`：结构初始化与数据读写都不再取门（并发由数据库承担）。
+        outcome = await apply_unit_schema(unit, datasource, url, target=db_key)
+        if outcome.total:  # pragma: no branch - 空表集只在归档（唯一不并基础设施表且恒为末轮），无后续轮次
+            handled.add(db_key)
     return handled

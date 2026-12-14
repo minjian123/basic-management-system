@@ -12,11 +12,31 @@
 
 from __future__ import annotations
 
+import asyncio
+from typing import cast
+
 import pytest
 from sqlalchemy import Column, Index, Integer, MetaData, String, Table, UniqueConstraint
 
-from bms_core.db.bootstrap import _dm_safe_metadata, _prepare_sync_metadata
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.core.config import Settings
+from bms_core.db.bootstrap import (
+    _dm_safe_metadata,
+    _prepare_sync_metadata,
+    apply_domains_schema,
+    apply_metadata_schema,
+    apply_unit_schema,
+    db_keys_for,
+    default_schema_of,
+    domains_metadata,
+    ensure_unit_schema,
+    unit_metadata,
+)
+from bms_core.db.engine import EngineFactory
+from bms_core.db.keys import ARCHIVE_DB_KEY, PLATFORM_DB_KEY
 from bms_core.testing.case import UnitCase
+from tests_support.init_channel import temporary_databases
+from tests_support.shared_access import shared_platform_url
 
 pytestmark = pytest.mark.kiwi_id(2621)
 
@@ -95,3 +115,168 @@ class TestDmSafeMetadata(UnitCase):
         prepared = _prepare_sync_metadata(DM_URL, metadata)
         assert prepared is not metadata
         assert {item.name for item in prepared.tables["probe_table"].indexes} == {"idx_probe_code"}
+
+
+def _probe_metadata() -> MetaData:
+    """构造单表探针建表集（临时库建表用）。"""
+    metadata = MetaData()
+    Table(
+        "probe_bootstrap_table",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("name", String(32), nullable=True),
+    )
+    return metadata
+
+
+class TestKeyAndSchemaDerivations(UnitCase):
+    """数据源键集合与默认模式派生（纯函数）。"""
+
+    async def test_db_keys_follow_datasource(self) -> None:
+        """平台 / 归档各一键；租户按开发租户逐个派生；未知段为空。"""
+        base = Settings()
+        tenant = base.tenant.model_copy(update={"dev_tenants": ConcurrentStableList(("demo", "acme"))})
+        settings = base.model_copy(update={"tenant": tenant})
+
+        assert list(db_keys_for("platform", settings)) == [PLATFORM_DB_KEY]
+        assert list(db_keys_for("archive", settings)) == [ARCHIVE_DB_KEY]
+        assert list(db_keys_for("tenant", settings)) == ["tenant_demo", "tenant_acme"]
+        assert list(db_keys_for("unknown", settings)) == []
+
+    async def test_default_schema_only_for_sync_only_dialects(self) -> None:
+        """PostgreSQL 无默认模式（空串）；达梦取连接串 database 段作为模式名。"""
+        assert default_schema_of(shared_platform_url()) == ""
+        assert default_schema_of(DM_URL) == "BMS_TEST_DM"
+
+
+class TestMetadataDerivations(UnitCase):
+    """建表集派生：域集合 / 单元 / 基础设施开关。"""
+
+    async def test_infrastructure_switch_changes_table_set(self) -> None:
+        """并入基础设施表与只取域表集不同；空域集合在关闭基础设施时为空表集。"""
+        with_infra = domains_metadata(ConcurrentStableList(), "tenant")
+        without_infra = domains_metadata(ConcurrentStableList(), "tenant", include_infrastructure=False)
+
+        assert len(with_infra.tables) > len(without_infra.tables)
+        assert len(without_infra.tables) == 0
+
+    async def test_unit_metadata_covers_platform_unit(self) -> None:
+        """部署单元建表集含平台域表（与单元反推一致）。"""
+        metadata = unit_metadata("platform", "platform")
+
+        assert len(metadata.tables) > 0
+
+
+class TestApplySchemaOnTemporaryDatabase(UnitCase):
+    """幂等建表：空表集不建连、临时库首建 / 重跑、域集与单元入口。"""
+
+    async def test_empty_metadata_does_not_connect(self) -> None:
+        """空建表集直接返回全 0（不建连，故可用不可达连接串）。"""
+        outcome = apply_metadata_schema(DM_URL, MetaData(), target="empty")
+
+        assert outcome.total == 0
+        assert outcome.created == 0
+        assert outcome.existing == 0
+        assert outcome.target == "empty"
+
+    async def test_metadata_schema_is_idempotent(self) -> None:
+        """临时库首建得到新建计数，重跑全部命中已存在。"""
+        async with temporary_databases("bootstrap_meta") as urls:
+            url = urls[0]
+
+            first = await asyncio.to_thread(apply_metadata_schema, url, _probe_metadata(), target="probe")
+            assert first.created == 1
+            assert first.existing == 0
+
+            second = await asyncio.to_thread(apply_metadata_schema, url, _probe_metadata(), target="probe")
+            assert second.created == 0
+            assert second.existing == 1
+
+    async def test_domains_and_unit_entrypoints_build_tables(self) -> None:
+        """域集入口与单元入口都在临时库建出表集（两者同源）。"""
+        async with temporary_databases("bootstrap_unit", count=2) as urls:
+            domains_outcome = await apply_domains_schema(
+                ConcurrentStableList(("platform_registry",)), "platform", urls[0], target="domains"
+            )
+            unit_outcome = await apply_unit_schema("platform", "platform", urls[1])
+
+            assert domains_outcome.created > 0
+            assert unit_outcome.created > 0
+
+
+class _UrlResolver:
+    """引擎工厂的业务端口替身：只给出「数据源键 → 连接串」，不建引擎。"""
+
+    def __init__(self, mapping: ConcurrentStableDict[str, str]) -> None:
+        """初始化。
+
+        Args:
+            mapping: 数据源键 → 连接串。
+        """
+        self._mapping = mapping
+
+    def resolved_url(self, db_key: str) -> str:
+        """取数据源连接串（未登记返回空串，使该类别建表集为空）。"""
+        return self._mapping.get(db_key, "")
+
+
+class TestAsyncAndEdgeBranches(UnitCase):
+    """异步驱动建表、空表集提前返回与单元建表的开关分支。"""
+
+    async def test_domains_entrypoint_skips_when_table_set_empty(self) -> None:
+        """空域集在建表前直接返回全 0（不建连，故可用不可达连接串）。"""
+        outcome = await apply_domains_schema(ConcurrentStableList(), "archive", DM_URL, target="empty-domains")
+
+        assert outcome.total == 0
+        assert outcome.created == 0
+
+    async def test_domain_metadata_without_infrastructure_is_subset(self) -> None:
+        """有域且关闭基础设施：只含该域表集，不含基础设施表。"""
+        with_infra = domains_metadata(ConcurrentStableList(("platform_registry",)), "platform")
+        without = domains_metadata(
+            ConcurrentStableList(("platform_registry",)), "platform", include_infrastructure=False
+        )
+
+        assert set(without.tables) <= set(with_infra.tables)
+        assert len(without.tables) > 0
+
+    async def test_ensure_unit_schema_skip_branches(self) -> None:
+        """开关关闭 / 单元未声明 / 单元未登记域：三种情况都只跳过、不建表。"""
+        base = Settings()
+        closed = base.model_copy(update={"database": base.database.model_copy(update={"auto_create": False})})
+        assert list(await ensure_unit_schema(closed)) == []
+
+        undeclared = base.model_copy(update={"app": base.app.model_copy(update={"unit": "", "service": ""})})
+        assert list(await ensure_unit_schema(undeclared)) == []
+
+        unregistered_app = base.app.model_copy(update={"unit": "not_a_registered_unit"})
+        assert list(await ensure_unit_schema(base.model_copy(update={"app": unregistered_app}))) == []
+
+    async def test_ensure_unit_schema_builds_each_datasource_once(self) -> None:
+        """正常路径：三库类别各建一次，同一连接串只建一次（去重）。"""
+        async with temporary_databases("bootstrap_ensure", count=3) as urls:
+            platform_url, tenant_url, archive_url = urls
+            base = Settings()
+            settings = base.model_copy(
+                update={
+                    "database": base.database.model_copy(update={"auto_create": True}),
+                    "app": base.app.model_copy(update={"unit": "platform"}),
+                    "tenant": base.tenant.model_copy(update={"dev_tenants": ConcurrentStableList(("demo",))}),
+                }
+            )
+            resolver = _UrlResolver(
+                ConcurrentStableDict(
+                    {
+                        PLATFORM_DB_KEY: platform_url,
+                        "tenant_demo": tenant_url,
+                        ARCHIVE_DB_KEY: platform_url,
+                    }
+                )
+            )
+
+            handled = await ensure_unit_schema(settings, factory=cast(EngineFactory, resolver))
+
+            assert PLATFORM_DB_KEY in handled
+            assert "tenant_demo" in handled
+            assert list(handled).count(PLATFORM_DB_KEY) == 1
+            assert archive_url not in [platform_url, tenant_url]
