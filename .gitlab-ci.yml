@@ -475,6 +475,9 @@ help-coverage:
     - mkdir -p ../tmp
     - uv sync --frozen
     - rm -f ../tmp/ci-help-coverage.db
+    # 结构归初始化通道：菜单种子自 16-1 整份迁数据文件后不再自建表（数据包首行即 sys_business），
+    # 空库必须先经 ops.init_schema 建平台库表集，否则 seed_menu / help_coverage 均报 no such table。
+    - uv run python -m ops.init_schema --target platform --url "sqlite+aiosqlite:///../tmp/ci-help-coverage.db"
     - uv run python -m ops.seed_module --write --url "sqlite+aiosqlite:///../tmp/ci-help-coverage.db"
     - uv run python -m ops.seed_menu --url "sqlite+aiosqlite:///../tmp/ci-help-coverage.db"
     - uv run python -m ops.help_coverage --url "sqlite+aiosqlite:///../tmp/ci-help-coverage.db" --format markdown --output ../tmp/help-coverage.md

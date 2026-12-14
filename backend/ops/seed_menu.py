@@ -13,6 +13,10 @@ uv run python -m ops.seed_menu
 
 **内部单步**：本命令仅供排障（自建连接并提交）；统一编排请用 `python -m ops.seed_platform`
 （编排路径走通用执行器，按声明读同一份数据文件）。
+
+**前提**：目标库须已建表（结构归初始化通道）。空库先跑
+`uv run python -m ops.init_schema --target platform --url "<目标串>"`，否则数据包首行
+`sys_business` 即报 `no such table`（2026-12-14 起明确；16-1 迁数据文件前由本命令自建表）。
 """
 
 from __future__ import annotations

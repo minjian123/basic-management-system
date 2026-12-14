@@ -142,8 +142,12 @@ def expected_rows() -> ConcurrentStableList[ExpectedRow]:
 async def seed(url: str) -> int:
     """单步写入菜单元数据种子（自建引擎并自行提交；排障用）。
 
+    **前提（2026-12-14 明确）**：目标库须已建表——结构归初始化通道（`ops.init_schema` /
+    启动期建表），本函数只写数据。数据包首行即 `sys_business` 且后续行按 `$ref` 回查该表，
+    空库直接执行会报 `no such table`（CI 的 `help-coverage` 作业已按此序先建表）。
+
     Args:
-        url: 平台库连接串。
+        url: 平台库连接串（须已存在表结构）。
 
     Returns:
         int: 数据文件行数（幂等：已存在的行只跳过，不改写）。
