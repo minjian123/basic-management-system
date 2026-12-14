@@ -14,6 +14,7 @@
 """
 
 import hashlib
+import json
 import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -805,6 +806,104 @@ def _record_conflict(result: PrecheckResult, report: SeedDiffReport, *, verdict_
         result.conflicts.add(f"{line}（{verdict_reason}）")
 
 
+def _row_identity(table: str, key: ConcurrentStableFrozenDict[str, object]) -> str:
+    """把「表名 + 自然键」规范化为比对用字符串（包内引用判据的键）。
+
+    Args:
+        table: 表名。
+        key: 自然键映射（值可能是标量或 `$ref` 解出的内容）。
+
+    Returns:
+        str: 规范化标识（同键恒同串）。
+    """
+    payload = json.dumps(
+        {str(column): value for column, value in key.items()},
+        sort_keys=True,
+        ensure_ascii=False,
+        default=repr,
+    )
+    return f"{table}\u0000{payload}"
+
+
+def _iter_refs(value: object) -> ConcurrentStableList[object]:
+    """递归取出值里嵌套的全部 `$ref` 节点（映射 / 列表内任意深度）。
+
+    Args:
+        value: 行内取值（键 / 值 / 行级条件均可）。
+
+    Returns:
+        ConcurrentStableList[object]: `DataRef` 列表。
+    """
+    from bms_core.seed.datafile import DataRef
+
+    refs: ConcurrentStableList[object] = ConcurrentStableList()
+    if isinstance(value, DataRef):
+        refs.add(value)
+    elif isinstance(value, Mapping):
+        for nested in cast("Mapping[str, object]", value).values():
+            refs.extend(_iter_refs(nested))
+    elif isinstance(value, (list, tuple)):
+        for nested in cast("Iterable[object]", value):
+            refs.extend(_iter_refs(nested))
+    return refs
+
+
+def _declared_row_indexes(rows: Iterable[object]) -> ConcurrentStableDict[str, int]:
+    """取本数据包已声明行的首次出现位置（同包 `$ref` 的解析依据）。
+
+    Args:
+        rows: 数据文件行（按文件顺序）。
+
+    Returns:
+        ConcurrentStableDict[str, int]: 「表 + 自然键」标识 → 首次出现序号。
+    """
+    from bms_core.seed.datafile import DataRow
+
+    indexes: ConcurrentStableDict[str, int] = ConcurrentStableDict()
+    for position, row in enumerate(rows):
+        if not isinstance(row, DataRow):
+            continue
+        identity = _row_identity(row.table, row.key)
+        if indexes.get(identity) is None:
+            indexes.set(identity, position)
+    return indexes
+
+
+def _refs_declared_in_package(
+    row: object,
+    declared: ConcurrentStableDict[str, int],
+    *,
+    position: int,
+) -> bool:
+    """判断该行是否引用了**本包前序行**（此时库中查不到属正常，不能判冲突）。
+
+    口径（2026-12-14）：`kind=data` 的包内自引用（如 `seed-menu` 的 `sys_business_i18n.mid`
+    指向同包先插入的 `sys_business` 行）在空库首装必然解析不到；预检只对「库里也没有、包内
+    也没声明」的引用 fail-closed，包内前序引用一律放行（值差异留执行期按声明校正）。
+
+    Args:
+        row: 数据文件行。
+        declared: 本包已声明行的位置索引。
+        position: 当前行在包内的序号。
+
+    Returns:
+        bool: 存在指向本包前序行的引用返回 True。
+    """
+    from bms_core.seed.datafile import DataRow
+
+    if not isinstance(row, DataRow):
+        return False
+    for ref in _iter_refs(row.key) + _iter_refs(row.values) + _iter_refs(row.update_when):
+        table = getattr(ref, "table", "")
+        key = getattr(ref, "key", None)
+        if not isinstance(key, ConcurrentStableFrozenDict):
+            continue
+        target = declared.get(_row_identity(str(table), cast("ConcurrentStableFrozenDict[str, object]", key)))
+        if target is not None and target < position:
+            return True
+    return False
+
+
 async def _collect_data_diff(
     connection: AsyncConnection,
     record: SeedRecord,
@@ -819,7 +918,7 @@ async def _collect_data_diff(
 
     Returns:
         tuple[SeedDiffReport, ConcurrentStableList[str]]: （结构化差异, 结构失败明细）。
-        结构失败含表未登记 / 列不存在 / `$ref` 解析不到，调用方按 fail-closed 计冲突。
+        结构失败含表未登记 / 列不存在 / 既不在库也不在本包的 `$ref`，调用方按 fail-closed 计冲突。
     """
     from sqlalchemy import and_, select
 
@@ -830,7 +929,8 @@ async def _collect_data_diff(
     diffs: ConcurrentStableList[SeedDiff] = ConcurrentStableList()
     missing: ConcurrentStableList[ConcurrentStableFrozenDict[str, object]] = ConcurrentStableList()
     failures: ConcurrentStableList[str] = ConcurrentStableList()
-    for row in data.rows:
+    declared = _declared_row_indexes(data.rows)
+    for position, row in enumerate(data.rows):
         item: DataRow = row
         key_text = "、".join(f"{column}={value!r}" for column, value in item.key.items())
         table = _table_for(item.table)
@@ -842,6 +942,11 @@ async def _collect_data_diff(
         invalid = _invalid_columns(table, item)
         if invalid:
             failures.add(f"种子 {record.name}：{invalid}")
+            continue
+        if _refs_declared_in_package(item, declared, position=position):
+            # 同包前序行引用：目标行由本包先插入，库中（尤其空库首装）必然查不到，不能判冲突。
+            # 该行的值差异留给执行期按声明校正，预检只登记为「待新增」。
+            missing.add(ConcurrentStableFrozenDict(dict(item.key)))
             continue
         try:
             resolved_key = await _resolve_mapping_for_check(item.key, connection)

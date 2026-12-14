@@ -215,6 +215,25 @@ class TestDataSeedPrecheck(DbCase):
         assert len(conflicts) == 1
         assert "引用无法解析" in conflicts[0]
 
+    async def test_intra_package_ref_is_not_conflict(self) -> None:
+        """同包前序行的 `$ref`（空库查不到）不判冲突：目标行由本包先插入。
+
+        2026-12-14 起因：`seed-menu` 整份迁数据后，`sys_business_i18n.mid` 按 `$ref` 回查
+        同包的 `sys_business` 行，空库首装时预检误报冲突（CI #2126 的 `dry_run` 用例红）。
+        """
+        parent = f"pre_pkg_{self.ns.prefix}"
+        child = f"{parent}_c"
+        ref = {"$ref": {"table": _TABLE, "key": {"table_name": parent}, "column": "table_name"}}
+        body = (
+            f'[[rows]]\ntable = "{_TABLE}"\nkey = {{ table_name = "{parent}" }}\n'
+            f"values = {_inline(_values())}\n"
+            f'\n[[rows]]\ntable = "{_TABLE}"\nkey = {{ table_name = "{child}" }}\n'
+            f"values = {_inline(_values(remark=ref))}\n"
+        )
+        record = self._seed(body)
+        conflicts, _ = await self._precheck(record)
+        assert not conflicts
+
     async def test_unregistered_table_is_conflict(self) -> None:
         """数据文件引用未登记的表 → fail-closed 冲突。"""
         record = self._seed('[[rows]]\ntable = "not_a_table"\nkey = { code = "x" }\nvalues = { value = "v" }\n')
