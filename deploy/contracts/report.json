@@ -419,6 +419,173 @@
         "x-error-codes": []
       }
     },
+    "/api/v1/plugins": {
+      "get": {
+        "description": "插件清单（按能力分组，只读）。\n\nArgs:\n    request: 请求对象。\n    context: 入站身份（服务身份或登录态）。\n\nReturns:\n    ApiResponse: 统一响应，data 为能力分组数组（`plugin_key` 升序）。\n\nRaises:\n    PermissionError: 登录态缺少 `platform:manage`（30001 / 403）。",
+        "operationId": "list_plugins_api_v1_plugins_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List Plugins",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/api/v1/plugins/{plugin_key}": {
+      "get": {
+        "description": "单能力插件明细（只读）。\n\nArgs:\n    request: 请求对象。\n    context: 入站身份（服务身份或登录态）。\n    plugin_key: 能力域键。\n\nReturns:\n    ApiResponse: 统一响应，data 为单能力分组。\n\nRaises:\n    PermissionError: 登录态缺少 `platform:manage`（30001 / 403）。\n    NotFoundError: 未登记能力（10002 / 404，全局处理器统一转响应）。",
+        "operationId": "get_plugin_api_v1_plugins__plugin_key__get",
+        "parameters": [
+          {
+            "description": "能力域键（如 object_storage）",
+            "in": "path",
+            "name": "plugin_key",
+            "required": true,
+            "schema": {
+              "description": "能力域键（如 object_storage）",
+              "title": "Plugin Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Get Plugin",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
     "/api/v1/prints/batch": {
       "post": {
         "description": "批量打印多单据（逐份 / 合并；超阈值转后台作业；可按幂等键复用首次结果）。\n\nArgs:\n    exporter: 打印导出基座。\n    idempotency: 幂等基座（首次结果复用）。\n    tenant: 解析链租户上下文（幂等键作用域位 / 作业租户位）。\n    uow: 请求级工作单元（提交后台作业）。\n    config: 系统参数取数（同步份数阈值）。\n    req: 批量请求（模板键 / 单据键集合 / 单据数据 / 批量模式 / 渲染选项）。\n    idempotency_key: 幂等键请求头（可选）。\n\nReturns:\n    ApiResponse: 统一响应，data 为批量结果（`PrintBatchResponse`；转后台时 `task_id` 非空）。",

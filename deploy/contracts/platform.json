@@ -38685,7 +38685,7 @@
     },
     "/api/v1/plugins": {
       "get": {
-        "description": "插件清单（按能力分组，只读）。\n\nArgs:\n    request: 请求对象。\n\nReturns:\n    ApiResponse: 统一响应，data 为能力分组数组（`plugin_key` 升序）。",
+        "description": "插件清单（按能力分组，只读）。\n\nArgs:\n    request: 请求对象。\n    context: 入站身份（服务身份或登录态）。\n\nReturns:\n    ApiResponse: 统一响应，data 为能力分组数组（`plugin_key` 升序）。\n\nRaises:\n    PermissionError: 登录态缺少 `platform:manage`（30001 / 403）。",
         "operationId": "list_plugins_api_v1_plugins_get",
         "responses": {
           "200": {
@@ -38757,7 +38757,7 @@
     },
     "/api/v1/plugins/aggregate": {
       "get": {
-        "description": "跨服务插件聚合视图（触发式接口占位，只读）。\n\n汇总各服务插件清单供平台超管统一查看（需求 01-4）。**当前为触发前占位**：\n恒定返回空聚合与占位标记，不读注册表、不发起任何服务调用；真实实现（经服务间\n公开契约 `service_client` 调用各服务 `GET /api/v1/plugins`）归触发时。**注意**：\n本路由须先于 `/plugins/{plugin_key}` 注册，避免被明细动态路由吞掉。\n\nReturns:\n    ApiResponse: 统一响应，data 为 `{\"placeholder\": true, \"services\": []}`。",
+        "description": "跨服务插件聚合视图（真实实现，只读）。\n\n汇总全部已启用平台服务的插件清单供平台超管统一查看（需求 01-4）。本服务（platform）自身\n直接从本进程装配摘要组装，其余服务经服务间公开契约 `service_client` 并发调用各服务\n`GET /api/v1/plugins` 取数；单服务不可达 / 非 2xx / 载荷非法降级为 `status=\"unreachable\"`、\n`groups=[]`，不使整请求失败。**注意**：本路由须先于 `/plugins/{plugin_key}` 注册。\n\nArgs:\n    request: 请求对象。\n    context: 入站身份（服务身份或登录态）。\n    client: 服务间调用客户端（经依赖注入获取）。\n\nReturns:\n    ApiResponse: 统一响应，data 为 `{placeholder: false, services: [...]}`。\n\nRaises:\n    PermissionError: 登录态缺少 `platform:manage`（30001 / 403）。",
         "operationId": "aggregate_plugins_api_v1_plugins_aggregate_get",
         "responses": {
           "200": {
@@ -38829,7 +38829,7 @@
     },
     "/api/v1/plugins/{plugin_key}": {
       "get": {
-        "description": "单能力插件明细（只读）。\n\nArgs:\n    request: 请求对象。\n    plugin_key: 能力域键。\n\nReturns:\n    ApiResponse: 统一响应，data 为单能力分组。\n\nRaises:\n    NotFoundError: 未登记能力（10002 / 404，全局处理器统一转响应）。",
+        "description": "单能力插件明细（只读）。\n\nArgs:\n    request: 请求对象。\n    context: 入站身份（服务身份或登录态）。\n    plugin_key: 能力域键。\n\nReturns:\n    ApiResponse: 统一响应，data 为单能力分组。\n\nRaises:\n    PermissionError: 登录态缺少 `platform:manage`（30001 / 403）。\n    NotFoundError: 未登记能力（10002 / 404，全局处理器统一转响应）。",
         "operationId": "get_plugin_api_v1_plugins__plugin_key__get",
         "parameters": [
           {

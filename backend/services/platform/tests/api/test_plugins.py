@@ -1,6 +1,7 @@
-"""插件清单端点（Kiwi 3076）：能力分组、聚合占位、单能力明细与未登记。
+"""插件清单端点（Kiwi 3076）：能力分组、单能力明细与未登记。
 
 清单一律只读、不含密钥；分组按能力键升序，当前 provider 标 `active`、其余 `registered`。
+跨服务聚合真实实现另见 `test_plugin_aggregate.py`（Kiwi 3543）。
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ _API = "/api/v1/plugins"
 
 
 class TestPluginApi(PlatformCase):
-    """插件清单三个读端点。"""
+    """插件清单读取端点（详情 / 列表 / 未登记）。"""
 
     async def test_list_groups_sorted_with_single_active(self) -> None:
         """分组按能力键升序；每组恰好一个 active（当前选中实现）。"""
@@ -43,13 +44,6 @@ class TestPluginApi(PlatformCase):
 
         assert response.status_code == 200
         assert response.json()["data"] == target
-
-    async def test_aggregate_is_placeholder(self) -> None:
-        """跨服务聚合当前是占位：恒定空服务清单 + 占位标记。"""
-        response = await self.http.get(f"{_API}/aggregate")
-
-        assert response.status_code == 200
-        assert response.json()["data"] == {"placeholder": True, "services": []}
 
     async def test_unknown_plugin_key(self) -> None:
         """未登记能力转 404（10002），不返回空分组。"""

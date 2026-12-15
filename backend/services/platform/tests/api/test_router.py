@@ -17,7 +17,7 @@ pytestmark = pytest.mark.kiwi_id(3078)
 # 每个域至少一条代表路径（缺一条说明该域路由没被聚合）
 _REQUIRED_PATHS = (
     "/demos",
-    "/plugins",
+    "/plugins/aggregate",
     "/code/validate-sql",
     "/outbox/dead-letters",
     "/users",

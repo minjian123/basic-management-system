@@ -32,6 +32,7 @@ from sqlalchemy import select
 
 from bms_core.api import health
 from bms_core.api.audit_middleware import OperationAuditMiddleware
+from bms_core.api.base import API_PREFIX
 from bms_core.api.errors import register_exception_handlers
 from bms_core.api.metrics import router as metrics_router
 from bms_core.api.middleware import (
@@ -42,6 +43,7 @@ from bms_core.api.middleware import (
     TenantMiddleware,
     TraceIdMiddleware,
 )
+from bms_core.api.plugins import router as plugins_router
 from bms_core.audit.classes import AuditClass, merge_audit_classes
 from bms_core.audit.field_capture import install_field_audit
 from bms_core.cache.base import CacheRegion
@@ -998,6 +1000,9 @@ class BaseServiceApplicationFactory(BaseApplicationFactory):
         app.include_router(metrics_router)
         for router in self.service_routers():
             app.include_router(router)
+        # 共享插件清单只读路由（所有服务自动具备 `GET /api/v1/plugins` 与 `/api/v1/plugins/{plugin_key}`）：
+        # 挂在服务自有路由之后，保证服务静态子路径（如 platform `/plugins/aggregate`）先于明细动态路由匹配。
+        app.include_router(plugins_router, prefix=API_PREFIX)
 
         # 可观测接入（指标 / 链路真实实现）：最后装配——OTel ASGI 中间件位于最外层，
         # 使我方中间件进入时服务端 span 已激活（`resolve_trace_id` 取到真实 trace id）。
