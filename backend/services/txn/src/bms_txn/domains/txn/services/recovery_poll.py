@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, cast
 
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import Settings
-from bms_core.core.exceptions import PluginError
+from bms_core.core.exceptions import ConfigError, PluginError
 from bms_core.core.factory import BasePluginFactory
 from bms_core.core.logging import get_logger
 from bms_core.core.plugin import default_plugin_registry, register_plugin
@@ -119,6 +119,7 @@ class PollTransactionRecovery(BaseTransactionRecovery):
         ledger_retention_days: int = DEFAULT_RETENTION_DAYS,
         metrics: BaseMetrics | None = None,
         caller_services: ConcurrentStableList[str] | None = None,
+        all_scopes: bool = False,
     ) -> None:
         """初始化。
 
@@ -133,9 +134,18 @@ class PollTransactionRecovery(BaseTransactionRecovery):
             batch_limit: 单轮扫描上限。
             ledger_retention_days: 账本保留期（天；终态超期即清理，详设 §3.5）。
             metrics: 指标出口（None 不上报）。
-            caller_services: 只处置这些发起方服务键的事务与台账（None = 全表口径，生产缺省）。
+            caller_services: 只处置这些发起方服务键的事务与台账（与 `all_scopes` 二选一）；
                 测试在共享平台库上必须限定本用例的发起方，否则启动轮会处置他人的在途事务。
+            all_scopes: 显式开启全表口径（生产 leader 专用）；与 `caller_services` 互斥，
+                两者均未显式提供即报错。
+
+        Raises:
+            ConfigError: `caller_services` 与 `all_scopes` 同时提供 / 都未提供。
         """
+        if all_scopes and caller_services:
+            raise ConfigError("PollTransactionRecovery 的 all_scopes 与 caller_services 只能二选一")
+        if not all_scopes and not caller_services:
+            raise ConfigError("PollTransactionRecovery 必须显式提供非空 caller_services 或 all_scopes=True")
         self._sessions = sessions
         self._lock = lock
         self._driver = driver
@@ -147,6 +157,7 @@ class PollTransactionRecovery(BaseTransactionRecovery):
         self._ledger_retention_days = ledger_retention_days
         self._metrics = metrics
         self._caller_services = caller_services
+        self._all_scopes = all_scopes
         self._token: str | None = None
         self._task: asyncio.Task[None] | None = None
 
@@ -184,17 +195,27 @@ class PollTransactionRecovery(BaseTransactionRecovery):
 
         Args:
             now: 当前时间（UTC；缺省取系统时钟；用例可注入）。
-            caller_services: 只处置 / 清理这些发起方服务键的事务与台账（`None` = 不限，即全表口径）。
+            caller_services: 本轮覆盖的发起方范围（None 时沿用构造值）；显式空清单立即报错。
 
         Returns:
             int: 本轮处置的事务数（跳过时为 0）。
+
+        Raises:
+            ConfigError: 显式传入空清单。
         """
+        scope = self._caller_services if caller_services is None else caller_services
+        if scope is not None and not scope:
+            raise ConfigError("caller_services 不能为空清单；全表口径须在构造时显式 all_scopes=True")
         if not await self._refresh_leadership():
             return 0
         async with self._sessions() as session:
             recovery = self._build_recovery(session)
-            handled = await recovery.run_once(now=now, caller_services=caller_services)
-            cleaned = await self._build_cleanup(session).run_once(now=now, caller_services=caller_services)
+            handled = await recovery.run_once(now=now, caller_services=scope)
+            cleanup = self._build_cleanup(session)
+            if scope is None:
+                cleaned = await cleanup.run_all(now=now)
+            else:
+                cleaned = await cleanup.run_once(now=now, caller_services=scope)
         _LOGGER.info("txn_recovery_round", handled=handled, cleaned=cleaned.total)
         return handled
 
@@ -327,6 +348,7 @@ class PollTransactionRecoveryFactory(BasePluginFactory[PollTransactionRecovery])
             deadline_seconds=float(section.deadline_seconds),
             ledger_retention_days=int(section.ledger_retention_days),
             metrics=_metrics_of(self._app),
+            all_scopes=True,
         )
 
 

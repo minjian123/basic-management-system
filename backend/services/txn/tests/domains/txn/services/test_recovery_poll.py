@@ -8,10 +8,12 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
 from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.core.exceptions import ConfigError
 from bms_core.lock.base import DEFAULT_LOCK_TTL
 from bms_core.transaction.base import TXN_COMMITTING
 from bms_txn.domains.txn.repositories.ledger import GlobalTxnRepository
@@ -61,6 +63,79 @@ class TestRecoveryLeadership(TxnDbCase):
             ConcurrentStableList[str]: 范围清单。
         """
         return ConcurrentStableList([self.caller_service()])
+
+    async def test_constructor_requires_scope_or_all_scopes(self) -> None:
+        """未显式给范围也未开启 all_scopes：构造即报错（防静默全表）。"""
+        with pytest.raises(ConfigError):
+            PollTransactionRecovery(sessions=opener, lock=ScriptedLock(), driver=RecordingBranchDriver())
+
+    async def test_constructor_rejects_scope_and_all_scopes(self) -> None:
+        """范围与 all_scopes 互斥：同时给立即报错。"""
+        with pytest.raises(ConfigError):
+            PollTransactionRecovery(
+                sessions=opener,
+                lock=ScriptedLock(),
+                driver=RecordingBranchDriver(),
+                caller_services=self._scope(),
+                all_scopes=True,
+            )
+
+    async def test_run_once_rejects_empty_scope_override(self) -> None:
+        """单轮显式传空清单立即报错（不得退化为全表）。"""
+        poller = self._poller(RecordingBranchDriver(), ScriptedLock())
+
+        with pytest.raises(ConfigError):
+            await poller.run_once(caller_services=ConcurrentStableList[str]())
+
+    async def test_all_scopes_uses_run_all_cleanup(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """all_scopes 显式全表口径：清理走专用 `run_all`，对账范围显式为 None。"""
+        calls: ConcurrentStableList[str] = ConcurrentStableList()
+
+        class _Recovery:
+            """恢复器替身：记录范围。"""
+
+            async def run_once(self, *, now: object = None, caller_services: object = None) -> int:
+                """记录本轮对账范围并返回 0。"""
+                del now
+                calls.add("recovery:none" if caller_services is None else "recovery:scoped")
+                return 0
+
+        class _Cleanup:
+            """清理器替身：记录调用的口径入口。"""
+
+            async def run_all(self, *, now: object = None) -> SimpleNamespace:
+                """记录全表清理调用。"""
+                del now
+                calls.add("cleanup:all")
+                return SimpleNamespace(total=0)
+
+            async def run_once(self, **_: object) -> SimpleNamespace:
+                """记录按范围清理调用。"""
+                calls.add("cleanup:scoped")
+                return SimpleNamespace(total=0)
+
+        poller = PollTransactionRecovery(
+            sessions=opener,
+            lock=ScriptedLock(tokens=("lease-1",)),
+            driver=RecordingBranchDriver(),
+            all_scopes=True,
+        )
+
+        def _recovery(_session: object) -> _Recovery:
+            """构造恢复器替身。"""
+            return _Recovery()
+
+        def _cleanup(_session: object) -> _Cleanup:
+            """构造清理器替身。"""
+            return _Cleanup()
+
+        monkeypatch.setattr(poller, "_build_recovery", _recovery)
+        monkeypatch.setattr(poller, "_build_cleanup", _cleanup)
+
+        handled = await poller.run_once()
+
+        assert handled == 0
+        assert list(calls) == ["recovery:none", "cleanup:all"]
 
     async def test_null_lock_is_leader_on_single_replica(self) -> None:
         """装配态空锁恒取得成功 ⇒ 单副本恒为 leader（占位语义，不连 Redis）。"""

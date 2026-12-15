@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import pytest
 
+from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.core.exceptions import ConfigError
 from bms_core.transaction.base import TXN_ACTIVE, TXN_COMMITTED, TXN_ROLLED_BACK
 from bms_txn.domains.txn.repositories.ledger import (
     GlobalTxnBranchRepository,
@@ -16,7 +18,7 @@ from bms_txn.domains.txn.repositories.ledger import (
 )
 from bms_txn.domains.txn.services.ledger_cleanup import METRIC_CLEANED
 from tests_support.service_cases import TxnDbCase
-from tests_support.txn import RecordingMetrics
+from tests_support.txn import RecordingMetrics, earlier
 
 pytestmark = pytest.mark.kiwi_id(3508)
 
@@ -144,3 +146,40 @@ class TestLedgerCleanup(TxnDbCase):
         assert stats.recoveries == 0
         rows = await GlobalTxnRecoveryRepository(self.session).list_recent(limit=500)
         assert fresh.id in {item.id for item in rows}
+
+    async def test_run_once_requires_non_empty_caller_scope(self) -> None:
+        """通用清理必须带非空范围：漏传 / 空清单立即报错（全表须显式 run_all）。"""
+        cleanup = self.cleanup()
+        with pytest.raises(TypeError):
+            await cleanup.run_once()  # pyright: ignore[reportCallIssue]
+        with pytest.raises(ConfigError):
+            await cleanup.run_once(caller_services=ConcurrentStableList[str]())
+
+    async def test_run_all_purges_whole_ledger_across_scopes(self) -> None:
+        """`run_all` 专用全表入口：跨发起方清理终态超期，保留有效行与在途行。
+
+        注入较早的 `now` 令截止时刻落在 3 年前，避免误删并行用例近期的账本行。
+        """
+        mine = await self.create_txn(suffix="all-mine", state=TXN_COMMITTED, age_days=1200)
+        other = await self.create_txn(
+            suffix="all-other",
+            caller_service=self.caller_service("other"),
+            state=TXN_ROLLED_BACK,
+            age_days=1200,
+        )
+        fresh_other = await self.create_txn(
+            suffix="all-fresh",
+            caller_service=self.caller_service("other"),
+            state=TXN_COMMITTED,
+            age_days=0,
+        )
+        old_active = await self.create_txn(suffix="all-active", state=TXN_ACTIVE, age_days=1200)
+
+        stats = await self.cleanup().run_all(now=earlier(days=1000))
+
+        repo = GlobalTxnRepository(self.session)
+        assert stats.globals >= 2
+        assert await repo.get_by_global_txn_id(mine.global_txn_id) is None
+        assert await repo.get_by_global_txn_id(other.global_txn_id) is None
+        assert await repo.get_by_global_txn_id(fresh_other.global_txn_id) is not None
+        assert await repo.get_by_global_txn_id(old_active.global_txn_id) is not None

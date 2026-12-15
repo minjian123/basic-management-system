@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.core.exceptions import ConfigError
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseFrameworkObject, BaseValueObject
 from bms_core.db.unit_of_work import UnitOfWork
@@ -100,20 +101,61 @@ class LedgerCleanup(BaseFrameworkObject):
     async def run_once(
         self,
         *,
+        caller_services: ConcurrentStableList[str],
         now: datetime | None = None,
         dry_run: bool = False,
-        caller_services: ConcurrentStableList[str] | None = None,
     ) -> CleanupStats:
-        """单轮清理：终态超期主记录（含分支）→ 超期处置台账。
+        """按发起方范围单轮清理：终态超期主记录（含分支）→ 超期处置台账。
 
         Args:
+            caller_services: **必填且非空**的发起方服务键清单；只清理这些发起方的事务与台账
+                （用例隔离 / 分批清理）。全表清理必须显式调用 `run_all`，不得省略范围。
             now: 当前时间（UTC；缺省取系统时钟；用例可注入）。
             dry_run: 只统计不删除（`ops txn_recovery cleanup --dry-run` 用）。
-            caller_services: 只清理这些发起方服务键的事务与台账（`None` = 不限，即全表口径；
-                分批清理 / 用例隔离用）。
 
         Returns:
             CleanupStats: 本轮删除（`dry_run` 下为**将删除**）的行数统计。
+
+        Raises:
+            ConfigError: `caller_services` 为 `None` 或空清单（缺范围即 fail-closed）。
+        """
+        if not caller_services:
+            raise ConfigError("账本清理必须提供非空 caller_services 范围；全表清理请显式调用 run_all")
+        return await self._run(now=now, dry_run=dry_run, caller_services=caller_services)
+
+    async def run_all(
+        self,
+        *,
+        now: datetime | None = None,
+        dry_run: bool = False,
+    ) -> CleanupStats:
+        """全表口径单轮清理（专用入口：仅生产 leader / 运维显式全表命令调用）。
+
+        Args:
+            now: 当前时间（UTC；缺省取系统时钟；用例可注入）。
+            dry_run: 只统计不删除。
+
+        Returns:
+            CleanupStats: 本轮删除（`dry_run` 下为**将删除**）的行数统计。
+        """
+        return await self._run(now=now, dry_run=dry_run, caller_services=None)
+
+    async def _run(
+        self,
+        *,
+        now: datetime | None,
+        dry_run: bool,
+        caller_services: ConcurrentStableList[str] | None,
+    ) -> CleanupStats:
+        """执行单轮清理（调用方已决定按范围或经 `run_all` 显式全表）。
+
+        Args:
+            now: 当前时间（UTC；None 取系统时钟）。
+            dry_run: 只统计不删除。
+            caller_services: 发起方范围；`None` 仅由 `run_all` 传入表示全表。
+
+        Returns:
+            CleanupStats: 本轮统计。
         """
         moment = now if now is not None else datetime.now(UTC)
         cutoff = moment - timedelta(days=self._retention_days)

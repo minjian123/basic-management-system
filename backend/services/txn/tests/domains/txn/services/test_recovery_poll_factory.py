@@ -63,6 +63,7 @@ class TestFactoryCreate(ServiceUnitCase):
         assert instance._deadline_seconds == 120.0  # pyright: ignore[reportPrivateUsage]
         assert instance._ledger_retention_days == 7  # pyright: ignore[reportPrivateUsage]
         assert instance._batch_limit == DEFAULT_BATCH_LIMIT  # pyright: ignore[reportPrivateUsage]
+        assert instance._all_scopes is True  # pyright: ignore[reportPrivateUsage]
 
     async def test_factory_declares_plugin_identity(self) -> None:
         """工厂声明恢复器插件键与实现名（`transaction_recovery` × `poll`）。"""
