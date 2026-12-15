@@ -177,6 +177,14 @@ class TestRecoveryLeadership(TxnDbCase):
 class TestRecoveryLifecycle(TxnDbCase):
     """启动、后台循环与收尾。"""
 
+    def _scope(self) -> ConcurrentStableList[str]:
+        """本用例的恢复范围（发起方服务键）。
+
+        Returns:
+            ConcurrentStableList[str]: 范围清单。
+        """
+        return ConcurrentStableList([self.caller_service()])
+
     async def test_setup_runs_once_and_starts_task(self) -> None:
         """`setup` 先跑一轮再起周期循环；重复调用不重建任务。"""
         driver = RecordingBranchDriver()
@@ -185,7 +193,7 @@ class TestRecoveryLifecycle(TxnDbCase):
             lock=ScriptedLock(tokens=("lease-1",)),
             driver=driver,
             interval_seconds=3600.0,
-            caller_services=ConcurrentStableList([self.caller_service()]),
+            caller_services=self._scope(),
         )
         row = await self.create_txn(suffix="setup", state=TXN_COMMITTING)
         txn_id = row.global_txn_id
@@ -206,7 +214,12 @@ class TestRecoveryLifecycle(TxnDbCase):
     async def test_aclose_releases_leader_lock(self) -> None:
         """收尾取消任务并释放 leader 锁（幂等，重复调用不抛错）。"""
         lock = ScriptedLock(tokens=("lease-1",))
-        poller = PollTransactionRecovery(sessions=opener, lock=lock, driver=RecordingBranchDriver())
+        poller = PollTransactionRecovery(
+            sessions=opener,
+            lock=lock,
+            driver=RecordingBranchDriver(),
+            caller_services=self._scope(),
+        )
 
         await poller.setup()
         await poller.aclose()
@@ -217,7 +230,12 @@ class TestRecoveryLifecycle(TxnDbCase):
     async def test_aclose_without_leadership_is_noop(self) -> None:
         """从未取得领导权时收尾不释放锁（无令牌可释放）。"""
         lock = ScriptedLock(tokens=(None,))
-        poller = PollTransactionRecovery(sessions=opener, lock=lock, driver=RecordingBranchDriver())
+        poller = PollTransactionRecovery(
+            sessions=opener,
+            lock=lock,
+            driver=RecordingBranchDriver(),
+            caller_services=self._scope(),
+        )
 
         await poller.aclose()
 
@@ -226,7 +244,12 @@ class TestRecoveryLifecycle(TxnDbCase):
     async def test_release_error_does_not_block_shutdown(self) -> None:
         """释放锁失败不影响退出（TTL 自行过期）。"""
         lock = ScriptedLock(tokens=("lease-1",), fail_actions=("release",))
-        poller = PollTransactionRecovery(sessions=opener, lock=lock, driver=RecordingBranchDriver())
+        poller = PollTransactionRecovery(
+            sessions=opener,
+            lock=lock,
+            driver=RecordingBranchDriver(),
+            caller_services=self._scope(),
+        )
 
         await poller.setup()
         await poller.aclose()
@@ -239,7 +262,12 @@ class TestRecoveryLifecycle(TxnDbCase):
         直接用替身让 `run_once` 抛错：原实现靠「锁服务故障」间接触发，而该分支是否走到取决于
         锁实现的内部判定（2026-12-05 CI 实测：`except Exception` 那两行时有时无地缺覆盖）。
         """
-        poller = PollTransactionRecovery(sessions=opener, lock=ScriptedLock(), driver=RecordingBranchDriver())
+        poller = PollTransactionRecovery(
+            sessions=opener,
+            lock=ScriptedLock(),
+            driver=RecordingBranchDriver(),
+            caller_services=self._scope(),
+        )
         original = poller.run_once
 
         async def _boom(**_: object) -> int:
@@ -261,7 +289,12 @@ class TestRecoveryLifecycle(TxnDbCase):
 
     async def test_round_guard_reraises_cancel(self) -> None:
         """取消异常照常抛出（不被兜底吞掉）。"""
-        poller = PollTransactionRecovery(sessions=opener, lock=ScriptedLock(), driver=RecordingBranchDriver())
+        poller = PollTransactionRecovery(
+            sessions=opener,
+            lock=ScriptedLock(),
+            driver=RecordingBranchDriver(),
+            caller_services=self._scope(),
+        )
 
         original = poller.run_once
 
@@ -291,7 +324,7 @@ class TestRecoveryLifecycle(TxnDbCase):
             lock=lock,
             driver=RecordingBranchDriver(),
             interval_seconds=0.01,
-            caller_services=ConcurrentStableList([self.caller_service()]),
+            caller_services=self._scope(),
         )
 
         await poller.setup()
@@ -302,7 +335,12 @@ class TestRecoveryLifecycle(TxnDbCase):
 
     async def test_enabled_is_always_true(self) -> None:
         """TM 服务本职：恢复器恒启用（其他服务由 `null` 提供者承担「不启用」）。"""
-        poller = PollTransactionRecovery(sessions=opener, lock=ScriptedLock(), driver=RecordingBranchDriver())
+        poller = PollTransactionRecovery(
+            sessions=opener,
+            lock=ScriptedLock(),
+            driver=RecordingBranchDriver(),
+            caller_services=self._scope(),
+        )
 
         assert poller.enabled is True
 
