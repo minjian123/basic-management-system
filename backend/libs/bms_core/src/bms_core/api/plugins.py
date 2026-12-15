@@ -103,11 +103,13 @@ def plugin_groups(request: Request) -> ConcurrentStableList[PluginGroupResponse]
     """
     providers = cast("ConcurrentStableDict[str, str]", request.app.state.plugin_providers)
     snapshot = plugin_registry_snapshot()
-    groups: ConcurrentStableList[PluginGroupResponse] = ConcurrentStableList()
-    for plugin_key in sorted(_PORT_VERSIONS):
-        if plugin_key in snapshot:
-            groups.add(_group(plugin_key, providers.get(plugin_key, NULL_PLUGIN_NAME), snapshot[plugin_key]))
-    return groups
+    return ConcurrentStableList(
+        [
+            _group(plugin_key, providers.get(plugin_key, NULL_PLUGIN_NAME), snapshot[plugin_key])
+            for plugin_key in sorted(_PORT_VERSIONS)
+            if plugin_key in snapshot
+        ]
+    )
 
 
 @router.get("")
