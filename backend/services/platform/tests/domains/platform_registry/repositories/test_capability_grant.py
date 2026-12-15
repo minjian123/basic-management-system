@@ -1,21 +1,30 @@
 """能力分配授权仓储（Kiwi 3340）：四类筛选分页、三维度启用清单与原子写定位条件。
 
 口径：
-- 唯一约束是 `(capability_name, consumer_key, deleted_at)`，能力名通常由产品清单自持；本文件只验仓储，
+- 唯一约束是非空列 `(capability_name, consumer_key)`（本表不软删），能力名通常由产品清单自持；本文件只验仓储，
   故一律用**命名空间派生的自造组合**（不碰声明基线与他人行），收尾硬删自造行；
 - 仓储只 `flush` 不 `commit`（事务边界归服务层），故写入后由仓储自身读回验证。
 """
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
-from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.models.platform.capability_grant import GRANT_SOURCE_MANUAL, GRANT_STATUS_DISABLED
 from bms_core.schemas.pagination import BasePageQuery
+from bms_core.testing.transaction import write_session
 from bms_platform.domains.platform_registry.repositories.capability_grant import CapabilityGrantRepository
 from tests_support.cases import PlatformDbCase
-from tests_support.platform_registry import drop_capability_grant, plain_code, seed_capability_grant
+from tests_support.platform_registry import (
+    drop_capability_grant,
+    drop_capability_grant_pair,
+    plain_code,
+    seed_capability_grant,
+)
+from tests_support.shared_access import shared_engine, shared_platform_url
 
 pytestmark = pytest.mark.kiwi_id(3340)
 
@@ -215,3 +224,45 @@ class TestFlush(_GrantRepoCase):
         refreshed = await repo.get_by_pair(self.capability, self.consumer)
         assert refreshed is not None
         assert refreshed.note == "探针新说明"
+
+
+class TestAtomicPairInsert(_GrantRepoCase):
+    """同键原子插入：并发启动收敛为单行（非空复合唯一 + 保存点冲突兜底）。"""
+
+    async def test_concurrent_insert_if_absent_keeps_single_row(self) -> None:
+        """两个独立会话并发插同一组合：不抛错、最终库内仅 1 行（后到者按跳过或冲突兜底返回）。"""
+        values = ConcurrentStableDict[str, object](
+            {
+                "capability_name": self.capability,
+                "consumer_key": self.consumer,
+                "source": GRANT_SOURCE_MANUAL,
+                "status": "enabled",
+            }
+        )
+
+        async def _insert_once() -> bool:
+            """独立引擎 / 会话做一次同键原子插入并提交（退出即释放引擎）。"""
+            engine = shared_engine(shared_platform_url())
+            try:
+                async with write_session(engine) as session:
+                    repo = CapabilityGrantRepository(session)
+                    return await repo.insert_if_absent(values, match=repo.pair_where(self.capability, self.consumer))
+            finally:
+                await engine.dispose()
+
+        try:
+            results = await asyncio.gather(_insert_once(), _insert_once())
+            assert all(isinstance(item, bool) for item in results)
+            query_engine = shared_engine(shared_platform_url())
+            try:
+                async with write_session(query_engine) as session:
+                    rows = [
+                        row
+                        for row in await CapabilityGrantRepository(session).list_all()
+                        if row.capability_name == self.capability and row.consumer_key == self.consumer
+                    ]
+                    assert len(rows) == 1
+            finally:
+                await query_engine.dispose()
+        finally:
+            await drop_capability_grant_pair(self.session, capability=self.capability, consumer=self.consumer)

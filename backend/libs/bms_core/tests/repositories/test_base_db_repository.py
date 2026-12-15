@@ -16,12 +16,13 @@ import hashlib
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.context import current_tenant_context_var, set_current_user_id
 from bms_core.core.exceptions import ConfigError
 from bms_core.db.tenant import TenantContext
+from bms_core.models.platform.capability_grant import SysCapabilityGrant
 from bms_core.models.platform.catalog import SysModuleI18n
 from bms_core.models.platform.job import SysJobMonitor
 from bms_core.repositories import base_db_repository as db_repo_module
@@ -52,6 +53,13 @@ class _BrokenTenantRepo(BaseDbRepository[SysModuleI18n]):
 
     model = SysModuleI18n
     tenant_scoped = True
+
+
+class _CapabilityRepo(BaseDbRepository[SysCapabilityGrant]):
+    """以能力授权表为操作对象（非空复合唯一、不软删）。"""
+
+    model = SysCapabilityGrant
+    soft_delete_enabled = False
 
 
 class _RepoCase(DbCase):
@@ -221,6 +229,59 @@ class TestAtomicPrimitives(_RepoCase):
         assert await self.repo.count() == 1
         await self.repo.insert_if_absent(values, match=match)
         assert await self.repo.count() == 1
+
+    async def test_insert_if_absent_swallows_unique_conflict(self) -> None:
+        """唯一键冲突在保存点内吞并返回 False，外层事务保持可用（并发插入兜底）。"""
+        repo = _CapabilityRepo(self.db)
+        capability = f"{self.ns.prefix}cap"
+        consumer = f"{self.ns.prefix}cons"
+        values = ConcurrentStableDict(
+            {
+                "capability_name": capability,
+                "consumer_key": consumer,
+                "source": "manual",
+                "status": "enabled",
+            }
+        )
+        pair = ConcurrentStableList(
+            [SysCapabilityGrant.capability_name == capability, SysCapabilityGrant.consumer_key == consumer]
+        )
+        try:
+            await repo.insert_if_absent(values, match=pair)
+            first = (await self.db.execute(select(SysCapabilityGrant).where(*pair))).scalars().all()
+            assert len(first) == 1
+
+            # 故意用恒假 match 绕过 NOT EXISTS，落到数据库唯一约束抛 IntegrityError
+            conflict = await repo.insert_if_absent(values, match=ConcurrentStableList([SysCapabilityGrant.id == 0]))
+            assert conflict is False
+
+            after = (await self.db.execute(select(SysCapabilityGrant).where(*pair))).scalars().all()
+            assert len(after) == 1
+            second_values = ConcurrentStableDict(
+                {"capability_name": capability, "consumer_key": f"{consumer}2", "source": "manual", "status": "enabled"}
+            )
+            await repo.insert_if_absent(
+                second_values,
+                match=ConcurrentStableList(
+                    [
+                        SysCapabilityGrant.capability_name == capability,
+                        SysCapabilityGrant.consumer_key == f"{consumer}2",
+                    ]
+                ),
+            )
+            both = (
+                (
+                    await self.db.execute(
+                        select(SysCapabilityGrant).where(SysCapabilityGrant.capability_name == capability)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert len(both) == 2
+        finally:
+            await self.db.execute(delete(SysCapabilityGrant).where(SysCapabilityGrant.capability_name == capability))
+            await self.db.flush()
 
     async def test_insert_if_absent_skips_none_values(self) -> None:
         """显式 `None` 不写进插入投影，沿用模型列默认值。"""

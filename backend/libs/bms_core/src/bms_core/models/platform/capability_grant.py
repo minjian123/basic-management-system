@@ -36,8 +36,9 @@ GRANT_NOTE_REMOVED = "声明移除"
 class SysCapabilityGrant(BaseModel):
     """能力分配授权表（`sys_capability_grant`）：能力 × 消费方的授权记录。
 
-    唯一键 `(capability_name, consumer_key, deleted_at)` —— 一能力一消费方一条记录；
-    撤销后重新授予走同一行，软删除后才可重录（规避达梦多 NULL 差异的同口径写法）。
+    唯一键 `(capability_name, consumer_key)`（非空列复合唯一，不含可空 `deleted_at`）——
+    一能力一消费方一条记录；撤销后重新授予走同一行。本表不做软删除（误录清理走物理删除），
+    避免活动行 `deleted_at IS NULL` 使唯一约束在 PostgreSQL / MySQL 失效而并发插入重复行。
     """
 
     __tablename__ = "sys_capability_grant"
@@ -45,8 +46,7 @@ class SysCapabilityGrant(BaseModel):
         UniqueConstraint(
             "capability_name",
             "consumer_key",
-            "deleted_at",
-            name="uq_sys_capability_grant_capability_consumer_deleted_at",
+            name="uq_sys_capability_grant_capability_consumer",
         ),
         Index("idx_sys_capability_grant_consumer_status", "consumer_key", "status"),
         Index("idx_sys_capability_grant_capability_status", "capability_name", "status"),

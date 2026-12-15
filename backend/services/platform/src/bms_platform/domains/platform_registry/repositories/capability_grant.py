@@ -18,9 +18,14 @@ from bms_core.schemas.pagination import BasePageQuery
 
 
 class CapabilityGrantRepository(BaseDbRepository[SysCapabilityGrant]):
-    """能力分配授权仓储（读写；事务边界归服务层）。"""
+    """能力分配授权仓储（读写；事务边界归服务层）。
+
+    本表不做软删除（误录清理走物理删除，`soft_delete_enabled=False`）：唯一键为非空列
+    `(capability_name, consumer_key)`，不含可空 `deleted_at`。
+    """
 
     model = SysCapabilityGrant
+    soft_delete_enabled = False
     sortable_fields = ConcurrentStableSet({"id", "capability_name", "consumer_key", "status", "source", "granted_at"})
 
     async def flush(self) -> None:

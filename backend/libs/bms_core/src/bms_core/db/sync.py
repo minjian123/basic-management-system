@@ -21,7 +21,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine, Result, create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, SessionTransaction
 from sqlalchemy.sql.base import Executable
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableSet
@@ -168,6 +168,31 @@ class _SyncTransaction(BaseFrameworkObject):
             await asyncio.to_thread(self._session.rollback)
 
 
+class _SyncSavepoint(BaseFrameworkObject):
+    """同步会话的 SAVEPOINT 上下文（`SyncSession.begin_nested()` 的异步门面）。"""
+
+    def __init__(self, nested: SessionTransaction) -> None:
+        """初始化。
+
+        Args:
+            nested: 阻塞会话的保存点事务对象。
+        """
+        self._nested = nested
+
+    async def __aenter__(self) -> object:
+        """开启保存点。
+
+        Returns:
+            object: 保存点上下文自身。
+        """
+        await asyncio.to_thread(self._nested.__enter__)
+        return self
+
+    async def __aexit__(self, exc_type: object, exc: object, traceback: object) -> bool | None:
+        """退出保存点（正常释放、异常回滚到保存点）。"""
+        return await asyncio.to_thread(self._nested.__exit__, exc_type, exc, traceback)
+
+
 class SyncSession(BaseFrameworkObject):
     """阻塞会话的异步门面（达梦等无异步方言）：阻塞调用统一在线程池执行。"""
 
@@ -261,6 +286,14 @@ class SyncSession(BaseFrameworkObject):
         """
         return _SyncTransaction(self._session)
 
+    def begin_nested(self) -> AbstractAsyncContextManager[object]:
+        """开启保存点边界（返回异步上下文管理器，与 `AsyncSession.begin_nested()` 同形）。
+
+        Returns:
+            AbstractAsyncContextManager[object]: 保存点边界。
+        """
+        return _SyncSavepoint(self._session.begin_nested())
+
     async def __aenter__(self) -> SyncSession:
         """进入会话上下文。
 
@@ -277,7 +310,8 @@ class SyncSession(BaseFrameworkObject):
 type DbSession = AsyncSession | SyncSession
 # 会话公共契约：异步会话（各异步方言）或同步门面（达梦等同步方言）；两项须共同覆盖服务 /
 # 仓储 / 租户源实际使用的方法集（execute / add / expire_all / delete / refresh / get / flush /
-# commit / rollback / close / get_bind）；新增会话方法须在契约与两处实现同步（登记见《后端基类清单》）。
+# commit / rollback / close / get_bind / begin / begin_nested）；新增会话方法须在契约与两处
+# 实现同步（登记见《后端基类清单》）。
 
 
 @asynccontextmanager

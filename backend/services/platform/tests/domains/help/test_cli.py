@@ -25,6 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStableList
 from bms_core.db.engine import EngineFactory
+from bms_core.help.anchors import HelpAnchorKind
 from bms_core.models.platform.help import SysHelpPackage
 from bms_core.testing.transaction import write_session
 from bms_platform.domains.help import cli, package_spec
@@ -35,7 +36,7 @@ from bms_platform.domains.help.services.package import (
     HelpUnloadOutcome,
 )
 from tests_support.cases import FlowCaseBase, PlatformUnitCase
-from tests_support.help import seed_package
+from tests_support.help import action_help_key, create_action_anchor, drop_action_anchor, seed_package
 from tests_support.shared_access import shared_engine, shared_platform_url, shared_tenant_url
 
 pytestmark = pytest.mark.kiwi_id(3123)
@@ -421,9 +422,17 @@ class TestTenantOrchestration(FlowCaseBase):
         assert {ref.code for ref in all_refs} >= {"demo"}
 
     async def test_load_anchors_reads_platform_help_anchors(self) -> None:
-        """锚点清单从平台库归集成 `help_key → 节点类型`。"""
-        anchors = await cli._load_anchors(cast("Any", self.registry))
-        assert len(anchors) > 0
+        """锚点清单从平台库归集成 `help_key → 节点类型`（用例自造锚点，不依赖空库残留）。"""
+        code = f"{self.ns.prefix}anchor"
+        form_key = f"{self.ns.prefix}form"
+        try:
+            async with write_session(self.platform_engine) as session:
+                await create_action_anchor(session, form_key=form_key, code=code)
+            anchors = await cli._load_anchors(cast("Any", self.registry))
+            assert anchors.get(action_help_key(code)) == HelpAnchorKind.ACTION
+        finally:
+            async with write_session(self.platform_engine) as session:
+                await drop_action_anchor(session, code)
 
     async def test_run_load_dry_run_over_tenants(self) -> None:
         """`load` 预演：逐租户算计划、不写库，退出码 0 且 JSON 列出租户。"""

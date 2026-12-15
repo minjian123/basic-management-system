@@ -19,7 +19,7 @@
 - **语义**：一条记录 = 一个「能力 × 消费方」的**有效授权**；有有效授权即合法（直连或经平台中转均可），无授权即越界。
 - **写入归属**：写方 = platform 服务（① 装载产品声明中的默认消费方；② 管理面人工授予 / 撤销）。读方 = 入站校验（谁能调我）、出站 scope（我能调谁）、监控归因（按「调用方 × 能力」）。
 - **不按租户**：服务实例跨租户共享、授权是平台级全局数据，**不落 `tenant_id`**；与 `sys_tenant_module`（按租户）语义不同。
-- **撤销不删行**：撤销只切 `status` 与 `revoked_at`，保留授权历史；软删除仅用于误录清理。
+- **撤销不删行**：撤销只切 `status` 与 `revoked_at`，保留授权历史；**本表不做软删除**（误录清理走物理删除）——非空列复合唯一 `(capability_name, consumer_key)` 不含可空 `deleted_at`，避免活动行 `deleted_at IS NULL` 使唯一约束在 PostgreSQL / MySQL 失效。
 - **有效期**：`expire_at` 非空且已过期视为**无效**（运行时判定，不依赖定时任务），供排障 / 迁移窗口的临时授权使用。
 
 ## 2. 字段 <a id="fields"></a>
@@ -29,7 +29,7 @@
 | 字段 | 类型 | 可空 | 约束 / 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | DECIMAL(38,0) | 否 | 主键，雪花 ID | 主键 · **系统字段**：ID |
-| `capability_name` | VARCHAR(128) | 否 | 与 `consumer_key`、`deleted_at` 复合唯一 | 能力名（跨库逻辑外键 → 产品自持声明中的 `collaborations[].name`，只持值） |
+| `capability_name` | VARCHAR(128) | 否 | 与 `consumer_key` 复合唯一 | 能力名（跨库逻辑外键 → 产品自持声明中的 `collaborations[].name`，只持值） |
 | `consumer_key` | VARCHAR(64) | 否 | 同上 | 消费方标识（服务键或产品键；写入前经服务目录校验「已登记」） |
 | `source` | VARCHAR(16) | 否 | 默认 `declared` | 来源（`declared` 随产品声明装载 / `manual` 管理面人工授予） |
 | `status` | VARCHAR(16) | 否 | 默认 `enabled` | 状态（`enabled` 有效 / `disabled` 已撤销） |
@@ -42,7 +42,7 @@
 | `created_by` | DECIMAL(38,0) | 是 | 审计 | 创建人 |
 | `updated_at` | DATETIME | 否 | 审计 | 更新时间（UTC） |
 | `updated_by` | DECIMAL(38,0) | 是 | 审计 | 更新人 |
-| `deleted_at` | DATETIME | 是 | 软删除（NULL=未删） | 软删除时间（NULL=未删） |
+| `deleted_at` | DATETIME | 是 | 软删除（NULL=未删；本表不启用） | 公共软删字段（恒 NULL；本表误录清理走物理删除） |
 | `version` | INT | 否 | 默认 1 | 乐观锁版本 |
 
 - 关联表口径：**不落 `form_key` / `parent_id`**（关系表判定同 `sys_tenant_module`）。
@@ -52,10 +52,11 @@
 
 | 名称 | 类型 | 列 | 说明 |
 | --- | --- | --- | --- |
-| `uq_sys_capability_grant_capability_consumer_deleted_at` | 唯一 | `(capability_name, consumer_key, deleted_at)` | 一能力一消费方一条有效记录（撤销后重新授予走同一行；软删除后可重录） |
+| `uq_sys_capability_grant_capability_consumer` | 唯一 | `(capability_name, consumer_key)` | 一能力一消费方一条记录（撤销后重新授予走同一行；本表不软删，误录清理走物理删除） |
 | `idx_sys_capability_grant_consumer_status` | 普通 | `(consumer_key, status)` | 出站查询：某消费方被授权的全部能力（派生 scope / 直连判定） |
 | `idx_sys_capability_grant_capability_status` | 普通 | `(capability_name, status)` | 入站查询：某能力的全部授权消费方（派生白名单） |
 
+- 唯一约束列为**非空列**（不含可空 `deleted_at`）：活动 `deleted_at IS NULL` 在 PostgreSQL / MySQL 互不相等，旧复合唯一实际不生效，多副本并发启动可插入重复行；本表无软删路径，直接以 `(capability_name, consumer_key)` 唯一并在 `insert_if_absent` 对唯一冲突兜底（保存点回滚返回未插入）。
 - 不建 `(status)` 单列索引（选择性低，且均随上述复合索引使用）。
 - `expire_at` 不建索引（按能力 / 消费方整取后内存判定，行数受「能力数 × 消费方数」约束）。
 
@@ -65,5 +66,12 @@
 - **归档**：不归档（授权历史随行保留；撤销不删行）。
 - **建表**：随 **`platform:platform` 链**幂等建表落地（表集经表归属登记派生）；启动期按服务表集自动建表、运维 / CI 经 `ops.init_schema`；开发 / 演示库一律删库重建。
 - **数据来源**：启动装载时按产品声明 UPSERT `source=declared` 行；人工授予写 `source=manual`；**声明不覆盖人工撤销**（优先级口径见 `02_04` 详细设计）。
+
+## 5. 变更记录 <a id="revlog"></a>
+
+| 日期 | 版本 | 变更 | 作者 |
+| --- | --- | --- | --- |
+| 2026-10-24 | v1 | 新建表结构（07B `02_04` 能力分配与授权） | minjian |
+| 2026-12-15 | v2 | 唯一约束 `uq_sys_capability_grant_capability_consumer_deleted_at` → `uq_sys_capability_grant_capability_consumer`（列去掉可空 `deleted_at`，改非空列复合唯一）；明确本表不做软删除、误录走物理删除 | minjian |
 
 > 本文档依《[文档生成规范](../../../规范/文档生成规范.md)》与《[数据库开发规范](../../../规范/数据库开发规范.md)》编写

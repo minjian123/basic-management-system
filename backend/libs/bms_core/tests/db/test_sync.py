@@ -189,3 +189,34 @@ class TestSyncSessionFacade(UnitCase):
         async with session as opened:
             assert opened is session
             await opened.rollback()
+
+    async def test_begin_nested_commits_and_rolls_back_savepoint(self) -> None:
+        """`begin_nested()` 正常释放保存点、异常只回滚保存点，外层会话仍可提交。"""
+        async with sync_session_scope(self.engine) as session:
+            async with session.begin_nested() as nested:
+                assert nested is not None
+                session.add(
+                    SysI18nMessage(
+                        msg_key=self.msg_key, name=self.msg_key, locale="zh-CN", value="保存点", status="enabled"
+                    )
+                )
+            with pytest.raises(RuntimeError, match="保存点内故意失败"):
+                async with session.begin_nested():
+                    session.add(
+                        SysI18nMessage(
+                            msg_key=self.msg_key,
+                            name=self.msg_key,
+                            locale="en-US",
+                            value="回滚",
+                            status="enabled",
+                        )
+                    )
+                    raise RuntimeError("保存点内故意失败")
+            await session.commit()
+        async with sync_session_scope(self.engine) as session:
+            locales = (
+                (await session.execute(select(SysI18nMessage.locale).where(SysI18nMessage.msg_key == self.msg_key)))
+                .scalars()
+                .all()
+            )
+            assert list(locales) == ["zh-CN"]

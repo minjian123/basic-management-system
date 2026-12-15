@@ -1,7 +1,7 @@
 """能力分配授权管理面端点（Kiwi 3323）：清单、人工授予、撤销与四类写校验。
 
 口径：
-- 唯一约束是 `(capability_name, consumer_key, deleted_at)`，**能力名由产品清单自持、不可自造**，
+- 唯一约束是非空列 `(capability_name, consumer_key)`（本表不软删），**能力名由产品清单自持、不可自造**，
   故用例按「能力 × 消费方」组合池逐条领取不同组合，收尾硬删自造行；
 - 人工授予是幂等 UPSERT（同组合重复授予改同一行、`source` 固定 manual）；
 - 撤销是软撤销（`status=disabled` + `revoked_at`），重复撤销幂等，不存在 10002。

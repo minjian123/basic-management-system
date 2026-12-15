@@ -15,6 +15,7 @@ from typing import Any, ClassVar, cast
 
 from sqlalchemy import ColumnElement, Select, false, func, insert, inspect, literal, select, update
 from sqlalchemy import exists as sa_exists
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import InstrumentedAttribute
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
@@ -344,7 +345,13 @@ class BaseDbRepository[ModelT: BaseModel](BaseScopedRepository[ModelT], ABC):
         )
         guard = select(literal(1)).where(*match, *self._scope_where(model=target))
         statement = insert(target).from_select(columns, select(*projection).where(~sa_exists(guard)))
-        result = await self._session.execute(statement)
+        # 唯一约束兜底：并发事务在 NOT EXISTS 判定后同时插入时，后到者撞唯一键；用保存点隔离
+        # 单条语句回滚，按「同键已存在、本次跳过」返回 False，外层事务仍可继续。
+        try:
+            async with self._session.begin_nested():
+                result = await self._session.execute(statement)
+        except IntegrityError:
+            return False
         return int(cast("Any", result).rowcount) > 0
 
     async def update_where(

@@ -126,13 +126,18 @@ service-build:
     - IMAGE="$REGISTRY_IMAGE_PREFIX/bms-$SERVICE:$CI_COMMIT_SHORT_SHA"
     # --provenance=false：BuildKit 默认 attestation（provenance）清单推送会被 GitLab Registry 拒绝
     # （报 blob unknown；2026-09-24 mjbk 实测），关闭后推送正常
-    - docker build --provenance=false --build-arg SERVICE="$SERVICE" -t "$IMAGE" -f backend/Dockerfile backend/
+    # APT_SECURITY_REFRESH：把当日日期传入镜像 apt 安全层，令其每日重建（避免沿用旧层缓存导致新 CVE 漏修）
+    - docker build --provenance=false --build-arg SERVICE="$SERVICE" --build-arg APT_SECURITY_REFRESH="$(date -u +%Y%m%d)" -t "$IMAGE" -f backend/Dockerfile backend/
     # 镜像导入自检（14_03）：把「镜像缺模块」从运行时前移到构建期。
     # 本次缺陷（流水线 1188 contract-smoke-tenant）根因即「tenant 镜像内导入链跨到 bms_platform」，
     # 但静态检查 / 单测 / 构建全过，只有容器真正启动才暴露——这里以容器内 `import bms_<service>.main`
     # 提前暴露；失败直接打印缺失模块名（ModuleNotFoundError.name），便于定位是哪个包没进镜像。
+    # 16-1 起入口期读取 deploy/initdata（如 seed-config.toml），而运行镜像按规范不含 deploy/；
+    # 自检须与契约冒烟同法在容器内注入数据文件（`docker cp`，job 容器内 `-v` 在宿主 daemon 不可见）。
     - |
-      docker run --rm --entrypoint python "$IMAGE" -c '
+      CHECK_CONTAINER="bms-build-check-$SERVICE-$$"
+      docker rm -f "$CHECK_CONTAINER" >/dev/null 2>&1 || true
+      docker create --name "$CHECK_CONTAINER" --entrypoint python "$IMAGE" -c '
       import sys
       module = "bms_" + sys.argv[1] + ".main"
       try:
@@ -147,6 +152,14 @@ service-build:
           sys.exit(1)
       print(f"[service-build] 导入自检通过：{module}")
       ' "$SERVICE"
+      docker cp deploy/initdata "$CHECK_CONTAINER:/opt/deploy/initdata" || {
+        docker rm -f "$CHECK_CONTAINER" >/dev/null 2>&1 || true
+        exit 1
+      }
+      STATUS=0
+      docker start -a "$CHECK_CONTAINER" || STATUS=$?
+      docker rm -f "$CHECK_CONTAINER" >/dev/null 2>&1 || true
+      exit "$STATUS"
 
 # ---- 发布：推送 Registry + 镜像安全扫描 + 语义化标签 + 发布清单 + 发布度量（main / tag + 镜像档；同服务串行、不可中断）----
 service-release:
