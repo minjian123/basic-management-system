@@ -63,6 +63,14 @@ class _TopicSpec(BaseValueObject):
     event_types: ConcurrentStableList[str]
 
 
+@dataclass(frozen=True)
+class _TopicLookup(BaseValueObject):
+    """主题查询结果（区分「主题不存在」与「命名空间未启用」）。"""
+
+    topic: ConcurrentStableDict[str, object] | None
+    namespace_disabled: bool
+
+
 def _topic_specs() -> ConcurrentStableList[_TopicSpec]:
     """按已登记事件契约派生主题清单（同主题多事件合并）。
 
@@ -196,6 +204,38 @@ def _request(
     return response.status_code, ConcurrentStableDict(cast("dict[str, object]", body))
 
 
+def _lookup_topic(client: httpx.Client, base: str, tenant: str, namespace: str, topic: str) -> _TopicLookup:
+    """按命名空间 + 主题名查已有主题，并区分命名空间未启用（`350010`）与主题不存在。
+
+    Args:
+        client: HTTP 客户端。
+        base: msg 基址。
+        tenant: 租户编码。
+        namespace: 命名空间。
+        topic: 主题名。
+
+    Returns:
+        _TopicLookup: 查询结果；`namespace_disabled` 为真表示命名空间未对租户启用。
+    """
+    url = f"{base}/api/v1/msg/admin/topics?namespace={namespace}&keyword={topic}&page=1&size=50"
+    status, body = _request(client, "GET", url, tenant, None)
+    if body.get("code") == _NAMESPACE_INVALID:
+        return _TopicLookup(topic=None, namespace_disabled=True)
+    if status != 200:
+        return _TopicLookup(topic=None, namespace_disabled=False)
+    data = body.get("data")
+    raw_items: object = cast("dict[str, object]", data).get("items") if isinstance(data, dict) else None
+    if not isinstance(raw_items, list):
+        return _TopicLookup(topic=None, namespace_disabled=False)
+    for item in cast("list[object]", raw_items):
+        if not isinstance(item, dict):
+            continue
+        mapping = cast("dict[str, object]", item)
+        if mapping.get("name") == topic:
+            return _TopicLookup(topic=ConcurrentStableDict(mapping), namespace_disabled=False)
+    return _TopicLookup(topic=None, namespace_disabled=False)
+
+
 def _find_topic(
     client: httpx.Client, base: str, tenant: str, namespace: str, topic: str
 ) -> ConcurrentStableDict[str, object] | None:
@@ -211,21 +251,7 @@ def _find_topic(
     Returns:
         ConcurrentStableDict[str, object] | None: 主题行；不存在返回 None。
     """
-    url = f"{base}/api/v1/msg/admin/topics?namespace={namespace}&keyword={topic}&page=1&size=50"
-    status, body = _request(client, "GET", url, tenant, None)
-    if status != 200:
-        return None
-    data = body.get("data")
-    raw_items: object = cast("dict[str, object]", data).get("items") if isinstance(data, dict) else None
-    if not isinstance(raw_items, list):
-        return None
-    for item in cast("list[object]", raw_items):
-        if not isinstance(item, dict):
-            continue
-        mapping = cast("dict[str, object]", item)
-        if mapping.get("name") == topic:
-            return ConcurrentStableDict(mapping)
-    return None
+    return _lookup_topic(client, base, tenant, namespace, topic).topic
 
 
 def _ensure_topic(
@@ -348,7 +374,11 @@ def _check(
         counts: ConcurrentStableDict[str, int] = ConcurrentStableDict()
         for spec in specs:
             target = _partitions_for(spec.topic, audit=audit, default=default)
-            existing = _find_topic(client, base, tenant, spec.namespace, spec.topic)
+            lookup = _lookup_topic(client, base, tenant, spec.namespace, spec.topic)
+            if lookup.namespace_disabled:
+                print(f"[跳过] {tenant} 命名空间未启用：{spec.namespace}（{spec.topic}）")
+                continue
+            existing = lookup.topic
             if existing is None:
                 errors.add(f"{tenant} {spec.namespace}/{spec.topic}：主题不存在")
                 continue
