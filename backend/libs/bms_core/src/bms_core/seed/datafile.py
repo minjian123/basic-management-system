@@ -39,6 +39,7 @@ from bms_core.core.concurrent import (
     ConcurrentStableList,
     ConcurrentStableSet,
 )
+from bms_core.core.exceptions import ConfigError
 from bms_core.core.objects import BaseValueObject
 from bms_core.core.paths import resolve_backend_root
 
@@ -59,7 +60,7 @@ _FORBIDDEN_KEY_COLUMNS = ("id", "created_at", "created_by", "updated_at", "updat
 """自然键与值列一律禁止的列（主键 / 审计 / 软删除 / 乐观锁）。"""
 
 
-class DataFileError(ValueError):
+class DataFileError(ConfigError):
     """数据文件结构非法。"""
 
 

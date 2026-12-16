@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import cast
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.core.objects import BaseValueObject
 from bms_core.services.module_registry import enabled_service_keys
 from bms_core.services.service_contract import (
     BASELINE_DIR,
@@ -77,7 +78,7 @@ def _run_command(command: ConcurrentStableList[str]) -> subprocess.CompletedProc
 
 
 @dataclass(frozen=True)
-class BreakingResult:
+class BreakingResult(BaseValueObject):
     """单服务契约比对结果。"""
 
     service: str

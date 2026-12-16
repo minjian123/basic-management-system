@@ -33,6 +33,7 @@ from bms_core.core.concurrent import (
     ConcurrentStableFrozenList,
     ConcurrentStableList,
 )
+from bms_core.core.exceptions import ConfigError
 from bms_core.seed.datafile import DataPackage, DataRef, DataRow, DataSecret
 from bms_core.seed.fingerprint import canonical, effective_db_kind, seed_fingerprint
 from bms_core.seed.render.dialects import BaseDialect, get_dialect
@@ -60,7 +61,7 @@ _SYSTEM_INSERT_COLUMNS = ("id", "created_at", "created_by", "updated_at", "updat
 """插入时由渲染器统一处理的系统列（不做默认值推导）。"""
 
 
-class RenderError(ValueError):
+class RenderError(ConfigError):
     """渲染失败（数据文件 / 元数据 / 引用非法；CLI 退出码 `2`）。"""
 
 

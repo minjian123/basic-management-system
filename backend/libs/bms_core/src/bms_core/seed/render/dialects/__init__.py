@@ -10,6 +10,7 @@ from bms_core.core.concurrent import (
     ConcurrentStableFrozenDict,
     ConcurrentStableFrozenList,
 )
+from bms_core.core.exceptions import ConfigError
 from bms_core.seed.render.dialects.base import BaseDialect
 from bms_core.seed.render.dialects.postgres import PostgresDialect
 from bms_core.seed.render.dialects.sqlite import SqliteDialect
@@ -35,7 +36,7 @@ PLANNED_DIALECTS: ConcurrentStableFrozenList[str] = ConcurrentStableFrozenList([
 IMPLEMENTED_DIALECTS: ConcurrentStableFrozenList[str] = ConcurrentStableFrozenList(_IMPLEMENTATIONS)
 
 
-class UnknownDialectError(ValueError):
+class UnknownDialectError(ConfigError):
     """未知方言名（用法错误，退出码 `64`）。"""
 
     def __init__(self, name: str) -> None:
@@ -48,7 +49,7 @@ class UnknownDialectError(ValueError):
         super().__init__(f"未知方言：{name}（已支持：{supported}）")
 
 
-class DialectNotImplementedError(ValueError):
+class DialectNotImplementedError(ConfigError):
     """已登记但未实现的方言（前置错误，退出码 `3`）。"""
 
     def __init__(self, name: str) -> None:

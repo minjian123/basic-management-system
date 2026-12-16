@@ -667,6 +667,8 @@ required_keys = [
 ]
 
 [rules.backend_base]
+# 全量基类继承校验豁免目录（相对仓根；测试基建类不属业务继承链）
+inheritance_exempt_dirs = ["backend/libs/bms_core/src/bms_core/testing"]
 manifest = "bms文档/后端基类清单.md"
 chain_doc = "bms文档/设计/基类体系/后端基类实现契约.md"
 source_dirs = ["backend/libs", "backend/services", "backend/ops"]

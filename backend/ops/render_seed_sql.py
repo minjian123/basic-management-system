@@ -41,6 +41,7 @@ from bms_core.core.concurrent import (
     ConcurrentStableList,
 )
 from bms_core.core.exceptions import CatalogError, ConfigError
+from bms_core.core.objects import BaseValueObject
 from bms_core.core.paths import resolve_backend_root
 from bms_core.db.migration import BASE_MODEL_MODULES, COMMON_MODEL_MODULES
 from bms_core.models.base import Base
@@ -100,7 +101,7 @@ SELF_TEST_TABLE = "sys_archive_policy"
 
 
 @dataclass(frozen=True)
-class Artifact:
+class Artifact(BaseValueObject):
     """一个待写盘的生成物。"""
 
     relative: str
@@ -111,7 +112,7 @@ class Artifact:
 
 
 @dataclass(frozen=True)
-class SeedSource:
+class SeedSource(BaseValueObject):
     """一个种子及其数据包（`kind=code` 无数据包）。"""
 
     record: SeedRecord
@@ -372,12 +373,12 @@ def main(argv: Sequence[str] | None = None) -> int:  # bare-collections:allow（
     except DialectNotImplementedError as exc:
         print(f"[render_seed_sql] 前置错误：{exc}", file=sys.stderr)
         return EXIT_PRECONDITION
-    except (CatalogError, ConfigError, ImportError, OSError) as exc:
-        print(f"[render_seed_sql] 前置错误：{exc}", file=sys.stderr)
-        return EXIT_PRECONDITION
     except (DataFileError, RenderError, ScriptLiteralError, ValueError) as exc:
         print(f"[render_seed_sql] 生成失败：{exc}", file=sys.stderr)
         return EXIT_GENERATE
+    except (CatalogError, ConfigError, ImportError, OSError) as exc:
+        print(f"[render_seed_sql] 前置错误：{exc}", file=sys.stderr)
+        return EXIT_PRECONDITION
 
 
 def _artifact_relative(record: SeedRecord, db_kind: str, rendered: RenderedSeed) -> str:

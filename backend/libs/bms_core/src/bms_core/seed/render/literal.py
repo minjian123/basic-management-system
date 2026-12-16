@@ -21,6 +21,7 @@ from typing import Any
 
 from sqlalchemy.sql.schema import Column
 
+from bms_core.core.exceptions import ConfigError
 from bms_core.core.serialization import normalize_collections
 from bms_core.models.base import SQLITE_PADDED_WIDTH, SnowflakeId
 
@@ -35,7 +36,7 @@ __all__ = [
 ]
 
 
-class ScriptLiteralError(ValueError):
+class ScriptLiteralError(ConfigError):
     """值无法渲染为脚本字面量（生成期失败，退出码 `2`）。"""
 
 

@@ -117,9 +117,10 @@ class _Prepared(BaseValueObject):
     handler: EventConsumer
 
 
-@dataclass
-class _BatchTiming:
+class _BatchTiming(BaseFrameworkObject):
     """单批处理的分段耗时（秒；供 `event_consumer_batch_timing` 日志与基线分析）。
+
+    可变累计器走框架对象体系根（非数据类）；字段按批次吸收累加。
 
     Attributes:
         decode_seconds: 解码与预检累计耗时。
@@ -131,13 +132,35 @@ class _BatchTiming:
         lanes: 本批涉及的链键集合（去重后为 `lanes` 字段）。
     """
 
-    decode_seconds: float = 0.0
-    dedup_seconds: float = 0.0
-    lane_wait_seconds: float = 0.0
-    handler_seconds: float = 0.0
-    commit_seconds: float = 0.0
-    ack_seconds: float = 0.0
-    lanes: ConcurrentStableSet[str] = field(default_factory=lambda: ConcurrentStableSet[str]())
+    def __init__(
+        self,
+        *,
+        decode_seconds: float = 0.0,
+        dedup_seconds: float = 0.0,
+        lane_wait_seconds: float = 0.0,
+        handler_seconds: float = 0.0,
+        commit_seconds: float = 0.0,
+        ack_seconds: float = 0.0,
+        lanes: ConcurrentStableSet[str] | None = None,
+    ) -> None:
+        """初始化分段耗时累计器。
+
+        Args:
+            decode_seconds: 解码与预检累计耗时。
+            dedup_seconds: 去重累计耗时。
+            lane_wait_seconds: 道内排队累计耗时。
+            handler_seconds: 处理器调用累计耗时。
+            commit_seconds: 审计事务段累计耗时。
+            ack_seconds: 确认消息累计耗时。
+            lanes: 初始链键集合（缺省空集）。
+        """
+        self.decode_seconds: float = decode_seconds
+        self.dedup_seconds: float = dedup_seconds
+        self.lane_wait_seconds: float = lane_wait_seconds
+        self.handler_seconds: float = handler_seconds
+        self.commit_seconds: float = commit_seconds
+        self.ack_seconds: float = ack_seconds
+        self.lanes: ConcurrentStableSet[str] = ConcurrentStableSet(lanes or ConcurrentStableSet[str]())
 
     def absorb(self, other: _BatchTiming) -> None:
         """累加另一段计时（同一轮拉取按 `commit_batch_size` 分多块时合并）。
