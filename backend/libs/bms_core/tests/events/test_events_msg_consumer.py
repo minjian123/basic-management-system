@@ -960,9 +960,9 @@ class TestSettleBatch(UnitCase):
             ]
         )
 
-        seconds = await group._settle_batch(runtime, unit, messages)
+        timing = await group._settle_batch(runtime, unit, messages)
 
-        assert seconds >= 0
+        assert timing.ack_seconds >= 0
         assert sorted(consumer.acks.to_list()) == ["m-1", "m-2"]
         assert dedup.remembered.to_list() == ["e-1"]
 
@@ -974,9 +974,9 @@ class TestSettleBatch(UnitCase):
             [_message(message_id="m-1"), _message(message_id="m-2", body=_body(event_id="e-2"))]
         )
 
-        seconds = await group._settle_batch(runtime, unit, messages)
+        timing = await group._settle_batch(runtime, unit, messages)
 
-        assert seconds == 0.0
+        assert timing.ack_seconds == 0.0
 
     async def test_batch_error_falls_back_to_retry(self, monkeypatch: pytest.MonkeyPatch) -> None:
         handler = _Handler(batch_error=RuntimeError("批失败"))
@@ -1150,8 +1150,8 @@ class TestRunUnit(UnitCase):
         consumer.stop_group = group
         consumer.stop_on_poll = True
 
-        async def _settle(*args: object, **kwargs: object) -> float:
-            return 0.0
+        async def _settle(*args: object, **kwargs: object) -> object:
+            return mc._BatchTiming()
 
         monkeypatch.setattr(group, "_settle_batch", _settle)
         await asyncio.wait_for(group._run_unit(runtime, unit), timeout=1)
@@ -1215,11 +1215,11 @@ class TestRunUnit(UnitCase):
         group._running = True
         chunks: ConcurrentStableList[int] = ConcurrentStableList()
 
-        async def _settle(runtime_arg: _GroupRuntime, unit_arg: _ConsumerUnit, chunk: Any) -> float:
+        async def _settle(runtime_arg: _GroupRuntime, unit_arg: _ConsumerUnit, chunk: Any) -> object:
             chunks.add(len(chunk))
             if len(chunks) == 2:
                 group._running = False
-            return 0.0
+            return mc._BatchTiming()
 
         monkeypatch.setattr(group, "_settle_batch", _settle)
         await asyncio.wait_for(group._run_unit(runtime, unit), timeout=1)
@@ -1487,10 +1487,10 @@ class TestRunUnitBreakAndTiming(UnitCase):
         group._running = True
         chunks: ConcurrentStableList[int] = ConcurrentStableList()
 
-        async def _settle(runtime_arg: _GroupRuntime, unit_arg: _ConsumerUnit, chunk: Any) -> float:
+        async def _settle(runtime_arg: _GroupRuntime, unit_arg: _ConsumerUnit, chunk: Any) -> object:
             chunks.add(len(chunk))
             group._running = False
-            return 0.0
+            return mc._BatchTiming()
 
         monkeypatch.setattr(group, "_settle_batch", _settle)
 
@@ -1510,9 +1510,9 @@ class TestSettleBatchEdges(UnitCase):
         unit = _unit(consumer)
         messages: ConcurrentStableList[ReceivedMessage] = ConcurrentStableList([_message(body=b"{bad")])
 
-        seconds = await group._settle_batch(runtime, unit, messages)
+        timing = await group._settle_batch(runtime, unit, messages)
 
-        assert seconds == 0.0
+        assert timing.ack_seconds == 0.0
         assert consumer.acks.to_list() == []
 
     async def test_non_ack_outcome_skips_ack(self, monkeypatch: pytest.MonkeyPatch) -> None:

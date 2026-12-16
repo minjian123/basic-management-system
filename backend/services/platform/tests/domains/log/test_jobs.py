@@ -19,6 +19,7 @@ import pytest
 
 from bms_core.audit.events import DATA_CHANGED_EVENT, LOGIN_LOG_EVENT, OPERATION_LOG_EVENT
 from bms_core.audit.hashchain import BaseHashChain
+from bms_core.audit.shard_repository import LogShardRepository
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.events.base import EventEnvelope
 from bms_core.metrics.base import BaseMetrics
@@ -85,6 +86,23 @@ class TestConsumerRecords(_JobsCase):
         assert _audit_chain_key(with_tenant) == f"{tenant}:{OPERATION_LOG_EVENT}"
         assert _audit_chain_key(without_tenant) == f"global:{OPERATION_LOG_EVENT}"
 
+    async def test_chain_key_separates_audit_types(self) -> None:
+        """同租户三类审计事件分别映射到独立链键（等价租户 × 日志类型）。"""
+        tenant = str(self.tenant_id())
+        events = (
+            raw_event(OPERATION_LOG_EVENT, event_id="evt-op-key", tenant_id=tenant),
+            raw_event(LOGIN_LOG_EVENT, event_id="evt-login-key", tenant_id=tenant),
+            raw_event(DATA_CHANGED_EVENT, event_id="evt-data-key", tenant_id=tenant),
+        )
+
+        keys = [_audit_chain_key(event) for event in events]
+
+        assert keys == [
+            f"{tenant}:{OPERATION_LOG_EVENT}",
+            f"{tenant}:{LOGIN_LOG_EVENT}",
+            f"{tenant}:{DATA_CHANGED_EVENT}",
+        ]
+
     async def test_handler_factory_returns_independent_instances(self) -> None:
         """工厂每次返回独立实例，事件类型与记录一致，链键与描述可用。"""
         records = event_consumer_records()
@@ -136,6 +154,25 @@ class TestConsumerConsume(_JobsCase):
 
         assert [outcome.kind for outcome in outcomes] == ["succeeded", "succeeded"]
         assert {row["event_id"] for row in rows} >= {self.slug("job-b1"), self.slug("job-b2")}
+
+    async def test_consume_batch_rolls_back_on_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """批量写入异常整批回滚：一条不落库，异常上抛由运行时按条重试。"""
+        consumer = AuditLogConsumer(LOGIN_LOG_EVENT)
+        events = ConcurrentStableList[EventEnvelope](
+            (
+                login_event(event_id=self.slug("job-rb1"), tenant_id=self.tenant_id(), username=self.slug("u")),
+                login_event(event_id=self.slug("job-rb2"), tenant_id=self.tenant_id(), username=self.slug("u")),
+            )
+        )
+
+        async def _insert_fails(self: object, *args: object, **kwargs: object) -> None:
+            raise RuntimeError("插入失败")
+
+        monkeypatch.setattr(LogShardRepository, "insert_many", _insert_fails)
+        with pytest.raises(RuntimeError, match="插入失败"):
+            await consumer.consume_batch(events)
+
+        assert list(await self.rows("login")) == []
 
 
 class TestLazyCaches(_JobsCase):

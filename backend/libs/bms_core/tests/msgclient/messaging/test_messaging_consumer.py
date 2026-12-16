@@ -270,26 +270,29 @@ class TestPollValidation(UnitCase):
 
 
 class TestPoll(UnitCase):
-    """拉取：分区轮转、成员失效重入一次、重平衡空分配。"""
+    """拉取：多分区并发、成员失效重入一次、重平衡空分配。"""
 
-    async def test_partitions_rotate(self) -> None:
+    async def test_polls_all_assigned_partitions_concurrently(self) -> None:
         clock = _ParkingClock()
-        transport = _Transport(_ok(_assignment()), _ok({}), _ok({}))
+        transport = _Transport(
+            _ok(_assignment()),
+            _ok({"messages": [{"message_id": "m-1", "offset": 1}]}),
+            _ok({}),
+        )
         consumer = _consumer(transport, clock=clock)
         await consumer.join()
 
-        first = await consumer.poll()
-        second = await consumer.poll()
+        result = await consumer.poll()
 
-        assert (first.partition, second.partition) == (1, 2)
-        assert transport.posts[1][1].path == CONSUME_PATH
-        assert transport.posts[1][1].fields["partition"] == 1
+        consume_posts = [request for _endpoint, request in transport.posts if request.path == CONSUME_PATH]
+        assert sorted(request.fields["partition"] for request in consume_posts) == [1, 2]
+        assert [message.message_id for message in result.messages] == ["m-1"]
         await consumer.close()
 
     async def test_member_lost_rejoins_once_and_uses_new_partition(self) -> None:
         clock = _ParkingClock()
         transport = _Transport(
-            _ok(_assignment()),
+            _ok(_assignment(partitions=[1])),
             _fail(350014),
             _ok(_assignment(partitions=[7], generation=2)),
             _ok({}),
@@ -308,7 +311,7 @@ class TestPoll(UnitCase):
     async def test_rebalance_with_empty_assignment_returns_empty_batch(self) -> None:
         clock = _ParkingClock()
         transport = _Transport(
-            _ok(_assignment()),
+            _ok(_assignment(partitions=[1])),
             _fail(350014),
             _ok(_assignment(partitions=[], generation=2)),
         )
@@ -325,7 +328,7 @@ class TestPoll(UnitCase):
     async def test_second_member_lost_is_raised(self) -> None:
         clock = _ParkingClock()
         transport = _Transport(
-            _ok(_assignment()),
+            _ok(_assignment(partitions=[1])),
             _fail(350014),
             _ok(_assignment(partitions=[7], generation=2)),
             _fail(350014),
@@ -341,13 +344,44 @@ class TestPoll(UnitCase):
 
     async def test_poll_result_carries_backpressure_facts(self) -> None:
         clock = _ParkingClock()
-        transport = _Transport(_ok(_assignment()), _ok({"paused": True, "inflight_messages": 3, "inflight_bytes": 9}))
+        transport = _Transport(
+            _ok(_assignment(partitions=[1])), _ok({"paused": True, "inflight_messages": 3, "inflight_bytes": 9})
+        )
         consumer = _consumer(transport, clock=clock)
         await consumer.join()
 
         result = await consumer.poll()
 
         assert (result.paused, result.inflight_messages, result.inflight_bytes) == (True, 3, 9)
+        await consumer.close()
+
+    async def test_partition_generic_error_is_raised(self) -> None:
+        clock = _ParkingClock()
+        transport = _Transport(
+            _ok(_assignment(partitions=[1])),
+            RuntimeError("网络炸了"),
+        )
+        consumer = _consumer(transport, clock=clock)
+        await consumer.join()
+
+        with pytest.raises(RuntimeError, match="网络炸了"):
+            await consumer.poll()
+
+        await consumer.close()
+
+    async def test_non_refresh_client_error_is_raised(self) -> None:
+        clock = _ParkingClock()
+        transport = _Transport(
+            _ok(_assignment(partitions=[1])),
+            _fail(350001),
+        )
+        consumer = _consumer(transport, clock=clock)
+        await consumer.join()
+
+        with pytest.raises(MsgClientError) as caught:
+            await consumer.poll()
+
+        assert caught.value.code == 350001
         await consumer.close()
 
 
@@ -464,7 +498,7 @@ class TestMessageParsing(UnitCase):
     async def test_frame_segments_take_precedence(self) -> None:
         clock = _ParkingClock()
         transport = _Transport(
-            _ok(_assignment()),
+            _ok(_assignment(partitions=[1])),
             _ok(
                 {"messages": [{"message_id": "m-1", "partition": 1, "offset": 3, "payload": "aWdnb3JlZA=="}]},
                 segments=ConcurrentStableList([b"raw"]),
@@ -482,7 +516,9 @@ class TestMessageParsing(UnitCase):
     async def test_base64_payload_is_decoded(self) -> None:
         encoded = base64.b64encode(b"hello").decode("ascii")
         clock = _ParkingClock()
-        transport = _Transport(_ok(_assignment()), _ok({"messages": [{"message_id": "m-1", "payload": encoded}]}))
+        transport = _Transport(
+            _ok(_assignment(partitions=[1])), _ok({"messages": [{"message_id": "m-1", "payload": encoded}]})
+        )
         consumer = _consumer(transport, clock=clock)
         await consumer.join()
 
@@ -496,7 +532,7 @@ class TestMessageParsing(UnitCase):
     async def test_incomplete_message_falls_back(self) -> None:
         clock = _ParkingClock()
         transport = _Transport(
-            _ok(_assignment()),
+            _ok(_assignment(partitions=[1])),
             _ok(
                 {
                     "messages": [
@@ -519,7 +555,7 @@ class TestMessageParsing(UnitCase):
     async def test_non_mapping_items_are_skipped(self) -> None:
         clock = _ParkingClock()
         transport = _Transport(
-            _ok(_assignment()),
+            _ok(_assignment(partitions=[1])),
             _ok({"messages": ["oops", {"message_id": "m-1", "offset": 1}], "inflight_messages": 1}),
         )
         consumer = _consumer(transport, clock=clock)
@@ -532,7 +568,9 @@ class TestMessageParsing(UnitCase):
 
     async def test_optional_fields_keep_none(self) -> None:
         clock = _ParkingClock()
-        transport = _Transport(_ok(_assignment()), _ok({"messages": [{"message_id": "m-1", "offset": 1}]}))
+        transport = _Transport(
+            _ok(_assignment(partitions=[1])), _ok({"messages": [{"message_id": "m-1", "offset": 1}]})
+        )
         consumer = _consumer(transport, clock=clock)
         await consumer.join()
 

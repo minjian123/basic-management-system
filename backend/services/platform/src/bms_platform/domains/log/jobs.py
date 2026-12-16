@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import cast
 
@@ -21,7 +22,7 @@ from bms_core.db.engine import EngineFactory
 from bms_core.db.keys import PLATFORM_DB_KEY
 from bms_core.db.registry import EngineRegistry
 from bms_core.db.session import SessionFactory, session_scope
-from bms_core.events.base import BatchConsumeOutcome, EventConsumer, EventEnvelope
+from bms_core.events.base import BatchConsumeOutcome, EventConsumer, EventEnvelope, observe_batch_phase
 from bms_core.events.consumer_records import EventConsumerRecord
 from bms_core.metrics.base import BaseMetrics
 from bms_platform.domains.log.services.writer import AuditLogWriter
@@ -157,11 +158,15 @@ class AuditLogConsumer(EventConsumer):
         Returns:
             ConcurrentStableList[BatchConsumeOutcome]: 与入参等长的逐条结果。
         """
-        async with (
-            session_scope(_audit_registry(), db_key=PLATFORM_DB_KEY, factory=SessionFactory()) as session,
-            session.begin(),
-        ):
-            return await AuditLogWriter(session, _hash_chain(), metrics=_metrics()).write_batch(events)
+        started = time.perf_counter()
+        try:
+            async with (
+                session_scope(_audit_registry(), db_key=PLATFORM_DB_KEY, factory=SessionFactory()) as session,
+                session.begin(),
+            ):
+                return await AuditLogWriter(session, _hash_chain(), metrics=_metrics()).write_batch(events)
+        finally:
+            observe_batch_phase("commit", time.perf_counter() - started)
 
 
 def _audit_chain_key(event: EventEnvelope) -> str:

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, ClassVar, cast
@@ -34,6 +37,37 @@ DEFAULT_EVENT_VERSION = "1.0.0"
 
 DEFAULT_CONSUME_BATCH = 32
 """单轮消费拉取上限（`[event_consumer].batch_size` 缺省）。"""
+
+_PHASE_RECORDER: ContextVar[Callable[[str, float], None] | None] = ContextVar(
+    "bms_event_batch_phase_recorder", default=None
+)
+"""批次分段相位采集器（运行时按需设置；未设置时相位上报为空操作）。"""
+
+
+@contextmanager
+def record_batch_phases(recorder: Callable[[str, float], None]) -> Generator[None]:
+    """在上下文内启用批次分段相位采集（处理器 / 写入器上报子段耗时）。
+
+    Args:
+        recorder: 相位名 → 耗时（秒）的回调。
+    """
+    token = _PHASE_RECORDER.set(recorder)
+    try:
+        yield
+    finally:
+        _PHASE_RECORDER.reset(token)
+
+
+def observe_batch_phase(name: str, seconds: float) -> None:
+    """上报当前批次的相位耗时（未启用采集时为空操作）。
+
+    Args:
+        name: 相位名（如 `commit`）。
+        seconds: 耗时（秒）。
+    """
+    recorder = _PHASE_RECORDER.get()
+    if recorder is not None:
+        recorder(name, seconds)
 
 
 class EventPublishError(OutboxDeliveryError):
@@ -225,7 +259,7 @@ class BaseEventConsumerGroup(BasePluggable, BaseAsyncResource, ABC):
     - **声明归提供方**：各服务经 `BaseServiceApplicationFactory.event_consumer_records()` 自持，
       基座装配期 `load()` 统一装载（无进程级注册表）。
     - **处理器契约不变**：处理器仍是 `EventConsumer`（`event_type` + `consume`）。
-    - **顺序**：`ordered=True` 的组（审计链组）同 key 全串行；其余组按 key 分道、道内串行、道间并发。
+    - **顺序**：`ordered=True` 的组（审计链组）按链键串行、跨链并行；其余组按 key 分道、道内串行、道间并发。
     """
 
     key: str = "event_consumer"

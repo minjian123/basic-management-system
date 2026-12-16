@@ -91,3 +91,5 @@ options = {}
 provider = "msg"
 enabled = true
 host = "in_service"
+# dev 打开批次分段计时供容量基线采集（生产缺省 false）
+timing_enabled = true

@@ -4,8 +4,8 @@
 
 - 声明来自各服务 `event_consumer_records()`，基座装配期 `load()` 一次；
 - 一个 bms 组 → 按主题拆多个「租户 × 组 × 主题」消费单元，每单元一个 `MsgConsumer`；
-- 同一组的所有单元共用**一个**键级串行执行器：`ordered=True` 道数固定 1（审计链跨主题串行），
-  其余组按 `[event_consumer].concurrency`；
+- 同一组的所有单元共用一个键级串行执行器：`ordered=True` 按链键动态建道（同链串行、跨链并行，
+  活跃道上限与空闲回收可配），其余组按 `[event_consumer].concurrency` 固定道数；
 - 租户覆盖 = 平台租户（`[platform_tenant].code`）固定 + 业务租户经 `TenantDirectory` 动态枚举；
 - 幂等 L1（Redis 只读预判 + 成功后标记）→ 处理器 → L2（处理器自身唯一约束）；
 - 失败应用内退避重试，超限写 `sys_event_dead_letter` 后 `ack`；死信落库失败不 `ack`，
@@ -27,7 +27,7 @@ import re
 import socket
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
@@ -52,6 +52,7 @@ from bms_core.events.base import (
     ConsumedTally,
     EventConsumer,
     EventEnvelope,
+    record_batch_phases,
 )
 from bms_core.events.consumer_records import EventConsumerRecord, qualify_consumer
 from bms_core.events.contracts import EventSubscription, event_version_compatible, resolve_event_contract
@@ -114,6 +115,61 @@ class _Prepared(BaseValueObject):
     message: ReceivedMessage
     event: EventEnvelope
     handler: EventConsumer
+
+
+@dataclass
+class _BatchTiming:
+    """单批处理的分段耗时（秒；供 `event_consumer_batch_timing` 日志与基线分析）。
+
+    Attributes:
+        decode_seconds: 解码与预检累计耗时。
+        dedup_seconds: L1 Redis 批量预判 / 标记累计耗时。
+        lane_wait_seconds: 链键任务在道内排队等待累计耗时。
+        handler_seconds: 处理器调用累计耗时（含审计事务段）。
+        commit_seconds: 审计写入器事务段耗时（`handler_seconds` 的子段）。
+        ack_seconds: 确认消息累计耗时。
+        lanes: 本批涉及的链键集合（去重后为 `lanes` 字段）。
+    """
+
+    decode_seconds: float = 0.0
+    dedup_seconds: float = 0.0
+    lane_wait_seconds: float = 0.0
+    handler_seconds: float = 0.0
+    commit_seconds: float = 0.0
+    ack_seconds: float = 0.0
+    lanes: ConcurrentStableSet[str] = field(default_factory=lambda: ConcurrentStableSet[str]())
+
+    def absorb(self, other: _BatchTiming) -> None:
+        """累加另一段计时（同一轮拉取按 `commit_batch_size` 分多块时合并）。
+
+        Args:
+            other: 另一块的分段计时。
+        """
+        self.decode_seconds += other.decode_seconds
+        self.dedup_seconds += other.dedup_seconds
+        self.lane_wait_seconds += other.lane_wait_seconds
+        self.handler_seconds += other.handler_seconds
+        self.commit_seconds += other.commit_seconds
+        self.ack_seconds += other.ack_seconds
+        for lane in other.lanes:
+            self.lanes.add(lane)
+
+
+def _phase_collector(timing: _BatchTiming) -> Callable[[str, float], None]:
+    """构造批次相位采集回调（当前只累计审计事务提交子段）。
+
+    Args:
+        timing: 分段计时累加器。
+
+    Returns:
+        Callable[[str, float], None]: 相位名 → 耗时（秒）的采集函数。
+    """
+
+    def _collect(name: str, seconds: float) -> None:
+        if name == "commit":
+            timing.commit_seconds += seconds
+
+    return _collect
 
 
 class MessageConsumer(Protocol):
@@ -553,7 +609,7 @@ class MsgEventConsumerGroup(BaseEventConsumerGroup):
             unit: 消费单元。
         """
         interval = self._settings.event_consumer.poll_interval_seconds
-        timing = self._settings.event_consumer.timing_enabled
+        timing_enabled = self._settings.event_consumer.timing_enabled
         while self._running:
             assignment = unit.consumer.assignment
             if assignment is None or not assignment.partitions:
@@ -596,7 +652,7 @@ class MsgEventConsumerGroup(BaseEventConsumerGroup):
                 await asyncio.sleep(interval)
                 continue
             process_seconds = 0.0
-            ack_seconds = 0.0
+            timing = _BatchTiming()
             chunk_size = max(1, self._settings.event_consumer.commit_batch_size)
             messages = ConcurrentStableList(result.messages)
             for offset in range(0, len(messages), chunk_size):
@@ -605,24 +661,29 @@ class MsgEventConsumerGroup(BaseEventConsumerGroup):
                 chunk = ConcurrentStableList(messages[offset : offset + chunk_size])
                 started = time.perf_counter()
                 settled = await self._settle_batch(runtime, unit, chunk)
-                ack_seconds += settled
                 process_seconds += time.perf_counter() - started
-            if timing:
+                timing.absorb(settled)
+            if timing_enabled:
                 _LOGGER.info(
                     "event_consumer_batch_timing",
                     group=unit.group,
                     tenant=unit.tenant,
                     topic=unit.topic,
                     records=len(result.messages),
+                    lanes=len(timing.lanes),
                     poll_ms=round(poll_seconds * 1000, 2),
-                    process_ms=round(process_seconds * 1000, 2),
-                    ack_ms=round(ack_seconds * 1000, 2),
+                    decode_ms=round(timing.decode_seconds * 1000, 2),
+                    dedup_ms=round(timing.dedup_seconds * 1000, 2),
+                    lane_wait_ms=round(timing.lane_wait_seconds * 1000, 2),
+                    handler_ms=round(timing.handler_seconds * 1000, 2),
+                    commit_ms=round(timing.commit_seconds * 1000, 2),
+                    ack_ms=round(timing.ack_seconds * 1000, 2),
                     total_ms=round((poll_seconds + process_seconds) * 1000, 2),
                 )
 
     async def _settle_batch(
         self, runtime: _GroupRuntime, unit: _ConsumerUnit, messages: ConcurrentStableList[ReceivedMessage]
-    ) -> float:
+    ) -> _BatchTiming:
         """处理并确认一批消息（按链键并行；批内保持每链顺序）。
 
         Args:
@@ -631,20 +692,24 @@ class MsgEventConsumerGroup(BaseEventConsumerGroup):
             messages: 本批消息（按拉取顺序）。
 
         Returns:
-            float: ack 累计耗时（秒）。
+            _BatchTiming: 本批分段计时（含 ack 耗时与涉及链键数）。
         """
         batch_started = time.perf_counter()
+        timing = _BatchTiming()
         outcomes: ConcurrentStableDict[int, BatchConsumeOutcome] = ConcurrentStableDict()
         pre_dead: ConcurrentStableDict[int, _Outcome] = ConcurrentStableDict()
         prepared_by_index: ConcurrentStableDict[int, _Prepared] = ConcurrentStableDict()
         groups: ConcurrentStableDict[str, ConcurrentStableList[tuple[int, _Prepared]]] = ConcurrentStableDict()
         for index, message in enumerate(messages):
+            prepare_started = time.perf_counter()
             prepared = await self._prepare(runtime, unit, message)
+            timing.decode_seconds += time.perf_counter() - prepare_started
             if isinstance(prepared, _Outcome):
                 pre_dead.set(index, prepared)
                 continue
             prepared_by_index.set(index, prepared)
             chain = self._chain_key_of(runtime, prepared.event)
+            timing.lanes.add(chain)
             items = groups.get(chain)
             if items is None:
                 created: ConcurrentStableList[tuple[int, _Prepared]] = ConcurrentStableList()
@@ -654,21 +719,25 @@ class MsgEventConsumerGroup(BaseEventConsumerGroup):
         if groups:
             lanes = runtime.lanes_or_create()
             keys = ConcurrentStableList(groups.keys())
-            results = await asyncio.gather(
-                *(
-                    lanes.submit(
-                        key,
-                        lambda items=groups[key]: self._consume_group(runtime, unit, items),
-                    )
-                    for key in keys
-                )
-            )
+            submitted_at: ConcurrentStableDict[str, float] = ConcurrentStableDict()
+
+            def _submit(key: str) -> Awaitable[ConcurrentStableList[BatchConsumeOutcome]]:
+                """登记提交时刻并把链键任务交执行器（任务启动时记账排队等待）。"""
+                submitted_at.set(key, time.perf_counter())
+
+                async def _run() -> ConcurrentStableList[BatchConsumeOutcome]:
+                    started = time.perf_counter()
+                    timing.lane_wait_seconds += started - submitted_at[key]
+                    return await self._consume_group(runtime, unit, groups[key], timing=timing)
+
+                return lanes.submit(key, _run)
+
+            results = await asyncio.gather(*(_submit(key) for key in keys))
             for items, group_outcomes in zip((groups[key] for key in keys), results, strict=False):
                 for (index, _prepared), outcome in zip(items, group_outcomes, strict=False):
                     outcomes.set(index, outcome)
 
         counts: ConcurrentStableDict[str, int] = ConcurrentStableDict()
-        ack_seconds = 0.0
         for index, message in enumerate(messages):
             early = pre_dead.get(index)
             if early is not None:
@@ -686,7 +755,7 @@ class MsgEventConsumerGroup(BaseEventConsumerGroup):
                             error=repr(exc),
                         )
                     else:
-                        ack_seconds += time.perf_counter() - ack_started
+                        timing.ack_seconds += time.perf_counter() - ack_started
                 continue
             outcome = outcomes.get(index)
             if outcome is None:  # pragma: no cover - 分组结果缺失属实现缺陷
@@ -730,14 +799,19 @@ class MsgEventConsumerGroup(BaseEventConsumerGroup):
                     error=repr(exc),
                 )
                 continue
-            ack_seconds += time.perf_counter() - ack_started
+            timing.ack_seconds += time.perf_counter() - ack_started
         for kind, count in counts.items():
             await self._count_many(runtime.name, kind, count)
         await self._observe_batch(runtime.name, time.perf_counter() - batch_started, counts)
-        return ack_seconds
+        return timing
 
     async def _consume_group(
-        self, runtime: _GroupRuntime, unit: _ConsumerUnit, items: ConcurrentStableList[tuple[int, _Prepared]]
+        self,
+        runtime: _GroupRuntime,
+        unit: _ConsumerUnit,
+        items: ConcurrentStableList[tuple[int, _Prepared]],
+        *,
+        timing: _BatchTiming | None = None,
     ) -> ConcurrentStableList[BatchConsumeOutcome]:
         """链键道内批量处理一组消息（预判 → 批量处理 → 标记）。
 
@@ -745,12 +819,16 @@ class MsgEventConsumerGroup(BaseEventConsumerGroup):
             runtime: 组运行时。
             unit: 消费单元（重试 / 死信用）。
             items: 本链键内按拉取顺序排列的（原始索引，已准备项）。
+            timing: 分段计时累加器（None = 不采集）。
 
         Returns:
             ConcurrentStableList[BatchConsumeOutcome]: 与 `items` 等长的逐条结果。
         """
         ids = ConcurrentStableList(prepared.event.event_id or "" for _, prepared in items)
+        seen_started = time.perf_counter()
         seen = await self._dedup.seen_many(group=runtime.name, event_ids=ids)
+        if timing is not None:
+            timing.dedup_seconds += time.perf_counter() - seen_started
         outcomes: ConcurrentStableDict[int, BatchConsumeOutcome] = ConcurrentStableDict()
         pending: ConcurrentStableList[tuple[int, _Prepared]] = ConcurrentStableList()
         for position, (_, prepared) in enumerate(items):
@@ -763,7 +841,19 @@ class MsgEventConsumerGroup(BaseEventConsumerGroup):
             handler = pending[0][1].handler
             events = ConcurrentStableList(prepared.event for _, prepared in pending)
             try:
-                batch_outcomes = await handler.consume_batch(events)
+                if type(handler).consume_batch is EventConsumer.consume_batch:
+                    batch_outcomes = await self._run_default_batch(runtime, handler, events, timing)
+                else:
+                    handler_started = time.perf_counter()
+                    try:
+                        if timing is None:
+                            batch_outcomes = await handler.consume_batch(events)
+                        else:
+                            with record_batch_phases(_phase_collector(timing)):
+                                batch_outcomes = await handler.consume_batch(events)
+                    finally:
+                        if timing is not None:
+                            timing.handler_seconds += time.perf_counter() - handler_started
             except Exception as exc:  # 批整体失败：全部按可重试失败交运行时逐条重试
                 for position, prepared in pending:
                     outcomes.set(
@@ -795,12 +885,52 @@ class MsgEventConsumerGroup(BaseEventConsumerGroup):
                         if outcome.kind in ("succeeded", "skipped"):
                             remembered.add(prepared.event.event_id or "")
                     if remembered:
+                        remember_started = time.perf_counter()
                         await self._dedup.remember_many(group=runtime.name, event_ids=remembered)
+                        if timing is not None:
+                            timing.dedup_seconds += time.perf_counter() - remember_started
         return ConcurrentStableList(
             outcomes.get(position)
             or BatchConsumeOutcome(event_id="", kind="failed", retryable=True, error="批次结果缺失")
             for position in range(len(items))
         )
+
+    async def _run_default_batch(
+        self,
+        runtime: _GroupRuntime,
+        handler: EventConsumer,
+        events: ConcurrentStableList[EventEnvelope],
+        timing: _BatchTiming | None,
+    ) -> ConcurrentStableList[BatchConsumeOutcome]:
+        """缺省批量路径：逐条调用既有 `consume` 并保留逐条耗时直方图。
+
+        Args:
+            runtime: 组运行时。
+            handler: 未覆盖 `consume_batch` 的处理器。
+            events: 待处理事件（按拉取顺序）。
+            timing: 分段计时累加器（None = 不采集）。
+
+        Returns:
+            ConcurrentStableList[BatchConsumeOutcome]: 与入参等长的逐条结果。
+        """
+        started = time.perf_counter()
+        outcomes: ConcurrentStableList[BatchConsumeOutcome] = ConcurrentStableList()
+        try:
+            for event in events:
+                try:
+                    await self._invoke(runtime.name, handler, event)
+                except Exception as exc:  # 单条失败不连坐整批，交由运行时重试 / 死信
+                    outcomes.add(
+                        BatchConsumeOutcome(
+                            event_id=event.event_id or "", kind="failed", retryable=True, error=repr(exc)
+                        )
+                    )
+                    continue
+                outcomes.add(BatchConsumeOutcome(event_id=event.event_id or "", kind="succeeded"))
+            return outcomes
+        finally:
+            if timing is not None:
+                timing.handler_seconds += time.perf_counter() - started
 
     def _chain_key_of(self, runtime: _GroupRuntime, event: EventEnvelope) -> str:
         """取事件的链键（组声明了链键派生就用它，否则回落分区键）。

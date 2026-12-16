@@ -34,6 +34,7 @@ from tests_support.log import (
     current_month,
     data_audit_event,
     login_event,
+    month_pair,
     operation_event,
     raw_event,
     shard_rows,
@@ -400,6 +401,30 @@ class TestBatchWrite(_WriterCase):
         assert len(list(operation_rows)) == 2
         assert operation_rows[1]["prev_hash"] == operation_rows[0]["record_hash"]
         assert len(list(audit_rows)) == 1
+
+    async def test_batch_month_boundary_chains_across_months(self) -> None:
+        """跨月边界：本批统一月份；下一批首条链头取上月同租户末条。"""
+        current, following = month_pair()
+        current_clock = datetime(int(current[:4]), int(current[4:]), 15, 12, 0, 0)
+        next_clock = datetime(int(following[:4]), int(following[4:]), 15, 12, 0, 0)
+        tenant = self.tenant_id()
+        first = operation_event(event_id=self.slug("evt-mb1"), tenant_id=tenant, module=self.slug("m"))
+        second = operation_event(event_id=self.slug("evt-mb2"), tenant_id=tenant, module=self.slug("m"))
+
+        first_outcomes = await self.writer(clock=lambda: current_clock).write_batch(
+            ConcurrentStableList[EventEnvelope]([first])
+        )
+        second_outcomes = await self.writer(clock=lambda: next_clock).write_batch(
+            ConcurrentStableList[EventEnvelope]([second])
+        )
+        rows_current = await shard_rows(self.session, LOG_TYPE_OPERATION, current, tenant_id=tenant)
+        rows_next = await shard_rows(self.session, LOG_TYPE_OPERATION, following, tenant_id=tenant)
+
+        assert [outcome.kind for outcome in first_outcomes] == ["succeeded"]
+        assert [outcome.kind for outcome in second_outcomes] == ["succeeded"]
+        assert len(list(rows_current)) == 1
+        assert len(list(rows_next)) == 1
+        assert rows_next[0]["prev_hash"] == rows_current[0]["record_hash"]
 
     async def test_batch_metrics_use_tenant_labels(self) -> None:
         """批量写入记容量指标：有租户取租户字符串，平台级取 `global`。"""

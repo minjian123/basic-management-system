@@ -1603,7 +1603,7 @@ class EventConsumerSettings(PluginSelection):
     """消费组名前缀（组名 `{前缀}.{域}`，如 `bms.audit.chain`）。"""
 
     concurrency: int = Field(default=4, ge=1)
-    """每消费组默认并发（键级串行执行器的道数；有序组固定 1）。"""
+    """每消费组默认并发（键级串行执行器的固定道数；有序组走动态道，受 `ordered_lane_limit` 约束）。"""
 
     batch_size: int = Field(default=32, ge=1)
     """单组单轮拉取上限。"""
@@ -1630,7 +1630,8 @@ class EventConsumerSettings(PluginSelection):
     """幂等短窗口 TTL（秒）：Redis 只读预判 + 成功后标记，窗口内重复投递直接跳过。"""
 
     timing_enabled: bool = Field(default=False)
-    """批次分段计时开关：True 时每批输出一条 `event_consumer_batch_timing`（拉取 / 处理 / ack / 条数）。"""
+    """批次分段计时开关：True 时每批输出一条 `event_consumer_batch_timing`（拉取 / 解码 / 去重 /
+    排队 / 处理器 / 事务提交 / ack / 条数 / 链键道数；耗时单位毫秒）。"""
 
     commit_batch_size: int = Field(default=50, ge=1, le=500)
     """单次事务最多写入条数（与拉取 `batch_size` 解耦；实际取 `min(拉取条数, 本值)`）。"""

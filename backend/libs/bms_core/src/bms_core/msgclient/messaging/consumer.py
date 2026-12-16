@@ -297,10 +297,10 @@ class MsgConsumer(BaseFrameworkObject):
         self.topic = topic
         self.consumer_id = consumer_id
         self._assignment: Assignment | None = None
-        self._cursor = 0
         self._endpoint_cursor = 0
         self._closed = False
         self._heartbeat_task: asyncio.Task[None] | None = None
+        self._poll_tasks: ConcurrentStableDict[int, asyncio.Task[PollResult]] = ConcurrentStableDict()
 
     @property
     def assignment(self) -> Assignment | None:
@@ -325,21 +325,26 @@ class MsgConsumer(BaseFrameworkObject):
         outcome = await self._request(JOIN_PATH, frame_type=int(FrameType.JOIN), fields=self._member_fields())
         assignment = self._assignment_of(outcome.data)
         self._assignment = assignment
-        self._cursor = 0
         if self._heartbeat_task is None:
             self._heartbeat_task = asyncio.create_task(self._heartbeat_loop())
         self.stats.incr("join_total")
         return assignment
 
     async def poll(self, *, max_messages: int = 20, max_wait_ms: int = 30_000) -> PollResult:
-        """按分配轮转拉取一个分区（成员失效自动重新加入一次）。
+        """并发长轮询当前分配的全部分区，任一非空即返回（成员失效自动重新加入一次）。
+
+        为什么不是单分区轮转：分区键固定的事件（如审计 `tenant:{id}`）全部落同一分区，
+        单分区轮转会先对空分区逐个等满 `max_wait_ms`，突发延迟被放大为「空分区数 × 等待上限」。
+        并发请求后消息到达即被对应分区唤醒；每个分区只保留一个在途长轮询任务，返回时**不取消**
+        其余挂起任务（服务端长轮询在客户端断开后仍持有数据库连接，取消会累积占满连接池），
+        下次 `poll` 直接复用已完成任务结果并补齐已完成分区的请求。
 
         Args:
             max_messages: 本次最多拉取条数（1~100）。
             max_wait_ms: 长轮询挂起上限（0~60000）。
 
         Returns:
-            PollResult: 拉取结果。
+            PollResult: 拉取结果（多个分区同轮返回时合并消息，消息自带分区号）。
 
         Raises:
             ParamError: 尚未加入组 / 参数越界 / 客户端已关闭。
@@ -352,32 +357,115 @@ class MsgConsumer(BaseFrameworkObject):
             raise ParamError(f"max_messages 必须在 1~{MAX_FETCH_MESSAGES}")
         if not 0 <= max_wait_ms <= MAX_WAIT_LIMIT_MS:
             raise ParamError(f"max_wait_ms 必须在 0~{MAX_WAIT_LIMIT_MS}")
-        partition = self._next_partition()
+        rejoined = False
+        while True:
+            await self._reconcile_poll_tasks(max_messages=max_messages, max_wait_ms=max_wait_ms)
+            done, _pending = await asyncio.wait(list(self._poll_tasks.values()), return_when=asyncio.FIRST_COMPLETED)
+            done_tasks: ConcurrentStableDict[int, asyncio.Task[PollResult]] = ConcurrentStableDict()
+            for partition, task in list(self._poll_tasks.items()):
+                if task in done:
+                    self._poll_tasks.pop(partition, None)
+                    done_tasks.set(partition, task)
+            messages: ConcurrentStableList[ReceivedMessage] = ConcurrentStableList()
+            first: PollResult | None = None
+            paused = False
+            inflight_messages = 0
+            inflight_bytes = 0
+            refresh: MsgClientError | None = None
+            failure: BaseException | None = None
+            for task in done_tasks.values():
+                try:
+                    item = task.result()
+                except MsgClientError as exc:
+                    if exc.action is ClientAction.REFRESH and not rejoined:
+                        refresh = exc
+                    else:
+                        failure = exc
+                    break
+                except BaseException as exc:
+                    failure = exc
+                    break
+                if first is None:
+                    first = item
+                for message in item.messages:
+                    messages.add(message)
+                paused = paused or item.paused
+                inflight_messages += item.inflight_messages
+                inflight_bytes += item.inflight_bytes
+            if refresh is not None:
+                await self._clear_poll_tasks()
+                rejoined = True
+                self.stats.incr("rejoin_total")
+                await self.join()
+                # 重平衡窗口内新分配可能暂时为空（成员刚加入 / 服务端正重算）：
+                # 本轮返回空批交给调用方退避，等 heartbeat 刷新分配后再拉；
+                # 不能直接取分区，否则 `len(partitions)` 为 0 触发 ZeroDivisionError。
+                if not self._assignment.partitions:
+                    return PollResult()
+                continue
+            if failure is not None:
+                raise failure
+            assert first is not None
+            return PollResult(
+                messages=ConcurrentStableFrozenList(messages),
+                partition=first.partition,
+                paused=paused,
+                inflight_messages=inflight_messages,
+                inflight_bytes=inflight_bytes,
+            )
+
+    async def _reconcile_poll_tasks(self, *, max_messages: int, max_wait_ms: int) -> None:
+        """按当前分配补齐 / 清理分区长轮询任务（每分区仅一个在途请求）。
+
+        Args:
+            max_messages: 本次最多拉取条数。
+            max_wait_ms: 长轮询挂起上限（毫秒）。
+        """
+        assignment = cast("Assignment", self._assignment)
+        assigned = ConcurrentStableFrozenList(assignment.partitions)
+        stale: ConcurrentStableList[asyncio.Task[PollResult]] = ConcurrentStableList()
+        for partition, task in list(self._poll_tasks.items()):
+            if partition not in assigned:
+                self._poll_tasks.pop(partition, None)
+                stale.add(task)
+        for task in stale:
+            task.cancel()
+        if stale:
+            await asyncio.gather(*stale, return_exceptions=True)
+        for partition in assignment.partitions:
+            if partition not in self._poll_tasks:
+                self._poll_tasks.set(
+                    partition,
+                    asyncio.create_task(
+                        self._consume_partition(partition, max_messages=max_messages, max_wait_ms=max_wait_ms)
+                    ),
+                )
+
+    async def _clear_poll_tasks(self) -> None:
+        """取消并清理全部分区长轮询任务。"""
+        tasks = ConcurrentStableList(self._poll_tasks.values())
+        self._poll_tasks.clear()
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _consume_partition(self, partition: int, *, max_messages: int, max_wait_ms: int) -> PollResult:
+        """对单个分区发一次拉取请求并还原结果。
+
+        Args:
+            partition: 分区号（必须在当前分配内）。
+            max_messages: 本次最多拉取条数。
+            max_wait_ms: 长轮询挂起上限（毫秒）。
+
+        Returns:
+            PollResult: 该分区的拉取结果。
+        """
         fields: ConcurrentStableDict[str, object] = self._member_fields()
         fields.set("partition", partition)
         fields.set("max_messages", max_messages)
         fields.set("max_wait_ms", max_wait_ms)
-        rejoined = False
-        while True:
-            try:
-                outcome = await self._request(CONSUME_PATH, frame_type=int(FrameType.CONSUME), fields=fields)
-            except MsgClientError as exc:
-                if exc.action is ClientAction.REFRESH and not rejoined:
-                    rejoined = True
-                    self.stats.incr("rejoin_total")
-                    await self.join()
-                    # 重平衡窗口内新分配可能暂时为空（成员刚加入 / 服务端正重算）：
-                    # 本轮返回空批交给调用方退避，等 heartbeat 刷新分配后再拉；
-                    # 不能直接取分区，否则 `len(partitions)` 为 0 触发 ZeroDivisionError。
-                    if not self._assignment.partitions:
-                        return PollResult()
-                    # 重新加入后分配可能整体改变，本轮改拉新分配里的下一个分区；
-                    # `partition` 同步更新，否则返回结果会带着失效分区的号（排障时会指向错分区）。
-                    partition = self._next_partition()
-                    fields.set("partition", partition)
-                    continue
-                raise
-            break
+        outcome = await self._request(CONSUME_PATH, frame_type=int(FrameType.CONSUME), fields=fields)
         return self._poll_result(outcome, partition)
 
     async def ack(self, message: ReceivedMessage) -> CommitResult:
@@ -470,6 +558,7 @@ class MsgConsumer(BaseFrameworkObject):
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+        await self._clear_poll_tasks()
         try:
             await self._leave()
         except MsgClientError as exc:
@@ -590,17 +679,6 @@ class MsgConsumer(BaseFrameworkObject):
         endpoint = endpoints[self._endpoint_cursor % len(endpoints)]
         self._endpoint_cursor += 1
         return endpoint
-
-    def _next_partition(self) -> int:
-        """分配内轮转取下一个分区。
-
-        Returns:
-            int: 分区号。
-        """
-        assignment = cast("Assignment", self._assignment)
-        partition = assignment.partitions[self._cursor % len(assignment.partitions)]
-        self._cursor += 1
-        return partition
 
     def _assignment_of(self, data: ConcurrentStableFrozenDict[str, object]) -> Assignment:
         """把响应 `data` 转成分配对象。

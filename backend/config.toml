@@ -497,10 +497,18 @@ enabled = false
 host = "in_service"
 # 消费组名前缀（组名 `{前缀}-{域}`，如 bms-audit-chain；msg 组名只接受 [a-zA-Z0-9._-]）
 group_prefix = "bms"
-# 每消费组默认并发（键级串行的道数；ordered 组固定为 1）
+# 每消费组默认并发（键级串行执行器的固定道数；ordered 组走动态道，受 ordered_lane_limit 约束）
 concurrency = 4
 # 单组单轮拉取上限
 batch_size = 32
+# 单次事务最多写入条数（与拉取 batch_size 解耦；实际取 min(拉取条数, 本值)）
+commit_batch_size = 50
+# 有序组按链键动态建道的活跃上限（超出按稳定哈希合并到既有道）
+ordered_lane_limit = 64
+# 有序组动态道空闲回收阈值（秒）：道空闲超时后回收协程，键映射保留
+lane_idle_seconds = 600
+# 批次分段计时开关（True 时每批输出一条 event_consumer_batch_timing 日志；生产保持 false）
+timing_enabled = false
 # 无消息 / 出错时的轮询间隔（秒）
 poll_interval_seconds = 1.0
 # 长轮询挂起上限（毫秒）；请求超时自动取本值 + 5 秒
