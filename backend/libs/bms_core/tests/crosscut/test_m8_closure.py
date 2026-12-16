@@ -219,7 +219,7 @@ class TestM8Closure(UnitCase):
         )
 
     def test_legacy_ledger_has_owner(self) -> None:
-        """计划 §7 台账 65 行逐条来源 + 归口，无无归口条目；报告引用同一台账。"""
+        """计划 §7 台账 66 行逐条来源 + 归口，无无归口条目；报告引用同一台账。"""
         text = _PLAN.read_text(encoding="utf-8")
         ledger = _section(text, "## 7.")
         rows = _table_rows(ledger)
