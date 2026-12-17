@@ -1849,7 +1849,7 @@ values = { name = "System" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/sys/users" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "用户管理", component = "sys/users", icon = "el:user", sort = 1, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "用户管理", component = "sys/users", icon = "el:user", sort = 1, hidden = false, status = "enabled", help_key = "platform:users:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -1864,7 +1864,7 @@ values = { name = "Users" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/sys/roles" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "角色管理", component = "sys/roles", icon = "el:key", sort = 2, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "角色管理", component = "sys/roles", icon = "el:key", sort = 2, hidden = false, status = "enabled", help_key = "platform:roles:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -1879,7 +1879,7 @@ values = { name = "Roles" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/sys/account-locks" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "账号锁定", component = "sys/account-locks", icon = "el:lock", sort = 3, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "账号锁定", component = "sys/account-locks", icon = "el:lock", sort = 3, hidden = false, status = "enabled", help_key = "platform:account_locks:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -1894,7 +1894,7 @@ values = { name = "Account locks" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/sys/menus" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "菜单管理", component = "sys/menus", icon = "el:menu", sort = 4, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "菜单管理", component = "sys/menus", icon = "el:menu", sort = 4, hidden = false, status = "enabled", help_key = "platform:menus:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -1909,7 +1909,7 @@ values = { name = "Menus" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/sys/forms" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "表单管理", component = "sys/forms", icon = "el:document", sort = 5, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "表单管理", component = "sys/forms", icon = "el:document", sort = 5, hidden = false, status = "enabled", help_key = "platform:forms:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -1924,7 +1924,7 @@ values = { name = "Forms" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/sys/businesses" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "业务权限管理", component = "sys/businesses", icon = "el:list", sort = 6, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "业务权限管理", component = "sys/businesses", icon = "el:list", sort = 6, hidden = false, status = "enabled", help_key = "platform:businesses:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -1939,7 +1939,7 @@ values = { name = "Business permissions" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/sys/actions" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "动作权限管理", component = "sys/actions", icon = "el:operation", sort = 7, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "动作权限管理", component = "sys/actions", icon = "el:operation", sort = 7, hidden = false, status = "enabled", help_key = "platform:actions:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -1954,7 +1954,7 @@ values = { name = "Action permissions" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/sys/permissions" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "权限码管理", component = "sys/permissions", icon = "el:key", sort = 8, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "权限码管理", component = "sys/permissions", icon = "el:key", sort = 8, hidden = false, status = "enabled", help_key = "platform:permissions:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -1969,7 +1969,7 @@ values = { name = "Permission codes" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/sys/icons" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "自定义图标", component = "sys/icons", icon = "el:picture", sort = 9, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/sys" }, column = "id" } }, name = "自定义图标", component = "sys/icons", icon = "el:picture", sort = 9, hidden = false, status = "enabled", help_key = "platform:icons:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -1999,7 +1999,7 @@ values = { name = "Platform" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/platform/tenants" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/platform" }, column = "id" } }, name = "租户管理", component = "platform/tenants", icon = "el:office-building", sort = 1, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/platform" }, column = "id" } }, name = "租户管理", component = "platform/tenants", icon = "el:office-building", sort = 1, hidden = false, status = "enabled", help_key = "platform:tenants:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -2029,7 +2029,7 @@ values = { name = "Monitoring" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/monitor/sessions" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/monitor" }, column = "id" } }, name = "会话管理", component = "monitor/sessions", icon = "el:connection", sort = 1, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/monitor" }, column = "id" } }, name = "会话管理", component = "monitor/sessions", icon = "el:connection", sort = 1, hidden = false, status = "enabled", help_key = "platform:sessions:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -2044,7 +2044,7 @@ values = { name = "Sessions" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/monitor/operation-logs" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/monitor" }, column = "id" } }, name = "操作日志", component = "monitor/operation-logs", icon = "el:document", sort = 2, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/monitor" }, column = "id" } }, name = "操作日志", component = "monitor/operation-logs", icon = "el:document", sort = 2, hidden = false, status = "enabled", help_key = "platform:operation_logs:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -2059,7 +2059,7 @@ values = { name = "Operation logs" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/monitor/login-logs" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/monitor" }, column = "id" } }, name = "登录日志", component = "monitor/login-logs", icon = "el:key", sort = 3, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/monitor" }, column = "id" } }, name = "登录日志", component = "monitor/login-logs", icon = "el:key", sort = 3, hidden = false, status = "enabled", help_key = "platform:login_logs:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -2074,7 +2074,7 @@ values = { name = "Login logs" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/monitor/data-changes" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/monitor" }, column = "id" } }, name = "数据变更审计", component = "monitor/data-changes", icon = "el:histogram", sort = 4, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/monitor" }, column = "id" } }, name = "数据变更审计", component = "monitor/data-changes", icon = "el:histogram", sort = 4, hidden = false, status = "enabled", help_key = "platform:data_changes:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -2089,7 +2089,7 @@ values = { name = "Data change audit" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/platform/archive-policies" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/platform" }, column = "id" } }, name = "归档策略", component = "platform/archive-policies", icon = "el:box", sort = 2, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/platform" }, column = "id" } }, name = "归档策略", component = "platform/archive-policies", icon = "el:box", sort = 2, hidden = false, status = "enabled", help_key = "platform:archive_policies:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -2104,7 +2104,7 @@ values = { name = "Archive policies" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/platform/archive-logs" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/platform" }, column = "id" } }, name = "归档执行记录", component = "platform/archive-logs", icon = "el:document", sort = 3, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/platform" }, column = "id" } }, name = "归档执行记录", component = "platform/archive-logs", icon = "el:document", sort = 3, hidden = false, status = "enabled", help_key = "platform:archive_logs:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -2119,7 +2119,7 @@ values = { name = "Archive logs" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/platform/archive-data" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/platform" }, column = "id" } }, name = "归档数据查询", component = "platform/archive-data", icon = "el:search", sort = 4, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/platform" }, column = "id" } }, name = "归档数据查询", component = "platform/archive-data", icon = "el:search", sort = 4, hidden = false, status = "enabled", help_key = "platform:archive_data:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -2134,7 +2134,7 @@ values = { name = "Archive data" }
 [[rows]]
 table = "sys_menu"
 key = { path = "/platform/recycle" }
-values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/platform" }, column = "id" } }, name = "回收站", component = "platform/recycle", icon = "el:delete", sort = 5, hidden = false, status = "enabled" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/platform" }, column = "id" } }, name = "回收站", component = "platform/recycle", icon = "el:delete", sort = 5, hidden = false, status = "enabled", help_key = "platform:recycle:::" }
 
 [[rows]]
 table = "sys_menu_i18n"
@@ -2308,182 +2308,182 @@ values = {}
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "create" }, column = "id" } } }, column = "id" } } }
-values = { name = "新增", type = "toolbar", sort = 1, status = "enabled" }
+values = { name = "新增", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:user:user::create" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "update" }, column = "id" } } }, column = "id" } } }
-values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled" }
+values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:user:user::update" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "delete" }, column = "id" } } }, column = "id" } } }
-values = { name = "删除", type = "toolbar", sort = 3, status = "enabled" }
+values = { name = "删除", type = "toolbar", sort = 3, status = "enabled", help_key = "platform:user:user::delete" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "lock" }, column = "id" } } }, column = "id" } } }
-values = { name = "锁定", type = "interface", sort = 4, status = "enabled" }
+values = { name = "锁定", type = "interface", sort = 4, status = "enabled", help_key = "platform:user:user::lock" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "unlock" }, column = "id" } } }, column = "id" } } }
-values = { name = "解锁", type = "interface", sort = 5, status = "enabled" }
+values = { name = "解锁", type = "interface", sort = 5, status = "enabled", help_key = "platform:user:user::unlock" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "reset_pwd" }, column = "id" } } }, column = "id" } } }
-values = { name = "重置密码", type = "interface", sort = 6, status = "enabled" }
+values = { name = "重置密码", type = "interface", sort = 6, status = "enabled", help_key = "platform:user:user::reset_pwd" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "user" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "assign_role" }, column = "id" } } }, column = "id" } } }
-values = { name = "分配角色", type = "interface", sort = 7, status = "enabled" }
+values = { name = "分配角色", type = "interface", sort = 7, status = "enabled", help_key = "platform:user:user::assign_role" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "role" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "role" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "create" }, column = "id" } } }, column = "id" } } }
-values = { name = "新增", type = "toolbar", sort = 1, status = "enabled" }
+values = { name = "新增", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:role:role::create" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "role" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "role" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "update" }, column = "id" } } }, column = "id" } } }
-values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled" }
+values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:role:role::update" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "role" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "role" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "delete" }, column = "id" } } }, column = "id" } } }
-values = { name = "删除", type = "toolbar", sort = 3, status = "enabled" }
+values = { name = "删除", type = "toolbar", sort = 3, status = "enabled", help_key = "platform:role:role::delete" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "role" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "role" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "grant" }, column = "id" } } }, column = "id" } } }
-values = { name = "授权", type = "interface", sort = 4, status = "enabled" }
+values = { name = "授权", type = "interface", sort = 4, status = "enabled", help_key = "platform:role:role::grant" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "menu" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "menu" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "create" }, column = "id" } } }, column = "id" } } }
-values = { name = "新增", type = "toolbar", sort = 1, status = "enabled" }
+values = { name = "新增", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:menu:menu::create" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "menu" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "menu" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "update" }, column = "id" } } }, column = "id" } } }
-values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled" }
+values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:menu:menu::update" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "menu" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "menu" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "delete" }, column = "id" } } }, column = "id" } } }
-values = { name = "删除", type = "toolbar", sort = 3, status = "enabled" }
+values = { name = "删除", type = "toolbar", sort = 3, status = "enabled", help_key = "platform:menu:menu::delete" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "form" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "form" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "create" }, column = "id" } } }, column = "id" } } }
-values = { name = "新增", type = "toolbar", sort = 1, status = "enabled" }
+values = { name = "新增", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:form:form::create" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "form" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "form" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "update" }, column = "id" } } }, column = "id" } } }
-values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled" }
+values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:form:form::update" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "form" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "form" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "delete" }, column = "id" } } }, column = "id" } } }
-values = { name = "删除", type = "toolbar", sort = 3, status = "enabled" }
+values = { name = "删除", type = "toolbar", sort = 3, status = "enabled", help_key = "platform:form:form::delete" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "business" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "business" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "create" }, column = "id" } } }, column = "id" } } }
-values = { name = "新增", type = "toolbar", sort = 1, status = "enabled" }
+values = { name = "新增", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:business:business::create" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "business" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "business" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "update" }, column = "id" } } }, column = "id" } } }
-values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled" }
+values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:business:business::update" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "business" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "business" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "delete" }, column = "id" } } }, column = "id" } } }
-values = { name = "删除", type = "toolbar", sort = 3, status = "enabled" }
+values = { name = "删除", type = "toolbar", sort = 3, status = "enabled", help_key = "platform:business:business::delete" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "action" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "action" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "create" }, column = "id" } } }, column = "id" } } }
-values = { name = "新增", type = "toolbar", sort = 1, status = "enabled" }
+values = { name = "新增", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:action:action::create" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "action" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "action" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "update" }, column = "id" } } }, column = "id" } } }
-values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled" }
+values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:action:action::update" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "action" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "action" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "delete" }, column = "id" } } }, column = "id" } } }
-values = { name = "删除", type = "toolbar", sort = 3, status = "enabled" }
+values = { name = "删除", type = "toolbar", sort = 3, status = "enabled", help_key = "platform:action:action::delete" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "permission" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "permission" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "create" }, column = "id" } } }, column = "id" } } }
-values = { name = "新增", type = "toolbar", sort = 1, status = "enabled" }
+values = { name = "新增", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:permission:permission::create" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "permission" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "permission" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "update" }, column = "id" } } }, column = "id" } } }
-values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled" }
+values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:permission:permission::update" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "permission" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "permission" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "delete" }, column = "id" } } }, column = "id" } } }
-values = { name = "删除", type = "toolbar", sort = 3, status = "enabled" }
+values = { name = "删除", type = "toolbar", sort = 3, status = "enabled", help_key = "platform:permission:permission::delete" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "permission" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "permission" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "generate" }, column = "id" } } }, column = "id" } } }
-values = { name = "补生成", type = "toolbar", sort = 4, status = "enabled" }
+values = { name = "补生成", type = "toolbar", sort = 4, status = "enabled", help_key = "platform:permission:permission::generate" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "icon" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "icon" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "create" }, column = "id" } } }, column = "id" } } }
-values = { name = "新增", type = "toolbar", sort = 1, status = "enabled" }
+values = { name = "新增", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:icon:icon::create" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "icon" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "icon" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "update" }, column = "id" } } }, column = "id" } } }
-values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled" }
+values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:icon:icon::update" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "icon" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "icon" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "delete" }, column = "id" } } }, column = "id" } } }
-values = { name = "删除", type = "toolbar", sort = 3, status = "enabled" }
+values = { name = "删除", type = "toolbar", sort = 3, status = "enabled", help_key = "platform:icon:icon::delete" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "tenant" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "tenant" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "create" }, column = "id" } } }, column = "id" } } }
-values = { name = "开通", type = "toolbar", sort = 1, status = "enabled" }
+values = { name = "开通", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:tenant:tenant::create" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "tenant" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "tenant" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "update" }, column = "id" } } }, column = "id" } } }
-values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled" }
+values = { name = "编辑", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:tenant:tenant::update" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "tenant" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "tenant" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "manage" }, column = "id" } } }, column = "id" } } }
-values = { name = "模块开关", type = "toolbar", sort = 3, status = "enabled" }
+values = { name = "模块开关", type = "toolbar", sort = 3, status = "enabled", help_key = "platform:tenant:tenant::manage" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "tenant" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "tenant" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "quota" }, column = "id" } } }, column = "id" } } }
-values = { name = "配额", type = "interface", sort = 4, status = "enabled" }
+values = { name = "配额", type = "interface", sort = 4, status = "enabled", help_key = "platform:tenant:tenant::quota" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "session" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "session" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "kick" }, column = "id" } } }, column = "id" } } }
-values = { name = "强制踢出", type = "toolbar", sort = 1, status = "enabled" }
+values = { name = "强制踢出", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:session:session::kick" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "log" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "log" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "query" }, column = "id" } } }, column = "id" } } }
-values = { name = "查询", type = "toolbar", sort = 1, status = "enabled" }
+values = { name = "查询", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:log:log::query" }
 
 [[rows]]
 table = "sys_button"
@@ -2493,32 +2493,32 @@ values = { name = "链校验", type = "toolbar", sort = 2, status = "enabled" }
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "archive" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "archive" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "query" }, column = "id" } } }, column = "id" } } }
-values = { name = "查询", type = "toolbar", sort = 1, status = "enabled" }
+values = { name = "查询", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:archive:archive::query" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "archive" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "archive" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "manage" }, column = "id" } } }, column = "id" } } }
-values = { name = "新增", type = "toolbar", sort = 2, status = "enabled" }
+values = { name = "新增", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:archive:archive::manage" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "archive" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "archive" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "trigger" }, column = "id" } } }, column = "id" } } }
-values = { name = "手动触发", type = "interface", sort = 5, status = "enabled" }
+values = { name = "手动触发", type = "interface", sort = 5, status = "enabled", help_key = "platform:archive:archive::trigger" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "archive" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "archive" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "destroy" }, column = "id" } } }, column = "id" } } }
-values = { name = "销毁", type = "interface", sort = 3, status = "enabled" }
+values = { name = "销毁", type = "interface", sort = 3, status = "enabled", help_key = "platform:archive:archive::destroy" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "recycle" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "recycle" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "query" }, column = "id" } } }, column = "id" } } }
-values = { name = "查询", type = "toolbar", sort = 1, status = "enabled" }
+values = { name = "查询", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:recycle:recycle::query" }
 
 [[rows]]
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "recycle" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "recycle" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "restore" }, column = "id" } } }, column = "id" } } }
-values = { name = "恢复", type = "toolbar", sort = 2, status = "enabled" }
+values = { name = "恢复", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:recycle:recycle::restore" }
 
 # ---- 字段（sys_field + 文案附表；字段键为表单主键 + 字段键，含两层嵌套引用）----
 

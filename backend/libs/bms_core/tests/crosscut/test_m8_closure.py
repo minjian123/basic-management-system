@@ -239,10 +239,18 @@ class TestM8Closure(UnitCase):
         assert "无「无归口」" in report_risk
 
     def test_help_coverage_appendix(self) -> None:
-        """报告附录 C 含 2026-12-16 台账快照、对账与强档结果；测试记录含生成命令。"""
+        """报告附录 C 含 2026-12-17 台账快照、对账与强档结果；测试记录含生成命令。"""
         report = _REPORT.read_text(encoding="utf-8")
         appendix = _section(report, "## 附录 C")
-        for needle in ("帮助覆盖率台账（2026-12-16）", "动作（按钮）", "菜单（功能菜单）", "对账", "强档", "退出码 1"):
+        for needle in (
+            "帮助覆盖率台账（2026-12-17）",
+            "动作（按钮）",
+            "菜单（功能菜单）",
+            "对账",
+            "强档",
+            "退出码 **0**",
+            "100.0%",
+        ):
             assert needle in appendix, f"附录 C 缺：{needle}"
         test_record = _TEST_RECORD.read_text(encoding="utf-8")
         assert "ops.help_coverage" in test_record

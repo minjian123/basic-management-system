@@ -196,7 +196,7 @@
   },
   {
     "code_reason": "",
-    "content_hash": "1926ac9175c12db08048e09d00d2cc8f7281443eb1ea25e7ad4d157cd0a424ff",
+    "content_hash": "bb765c656ec32b3019b41e87564169149f014689e8898b3060b7aecf264c1922",
     "db_kind": "platform",
     "declared_version": 1,
     "dialect": "postgres",
@@ -205,7 +205,7 @@
     "policy": "insert_only",
     "renderable": true,
     "sql_file": "sql/postgres/platform/platform/seed-menu.sql",
-    "sql_sha256": "f35c6ebe6069826fd2c57b8bb2ade552d364c49e56b416d01dbe2394baba1bc3"
+    "sql_sha256": "73f50d5636e7c1948a326cdc4de9ac7085d3964bf7270d98fa5ce093bd78e8b8"
   },
   {
     "code_reason": "",
@@ -261,7 +261,7 @@
   },
   {
     "code_reason": "",
-    "content_hash": "1926ac9175c12db08048e09d00d2cc8f7281443eb1ea25e7ad4d157cd0a424ff",
+    "content_hash": "bb765c656ec32b3019b41e87564169149f014689e8898b3060b7aecf264c1922",
     "db_kind": "platform",
     "declared_version": 1,
     "dialect": "sqlite",
@@ -270,7 +270,7 @@
     "policy": "insert_only",
     "renderable": true,
     "sql_file": "sql/sqlite/platform/platform/seed-menu.sql",
-    "sql_sha256": "7bdba0c003b710f0fbbb85fd579ac058def57292c13a7952437ba74be6cc9dae"
+    "sql_sha256": "bbeed4f0657d0cf45b9969d8f6b2fee7a68889aef8f811c1dc72a3d5135717b3"
   },
   {
     "code_reason": "",
