@@ -9,12 +9,12 @@ import pytest
 
 from bms_core.models.platform.user import SysUser
 from bms_platform.domains.user.repositories.user_extension import UserExtensionRepository
-from tests_support.cases import PlatformDbCase
+from tests_support.cases import PlatformTenantDbCase
 
 pytestmark = pytest.mark.kiwi_id(3088)
 
 
-class TestUserExtensionRepository(PlatformDbCase):
+class TestUserExtensionRepository(PlatformTenantDbCase):
     """`sys_user_extension.mid` 的读写路径。"""
 
     async def test_list_and_lookup_by_mid(self) -> None:

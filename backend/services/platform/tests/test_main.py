@@ -146,8 +146,9 @@ class TestAssembledState(PlatformCase):
     """装配期已落地的平台专属 state（只读断言，不改装配结果）。"""
 
     def test_service_state_is_platform_specific(self) -> None:
-        """demo 服务、分支处理器与角色工厂都已挂到应用 state。"""
-        state = self.app.state
+        """demo 服务、分支处理器与角色工厂都已挂到平台应用 state（按服务工厂真实装配一次）。"""
+        app = ApplicationFactory().create()
+        state = app.state
 
         assert isinstance(state.demo_service, DemoService)
         assert state.branch_handlers.ops()

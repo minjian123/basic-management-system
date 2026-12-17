@@ -6,12 +6,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.core.exceptions import MultipleActiveTenantsError, TenantNotFoundError
 from bms_core.models.tenant.tenant import TENANT_STATUS_ACTIVE, TENANT_STATUS_SUSPENDED
+from bms_tenant.domains.tenant.api import tenant_registry as registry_api
 from bms_tenant.domains.tenant.repositories.tenant_registry import TenantRegistryRepository
 from tests_support.service_cases import TenantSessionCase
 from tests_support.tenant import seed_tenant
@@ -148,29 +150,29 @@ class TestSingleActive(_RegistryCase):
         """无启用租户即 404 / 80001。"""
         self.patch_rows(monkeypatch, ConcurrentStableList())
 
-        response = await self.http.get(f"{_PATH}/active-single")
+        with pytest.raises(TenantNotFoundError) as excinfo:
+            await registry_api.get_single_active_tenant(session=self.session)
 
-        self.assert_error(response, code=80001, status=404)
+        self.assert_error(excinfo.value, code=80001)
+        assert excinfo.value.http_status == 404
 
     async def test_single_active_returns_snapshot(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """恰一个启用租户即返回其快照。"""
         tenant_id = await self.seed("only", db_basis=self.ns.code("only"))
         self.patch_rows(monkeypatch, ConcurrentStableList([await self.row_of(tenant_id)]))
 
-        response = await self.http.get(f"{_PATH}/active-single")
+        response = await registry_api.get_single_active_tenant(session=self.session)
 
-        assert response.status_code == 200
-        assert response.json()["data"]["tenant_id"] == str(tenant_id)
+        assert str(cast("Any", response.data)["tenant_id"]) == str(tenant_id)
 
     async def test_single_active_without_basis_falls_back_to_code(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """缺库名对照行时快照的 `db_basis` 回落当前编码（并记告警）。"""
         tenant_id = await self.seed("only2")
         self.patch_rows(monkeypatch, ConcurrentStableList([await self.row_of(tenant_id)]))
 
-        response = await self.http.get(f"{_PATH}/active-single")
+        response = await registry_api.get_single_active_tenant(session=self.session)
 
-        assert response.status_code == 200
-        assert response.json()["data"]["db_basis"] == self.ns.code("only2")
+        assert cast("Any", response.data)["db_basis"] == self.ns.code("only2")
 
     async def test_multiple_active_is_409(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """多个启用租户即 409 / 80004。"""
@@ -178,6 +180,8 @@ class TestSingleActive(_RegistryCase):
         second = await self.seed("m2")
         self.patch_rows(monkeypatch, ConcurrentStableList([await self.row_of(first), await self.row_of(second)]))
 
-        response = await self.http.get(f"{_PATH}/active-single")
+        with pytest.raises(MultipleActiveTenantsError) as excinfo:
+            await registry_api.get_single_active_tenant(session=self.session)
 
-        self.assert_error(response, code=80004, status=409)
+        self.assert_error(excinfo.value, code=80004)
+        assert excinfo.value.http_status == 409

@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 # pyright: reportPrivateUsage=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportAttributeAccessIssue=false
-from typing import Any
+from typing import Any, cast
 
 __all__ = [
     "LocalComponentAppMixin",
@@ -58,7 +58,38 @@ def read_captcha_code(captcha_id: str) -> str:
     return code
 
 
-def build_local_component_app() -> Any:
+def _install_local_database_env(monkeypatch: Any, service_key: str) -> None:
+    """把局部组件用例的库连接串对齐生产同构测试库拓扑（单一平台库 / 每租户库 / 归档库）。
+
+    Args:
+        monkeypatch: pytest `monkeypatch` 夹具（环境变量随用例结束还原）。
+        service_key: 当前用例的服务标识（写入 `[app].service`）。
+    """
+    from sqlalchemy.engine import make_url
+
+    from ops.test_db import SYSTEM_DB_PREFIX, SYSTEM_PLATFORM_DATABASE
+    from tests_support.system_init import database_url
+
+    platform_url = database_url("platform")
+    base_url = make_url(platform_url)
+    monkeypatch.setenv("BMS_DATABASE__PLATFORM__URL", platform_url)
+    monkeypatch.setenv("BMS_DATABASE__TENANTS__URL", database_url("tenant", "demo"))
+    monkeypatch.setenv(
+        "BMS_DATABASE__PLATFORM__URL_TEMPLATE",
+        base_url.set(database=SYSTEM_PLATFORM_DATABASE).render_as_string(hide_password=False),
+    )
+    monkeypatch.setenv(
+        "BMS_DATABASE__TENANTS__URL_TEMPLATE",
+        base_url.set(database=f"{SYSTEM_DB_PREFIX}_tenant_{{tenant}}").render_as_string(hide_password=False),
+    )
+    monkeypatch.setenv("BMS_DATABASE__ARCHIVE__URL", database_url("archive"))
+    monkeypatch.setenv("BMS_APP__SERVICE", service_key)
+    from bms_core.core.config import get_settings
+
+    get_settings.cache_clear()
+
+
+def build_local_component_app(*, service_key: str = "platform") -> Any:
     """构造白盒组件用例的局部请求应用壳（不启动服务宿主 / 不装配整套系统）。
 
     供直调端点函数且需要 `request.app.state.settings / engine_registry / session_factory /
@@ -72,19 +103,25 @@ def build_local_component_app() -> Any:
     import json
     from types import SimpleNamespace
 
-    from bms_core.core.concurrent import ConcurrentStableDict
+    from bms_core.audit.classes import merge_audit_classes
+    from bms_core.cache.base import CacheRegion
+    from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
     from bms_core.core.config import get_settings
+    from bms_core.core.plugin import resolve_plugin
     from bms_core.core.serialization import normalize_collections
+    from bms_core.db.engine import EngineFactory
+    from bms_core.db.health import PrimaryHealth
     from bms_core.db.session import SessionFactory
     from bms_core.lock.null import NullDistributedLock
     from bms_core.oauth.keys import TokenKey
     from bms_core.oauth.oidc_jwt import JwtOidcProvider
     from bms_core.oauth.user_jwt import JwtUserTokenIssuer
-    from bms_core.outbox.null import NullOutboxStore
     from bms_core.ratelimit.null import NullRateLimiter
+    from bms_core.registry.forms import FormRegistry, merge_form_records
     from bms_core.security.pbkdf2 import PBKDF2_ITERATIONS, Pbkdf2PasswordHasher
     from bms_core.security.session import DefaultSessionSecurity
     from bms_core.servicecall.base import BaseServiceClient, ServiceRequest, ServiceResponse
+    from bms_core.services.table_registry import TableOwnershipRegistry, table_ownership_view
     from bms_core.session.memory import MemorySessionStore
     from bms_core.ws.null import NullRealtimePublisher
     from tests_support import auth as test_auth
@@ -107,6 +144,10 @@ def build_local_component_app() -> Any:
             """局部组件只接测试 PostgreSQL 异步驱动。"""
             del db_key
             return False
+
+        async def release(self, db_key: str) -> None:
+            """释放指定数据源引擎（局部壳按连接串缓存，无对应键时直接忽略）。"""
+            del db_key
 
         async def get(self, db_key: str, *, read_only: bool = False) -> Any:
             """按库键返回共享测试库引擎（按连接串复用）。"""
@@ -174,6 +215,9 @@ def build_local_component_app() -> Any:
                 data = {"found": False, "channel": "", "target": "", "masked": ""}
             elif request.path.endswith("/users/create"):
                 data = {"created": False, "reason": "username_conflict"}
+            elif request.path.endswith("/modules/snapshot"):
+                # 局部组件壳无平台进程：目录快照返回空清单（建租户时可选模块校验走空集）。
+                data = []
             else:
                 data = {}
             payload = {"code": 0, "data": data}
@@ -228,12 +272,12 @@ def build_local_component_app() -> Any:
                     "realtime_publisher": NullRealtimePublisher(),
                     "rate_limiter": NullRateLimiter(),
                     "distributed_lock": NullDistributedLock(),
-                    "outbox_store": NullOutboxStore(),
                     "idp_state_store": MemoryIdpStateStore(),
                     "tenant_source": FakeTenantSource(),
                 }
             )
-            from bms_core.core.assembly import PLUGIN_WIRINGS
+            from bms_core.core.assembly import PLUGIN_WIRINGS, register_platform_plugins
+            from bms_core.core.resources import ResourceManager
 
             providers = ConcurrentStableDict[str, str](
                 {
@@ -258,19 +302,85 @@ def build_local_component_app() -> Any:
                 provider = getattr(selection, wiring.provider_field, "") if selection is not None else ""
                 providers.set(wiring.plugin_key, str(provider or "null"))
             from bms_core.core.service import ServiceIdentity
+            from bms_core.registry.forms import FormRecord
             from bms_core.services.module_registry import ModuleRegistry
 
+            resources = ResourceManager()
+            # 局部组件壳按生产装配同款装载本仓清单（协作能力 / 域 / 选项集 / 产品声明）与消费方使用声明
+            # （`mdm.mdm.user-roles` 等降级声明依赖此视图，否则主体链解析直接报「能力未声明」）。
+            from bms_core.collaboration.usage import register_capability_usages
+            from bms_core.registry.products import load_product_manifests
+
+            loads = load_product_manifests(ConcurrentStableList())
+            for manifest in loads:
+                if manifest.usages:
+                    register_capability_usages(manifest.product_key, manifest.usages)
+            engine_factory = EngineFactory(settings)
+            empty_injected_forms: ConcurrentStableList[FormRecord] = ConcurrentStableList()
             self.state = SimpleNamespace(
                 settings=settings,
+                engine_factory=engine_factory,
                 engine_registry=registry,
                 session_factory=SessionFactory(),
+                primary_health=PrimaryHealth(engine_factory),
                 tenant_source=FakeTenantSource(),
                 module_registry=ModuleRegistry(),
-                service_identity=ServiceIdentity(name="platform", version="0.1.0"),
+                service_identity=ServiceIdentity(name=service_key, version="0.1.0"),
+                service_client=instances.get("service_client"),
+                platform_option_sets=ConcurrentStableList(),
+                product_option_sets=ConcurrentStableList(),
+                option_sets=ConcurrentStableList(),
+                capability_usages=ConcurrentStableList(),
+                service_product_key="",
+                service_injected_records=ConcurrentStableList(),
+                table_ownership=TableOwnershipRegistry(table_ownership_view()),
+                table_injected_records=ConcurrentStableList(),
+                form_registry=FormRegistry(merge_form_records(injected=empty_injected_forms)),
+                form_injected_records=empty_injected_forms,
+                event_consumer_records=ConcurrentStableList(),
+                startup_complete=True,
+                draining=False,
+                extension_requirements=ConcurrentStableList(),
+                audit_classes=merge_audit_classes(),
+                startup_hooks=ConcurrentStableList(),
+                pre_validation_hooks=ConcurrentStableList(),
                 plugin_instances=instances,
                 plugin_providers=providers,
+                resources=resources,
             )
             self._registry = registry
+            # 局部组件壳按生产装配同款登记插件工厂 / 事件契约 / 数据库侧真实源（模块级懒解析依赖）。
+            register_platform_plugins(settings, cast("Any", self), resources)
+            from bms_core.db.tenant_remote import register_remote_tenant_source
+            from bms_core.tenant.membership_remote import register_remote_tenant_membership_store
+
+            register_remote_tenant_source()
+            register_remote_tenant_membership_store()
+            self.state.cache = resolve_plugin(
+                "cache",
+                settings.cache.provider,
+                expected_version=CacheRegion.contract_version,
+            )
+            # 补齐生产 `app.state` 的能力属性槽位（端点直调按 `request.app.state.<能力>` 取实例）；
+            # 已按局部组件口径预置的槽位（服务客户端 / 租户源 / 缓存）保持不改写。
+            for wiring in PLUGIN_WIRINGS:
+                attr = wiring.state_attr
+                if not attr or hasattr(self.state, attr):
+                    continue
+                if wiring.plugin_key in instances:
+                    setattr(self.state, attr, instances.get(wiring.plugin_key))
+                    continue
+                selection = getattr(settings, wiring.settings_section, None)
+                provider = getattr(selection, wiring.provider_field, "") if selection is not None else ""
+                setattr(
+                    self.state,
+                    attr,
+                    resolve_plugin(
+                        wiring.plugin_key,
+                        provider,
+                        expected_version=wiring.port.contract_version,
+                    ),
+                )
 
         async def aclose(self) -> None:
             """释放局部组件应用持有的引擎。"""
@@ -284,11 +394,21 @@ class LocalComponentAppMixin:
 
     _local_component_app: Any = None
 
+    async def setup_layer(self) -> None:
+        """局部组件用例统一装入进程内假共享 Redis 与测试库连接串（单用例作用域，退出自动清理）。"""
+        from tests_support.redis import install_fake_redis_client
+
+        self._stack.enter_context(install_fake_redis_client())
+        service_key = str(getattr(self, "service_key", None) or "platform")
+        _install_local_database_env(cast("Any", self.monkeypatch), service_key)
+        await super().setup_layer()
+
     @property
     def app(self) -> Any:
         """按需构造局部组件应用（真实 HTTP 用例不访问时不创建）。"""
         if self._local_component_app is None:
-            self._local_component_app = build_local_component_app()
+            service_key = str(getattr(self, "service_key", None) or "platform")
+            self._local_component_app = build_local_component_app(service_key=service_key)
         return self._local_component_app
 
     async def cleanup_layer(self) -> None:
@@ -298,6 +418,9 @@ class LocalComponentAppMixin:
             self._local_component_app = None
             await app.aclose()
         await super().cleanup_layer()
+        from bms_core.core.config import get_settings
+
+        get_settings.cache_clear()
 
     def new_http(
         self,

@@ -34,6 +34,9 @@ class TestLayoutEndpoint(PlatformTenantSessionCase):
     async def test_returns_structure_and_catalog(self) -> None:
         """回解析结构 + 可选卡片清单（来源 / 回退标记 / 告警齐全）。"""
         await self.create_dashboard_card(suffix="lay", sort=1)
+        # 直接落库造数绕过管理端点，需按生产失效口径（改卡片触发版本递增）让目录缓存重算。
+        bumped = await self.http.put(f"/api/v1/dashboard/cards/{self.slug('lay')}", json={"status": "enabled"})
+        assert bumped.status_code == 200
 
         response = await self.http.get(_LAYOUT_PATH, headers=self._headers())
 

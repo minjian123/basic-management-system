@@ -1,5 +1,7 @@
 # 测试用例结构范式（重写准绳）
 
+> 15_07 P1 已切全局测试宿主（9 服务独立进程 + 真实 HTTP）与单平台库 / 每租户库拓扑；本文其余旧运行模型表述待 P3/P6 按新模型重写。
+
 > 本文件是**用例怎么写的唯一依据**。重写任何用例前先读它；与旧文件冲突时以本文件为准。
 > 依据：《测试规范》「测试库与数据隔离」、《AI开发规范》「覆盖率要求」，以及 13_11 期间在 CI 上
 > 逐层暴露的失败（详见 `bms文档/记录/测试记录/`）。
@@ -78,9 +80,7 @@ python -m pytest <测试路径> -q -n auto -p no:cacheprovider
 
 | 助手 | 用途 |
 |---|---|
-| `tests_support/app_state.py::restore_assembled_app` | 收尾把装配态应用恢复原样 |
 | `tests_support/plugin_registry.py::restore_registry_for` | 自建壳用完后归还插件注册表 |
 | `tests_support/permission_admin.py` | 内置系统管理员 / 安全管理员授权与解绑（含缓存失效） |
-| `tests_support/permission_grants.py::grant_permissions` | 给专用主体授自定义角色（只写自己的行） |
 | `tests_support/config_values.py::temporary_config_values` | 临时系统参数（覆盖态 + 版本递增） |
 | `tests_support/shared_db.py` | 共享库准备集（表 / 参数 / 语言包 / 测试主体 / 服务目录） |

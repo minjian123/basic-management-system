@@ -79,6 +79,7 @@ class TestCreate(_GenerationCase):
 
     async def test_default_outbox_persists_pending_event(self) -> None:
         """未注入发件箱时用真实 SQL 实现：事件真的落进发件箱（不是丢弃）。"""
+        _ = self.app  # 局部组件应用壳登记生产同款事件契约（发件箱签发校验依赖）
         await self.service().create(NotificationRequest(user_id=self.uid, title="真实发件箱"), tenant_id=self.tenant_id)
         await self.session.commit()
 

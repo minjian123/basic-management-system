@@ -216,6 +216,7 @@ class TestCleanupJob(ReportDbCase):
         from bms_core.core.config import get_settings
         from bms_report.domains.report.artifact_cleanup import _storage as resolve_storage
 
+        _ = self.app  # 局部组件应用壳登记生产同款插件（对象存储解析依赖）
         assert isinstance(resolve_storage(get_settings()), LocalObjectStorage)
 
 
@@ -226,6 +227,7 @@ class TestResolvers(ReportDbCase):
         """服务间客户端可用时参数源走 HTTP（测试装配 `[service_client].provider` 为 `http`）。"""
         from bms_report.domains.report.artifact_cleanup import _config_source
 
+        _ = self.app  # 局部组件应用壳登记生产同款插件（服务间客户端解析依赖）
         assert isinstance(_config_source(), HttpConfigSource)
 
     def test_resolvers_fall_back_when_disabled(self) -> None:

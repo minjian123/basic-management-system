@@ -16,16 +16,20 @@ from starlette.requests import Request
 
 from bms_core.api.base import AuthContext
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
-from bms_core.core.exceptions import TenantStateConflictError
+from bms_core.core.exceptions import BizError, TenantStateConflictError
 from bms_core.db.session import DbSession
-from bms_core.idempotency.base import IDEMPOTENCY_HEADER, build_idempotency_key
+from bms_core.idempotency.base import build_idempotency_key
 from bms_core.models.tenant.tenant import TENANT_STATUS_ACTIVE, TENANT_STATUS_SUSPENDED
 from bms_core.models.tenant.tenant_quota import QUOTA_KEY_USER_COUNT
 from bms_core.servicecall.base import BaseServiceClient, ServiceRequest, ServiceResponse
 from bms_core.services.module_registry import TENANT_OPTIONAL_MODULE_KEYS
 from bms_core.tenant.provisioning import ProvisionOutcome
 from bms_tenant.domains.tenant.api import tenant_admin as admin_api
-from bms_tenant.domains.tenant.schemas.tenant_admin import TenantCreateRequest
+from bms_tenant.domains.tenant.schemas.tenant_admin import (
+    TenantCreateRequest,
+    TenantModuleAction,
+    TenantModuleUpdateRequest,
+)
 from bms_tenant.domains.tenant.services.tenant_module import ModuleCatalog, TenantModuleService
 from tests_support.service_cases import TenantSessionCase
 from tests_support.tenant import RecordingIdempotency, seed_tenant, seed_tenant_quota
@@ -71,6 +75,49 @@ class _AdminApiCase(TenantSessionCase):
             raise RuntimeError("create database failed")
 
         monkeypatch.setattr(_INFRA, _fail if fails else _ok)
+
+    def local_request(self, *, path: str = _BASE, method: str = "POST") -> Request:
+        """构造直调端点的最小请求对象（只带本用例局部组件应用壳）。
+
+        Args:
+            path: 请求路径。
+            method: HTTP 方法。
+
+        Returns:
+            Request: 请求对象。
+        """
+        return Request({"type": "http", "app": self.app, "method": method, "path": path, "headers": []})
+
+    async def create_direct(
+        self,
+        *,
+        code: str,
+        name: str = "新租户",
+        actor_id: int = 1001,
+        idempotency_key: str | None = None,
+    ) -> Any:
+        """直调开通端点（局部组件应用壳：建库编排可用替身，不触发真实运维通道）。
+
+        Args:
+            code: 租户编码。
+            name: 租户名称。
+            actor_id: 操作人主键。
+            idempotency_key: 幂等键（None 不带）。
+
+        Returns:
+            Any: 端点返回的 `ApiResponse`。
+        """
+        endpoint = cast("Any", admin_api.create_tenant)
+        return await endpoint(
+            request=self.local_request(),
+            req=TenantCreateRequest(code=code, name=name),
+            session=self.session,
+            client=self.app.state.service_client,
+            cache=self.app.state.cache,
+            auth=AuthContext(subject=str(actor_id), user_id=actor_id),
+            idempotency=RecordingIdempotency(),
+            idempotency_key=idempotency_key,
+        )
 
 
 class TestModuleOptions(_AdminApiCase):
@@ -120,28 +167,23 @@ class TestCreate(_AdminApiCase):
     """开通：成功、幂等重放与建库失败。"""
 
     async def test_create_returns_provision_result(self, monkeypatch: MonkeyPatch) -> None:
-        """开通返回 201 与初始口令（仅本次返回）。"""
+        """开通返回开通结果与初始口令（仅本次返回）。"""
         self.stub_infra(monkeypatch)
 
-        response = await self.http.post(_BASE, json={"code": self.slug("new"), "name": "新租户", "modules": []})
+        response = await self.create_direct(code=self.slug("new"), name="新租户")
 
-        assert response.status_code == 201
-        data = response.json()["data"]
-        assert data["tenant"]["code"] == self.slug("new")
-        assert data["tenant"]["status"] == TENANT_STATUS_ACTIVE
-        assert data["initial_password"] == "Init#2026"
+        data = response.data
+        assert data.tenant.code == self.slug("new")
+        assert data.tenant.status == TENANT_STATUS_ACTIVE
+        assert data.initial_password == "Init#2026"
 
     async def test_create_accepts_idempotency_header(self, monkeypatch: MonkeyPatch) -> None:
         """带幂等键头首次开通正常返回（重放分支见 `TestCreateIdempotency` 的直调用例）。"""
         self.stub_infra(monkeypatch)
-        headers = {IDEMPOTENCY_HEADER: self.slug("idem")}
 
-        response = await self.http.post(
-            _BASE, json={"code": self.slug("once"), "name": "幂等租户", "modules": []}, headers=headers
-        )
+        response = await self.create_direct(code=self.slug("once"), name="幂等租户", idempotency_key=self.slug("idem"))
 
-        assert response.status_code == 201
-        assert response.json()["data"]["tenant"]["code"] == self.slug("once")
+        assert response.data.tenant.code == self.slug("once")
 
     async def test_create_conflict_code_is_82001(self) -> None:
         """编码已存在即 409 / 82001。"""
@@ -155,9 +197,11 @@ class TestCreate(_AdminApiCase):
         """建库失败即 82006（且注册行已清理）。"""
         self.stub_infra(monkeypatch, fails=True)
 
-        response = await self.http.post(_BASE, json={"code": self.slug("broken"), "name": "建库失败"})
+        with pytest.raises(BizError) as excinfo:
+            await self.create_direct(code=self.slug("broken"), name="建库失败")
 
-        self.assert_error(response, code=82006)
+        self.assert_error(excinfo.value, code=82006)
+        assert excinfo.value.http_status == 500
 
 
 class TestMutate(_AdminApiCase):
@@ -292,13 +336,26 @@ class TestModules(_AdminApiCase):
             return service
 
         monkeypatch.setattr(admin_api, "_modules", _modules_stub)
+        endpoint = cast("Any", admin_api.put_module)
 
-        enabled = await self.http.put(f"{_BASE}/{tenant_id}/modules/{key}", json={"status": "enabled"})
-        disabled = await self.http.put(f"{_BASE}/{tenant_id}/modules/{key}", json={"status": "disabled"})
+        async def _put(status: TenantModuleAction) -> Any:
+            return await endpoint(
+                request=self.local_request(path=f"{_BASE}/{tenant_id}/modules/{key}", method="PUT"),
+                req=TenantModuleUpdateRequest(status=status),
+                tenant_id=tenant_id,
+                module_key=key,
+                session=self.session,
+                client=self.app.state.service_client,
+                cache=self.app.state.cache,
+                auth=AuthContext(subject="1001", user_id=1001),
+            )
 
-        status_by_key = {item["module_key"]: item["status"] for item in enabled.json()["data"]["items"]}
+        enabled = await _put("enabled")
+        disabled = await _put("disabled")
+
+        status_by_key = {item.module_key: item.status for item in enabled.data.items}
         assert status_by_key[key] == "enabled"
-        status_after = {item["module_key"]: item["status"] for item in disabled.json()["data"]["items"]}
+        status_after = {item.module_key: item.status for item in disabled.data.items}
         assert status_after[key] == "disabled"
 
 
@@ -573,7 +630,7 @@ class TestCreateIdempotencyFailure(_AdminApiCase):
         raw = self.ns.code("failkey")
         endpoint = cast("Any", admin_api.create_tenant)
 
-        with pytest.raises(Exception) as excinfo:
+        with pytest.raises(BizError) as excinfo:
             await endpoint(
                 request=self.request(),
                 req=TenantCreateRequest(code=self.slug("failnew"), name="失败租户"),
@@ -586,6 +643,7 @@ class TestCreateIdempotencyFailure(_AdminApiCase):
             )
 
         self.assert_error(excinfo.value, code=82006)
+        assert excinfo.value.http_status == 500
         assert store.saved(build_idempotency_key(key=raw)) == {"status": "failed"}
 
 

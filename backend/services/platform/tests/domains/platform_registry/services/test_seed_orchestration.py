@@ -290,7 +290,9 @@ class TestDryRun(_OrchestrationCase):
     async def test_dry_run_plans_without_executing(self) -> None:
         """试运行只做装载 + 排序 + 预检，报告状态为 `planned`，不碰事务管理器。"""
         manager = _RecordingManager()
-        first = next(record for record in seed_catalog_view() if record.service and record.db_key)
+        first = next(
+            record for record in seed_catalog_view() if record.service and record.db_key and record.source != "demo"
+        )
 
         result = await self.service(manager=manager).orchestrate(
             SeedOrchestrationRequest(only=ConcurrentStableList((first.name,)), dry_run=True)

@@ -173,4 +173,5 @@ class TestCleanupOrphansJob(FileDbCase):
         from bms_core.servicecall.base import BaseServiceClient
         from bms_file.domains.file.jobs import _service_client
 
+        _ = self.app  # 局部组件应用壳登记生产同款插件（服务间客户端解析依赖）
         assert isinstance(_service_client(), BaseServiceClient)

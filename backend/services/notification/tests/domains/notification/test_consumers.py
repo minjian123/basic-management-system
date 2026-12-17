@@ -455,6 +455,7 @@ class TestDefaultHelpers(NotificationCase):
         """租户源懒建且进程内复用（按 `[tenant].source` 构造，不连库）。"""
         from bms_notification.domains.notification import consumers
 
+        _ = self.app  # 局部组件应用壳登记生产同款插件（租户源解析依赖）
         monkeypatch.setattr(consumers, "_lookup_cache", None)
 
         first = consumers._lookup()  # pyright: ignore[reportPrivateUsage]
@@ -482,6 +483,7 @@ class TestDefaultHelpers(NotificationCase):
         from bms_core.ws.base import BaseRealtimePublisher
         from bms_notification.domains.notification import consumers
 
+        _ = self.app  # 局部组件应用壳登记生产同款插件（实时推送解析依赖）
         publisher = consumers._default_realtime()  # pyright: ignore[reportPrivateUsage]
 
         assert isinstance(publisher, BaseRealtimePublisher)
@@ -500,6 +502,7 @@ class TestDefaultHelpers(NotificationCase):
         from bms_notification.domains.notification import consumers
         from bms_notification.domains.notification.services.recipient import RecipientResolver
 
+        _ = self.app  # 局部组件应用壳登记生产同款插件（服务客户端解析依赖）
         monkeypatch.setattr(consumers, "_recipient_resolver_cache", None)
 
         first = consumers._default_recipient_resolver()  # pyright: ignore[reportPrivateUsage]

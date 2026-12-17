@@ -82,6 +82,22 @@ def _write_package(root: Path) -> Path:
     return root
 
 
+def _json_payload(output: str) -> Any:
+    """从 CLI 标准输出中提取 JSON 载荷（局部组件用例日志同落 stdout 时跳过前缀日志行）。
+
+    Args:
+        output: capsys 捕获的 stdout 文本。
+
+    Returns:
+        Any: 解析后的 JSON 数据。
+    """
+    lines = output.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() == "[":
+            return json.loads("\n".join(lines[index:]))
+    return json.loads(output)
+
+
 def _load_outcome(*, applied: bool, action: str = "created") -> HelpLoadOutcome:
     """造一个装载结果。
 
@@ -474,7 +490,7 @@ class TestTenantOrchestration(FlowCaseBase):
         code = await cli._run_unload(args, cast("Any", self.registry), self.factory)
 
         assert code == _EXIT_REFUSED
-        payload = json.loads(self.stdout_text(self.capsys))
+        payload = _json_payload(self.stdout_text(self.capsys))
         assert payload[0]["applied"] is False
 
     async def test_tenant_execution_error_yields_failed_code(self) -> None:
@@ -486,7 +502,7 @@ class TestTenantOrchestration(FlowCaseBase):
         code = await cli._run_load(args, cast("Any", router), self.factory)
 
         assert code == _EXIT_FAILED
-        payload = json.loads(self.stdout_text(self.capsys))
+        payload = _json_payload(self.stdout_text(self.capsys))
         assert payload[0]["package_action"] == "failed"
 
     async def test_run_load_refuses_unresolvable_category(self) -> None:
@@ -541,5 +557,5 @@ class TestTenantOrchestration(FlowCaseBase):
         code = await cli._run_unload(args, cast("Any", router), self.factory)
 
         assert code == _EXIT_FAILED
-        payload = json.loads(self.stdout_text(self.capsys))
+        payload = _json_payload(self.stdout_text(self.capsys))
         assert payload[0]["applied"] is False

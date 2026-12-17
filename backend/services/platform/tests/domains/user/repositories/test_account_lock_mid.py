@@ -11,12 +11,12 @@ import pytest
 
 from bms_core.models.platform.user import SysAccountLock, SysUser
 from bms_platform.domains.user.repositories.account_lock import AccountLockRepository
-from tests_support.cases import PlatformDbCase
+from tests_support.cases import PlatformTenantDbCase
 
 pytestmark = pytest.mark.kiwi_id(3088)
 
 
-class TestAccountLockRepository(PlatformDbCase):
+class TestAccountLockRepository(PlatformTenantDbCase):
     """`sys_account_lock.mid` 的读路径。"""
 
     async def test_active_and_open_lock_by_mid(self) -> None:

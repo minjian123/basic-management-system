@@ -276,6 +276,7 @@ class TestExporterResolution(ServiceUnitCase):
         from bms_core.print.exporter import StoragePrintExporter
         from bms_report.domains.report.jobs import _exporter
 
+        _ = self.app  # 局部组件应用壳登记生产同款插件（打印导出解析依赖）
         assert isinstance(_exporter(), StoragePrintExporter)
 
 

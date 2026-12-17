@@ -387,7 +387,13 @@ class TestPurgeScans(_RepositoryCase):
 
 
 class TestConfigValue(_RepositoryCase):
-    """系统参数直读（清理作业在 worker 内无请求态，只能按会话读）。"""
+    """系统参数直读（清理作业在 worker 内无请求态，只能按会话读）。
+
+    `sys_config` 属 platform 服务租户库表集（按修正后的生产拓扑落在每租户共用库），
+    故本层改开租户库会话（`TenantDbCase` 的平台库会话没有该表）。
+    """
+
+    db_kind = "tenant"
 
     async def test_reads_config_value_or_none(self) -> None:
         """命中返回原值、缺失返回 None（调用方回落代码缺省）。"""

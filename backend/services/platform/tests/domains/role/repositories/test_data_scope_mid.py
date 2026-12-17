@@ -10,12 +10,12 @@ import pytest
 from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
 from bms_core.models.platform.role import SysRole
 from bms_platform.domains.role.repositories.role import DataScopeRepository
-from tests_support.cases import PlatformDbCase
+from tests_support.cases import PlatformTenantDbCase
 
 pytestmark = pytest.mark.kiwi_id(3088)
 
 
-class TestDataScopeRepository(PlatformDbCase):
+class TestDataScopeRepository(PlatformTenantDbCase):
     """`sys_data_scope.mid` 的读写路径。"""
 
     async def test_list_and_delete_by_mid(self) -> None:

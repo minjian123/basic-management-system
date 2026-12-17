@@ -212,7 +212,7 @@ class TestScan(_PurgeCase):
         """归档就绪时按保留期回填（缺省 30 天，从当下起算）。"""
         tenant_id = await self.seed_deleted("fill", deletion_requested_at=_NOW)
 
-        outcome = await self.service().scan(only_codes=ConcurrentStableList([self.ns.code("fill")]))
+        outcome = await self.service(config="30").scan(only_codes=ConcurrentStableList([self.ns.code("fill")]))
 
         row = await TenantRegistryRepository(self.session).by_id(tenant_id)
         assert row is not None
@@ -224,7 +224,7 @@ class TestScan(_PurgeCase):
         """已到期租户进目标清单，带主键 / 编码 / 版本戳（幂等键第三段）。"""
         tenant_id = await self.seed_deleted("due", purge_at=_NOW - timedelta(hours=1))
 
-        outcome = await self.service().scan(only_codes=ConcurrentStableList([self.ns.code("due")]))
+        outcome = await self.service(config="30").scan(only_codes=ConcurrentStableList([self.ns.code("due")]))
 
         assert [(item.tenant_id, item.code) for item in outcome.targets] == [(tenant_id, self.ns.code("due"))]
         assert outcome.targets[0].version >= 1
@@ -239,6 +239,26 @@ class TestScan(_PurgeCase):
         assert row is not None
         assert row.purge_at is not None
         assert row.purge_at.date() == (_NOW + timedelta(days=1)).date()
+
+    async def test_retention_days_reads_repository_when_config_not_injected(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """未注入参数端口时经仓储读取保留期（仓储直读归属租户库，故本用例以桩承接跨库读取）。"""
+
+        async def _value(_self: TenantRegistryRepository, key: str) -> str:
+            assert key == "tenant.deletion.retention_days"
+            return "7"
+
+        monkeypatch.setattr(TenantRegistryRepository, "config_value", _value)
+        tenant_id = await self.seed_deleted("repocfg", deletion_requested_at=_NOW)
+
+        outcome = await self.service(config=None).scan(only_codes=ConcurrentStableList([self.ns.code("repocfg")]))
+
+        row = await TenantRegistryRepository(self.session).by_id(tenant_id)
+        assert row is not None
+        assert row.purge_at is not None
+        assert row.purge_at.date() == (_NOW + timedelta(days=7)).date()
+        assert outcome.backfilled == 1
 
 
 class TestPurgeSkips(_PurgeCase):

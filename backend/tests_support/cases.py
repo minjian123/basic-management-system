@@ -1137,8 +1137,11 @@ class PlatformTenantSessionCase(PlatformTenantDbCase):
         return _http_of(self)
 
 
-class FlowCaseBase(FlowCase):
-    """跨服务编排用例基类：不预设单一应用，按 `self.system.app(key)` 逐个取。"""
+class FlowCaseBase(LocalComponentAppMixin, FlowCase):
+    """跨服务编排用例基类：不预设单一应用，按 `self.system.app(key)` 逐个取。
+
+    继承局部组件壳混入：局部编排用例需按测试库口径取配置时由基类统一装入。
+    """
 
     identity = "system_admin"
 

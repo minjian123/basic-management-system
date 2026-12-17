@@ -61,7 +61,7 @@ from bms_platform.wiring import (
     role_resolvers,
     separation_guard,
 )
-from tests_support.cases import PlatformDbCase, PlatformUnitCase
+from tests_support.cases import PlatformDbCase, PlatformTenantDbCase, PlatformUnitCase
 
 pytestmark = pytest.mark.kiwi_id(3070)
 
@@ -140,7 +140,7 @@ class TestHelpConstructors(PlatformDbCase):
         assert isinstance(package, HelpPackageAdminService)
 
 
-class TestRoleConstructors(PlatformDbCase):
+class TestRoleConstructors(PlatformTenantDbCase):
     """角色域五个出入口与解析器组。"""
 
     def test_ports(self) -> None:
@@ -188,7 +188,7 @@ class TestRoleConstructors(PlatformDbCase):
             reset_current_user_id(token)
 
 
-class TestFormDesignConstructors(PlatformDbCase):
+class TestFormDesignConstructors(PlatformTenantDbCase):
     """表单定制两个出口与导入列派生回调。"""
 
     def _build_service(self) -> FormDesignService:

@@ -42,7 +42,9 @@ def _dump(value: object) -> str:
     Returns:
         str: JSON 字符串。
     """
-    return json.dumps(value, ensure_ascii=False, default=str)
+    from bms_core.core.serialization import normalize_collections
+
+    return json.dumps(normalize_collections(value), ensure_ascii=False, default=str)
 
 
 def _load(raw: object) -> object | None:

@@ -141,8 +141,11 @@ class _Naming:
         return int(self.ns.prefix[2:], 16)
 
 
-class ServiceUnitCase(_Naming, UnitCase):
-    """非 platform 服务纯逻辑用例基类：不取库、不取应用（声明 / 规则 / 契约类用例）。"""
+class ServiceUnitCase(LocalComponentAppMixin, _Naming, UnitCase):
+    """非 platform 服务纯逻辑用例基类：不取库、不取应用（声明 / 规则 / 契约类用例）。
+
+    继承局部组件应用壳：白盒解析生产插件 / 事件契约时按需经 `self.app` 装配局部应用壳。
+    """
 
 
 class SearchCase(LocalComponentAppMixin, _Naming, ApiCase):

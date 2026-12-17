@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+import json
+
 import fakeredis
 import fakeredis.aioredis
 import pytest
@@ -122,6 +124,15 @@ class TestPayloadCodec(UnitCase):
         assert _to_int("7") == 7
         assert _to_int("abc") == 0
         assert _to_int(None) == 0
+
+    async def test_structured_collections_serialize_as_json(self) -> None:
+        """基座集合嵌套值按 JSON 结构序列化（不因 `default=str` 退化为字符串）。"""
+        from bms_core.cache.redis import _dump
+        from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+
+        value = ConcurrentStableDict({"items": ConcurrentStableList([1, ConcurrentStableDict({"k": "v"})])})
+
+        assert json.loads(_dump(value)) == {"items": [1, {"k": "v"}]}
 
 
 class TestSyncContract(_RegionCase):
