@@ -169,6 +169,12 @@ class TestAssembledApp(TxnCase):
         assert response.status_code == 401
         assert response.json()["code"] == 20001
 
+    async def test_recovery_provider_disabled_in_test_isolation(self) -> None:
+        """测试隔离显式关闭常驻恢复器：装配态解析为 `null`，避免每个工作进程在共享库跑全表清理。"""
+        providers = self.app.state.plugin_providers
+
+        assert providers.get("transaction_recovery") == "null"
+
 
 def _with_recovery(value: str) -> Settings:
     """取一份「恢复器实现已置为 `value`」的配置副本（不改全局配置）。

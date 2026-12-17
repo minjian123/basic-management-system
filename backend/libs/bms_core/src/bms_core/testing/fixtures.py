@@ -167,6 +167,11 @@ def _apply_isolated_env(setenv: Callable[[str, str], None]) -> int:
     # 只关 `enabled`、不动 `provider`：配置分层读到的实现选择仍是真实值，真实消费由
     # `tests/integration/test_event_bus_msg.py` 等专项用例显式开启。
     setenv("BMS_EVENT_CONSUMER__ENABLED", "false")
+    # 事务恢复器常驻任务（05_07）：生产 leader 在共享平台账本库跑「对账 + 全表保留期清理」；
+    # 测试每个工作进程各自装配一次，若仍解析为 `poll`，装配期 setup() 会跨 worker 清掉其他
+    # 并行用例故意造出的超期终态行（bms#2183 实测：装配日志 handled=38 且有全表清理轮次）。
+    # 与其他常驻 provider 同口径显式置 `null`；恢复器行为由专项用例直接构造覆盖。
+    setenv("BMS_TRANSACTION_MANAGER__TRANSACTION_RECOVERY", "null")
     setenv("BMS_CACHE__PROVIDER", "memory")
     setenv("BMS_CAPTCHA__PROVIDER", "")
     setenv("BMS_MASKING__PROVIDER", "")

@@ -53,6 +53,28 @@ DEFAULT_ARCHIVE_ROOT = "/mnt/data/backup/defects"
 
 LABEL_AUTO = "defect-auto"
 
+ISSUE_TITLE_MAX = 255
+"""GitLab Issue 标题长度上限（字符数；超限建单返回 HTTP 400）。"""
+
+ISSUE_TITLE_PREFIX = "[自动缺陷] "
+"""自动缺陷 Issue 标题前缀。"""
+
+
+def issue_title(summary: str) -> str:
+    """生成自动缺陷 Issue 标题：超长时截断，完整摘要仍写入描述并参与指纹。
+
+    Args:
+        summary: 失败摘要。
+
+    Returns:
+        str: 长度不超过 `ISSUE_TITLE_MAX` 的标题。
+    """
+    title = f"{ISSUE_TITLE_PREFIX}{summary}"
+    if len(title) <= ISSUE_TITLE_MAX:
+        return title
+    return f"{title[: ISSUE_TITLE_MAX - 1].rstrip()}…"
+
+
 # bms_core 源码根：脚本在仓库内运行，集合声明统一落插入序集合类（ConcurrentStable*）。
 _SRC_ROOT = Path(__file__).resolve().parents[3] / "backend" / "libs" / "bms_core" / "src"
 if str(_SRC_ROOT) not in sys.path:
@@ -518,7 +540,7 @@ def main() -> int:
             "POST",
             ConcurrentStableDict(
                 {
-                    "title": f"[自动缺陷] {args.summary}",
+                    "title": issue_title(args.summary),
                     "description": build_description(args, fp, dump, repro_md),
                     "labels": LABEL_AUTO,
                 }
