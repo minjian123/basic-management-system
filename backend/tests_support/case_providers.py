@@ -1,6 +1,6 @@
 """测试基类接线（产品仓侧）：把库地址 / 服务地址 / 身份 / 参数实现注册给基座根系。
 
-- `db_url_for` 按生产同构测试库拓扑定位服务库（每服务平台库 / 每服务每租户库 / 归档库）；
+- `db_url_for` 按生产拓扑定位测试库（单一平台库 / 每租户一库 / 归档库）；
 - `service_url` 读全局测试宿主运行清单（缺失 / 过期明确报错，不回落进程内装配）；
 - `headers` 产出真实用户令牌与 `X-Tenant-ID` 租户头（模拟网关注入）。
 
@@ -21,12 +21,7 @@ from tests_support.permission_admin import (
     assign_security_admin,
     assign_system_admin,
 )
-from tests_support.shared_access import (
-    shared_archive_url,
-    shared_engine,
-    shared_platform_url,
-    shared_tenant_url,
-)
+from tests_support.shared_access import shared_engine
 
 __all__ = ("install_case_providers", "service_url")
 
@@ -34,21 +29,17 @@ _DEFAULT_TENANT_CODE = "demo"
 
 
 def _db_url(kind: str) -> str:
-    """按库类型取连接串（旧共享三库；无服务归属的纯库用例兜底）。"""
-    if kind == "platform":
-        return shared_platform_url()
-    if kind == "tenant":
-        return shared_tenant_url()
-    if kind == "archive":
-        return shared_archive_url()
-    raise ValueError(f"未登记的库类型：{kind!r}（可用：platform / tenant / archive）")
-
-
-def _db_url_for(kind: str, service_key: str | None) -> str:
-    """按生产同构拓扑取服务库连接串。"""
+    """按库类型取连接串（单一平台库 / 缺省租户库 / 归档库）。"""
     from tests_support.system_init import database_url
 
-    return database_url(kind, service_key or "platform", tenant=_DEFAULT_TENANT_CODE)
+    return database_url(kind, _DEFAULT_TENANT_CODE)
+
+
+def _db_url_for(kind: str, tenant: str | None) -> str:
+    """按生产拓扑取测试库连接串（单一平台库 / 每租户一库 / 归档库）。"""
+    from tests_support.system_init import database_url
+
+    return database_url(kind, tenant or _DEFAULT_TENANT_CODE)
 
 
 def service_url(service_key: str) -> str:
@@ -92,7 +83,7 @@ async def _config(values: Mapping[str, object]) -> AsyncGenerator[None]:
     """临时改系统参数（退出按原值还原）。"""
     from tests_support.system_init import database_url
 
-    engine = shared_engine(database_url("tenant", "platform"))
+    engine = shared_engine(database_url("tenant", _DEFAULT_TENANT_CODE))
     payload: ConcurrentStableDict[str, str] = ConcurrentStableDict()
     for key, value in values.items():
         payload.set(key, str(value))

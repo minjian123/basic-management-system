@@ -37,7 +37,6 @@ from sqlalchemy.engine import make_url
 
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.db.admin import create_database, drop_database, resolve_target
-from bms_core.testing.fixtures import shared_db_url
 
 __all__ = ["temporary_databases", "temporary_sqlite_url"]
 
@@ -77,7 +76,9 @@ async def temporary_databases(
     """
     if count < 1:
         raise ValueError(f"临时库个数必须为正：{count}")
-    base = shared_db_url("platform")
+    from tests_support.shared_access import shared_platform_url
+
+    base = shared_platform_url()
     stamp = uuid.uuid4().hex[:8]
     names: ConcurrentStableList[str] = ConcurrentStableList(
         f"{_DB_PREFIX}_{_worker_tag()}_{hint}_{stamp}_{index}" for index in range(count)

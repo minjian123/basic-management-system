@@ -19,7 +19,6 @@ from __future__ import annotations
 from datetime import datetime
 from typing import cast
 
-import httpx
 import pytest
 
 from bms_core.audit.null import NullAuditCapturer
@@ -160,8 +159,7 @@ class TestRoleCrudApi(PlatformRoleSessionCase):
 
     async def test_list_requires_login(self) -> None:
         """未登录（401）。"""
-        transport = httpx.ASGITransport(app=self.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as anonymous:
+        async with self.new_http(headers={"X-Tenant-ID": "1001"}) as anonymous:
             response = await anonymous.get(_API)
 
         assert response.status_code == 401

@@ -6,7 +6,7 @@ import pytest
 
 from bms_core.security.pbkdf2 import PBKDF2_MIN_ITERATIONS, Pbkdf2PasswordHasher
 from tests_support.cases import PlatformTenantSessionCase
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 
 pytestmark = pytest.mark.kiwi_id(3092)
 
@@ -34,7 +34,7 @@ class TestInternalCredentialApi(PlatformTenantSessionCase):
         """口令正确 valid=True；错误 valid=False 且账号仍存在。"""
         _, username = await self._user_with_password("int-cred")
 
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             ok = await client.post(f"{_API}/verify", json={"account": username, "password": _PASSWORD})
             bad = await client.post(f"{_API}/verify", json={"account": username, "password": "wrong"})
 
@@ -44,7 +44,7 @@ class TestInternalCredentialApi(PlatformTenantSessionCase):
 
     async def test_verify_absent_account(self) -> None:
         """账号不存在 found=False。"""
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             response = await client.post(
                 f"{_API}/verify", json={"account": self.ns.code("int-absent"), "password": _PASSWORD}
             )
@@ -55,7 +55,7 @@ class TestInternalCredentialApi(PlatformTenantSessionCase):
         """改密成功：返回 updated=True 且新口令可校验。"""
         _, username = await self._user_with_password("int-update")
 
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             updated = await client.post(
                 f"{_API}/update-password", json={"account": username, "new_password": "NewPassw0rd!"}
             )
@@ -66,7 +66,7 @@ class TestInternalCredentialApi(PlatformTenantSessionCase):
 
     async def test_update_password_absent_account(self) -> None:
         """账号不存在 reason=not_found。"""
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             response = await client.post(
                 f"{_API}/update-password",
                 json={"account": self.ns.code("int-update-absent"), "new_password": "NewPassw0rd!"},
@@ -79,7 +79,7 @@ class TestInternalCredentialApi(PlatformTenantSessionCase):
         """登录态写回：成功清零、失败累计。"""
         _, username = await self._user_with_password("int-login")
 
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             failed = await client.post(
                 f"{_API}/login-state", json={"account": username, "success": False, "failed_count": 2}
             )

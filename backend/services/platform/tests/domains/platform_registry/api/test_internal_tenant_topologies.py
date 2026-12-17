@@ -9,13 +9,12 @@
 
 from __future__ import annotations
 
-import httpx
 import pytest
 
 from tests_support.auth import auth_headers
 from tests_support.cases import PlatformSessionCase
 from tests_support.platform_registry import drop_tenant_topology
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 
 pytestmark = pytest.mark.kiwi_id(3326)
 
@@ -51,7 +50,7 @@ class TestInternalTopologySnapshotApi(PlatformSessionCase):
 
     async def test_snapshot_service_identity(self) -> None:
         """服务身份可读全量（不要求权限码）。"""
-        async with service_client(self.app, "notification") as client:
+        async with service_http("platform", "notification") as client:
             response = await client.get(_API)
 
         assert response.status_code == 200
@@ -75,9 +74,8 @@ class TestInternalTopologySnapshotApi(PlatformSessionCase):
 
     async def test_snapshot_login_without_permission_forbidden(self) -> None:
         """登录态缺少权限码 403 + 30001（用无任何角色的主体验证）。"""
-        transport = httpx.ASGITransport(app=self.app)
         headers = dict(auth_headers(subject=str(int(self.ns.prefix[2:], 16))))
-        async with httpx.AsyncClient(transport=transport, base_url="http://test", headers=headers) as client:
+        async with self.new_http(headers=headers) as client:
             response = await client.get(_API)
 
         assert response.status_code == 403

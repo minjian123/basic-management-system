@@ -15,7 +15,7 @@ import pytest
 from bms_core.core.concurrent import ConcurrentStableList
 from tests_support.cases import PlatformSessionCase
 from tests_support.platform_registry import drop_capability_grant, seed_capability_grant
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 
 pytestmark = pytest.mark.kiwi_id(3328)
 
@@ -97,7 +97,7 @@ class TestInternalGrantServiceScopeApi(_InternalGrantCase):
         """服务读「自己作为消费方」的记录放行。"""
         await self.create_grant(capability="notification.read", consumer="notification")
 
-        async with service_client(self.app, "notification") as client:
+        async with service_http("platform", "notification") as client:
             response = await client.get(_API, params={"consumer": "notification"})
 
         assert response.status_code == 200
@@ -107,7 +107,7 @@ class TestInternalGrantServiceScopeApi(_InternalGrantCase):
         """服务读他人消费方的记录越界 403 + 30001。"""
         await self.create_grant(capability="notification.read", consumer="ai")
 
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             response = await client.get(_API, params={"consumer": "ai"})
 
         assert response.status_code == 403
@@ -115,14 +115,14 @@ class TestInternalGrantServiceScopeApi(_InternalGrantCase):
 
     async def test_service_can_read_own_domain(self) -> None:
         """服务读自己承载的业务域（provider 维）放行。"""
-        async with service_client(self.app, "notification") as client:
+        async with service_http("platform", "notification") as client:
             response = await client.get(_API, params={"provider": "notification"})
 
         assert response.status_code == 200
 
     async def test_service_cannot_read_unowned_domain(self) -> None:
         """服务读不承载的业务域越界 403 + 30001。"""
-        async with service_client(self.app, "notification") as client:
+        async with service_http("platform", "notification") as client:
             response = await client.get(_API, params={"provider": "user"})
 
         assert response.status_code == 403

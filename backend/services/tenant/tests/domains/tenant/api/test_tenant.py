@@ -54,11 +54,7 @@ class _SelfCase(TenantSessionCase):
             httpx.AsyncClient: 客户端（调用方负责 `aclose`）。
         """
         token = issue_access_token(subject=str(self.actor_id), tenant=TEST_TENANT_ID)
-        return httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=self.app),
-            base_url="http://test",
-            headers={"Authorization": f"Bearer {token}", "Accept-Language": "zh-CN"},
-        )
+        return self.new_http(headers={"Authorization": f"Bearer {token}", "Accept-Language": "zh-CN"})
 
     async def grant(self, target_id: int) -> None:
         """给本用例用户授予目标租户可达关系。
@@ -81,11 +77,8 @@ class TestBrand(TenantCase):
 
     async def test_brand_is_public(self) -> None:
         """匿名也能取品牌（登录页渲染依赖它），未配置品牌时回平台默认主色。"""
-        client = httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://test")
-        try:
+        async with self.new_http() as client:
             response = await client.get(_BRAND, params={"code": "demo"})
-        finally:
-            await client.aclose()
 
         assert response.status_code == 200
         data = response.json()["data"]

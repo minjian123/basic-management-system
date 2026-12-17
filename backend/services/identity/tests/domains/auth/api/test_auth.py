@@ -167,8 +167,7 @@ class TestLogin(_Case):
     async def test_locked_account(self) -> None:
         """锁定期内 → 20003。"""
         user = await self.create_user(suffix="login-lock")
-        user.locked_until = utc_now() + timedelta(minutes=10)
-        await self.session.commit()
+        await self.update_user(int(user.id), locked_until=utc_now() + timedelta(minutes=10))
 
         response = await self.login(user.username)
 
@@ -367,6 +366,12 @@ class _FailingSource:
 class TestIntrospectBranches(_Case):
     """网关子请求的失败与分级分支（直调端点，依赖注入替身）。"""
 
+    def _request_app(self) -> Any:
+        """构造局部请求应用壳（端点只读 `app.state.settings.gateway`）。"""
+        from bms_core.core.config import GatewaySettings
+
+        return SimpleNamespace(state=SimpleNamespace(settings=SimpleNamespace(gateway=GatewaySettings())))
+
     async def test_public_path_uses_external_form(self) -> None:
         """公开路径按**外部形态**匹配（`/api/identity/v1/auth/login`）。"""
         response = await self.http.get(_INTROSPECT, headers={"X-Forwarded-Uri": "/api/identity/v1/auth/login"})
@@ -376,7 +381,7 @@ class TestIntrospectBranches(_Case):
     async def test_verifier_unavailable_is_503(self) -> None:
         """校验器不可用 → 503（不是 401，避免把可用性故障当令牌失效）。"""
         response = await auth_api.introspect(
-            build_request(self.app, path=_INTROSPECT, method="GET"),
+            build_request(self._request_app(), path=_INTROSPECT, method="GET"),
             _Verifier(error=ServiceUnavailableError("校验器不可用")),
             _Issuer(),
             FakeTenantSource(),
@@ -391,7 +396,7 @@ class TestIntrospectBranches(_Case):
         from bms_core.oauth.verify import VerifiedToken
 
         response = await auth_api.introspect(
-            build_request(self.app, path=_INTROSPECT, method="GET"),
+            build_request(self._request_app(), path=_INTROSPECT, method="GET"),
             _Verifier(result=VerifiedToken(subject="1001")),
             _Issuer(error=ConfigError("缺密钥")),
             FakeTenantSource(),
@@ -406,7 +411,7 @@ class TestIntrospectBranches(_Case):
         from bms_core.oauth.verify import VerifiedToken
 
         response = await auth_api.introspect(
-            build_request(self.app, path=_INTROSPECT, method="GET"),
+            build_request(self._request_app(), path=_INTROSPECT, method="GET"),
             _Verifier(result=VerifiedToken(subject="1001")),
             _Issuer(),
             FakeTenantSource(),
@@ -432,7 +437,7 @@ class TestIntrospectBranches(_Case):
         )
 
         response = await auth_api.introspect(
-            build_request(self.app, path=_INTROSPECT, method="GET"),
+            build_request(self._request_app(), path=_INTROSPECT, method="GET"),
             _Verifier(result=verified),
             _Issuer(),
             FakeTenantSource(),
@@ -449,7 +454,7 @@ class TestIntrospectBranches(_Case):
         from bms_core.oauth.verify import VerifiedToken
 
         response = await auth_api.introspect(
-            build_request(self.app, path=_INTROSPECT, method="GET"),
+            build_request(self._request_app(), path=_INTROSPECT, method="GET"),
             _Verifier(result=VerifiedToken(subject="1001", tenant_id="9999")),
             _Issuer(),
             _FailingSource(),

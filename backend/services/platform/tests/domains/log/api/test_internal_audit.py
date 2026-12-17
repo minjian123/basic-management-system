@@ -19,7 +19,7 @@ from bms_core.audit.sha256 import Sha256HashChain
 from bms_platform.domains.log.services.writer import AuditLogWriter
 from tests_support.cases import PlatformSessionCase
 from tests_support.log import current_month, month_pair, operation_event, utc_now
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 
 pytestmark = pytest.mark.kiwi_id(3243)
 
@@ -53,7 +53,7 @@ class TestInternalAuditApi(PlatformSessionCase):
         """指定当月：链完整，月份集合与记录数下界符合。"""
         await self.seed_operation(suffix="int-verify")
 
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             response = await client.post(f"{_API}/verify", json={"log_type": "operation", "months": [current_month()]})
 
         data = response.json()["data"]
@@ -68,7 +68,7 @@ class TestInternalAuditApi(PlatformSessionCase):
         """不给月份：校验台账全部月份（含已预建的次月空分片）。"""
         await self.seed_operation(suffix="int-verify-all")
 
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             response = await client.post(f"{_API}/verify", json={"log_type": "login"})
 
         data = response.json()["data"]
@@ -78,14 +78,14 @@ class TestInternalAuditApi(PlatformSessionCase):
 
     async def test_verify_rejects_unknown_log_type(self) -> None:
         """日志类型非法（10001）。"""
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             response = await client.post(f"{_API}/verify", json={"log_type": "unknown"})
 
         assert response.json()["code"] == 10001
 
     async def test_ensure_shards_is_idempotent(self) -> None:
         """分片预创建：返回当月 + 次月，重复调用结果一致（不触发建表）。"""
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             first = await client.post(f"{_API}/shards/ensure", json={"months_ahead": 1})
             second = await client.post(f"{_API}/shards/ensure", json={"months_ahead": 0})
 

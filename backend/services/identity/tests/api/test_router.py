@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from bms_core.core.concurrent import ConcurrentStableList
@@ -42,11 +44,18 @@ _REPRESENTATIVE_PATHS = ConcurrentStableList(
 
 
 class TestApiRouter(IdentityCase):
-    """聚合路由的结构性质。"""
+    """聚合路由的结构性质（局部自建 FastAPI 壳读取聚合路由 OpenAPI）。"""
+
+    def _paths(self) -> Any:
+        """经基类局部 FastAPI 壳取 OpenAPI 路径表。"""
+
+        from bms_identity.domains.auth.api.wellknown import router as wellknown_router
+
+        return self.openapi_paths(api_router, wellknown_router)
 
     async def test_all_business_paths_prefixed(self) -> None:
         """业务路径统一带 `/api/v1` 前缀；JWKS 公开端点不带（网关豁免）。"""
-        paths = ConcurrentStableList(self.app.openapi()["paths"])
+        paths = ConcurrentStableList(self._paths())
 
         business = ConcurrentStableList(path for path in paths if path.startswith("/api/"))
         assert business
@@ -56,20 +65,20 @@ class TestApiRouter(IdentityCase):
 
     async def test_representative_paths_registered(self) -> None:
         """auth / 会话 / 内部 / 验证码 / JWKS 的代表路径均在册。"""
-        paths = self.app.openapi()["paths"]
+        paths = self._paths()
 
         for path in _REPRESENTATIVE_PATHS:
             assert path in paths, path
 
     async def test_every_path_has_method(self) -> None:
         """每个路径至少登记一个 HTTP 方法（空方法集等于挂了个 405 死路径）。"""
-        for path, operations in self.app.openapi()["paths"].items():
+        for path, operations in self._paths().items():
             methods = [method for method in operations if method in ("get", "post", "put", "patch", "delete")]
             assert methods, path
 
     async def test_module_routers_all_mounted(self) -> None:
         """十个模块路由都挂上了（路径总数不少于 25 条；漏挂会让某个模块整片 404）。"""
-        paths = self.app.openapi()["paths"]
+        paths = self._paths()
 
         assert len(paths) >= 25
         assert len(api_router.routes) > 0

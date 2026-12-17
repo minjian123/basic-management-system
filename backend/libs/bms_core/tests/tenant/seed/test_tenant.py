@@ -9,8 +9,8 @@ import pytest
 
 from bms_core.tenant.seed.demo import DEMO_TENANT_SEEDS
 from bms_core.tenant.seed.tenant import seed_tenants
-from bms_core.testing import fixtures
 from bms_core.testing.case import UnitCase
+from tests_support.shared_access import shared_platform_url
 
 pytestmark = pytest.mark.kiwi_id(3088)
 
@@ -20,7 +20,7 @@ class TestSeedTenants(UnitCase):
 
     async def test_seed_is_idempotent(self) -> None:
         """首次按种子清单写入、再次执行不重复写（对照行按 `mid` 判在）。"""
-        url = fixtures.shared_db_url("platform")
+        url = shared_platform_url()
 
         first = await seed_tenants(url, DEMO_TENANT_SEEDS)
         second = await seed_tenants(url, DEMO_TENANT_SEEDS)

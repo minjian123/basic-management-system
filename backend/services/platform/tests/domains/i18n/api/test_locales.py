@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import httpx
 import pytest
 
 from tests_support.cases import PlatformTenantSessionCase
@@ -171,8 +170,7 @@ class TestLocaleWriteApi(PlatformTenantSessionCase):
 
     async def test_requires_login(self) -> None:
         """未登录访问清单被拒（401）。"""
-        transport = httpx.ASGITransport(app=self.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        async with self.new_http(headers={"X-Tenant-ID": "1001"}) as client:
             response = await client.get(_LOCALE_API)
 
         assert response.status_code == 401

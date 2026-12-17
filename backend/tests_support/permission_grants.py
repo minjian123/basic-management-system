@@ -18,8 +18,6 @@ P5 口径（测试体系）：用例不再替换权限检查器（`dependency_ov
 
 from __future__ import annotations
 
-import os
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,7 +34,7 @@ from bms_core.models.platform.role import (
 )
 from bms_core.permission.cache import reset_permission_cache_store
 from tests_support.seed_names import seed_name
-from tests_support.shared_access import shared_session
+from tests_support.shared_access import shared_platform_url, shared_session, shared_tenant_url
 
 __all__ = [
     "DATA_PLAIN",
@@ -66,21 +64,21 @@ _PERMISSION_MENU_NAME = "测试权限装配"
 
 
 def platform_url() -> str:
-    """当前用例的平台库连接串（由测试公共基座的 `platform_db` 夹具注入）。
+    """platform 服务平台库连接串（生产同构拓扑）。
 
     Returns:
         str: 平台库连接串。
     """
-    return os.environ["BMS_DATABASE__PLATFORM__URL"]
+    return shared_platform_url()
 
 
 def tenant_url() -> str:
-    """当前用例的租户库连接串（由各服务夹具注入）。
+    """platform 服务租户库连接串（生产同构拓扑）。
 
     Returns:
         str: 租户库连接串。
     """
-    return os.environ["BMS_DATABASE__TENANTS__URL"]
+    return shared_tenant_url()
 
 
 async def ensure_permissions(codes: ConcurrentStableList[str]) -> ConcurrentStableDict[str, int]:
@@ -123,6 +121,8 @@ async def grant_permissions(user_id: int, codes: ConcurrentStableList[str], *, r
     Returns:
         int: 角色主键。
     """
+    from tests_support.permission_admin import bump_permission_version
+
     permission_ids = await ensure_permissions(codes)
     async with shared_session(tenant_url(), read_only=False) as session:
         role = await _custom_role(session, role_code)
@@ -138,7 +138,8 @@ async def grant_permissions(user_id: int, codes: ConcurrentStableList[str], *, r
                     )
                 )
         await session.commit()
-        return int(role.id)
+    await bump_permission_version()
+    return int(role.id)
 
 
 async def reset_permission_state(app: object) -> None:

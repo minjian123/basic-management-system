@@ -39,14 +39,12 @@ class TestRevokeUser(_Case):
         user_id = self.user_id()
         await self.create_session(session_id=str(user_id * 100 + 1), user_id=user_id)
 
-        from bms_core.testing.system import get_assembled_system
-        from tests_support.service_token import service_client
+        from tests_support.service_token import service_http
 
-        async with service_client(get_assembled_system().app("identity"), "platform") as client:
+        async with service_http("identity", "platform", tenant_id="demo") as client:
             response = await client.post(
                 _REVOKE_USER,
                 json={"user_id": str(user_id), "reason": "user_disabled"},
-                headers={"X-Tenant-Id": "demo"},
             )
 
         assert response.status_code == 200
@@ -140,14 +138,12 @@ class TestRevokeTenant(_Case):
 
     async def test_unknown_tenant_code_is_not_found(self) -> None:
         """目标租户编码未知 → 80001（租户不存在）。"""
-        from bms_core.testing.system import get_assembled_system
-        from tests_support.service_token import service_client
+        from tests_support.service_token import service_http
 
-        async with service_client(get_assembled_system().app("identity"), "platform") as client:
+        async with service_http("identity", "platform", tenant_id="demo") as client:
             response = await client.post(
                 _REVOKE_TENANT,
                 json={"tenant_code": "ghost"},
-                headers={"X-Tenant-Id": "demo"},
             )
 
         self.assert_error(response, code=80001)

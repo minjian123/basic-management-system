@@ -19,7 +19,6 @@ from bms_core.api.base import AuthContext
 from bms_core.core.exceptions import ParamError
 from bms_core.registry.declarations import DECLARATION_KINDS
 from bms_core.registry.projection import project_registry
-from bms_core.services.service_contract import service_state
 from bms_platform.domains.platform_registry.api.internal_declarations import _assert_registrant
 from bms_platform.domains.platform_registry.schemas.declaration import DeclarationSubmitRequest
 from bms_platform.domains.platform_registry.services.declaration_registry import DeclarationRegistryService
@@ -30,7 +29,7 @@ from tests_support.platform_registry import (
     drop_declaration_module,
     plain_code,
 )
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 
 pytestmark = [
     pytest.mark.kiwi_id(3330),
@@ -84,7 +83,7 @@ class _DeclarationCase(PlatformSessionCase):
             "service_key": service_key or self.declaration_service,
             "manifest_toml": manifest,
         }
-        async with service_client(self.app, service or self.declaration_service) as client:
+        async with service_http("platform", service or self.declaration_service) as client:
             return await client.put(_API, json=payload)
 
 
@@ -93,20 +92,23 @@ class TestDeclarationSubmitApi(_DeclarationCase):
 
     async def test_create_then_unchanged(self) -> None:
         """首次上报新增服务行；同内容重放全 unchanged（幂等）。"""
-        first = await self.submit(self.manifest())
+        manifest = self.manifest()
+        first = await self.submit(manifest)
 
         assert first.status_code == 200
         created = first.json()["data"]
         assert created["product_key"] == self.product_key
         assert created["created"]["services"] >= 1
         assert created["snapshot_version"].isdigit()
-        # 落库成功后应用级目录快照必须立即刷新：平台先于产品启动时，后注册的服务行
-        # 若只进进程内视图、不进 `app.state.module_registry`，编排与跨服务调用会一直判「未登记」。
-        assert service_state(self.declaration_service, records=self.app.state.module_registry.catalog_records()) == (
-            "enabled"
-        )
+        # 落库成功后服务目录可经只读契约查询到新服务（系统档经真实 HTTP 契约断言，不读服务进程内部状态）。
+        async with service_http("platform", "identity") as lookup_client:
+            lookup = await lookup_client.get("/api/v1/modules/snapshot")
 
-        second = await self.submit(self.manifest())
+        assert lookup.status_code == 200
+        service_keys = [item["service_key"] for item in lookup.json()["data"]]
+        assert self.declaration_service in service_keys
+
+        second = await self.submit(manifest)
         assert second.status_code == 200
         assert second.json()["data"]["unchanged"]["services"] >= 1
         assert second.json()["data"]["created"]["services"] == 0
@@ -157,7 +159,7 @@ class TestDeclarationSnapshotApi(_DeclarationCase):
 
     async def test_snapshot_returns_all_kinds(self) -> None:
         """快照按八 / 十类返回完整要素。"""
-        async with service_client(self.app, self.declaration_service) as client:
+        async with service_http("platform", self.declaration_service) as client:
             response = await client.get(_API + "/snapshot")
 
         assert response.status_code == 200

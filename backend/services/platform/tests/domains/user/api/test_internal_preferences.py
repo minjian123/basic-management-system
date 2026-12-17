@@ -6,7 +6,7 @@ import pytest
 
 from bms_core.models.platform.user import SysUserPreference
 from tests_support.cases import PlatformTenantSessionCase
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 
 pytestmark = pytest.mark.kiwi_id(3094)
 
@@ -22,7 +22,7 @@ class TestInternalPreferenceApi(PlatformTenantSessionCase):
         self.db.add(SysUserPreference(mid=int(user.id), pref_key="notify.channel", pref_value='"sms"'))
         await self.db.commit()
 
-        async with service_client(self.app, "notification") as client:
+        async with service_http("platform", "notification") as client:
             response = await client.post(
                 _API,
                 json={"user_id": str(int(user.id)), "keys": ["notify.channel", "notify.missing"]},
@@ -34,7 +34,7 @@ class TestInternalPreferenceApi(PlatformTenantSessionCase):
 
     async def test_resolve_missing_user_has_no_timezone(self) -> None:
         """用户不存在：偏好为空、时区为空（不报错）。"""
-        async with service_client(self.app, "notification") as client:
+        async with service_http("platform", "notification") as client:
             response = await client.post(_API, json={"user_id": "9000000000000000001", "keys": ["notify.channel"]})
 
         data = response.json()["data"]
@@ -43,14 +43,14 @@ class TestInternalPreferenceApi(PlatformTenantSessionCase):
 
     async def test_resolve_rejects_non_numeric_user_id(self) -> None:
         """用户主键非十进制字符串（10001）。"""
-        async with service_client(self.app, "notification") as client:
+        async with service_http("platform", "notification") as client:
             response = await client.post(_API, json={"user_id": "abc", "keys": ["notify.channel"]})
 
         assert response.json()["code"] == 10001
 
     async def test_rejects_other_service(self) -> None:
         """非白名单服务（如 identity）不得访问（401 / 403）。"""
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             response = await client.post(_API, json={"user_id": "1", "keys": []})
 
         assert response.status_code in (401, 403)

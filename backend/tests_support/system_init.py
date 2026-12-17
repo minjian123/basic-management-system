@@ -4,8 +4,9 @@
 
 入口：`prepare_system_databases(run_id, *, wait_only=False, force=False) -> SystemInitResult`。
 
-- 按启用服务目录 × 固定测试租户（平台租户 + `demo` / `acme`）派生 37 个目标库：
-  每服务平台库 `bms_test_{service}`、每服务每租户库 `bms_test_{service}_{tenant}`、归档库 `bms_test_archive`；
+- 按启用服务目录 × 固定测试租户（平台租户 + `demo` / `acme`）派生目标库并逐服务建表：
+  全部服务共用单一平台库 `bms_test_platform`、每个租户一个所有服务共用的租户库
+  `bms_test_tenant_{tenant}`、归档库 `bms_test_archive`；
 - 库不存在则创建；建表复用 `apply_unit_schema`（与启动期 / ops 同源）；播种复用基座种子入口；
 - 版本戳不一致时报错并给出显式重建命令（`ops.test_db drop/create --scope system`），不自动清库；
 - pytest 进程与 worker 永不删库。
@@ -27,7 +28,7 @@ from typing import cast
 from sqlalchemy import inspect, select
 from sqlalchemy.pool import NullPool
 
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
 from bms_core.db.admin import create_database, resolve_target
 from bms_core.db.bootstrap import apply_unit_schema
 from bms_core.db.sqlite import create_async_engine
@@ -40,7 +41,13 @@ from bms_core.testing.shared_db import (
     open_shared_session,
     seed_table_ownership,
 )
-from ops.test_db import SYSTEM_TENANTS, system_database_names, system_url_for
+from ops.test_db import (
+    SYSTEM_PLATFORM_DATABASE,
+    SYSTEM_TENANTS,
+    system_database_names,
+    system_tenant_database_name,
+    system_url_for,
+)
 from tests_support.auth import TEST_SUBJECT
 from tests_support.system_manifest import repo_root, runtime_dir
 
@@ -110,17 +117,39 @@ def _base_test_url() -> str:
     Raises:
         SystemInitError: 未配置测试连接串。
     """
-    from bms_core.testing import fixtures
-
     raw = os.environ.get("BMS_TEST_DB_URL", "").strip()
     if raw:
         return raw
-    try:
-        return fixtures.postgres_db_url("platform")
-    except Exception as exc:
-        raise SystemInitError(
-            "缺少测试 PostgreSQL 连接串：请设置 BMS_TEST_DB_URL（或在 deploy/.env 配 MJBK_IP / POSTGRES_TEST_PASSWORD）"
-        ) from exc
+    env = _deploy_env_values()
+    host = env.get("MJBK_IP", "").strip() or os.environ.get("MJBK_IP", "").strip()
+    password = env.get("POSTGRES_TEST_PASSWORD", "").strip()
+    if host and password:
+        from urllib.parse import quote
+
+        port = env.get("POSTGRES_TEST_PORT", "").strip() or "5432"
+        return f"postgresql+psycopg://bms_test:{quote(password, safe='')}@{host}:{port}/bms_test_platform"
+    raise SystemInitError(
+        "缺少测试 PostgreSQL 连接串：请设置 BMS_TEST_DB_URL（或在 deploy/.env 配 MJBK_IP / POSTGRES_TEST_PASSWORD）"
+    )
+
+
+def _deploy_env_values() -> dict[str, str]:
+    """读取仓库根 `deploy/.env`（缺失返回空表；不输出值）。
+
+    Returns:
+        dict[str, str]: 键值映射。
+    """
+    path = repo_root() / "deploy" / ".env"
+    values: dict[str, str] = {}
+    if not path.is_file():
+        return values
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, _, value = stripped.partition("=")
+        values[key.strip()] = value.strip().strip('"').strip("'")
+    return values
 
 
 def expected_databases() -> ConcurrentStableList[ConcurrentStableDict[str, str]]:
@@ -128,24 +157,26 @@ def expected_databases() -> ConcurrentStableList[ConcurrentStableDict[str, str]]
     return system_database_names()
 
 
-def database_url(kind: str, service_key: str = "platform", tenant: str = "demo") -> str:
-    """按生产同构拓扑取某类库连接串（测试 worker 造数 / 断言用）。
+def database_url(kind: str, tenant: str = "demo") -> str:
+    """按生产拓扑取某类库连接串（测试 worker 造数 / 断言的唯一库定位入口）。
+
+    生产库口径：全部服务共用一个平台库；每个租户一个租户库（该租户下全部服务共用）；
+    归档库独立。库不按服务维度拆分，服务中间层无需声明库归属服务键。
 
     Args:
         kind: `platform` / `tenant` / `archive`。
-        service_key: 服务键（平台库 / 租户库归属服务）。
-        tenant: 租户编码（仅 tenant 库使用）。
+        tenant: 租户编码（仅 tenant 库使用；缺省演示租户 demo）。
 
     Raises:
         SystemInitError: 未登记的库类别。
     """
-    from bms_core.db.keys import archive_database_name, platform_database_name, tenant_database_name
+    from bms_core.db.keys import archive_database_name
     from ops.test_db import SYSTEM_DB_PREFIX
 
     if kind == "platform":
-        name = platform_database_name(service_key, prefix=SYSTEM_DB_PREFIX)
+        name = SYSTEM_PLATFORM_DATABASE
     elif kind == "tenant":
-        name = tenant_database_name(service_key, tenant, prefix=SYSTEM_DB_PREFIX)
+        name = system_tenant_database_name(tenant)
     elif kind == "archive":
         name = archive_database_name(prefix=SYSTEM_DB_PREFIX)
     else:
@@ -392,6 +423,7 @@ async def _initialize_targets(
     force: bool,
 ) -> ConcurrentStableList[str]:
     created: ConcurrentStableList[str] = ConcurrentStableList()
+    created_targets: ConcurrentStableSet[str] = ConcurrentStableSet()
     platform_platform_url = ""
     platform_tenant_urls: ConcurrentStableList[str] = ConcurrentStableList()
     tenant_service_platform_url = ""
@@ -401,9 +433,11 @@ async def _initialize_targets(
         service = row["service"]
         datasource = row["datasource"]
         try:
-            target = resolve_target(url)
-            if await create_database(target):
-                created.add(database)
+            if database not in created_targets:
+                target = resolve_target(url)
+                if await create_database(target):
+                    created.add(database)
+                created_targets.add(database)
             outcome = await apply_unit_schema(
                 service if datasource != "archive" else "platform",
                 datasource,
@@ -420,7 +454,7 @@ async def _initialize_targets(
             raise SystemInitError(f"初始化失败：目标库 {database}（{datasource}）{type(exc).__name__}: {exc}") from exc
         if datasource == "platform" and service == "platform":
             platform_platform_url = url
-        if datasource == "tenant" and service == "platform":
+        if datasource == "tenant" and service == "platform" and url not in platform_tenant_urls:
             platform_tenant_urls.add(url)
         if datasource == "platform" and service == "tenant":
             tenant_service_platform_url = url
@@ -447,7 +481,7 @@ async def prepare_system_databases_async(
     version = system_version()
     rows = expected_databases()
     services = ConcurrentStableList(dict.fromkeys(row["service"] for row in rows))
-    databases = ConcurrentStableList(row["database"] for row in rows)
+    databases = ConcurrentStableList(dict.fromkeys(row["database"] for row in rows))
     base_url = _base_test_url()
 
     if wait_only:
@@ -467,10 +501,15 @@ async def prepare_system_databases_async(
 
     async def _non_empty_databases() -> ConcurrentStableList[str]:
         existing: ConcurrentStableList[str] = ConcurrentStableList()
+        seen: ConcurrentStableSet[str] = ConcurrentStableSet()
         for row in rows:
-            tables = await _database_tables(system_url_for(base_url, row["database"]))
+            database = row["database"]
+            if database in seen:
+                continue
+            seen.add(database)
+            tables = await _database_tables(system_url_for(base_url, database))
             if tables:
-                existing.add(row["database"])
+                existing.add(database)
         return existing
 
     marker = _read_marker()
@@ -506,15 +545,20 @@ async def prepare_system_databases_async(
 
         # 版本戳缺失时探测目标库：已有结构但无版本戳 → 拒绝自动清库（同 pytest 永不删库口径）
         if marker is None:
+            seen_unknown: ConcurrentStableSet[str] = ConcurrentStableSet()
             for row in rows:
-                url = system_url_for(base_url, row["database"])
+                database = row["database"]
+                if database in seen_unknown:
+                    continue
+                seen_unknown.add(database)
+                url = system_url_for(base_url, database)
                 try:
                     tables = await _database_tables(url)
                 except SystemInitError:
                     raise
                 if tables:
                     raise SystemInitError(
-                        f"目标库已有结构但版本戳未知：{row['database']}（表 {len(tables)} 张）；"
+                        f"目标库已有结构但版本戳未知：{database}（表 {len(tables)} 张）；"
                         f"拒绝自动清库，请显式重建：{_REBUILD_HINT}"
                     )
 

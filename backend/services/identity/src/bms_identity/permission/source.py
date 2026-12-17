@@ -24,6 +24,7 @@ from bms_core.core.concurrent import (
     ConcurrentStableSet,
 )
 from bms_core.core.exceptions import ServiceUnavailableError
+from bms_core.db.tenant import current_tenant_id_str
 from bms_core.i18n.base import DEFAULT_LOCALE
 from bms_core.permission.field import FieldPermission
 from bms_core.permission.sources import (
@@ -152,6 +153,7 @@ class PlatformContractPermissionDataSource(BasePermissionDataSource):
                 method="POST",
                 path=path,
                 json_body=ConcurrentStableFrozenDict(body),
+                tenant_id=current_tenant_id_str(),
                 policy=ServiceCallPolicy(scopes=_PERMISSION_SCOPES),
             )
         )
@@ -176,6 +178,7 @@ class PlatformContractPermissionDataSource(BasePermissionDataSource):
                 method="GET",
                 path=path,
                 query=ConcurrentStableFrozenDict(query),
+                tenant_id=current_tenant_id_str(),
                 policy=ServiceCallPolicy(scopes=_PERMISSION_SCOPES),
             )
         )

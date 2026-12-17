@@ -11,19 +11,16 @@
 
 from __future__ import annotations
 
-import os
 import threading
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bms_core.core.concurrent import ConcurrentStableSet
-from bms_core.core.config import get_settings
 from bms_core.models.platform.role import ROLE_TYPE_SECURITY, ROLE_TYPE_SYSTEM, SysRole, SysUserRole
-from bms_core.permission.cache import reset_permission_cache_store
 from bms_core.testing.transaction import write_session
 from tests_support.auth import TEST_SUBJECT
-from tests_support.shared_access import shared_engine
+from tests_support.shared_access import shared_engine, shared_tenant_url
 
 SYSTEM_ADMIN_CODE = "bms_system_admin"
 """测试探针角色码（避开用例自建角色码 `system_admin`）。
@@ -83,7 +80,7 @@ async def _grant_builtin(user_id: int, *, code: str, name: str, role_type: str) 
     Returns:
         int: 角色主键。
     """
-    engine = shared_engine(os.environ["BMS_DATABASE__TENANTS__URL"])
+    engine = shared_engine(shared_tenant_url())
     try:
         # 共享库上「查无 → 插入」必须串行：`(code, deleted_at)` 唯一约束在 NULL 上不生效，
         # 两个 worker 同时插入会各写一行同码角色，后续 `scalar_one_or_none` 直接炸。
@@ -105,10 +102,7 @@ async def _grant_builtin(user_id: int, *, code: str, name: str, role_type: str) 
             if assigned is None:
                 session.add(SysUserRole(role_id=role.id, user_id=user_id))
             await session.commit()
-            # 授权行落库后必须让进程级权限快照失效：快照是「主体 → 权限集」的应用级缓存，
-            # 同一 worker 里前一条用例建过的快照会让本用例的新授权看不见——实测服务子流水线
-            # （串行、单 worker）跑满 1400+ 例后，`assign_system_admin` 之后仍判 `30001 缺少权限`。
-            reset_permission_cache_store()
+            await bump_permission_version()
             return role.id
     finally:
         await engine.dispose()
@@ -129,7 +123,7 @@ async def ungrant(user_id: int, *, code: str = SYSTEM_ADMIN_CODE) -> None:
 
     from tests_support.shared_access import shared_session
 
-    url = os.environ["BMS_DATABASE__TENANTS__URL"]
+    url = shared_tenant_url()
     async with shared_session(url, read_only=False) as session:
         role_ids = (await session.execute(select(SysRole.id).where(SysRole.code == code))).scalars().all()
         for role_id in role_ids:
@@ -146,7 +140,7 @@ async def ungrant(user_id: int, *, code: str = SYSTEM_ADMIN_CODE) -> None:
     #    后续所有依赖系统管理员的用例全部 `30001 缺少权限`（-n 6 时这两个文件不在同一 worker，故不暴露）。
     # ② 权限快照——否则「无权限」类断言会沿用解绑前的放行快照（实测 403 变 200）。
     _GRANTED.discard((url, user_id, code))
-    reset_permission_cache_store()
+    await bump_permission_version()
 
 
 async def _role_row(session: AsyncSession, *, code: str, name: str, role_type: str) -> SysRole:
@@ -173,15 +167,39 @@ async def _role_row(session: AsyncSession, *, code: str, name: str, role_type: s
 async def assign_system_admin() -> None:
     """把测试登录态主体置为内置系统管理员（供已建租户库的用例文件调用）。"""
     await grant_system_admin(int(TEST_SUBJECT))
-    # `_grant_once` 命中缓存时不会写库，但快照可能已在授权前建过（同一 worker 的前序用例），
-    # 故此处无条件失效一次，保证「授权 → 首次请求」之间不留陈旧快照。
-    reset_permission_cache_store()
+    await bump_permission_version()
 
 
 async def assign_security_admin() -> None:
     """把测试登录态主体置为内置安全管理员（角色域用例的操作人身份，`03_02`）。"""
     await grant_security_admin(int(TEST_SUBJECT))
-    reset_permission_cache_store()
+    await bump_permission_version()
+
+
+async def bump_permission_version(tenant_id: str = "1001") -> None:
+    """递增共享 Redis 的租户权限版本（真实服务进程按版本换键失效快照）。
+
+    Args:
+        tenant_id: 租户主键（缺省演示租户 1001）。
+    """
+    from bms_core.permission.version import permission_version_key
+    from tests_support import test_system_host as host
+    from tests_support.system_manifest import read_manifest
+
+    try:
+        manifest = read_manifest()
+    except Exception:
+        return
+    redis_url, db, _prefix = host._redis_settings(manifest.run_id)  # pyright: ignore[reportPrivateUsage]
+    import redis
+
+    client = redis.Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
+        redis_url, db=db, decode_responses=True, socket_timeout=3.0, socket_connect_timeout=3.0
+    )
+    try:
+        client.incr(permission_version_key(tenant_id))
+    finally:
+        client.close()
 
 
 _GRANTED: ConcurrentStableSet[tuple[str, int, str]] = ConcurrentStableSet()
@@ -245,8 +263,6 @@ async def setup_min_tenant(tenant_url: str | None = None) -> None:
     Args:
         tenant_url: 租户库连接串（None 取夹具已注入的 `BMS_DATABASE__TENANTS__URL`）。
     """
-    url = tenant_url or os.environ["BMS_DATABASE__TENANTS__URL"]
-    os.environ["BMS_DATABASE__TENANTS__URL"] = url
-    get_settings.cache_clear()
+    url = tenant_url or shared_tenant_url()
     await _grant_once(url, int(TEST_SUBJECT), code=SYSTEM_ADMIN_CODE)
-    get_settings.cache_clear()
+    await bump_permission_version()

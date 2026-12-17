@@ -77,8 +77,8 @@ class CaseProviders:
     service_url: Callable[[str], str] | None = None
     """服务键 → 全局已启动系统真实 HTTP 基址（运行清单读取）。"""
 
-    db_url_for: Callable[[str, str | None], str] | None = None
-    """（`db_kind`, 服务键）→ 生产同构测试库连接串（优先于 `db_url`）。"""
+    db_url_for: Callable[[str, str], str] | None = None
+    """（`db_kind`, 租户编码）→ 生产拓扑测试库连接串（优先于 `db_url`）。"""
 
 
 _case_providers: CaseProviders | None = None
@@ -141,8 +141,8 @@ class Case:
     db_kind: str | None = None
     """库类型：`None` 不取库；`platform` / `tenant` / `archive`。"""
 
-    db_service_key: str | None = None
-    """库归属服务键（纯库用例定位生产同构服务库；缺省回落 `service_key`）。"""
+    db_tenant_code: str = "demo"
+    """租户编码（`db_kind=tenant` 时定位该服务租户库；缺省演示租户）。"""
 
     service_key: str | None = None
     """服务键（经全局运行清单取真实 HTTP 基址建客户端）。"""
@@ -302,9 +302,8 @@ class Case:
         from bms_core.testing.transaction import write_session
 
         providers = _providers()
-        service_key = self.db_service_key or self.service_key
-        if providers.db_url_for is not None and service_key:
-            url = providers.db_url_for(self.db_kind, service_key)
+        if providers.db_url_for is not None:
+            url = providers.db_url_for(self.db_kind, self.db_tenant_code)
         else:
             url = providers.db_url(self.db_kind)
         engine = create_async_engine(url)
@@ -312,14 +311,51 @@ class Case:
         self.db = await self._stack.enter_async_context(write_session(engine))
         self.layers.add(f"db={self.db_kind}")
 
+    def service_base_url(self, service_key: str | None = None) -> str:
+        """取服务真实 HTTP 基址（缺省当前用例 `service_key`）。
+
+        Args:
+            service_key: 服务键（None 取用例声明）。
+
+        Returns:
+            str: 真实服务基址。
+
+        Raises:
+            RuntimeError: 未声明服务键 / 服务地址接线缺失。
+        """
+        key = service_key or self.service_key
+        if not key:
+            raise RuntimeError("未声明 service_key：无法定位服务实例")
+        providers = _providers()
+        if providers.service_url is None:
+            raise RuntimeError("测试基类未接线服务地址（CaseProviders.service_url 缺失）")
+        return providers.service_url(key)
+
+    def new_http(
+        self,
+        *,
+        headers: Any = None,
+        service_key: str | None = None,
+        timeout: float = 30.0,
+    ) -> httpx.AsyncClient:
+        """按全局运行清单建真实 HTTP 客户端（不携带默认认证头，由调用方决定）。
+
+        Args:
+            headers: 额外请求头（None 不带认证头，用于匿名 / 自定义身份场景）。
+            service_key: 目标服务键（None 取当前用例声明）。
+            timeout: 请求超时（秒）。
+
+        Returns:
+            httpx.AsyncClient: 客户端（调用方负责关闭）。
+        """
+        return httpx.AsyncClient(base_url=self.service_base_url(service_key), headers=headers, timeout=timeout)
+
     async def _apply_app(self) -> None:
         """按 `service_key` 从全局运行清单取真实 HTTP 基址，建带认证头的客户端。"""
         if not self.service_key:
             return
         providers = _providers()
-        if providers.service_url is None:
-            raise RuntimeError("测试基类未接线服务地址（CaseProviders.service_url 缺失）")
-        base_url = providers.service_url(self.service_key)
+        base_url = self.service_base_url()
         client = await self._stack.enter_async_context(httpx.AsyncClient(base_url=base_url, timeout=30.0))
         client.headers.update(providers.headers())
         client.headers.setdefault("Accept-Language", "zh-CN")

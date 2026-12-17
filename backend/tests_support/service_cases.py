@@ -50,6 +50,7 @@ from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import DbUnitOfWork
 from bms_core.testing import ApiCase, DbCase, UnitCase
 from bms_core.transaction.base import BRANCH_ACTIVE, TXN_ACTIVE
+from tests_support.component_app import LocalComponentAppMixin
 from tests_support.db_key_router import ExistingEngineRouter
 from tests_support.shared_access import shared_engine, shared_platform_url, shared_session, shared_tenant_url
 from tests_support.txn import create_branch_row, create_recovery_row, create_txn_row, unique_branch_id
@@ -144,32 +145,32 @@ class ServiceUnitCase(_Naming, UnitCase):
     """非 platform 服务纯逻辑用例基类：不取库、不取应用（声明 / 规则 / 契约类用例）。"""
 
 
-class SearchCase(_Naming, ApiCase):
+class SearchCase(LocalComponentAppMixin, _Naming, ApiCase):
     """检索服务用例基类：检索应用 + 登录态（三端点只要求登录）。"""
 
     service_key = "search"
 
 
-class AiCase(_Naming, ApiCase):
+class AiCase(LocalComponentAppMixin, _Naming, ApiCase):
     """AI 服务用例基类：AI 应用 + 登录态（对话端点只要求登录）。"""
 
     service_key = "ai"
 
 
-class ReportCase(_Naming, ApiCase):
+class ReportCase(LocalComponentAppMixin, _Naming, ApiCase):
     """报表打印服务用例基类：打印应用 + 登录态。"""
 
     service_key = "report"
 
 
-class FileCase(_Naming, ApiCase):
+class FileCase(LocalComponentAppMixin, _Naming, ApiCase):
     """文件服务用例基类：文件应用 + 登录态（权限置空恒放行）。"""
 
     service_key = "file"
 
 
-class ServiceDbCase(_Naming, DbCase):
-    """非 platform 服务库用例基类：共享租户库会话（两服务的表都在租户库）。"""
+class ServiceDbCase(LocalComponentAppMixin, _Naming, DbCase):
+    """非 platform 服务库用例基类：服务租户库会话（各服务自带库归属）。"""
 
     db_kind = "tenant"
 
@@ -230,7 +231,7 @@ class FileSessionCase(FileDbCase):
         return _http_of(self)
 
 
-class TenantCase(_Naming, ApiCase):
+class TenantCase(LocalComponentAppMixin, _Naming, ApiCase):
     """租户服务用例基类：装配态租户应用 + 登录态。
 
     取数全在平台服务库（`sys_tenant*`），端点自己按 `get_platform_*` 开会话，故本层不声明
@@ -240,7 +241,7 @@ class TenantCase(_Naming, ApiCase):
     service_key = "tenant"
 
 
-class TenantDbCase(_Naming, DbCase):
+class TenantDbCase(LocalComponentAppMixin, _Naming, DbCase):
     """租户服务库用例基类：共享**平台**库会话 + 共享库真引擎路由。
 
     为什么 `db_kind` 是 `platform`：本服务五张表全在平台服务库 `bms_tenant`（表文件逐张注明
@@ -297,7 +298,7 @@ class TenantSessionCase(TenantDbCase):
         return _http_of(self)
 
 
-class NotificationCase(_Naming, ApiCase):
+class NotificationCase(LocalComponentAppMixin, _Naming, ApiCase):
     """通知服务用例基类：装配态通知应用 + 登录态（权限置空恒放行）。"""
 
     service_key = "notification"
@@ -322,7 +323,7 @@ class NotificationSessionCase(NotificationDbCase):
         return _http_of(self)
 
 
-class IdentityCase(_Naming, ApiCase):
+class IdentityCase(LocalComponentAppMixin, _Naming, ApiCase):
     """认证与身份服务用例基类：装配态 identity 应用 + 登录态。"""
 
     service_key = "identity"
@@ -421,8 +422,79 @@ class _TenantRowHelpers(_Naming):
         )
 
 
-class IdentityDbCase(_TenantRowHelpers, DbCase):
-    """认证与身份服务库用例基类：共享**租户**库会话（`sys_session` 在租户库）。
+class _PlatformUserHelpers(_Naming):
+    """platform 服务租户库造数入口（`sys_user` 属 platform 服务租户库）。"""
+
+    @asynccontextmanager
+    async def platform_user_session(self) -> AsyncGenerator[DbSession]:
+        """开一条 platform 服务租户库会话（只写自己命名空间用户行）。
+
+        Yields:
+            DbSession: platform 服务租户库会话。
+        """
+        async with shared_session(shared_tenant_url(), read_only=False) as session:
+            yield session
+
+    async def create_user(
+        self,
+        *,
+        suffix: str = "u",
+        status: str = "enabled",
+        hashed: str | None = None,
+        email: str | None = None,
+        phone: str | None = None,
+        locale: str | None = None,
+        timezone: str | None = None,
+    ) -> Any:
+        """按命名空间在 platform 服务租户库造一个 `sys_user` 行并提交。
+
+        Args:
+            suffix: 命名空间内的业务后缀。
+            status: 账号状态（`enabled` / `disabled`）。
+            hashed: 口令哈希（缺省为测试口令的真实哈希）。
+            email: 邮箱（可空）。
+            phone: 手机号（可空）。
+            locale: 语言偏好（可空）。
+            timezone: 时区偏好（可空）。
+
+        Returns:
+            Any: 已落库的 `SysUser` 行。
+        """
+        from tests_support.identity import create_user_row
+
+        async with self.platform_user_session() as user_session:
+            return await create_user_row(
+                user_session,
+                username=self.ns.code(suffix),
+                name=f"身份用例-{suffix}",
+                status=status,
+                hashed=hashed,
+                email=email,
+                phone=phone,
+                locale=locale,
+                timezone=timezone,
+            )
+
+    async def update_user(self, user_id: int, **fields: object) -> None:
+        """按主键更新 platform 服务租户库用户行（只改本用例自造行的指定字段）。
+
+        Args:
+            user_id: 用户主键。
+            **fields: 要更新的字段（如 `locked_until` / `status`）。
+        """
+        from bms_core.models.platform.user import SysUser
+
+        async with self.platform_user_session() as user_session:
+            row = await user_session.get(SysUser, user_id)
+            if row is None:
+                raise RuntimeError(f"用户不存在：{user_id}")
+            for key, value in fields.items():
+                setattr(row, key, value)
+            await user_session.commit()
+
+
+class IdentityDbCase(LocalComponentAppMixin, _PlatformUserHelpers, _TenantRowHelpers, DbCase):
+    """认证与身份服务库用例基类：服务**租户**库会话（`sys_session` 等在本服务租户库）。
 
     造数入口只在本层提供：`create_user()` 造 platform 归属的 `sys_user` 行（登录链路的真实凭据来源），
     `create_session()` 造本服务的 `sys_session` 行，`create_identity_provider()` / `create_client()`
@@ -448,45 +520,6 @@ class IdentityDbCase(_TenantRowHelpers, DbCase):
             DbUnitOfWork: 工作单元。
         """
         return DbUnitOfWork(self.session)
-
-    async def create_user(
-        self,
-        *,
-        suffix: str = "u",
-        status: str = "enabled",
-        hashed: str | None = None,
-        email: str | None = None,
-        phone: str | None = None,
-        locale: str | None = None,
-        timezone: str | None = None,
-    ) -> Any:
-        """按命名空间造一个 `sys_user` 行并提交（登录链路的真实凭据来源）。
-
-        Args:
-            suffix: 命名空间内的业务后缀。
-            status: 账号状态（`enabled` / `disabled`）。
-            hashed: 口令哈希（缺省为测试口令的真实哈希）。
-            email: 邮箱（可空）。
-            phone: 手机号（可空）。
-            locale: 语言偏好（可空）。
-            timezone: 时区偏好（可空）。
-
-        Returns:
-            Any: 已落库的 `SysUser` 行。
-        """
-        from tests_support.identity import create_user_row
-
-        return await create_user_row(
-            self.session,
-            username=self.ns.code(suffix),
-            name=f"身份用例-{suffix}",
-            status=status,
-            hashed=hashed,
-            email=email,
-            phone=phone,
-            locale=locale,
-            timezone=timezone,
-        )
 
     async def create_session(
         self,
@@ -540,6 +573,7 @@ class IdentitySessionCase(IdentityDbCase):
     """认证与身份服务库 + 应用：先造数、再经端点验证（登录链路在这里）。"""
 
     service_key = "identity"
+    identity = "system_admin"
 
     @property
     def http(self) -> httpx.AsyncClient:
@@ -638,7 +672,7 @@ class _PlatformRowHelpers(_Naming):
         )
 
 
-class IdentityPlatformDbCase(_PlatformRowHelpers, DbCase):
+class IdentityPlatformDbCase(LocalComponentAppMixin, _PlatformRowHelpers, DbCase):
     """认证与身份服务**平台库**用例基类（`sys_user_identity` 只在平台库）。
 
     为什么单列一层：`sys_user_identity` 属「租户定位前即按外部身份命中映射」的表，只在平台库建；
@@ -679,6 +713,7 @@ class IdentityPlatformSessionCase(IdentityPlatformDbCase):
     """认证与身份服务平台库 + 应用：先造映射、再经端点验证。"""
 
     service_key = "identity"
+    identity = "system_admin"
 
     @property
     def http(self) -> httpx.AsyncClient:
@@ -690,7 +725,7 @@ class IdentityPlatformSessionCase(IdentityPlatformDbCase):
         return _http_of(self)
 
 
-class IdentityDualDbCase(_TenantRowHelpers, _PlatformRowHelpers, DbCase):
+class IdentityDualDbCase(LocalComponentAppMixin, _PlatformUserHelpers, _TenantRowHelpers, _PlatformRowHelpers, DbCase):
     """认证与身份服务**双库**用例基类：平台库为主会话 + 租户库为副会话。
 
     为什么主会话是平台库：跨库顺序口径要求「平台库在前、租户库在后」（避免交叉等待），而基类的
@@ -747,6 +782,7 @@ class IdentityDualSessionCase(IdentityDualDbCase):
     """认证与身份服务双库 + 应用：SSO 端点先造两侧数据、再走完整编排。"""
 
     service_key = "identity"
+    identity = "system_admin"
 
     @property
     def http(self) -> httpx.AsyncClient:
@@ -758,7 +794,7 @@ class IdentityDualSessionCase(IdentityDualDbCase):
         return _http_of(self)
 
 
-class TxnCase(_Naming, ApiCase):
+class TxnCase(LocalComponentAppMixin, _Naming, ApiCase):
     """跨服务事务管理器用例基类：对外部真实 txn 服务 + 登录态客户端。
 
     txn 的业务端点一律 `require_service()`（只认服务身份），登录态客户端只用于「用户票据被拒」
@@ -783,11 +819,10 @@ class TxnCase(_Naming, ApiCase):
             yield client
 
 
-class TxnDbCase(_Naming, DbCase):
+class TxnDbCase(LocalComponentAppMixin, _Naming, DbCase):
     """跨服务事务管理器库用例基类：生产同构拓扑下的 txn 服务平台库会话。"""
 
     db_kind = "platform"
-    db_service_key = "txn"
 
     @property
     def session(self) -> DbSession:

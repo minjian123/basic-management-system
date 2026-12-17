@@ -30,9 +30,11 @@ def script_record_path() -> Path:
     Returns:
         Path: 记录文件路径。
     """
-    from bms_core.testing.fixtures import test_db_dir
+    from bms_core.testing.paths import project_root
 
-    return test_db_dir() / SCRIPT_RECORD_NAME
+    directory = project_root() / ".cache" / "test"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / SCRIPT_RECORD_NAME
 
 
 def write_script_record(entries: ConcurrentStableList[Any], executed: ConcurrentStableList[str]) -> None:
@@ -56,7 +58,9 @@ def write_script_record(entries: ConcurrentStableList[Any], executed: Concurrent
         ],
         "executed": list(executed),
     }
-    script_record_path().write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    path = script_record_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def read_script_record() -> ConcurrentStableDict[str, Any]:

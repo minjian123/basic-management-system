@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import httpx
 import pytest
 
 from tests_support.cases import PlatformTenantSessionCase
@@ -163,8 +162,7 @@ class TestConfigWriteApi(PlatformTenantSessionCase):
 
     async def test_requires_login(self) -> None:
         """未登录访问参数清单被拒（401）。"""
-        transport = httpx.ASGITransport(app=self.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        async with self.new_http(headers={"X-Tenant-ID": "1001"}) as client:
             response = await client.get(_CONFIG_API)
 
         assert response.status_code == 401

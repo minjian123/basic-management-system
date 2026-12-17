@@ -68,40 +68,46 @@ class TestRecorder(IdentityCase):
 
     async def test_record_success(self) -> None:
         """成功登录留痕返回 True（含 ip / ua / 链路 id）。"""
-        recorder = LoginAuditRecorder(
-            registry=self.app.state.engine_registry,
-            session_factory=self.app.state.session_factory,
-            settings=self.app.state.settings,
-        )
+        from tests_support.identity import app_scope
 
-        result = await recorder.record(
-            username=self.ns.code("audit"),
-            tenant_id="1001",
-            user_id=1001,
-            ip="127.0.0.1",
-            user_agent="pytest",
-            status=STATUS_SUCCESS,
-            trace_id="trace-1",
-        )
+        with app_scope(self.app):
+            recorder = LoginAuditRecorder(
+                registry=self.app.state.engine_registry,
+                session_factory=self.app.state.session_factory,
+                settings=self.app.state.settings,
+            )
+
+            result = await recorder.record(
+                username=self.ns.code("audit"),
+                tenant_id="1001",
+                user_id=1001,
+                ip="127.0.0.1",
+                user_agent="pytest",
+                status=STATUS_SUCCESS,
+                trace_id="trace-1",
+            )
 
         assert result is True
 
     async def test_record_failure_with_reason(self) -> None:
         """失败登录留痕同样成功（原因随事件落库，供失败统计）。"""
-        recorder = LoginAuditRecorder(
-            registry=self.app.state.engine_registry,
-            session_factory=self.app.state.session_factory,
-            settings=self.app.state.settings,
-        )
+        from tests_support.identity import app_scope
 
-        result = await recorder.record(
-            username=self.ns.code("audit-fail"),
-            tenant_id=None,
-            user_id=None,
-            ip=None,
-            user_agent=None,
-            status=STATUS_FAILED,
-            fail_reason=FAIL_REASON_BAD_CREDENTIALS,
-        )
+        with app_scope(self.app):
+            recorder = LoginAuditRecorder(
+                registry=self.app.state.engine_registry,
+                session_factory=self.app.state.session_factory,
+                settings=self.app.state.settings,
+            )
+
+            result = await recorder.record(
+                username=self.ns.code("audit-fail"),
+                tenant_id=None,
+                user_id=None,
+                ip=None,
+                user_agent=None,
+                status=STATUS_FAILED,
+                fail_reason=FAIL_REASON_BAD_CREDENTIALS,
+            )
 
         assert result is True

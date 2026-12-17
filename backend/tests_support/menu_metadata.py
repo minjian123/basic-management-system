@@ -12,8 +12,6 @@
 隔离一律靠调用方按 `ns` 派生业务码。
 """
 
-import os
-
 from sqlalchemy import select
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
@@ -21,16 +19,16 @@ from bms_core.models.outbox import SysOutbox
 from bms_core.models.platform.menu_form import SysForm, SysMenuForm
 from bms_core.models.platform.permission_meta import SysAction, SysBusiness, SysPermission
 from tests_support.seed_names import seed_name
-from tests_support.shared_access import shared_session
+from tests_support.shared_access import shared_platform_url, shared_session
 
 
 def platform_url() -> str:
-    """当前用例的平台库连接串（由平台服务 conftest 的 `platform_db` 夹具注入）。
+    """platform 服务平台库连接串（生产同构拓扑）。
 
     Returns:
         str: 平台库连接串。
     """
-    return os.environ["BMS_DATABASE__PLATFORM__URL"]
+    return shared_platform_url()
 
 
 async def seed_business(code: str, name: str = "测试业务") -> int:

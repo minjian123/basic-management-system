@@ -45,10 +45,10 @@ from bms_core.tenant.seed.orchestrator import (
     select_seeds,
 )
 from bms_core.tenant.seed.tenant import TenantSeed
-from bms_core.testing import fixtures
 from bms_core.testing import shared_db as shared_db_module
 from bms_core.testing.case import UnitCase
 from ops import seed_package
+from tests_support.shared_access import shared_platform_url, shared_tenant_url
 
 pytestmark = pytest.mark.kiwi_id(3539)
 
@@ -270,7 +270,7 @@ class TestDemoSeedEntries(UnitCase):
 
     def test_tenant_main_dry_run_and_execute(self) -> None:
         """演示租户直跑：dry-run 只打印；正式档调写入。"""
-        url = fixtures.shared_db_url("platform")
+        url = shared_platform_url()
 
         def _resolve(_url: str) -> str:
             return url
@@ -396,7 +396,7 @@ class TestDemoSeedEntries(UnitCase):
 
     async def test_engine_wrappers_upsert_and_commit(self) -> None:
         """带引擎的通用入口：真实共享库建表、写入并提交（唯一键 + 收尾清理）。"""
-        url = fixtures.shared_db_url("tenant")
+        url = shared_tenant_url()
         idp_key = f"t6-idp-{uuid4().hex[:8]}"
         client_id = f"t6-client-{uuid4().hex[:8]}"
         try:
@@ -434,7 +434,7 @@ class TestDemoSeedEntries(UnitCase):
 
     async def test_seed_user_mapping_insert_and_update(self) -> None:
         """用户映射：首次新增、同外部标识换用户即更新（收尾清理）。"""
-        url = fixtures.shared_db_url("platform")
+        url = shared_platform_url()
         external_id = f"t6-ext-{uuid4().hex[:8]}"
         try:
             first = await sso_module.seed_user_mapping(
@@ -476,8 +476,8 @@ class TestDemoSeedEntries(UnitCase):
 
     def test_sso_main_dry_run_errors_and_execute(self) -> None:
         """演示 SSO 直跑：dry-run / 参数错误 / 正式档（写入函数替身）。"""
-        self.monkeypatch.setenv("BMS_MIGRATION_URL", fixtures.shared_db_url("tenant"))
-        self.monkeypatch.setenv("BMS_PLATFORM_MIGRATION_URL", fixtures.shared_db_url("platform"))
+        self.monkeypatch.setenv("BMS_MIGRATION_URL", shared_tenant_url())
+        self.monkeypatch.setenv("BMS_PLATFORM_MIGRATION_URL", shared_platform_url())
         assert sso_module.main(ConcurrentStableList(["--dry-run"])) == 0
         assert (
             sso_module.main(

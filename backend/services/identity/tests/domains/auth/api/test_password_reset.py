@@ -59,8 +59,9 @@ class TestForgotEndpoint(_Case):
         """带验证码且可送达 → `sent=True`（真链路：platform 解析目标 → 通知服务）。"""
         user = await self.create_user(suffix="forgot2", email="forgot2@example.com")
 
+        captcha = await self.captcha_credential("reset_password")
         response = await self.http.post(
-            _FORGOT, json={"identifier": user.username, "tenant": "demo", "captcha": _CAPTCHA}
+            _FORGOT, json={"identifier": user.username, "tenant": "demo", "captcha": captcha}
         )
 
         assert response.json()["code"] == 0
@@ -68,8 +69,9 @@ class TestForgotEndpoint(_Case):
 
     async def test_unknown_account_is_indistinguishable(self) -> None:
         """未知账号同样 `sent=True`（不揭示账号是否存在）。"""
+        captcha = await self.captcha_credential("reset_password")
         response = await self.http.post(
-            _FORGOT, json={"identifier": self.ns.code("ghost"), "tenant": "demo", "captcha": _CAPTCHA}
+            _FORGOT, json={"identifier": self.ns.code("ghost"), "tenant": "demo", "captcha": captcha}
         )
 
         assert response.json()["data"]["sent"] is True

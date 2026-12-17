@@ -34,9 +34,7 @@ class _Case(IdentityPlatformSessionCase):
         Returns:
             httpx.AsyncClient: 不带 Authorization 的客户端。
         """
-        return httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=self.app), base_url="http://test", headers={"Accept-Language": "zh-CN"}
-        )
+        return self.new_http(headers={"Accept-Language": "zh-CN", "X-Tenant-ID": "1001"})
 
 
 class TestListIdentities(_Case):

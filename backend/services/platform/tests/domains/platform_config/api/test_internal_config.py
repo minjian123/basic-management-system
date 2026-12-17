@@ -13,7 +13,7 @@ import pytest
 
 from bms_core.config.seed import PLATFORM_CONFIG_DEFAULTS
 from tests_support.cases import PlatformTenantSessionCase
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 
 pytestmark = pytest.mark.kiwi_id(3218)
 
@@ -28,7 +28,7 @@ class TestInternalConfigApi(PlatformTenantSessionCase):
 
     async def test_whitelisted_service_gets_real_values(self) -> None:
         """`identity` 属白名单：种子键回带真实值，未登记键不返回。"""
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             response = await client.post(_RESOLVE_API, json={"keys": [_SEED_KEY, _ABSENT_KEY]})
 
         values = response.json()["data"]["values"]
@@ -36,7 +36,7 @@ class TestInternalConfigApi(PlatformTenantSessionCase):
 
     async def test_second_whitelisted_service_allowed(self) -> None:
         """`file` 同样在白名单内。"""
-        async with service_client(self.app, "file") as client:
+        async with service_http("platform", "file") as client:
             response = await client.post(_RESOLVE_API, json={"keys": [_SEED_KEY]})
 
         assert response.status_code == 200
@@ -44,7 +44,7 @@ class TestInternalConfigApi(PlatformTenantSessionCase):
 
     async def test_other_service_rejected(self) -> None:
         """非白名单服务（notification）被拒（403）。"""
-        async with service_client(self.app, "notification") as client:
+        async with service_http("platform", "notification") as client:
             response = await client.post(_RESOLVE_API, json={"keys": [_SEED_KEY]})
 
         assert response.status_code == 403

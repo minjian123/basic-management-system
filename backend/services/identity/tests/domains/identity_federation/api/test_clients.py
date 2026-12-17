@@ -53,9 +53,7 @@ class _Case(IdentitySessionCase):
         Returns:
             httpx.AsyncClient: 不带 Authorization 的客户端。
         """
-        return httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=self.app), base_url="http://test", headers={"Accept-Language": "zh-CN"}
-        )
+        return self.new_http(headers={"Accept-Language": "zh-CN", "X-Tenant-ID": "1001"})
 
 
 class TestCreate(_Case):
@@ -190,11 +188,12 @@ class TestDefensive(_Case):
         from bms_core.api.base import page_query
         from bms_core.schemas.pagination import BasePageQuery
         from bms_identity.domains.identity_federation.api import clients as clients_api
+        from tests_support.identity import app_scope
 
         request = build_request(self.app, path=_BASE, method="GET")
         page = BasePageQuery()
 
-        with pytest.raises(Exception) as exc:
+        with app_scope(self.app), pytest.raises(Exception) as exc:
             await clients_api.list_clients(
                 request,
                 None,

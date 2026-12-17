@@ -121,16 +121,11 @@ def _base_test_url() -> str:
     return f"postgresql+psycopg://bms_test:{quote(password, safe='')}@{host}:{port}/bms_test_pg"
 
 
-def _database_template(base_url: str) -> str:
+def _database_url_template(base_url: str, database: str) -> str:
+    """把基础连接串的库名替换为指定库名 / 含占位的库名模板。"""
     from sqlalchemy.engine import make_url
 
-    url = make_url(base_url)
-    host = url.host or "localhost"
-    port = f":{url.port}" if url.port else ""
-    username = url.username or ""
-    password = url.password or ""
-    auth = f"{username}:{password}@" if username else ""
-    return f"{url.drivername}://{auth}{host}{port}/{{database}}"
+    return make_url(base_url).set(database=database).render_as_string(hide_password=False)
 
 
 def _redis_settings(run_id: str) -> tuple[str, str, str]:
@@ -174,8 +169,11 @@ def _cleanup_redis_keys(url: str, prefix: str) -> int:
     client = redis.Redis.from_url(url, socket_timeout=3.0, socket_connect_timeout=3.0)
     removed = 0
     try:
-        for key in client.scan_iter(match=f"{prefix}*", count=500):
-            removed += int(client.delete(key))
+        # 系统档真实 Redis 测试逻辑库：运行级前缀键 + 业务键（当前共享 9 服务仍用 bms: 前缀，
+        # 宿主启动 / 停止时一并清理，避免跨测试运行残留限流 / 会话计数污染并行用例）
+        for pattern in (f"{prefix}*", "bms:*"):
+            for key in client.scan_iter(match=pattern, count=500):
+                removed += int(client.delete(key))
     except Exception as exc:
         raise HostError(1, f"清理运行级 Redis 键失败（前缀 {prefix}）：{type(exc).__name__}: {exc}") from exc
     finally:
@@ -259,7 +257,10 @@ def build_host_environment(
 ) -> ConcurrentStableDict[str, str]:
     """构造服务进程环境（不含凭据输出；凭据只在子进程 env 中）。"""
     base = _base_test_url()
-    template = _database_template(base)
+    from ops.test_db import SYSTEM_DB_PREFIX, SYSTEM_PLATFORM_DATABASE
+
+    platform_template = _database_url_template(base, SYSTEM_PLATFORM_DATABASE)
+    tenant_template = _database_url_template(base, f"{SYSTEM_DB_PREFIX}_tenant_{{tenant}}")
     env: ConcurrentStableDict[str, str] = ConcurrentStableDict()
     for key in os.environ:
         if not key.startswith("BMS_"):
@@ -284,8 +285,8 @@ def build_host_environment(
             "BMS_APP__ALLOW_RUNTIME_DDL": "false",
             "BMS_DATABASE__AUTO_CREATE": "false",
             "BMS_DATABASE__NAME_PREFIX": "bms_test",
-            "BMS_DATABASE__PLATFORM__URL_TEMPLATE": template,
-            "BMS_DATABASE__TENANTS__URL_TEMPLATE": template,
+            "BMS_DATABASE__PLATFORM__URL_TEMPLATE": platform_template,
+            "BMS_DATABASE__TENANTS__URL_TEMPLATE": tenant_template,
             "BMS_DATABASE__ARCHIVE__URL": archive_db,
             "BMS_REDIS__URL": redis_url,
             "BMS_REDIS__DB": str(redis_db),
@@ -297,7 +298,14 @@ def build_host_environment(
             "BMS_SERVICE_CLIENT__PROVIDER": "http",
             "BMS_SERVICE_CLIENT__OPTIONS": '{"attach_service_token": true}',
             "BMS_SERVICE_CLIENT__ENDPOINTS": endpoints_json,
+            # 基线 config.toml 缺省（dev 环境才配、生产同款真实实现）：系统档显式注入真实提供者
+            "BMS_CONFIG_SOURCE__PROVIDER": "sql",
+            "BMS_QUERY_SCHEME_STORE__PROVIDER": "sql",
+            "BMS_FIELD_TYPE_REGISTRY__PROVIDER": "local",
+            "BMS_QUERY_PROVIDER_REGISTRY__PROVIDER": "local",
             "BMS_TOPOLOGY__DISTRIBUTE": "true",
+            # 本机测试入口为回环 HTTP（非 HTTPS）：refresh cookie 不带 Secure（测试环境差异）
+            "BMS_LOGIN__COOKIE_SECURE": "false",
             "BMS_TENANT__ALLOW_DEMO_FALLBACK": "false",
             "BMS_TENANT__EXEMPT_PATHS": json.dumps(
                 [
@@ -548,8 +556,9 @@ def start_host(
     except system_init.SystemInitError as exc:
         raise HostError(1, f"全局初始化失败：{exc}") from exc
 
-    redis_url, _redis_db, _prefix = _redis_settings(run_id)
+    redis_url, _redis_db, redis_prefix = _redis_settings(run_id)
     _check_redis(redis_url)
+    _cleanup_redis_keys(redis_url, redis_prefix)
 
     keys = service_keys()
     if any(key not in SERVICE_MODULES for key in keys):

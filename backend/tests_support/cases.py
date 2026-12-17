@@ -63,6 +63,7 @@ from bms_core.models.platform.role import (
 )
 from bms_core.models.platform.user import SysUser
 from bms_core.testing import ApiCase, DbCase, FlowCase, UnitCase
+from tests_support.component_app import LocalComponentAppMixin
 from tests_support.dashboard import seed_card as _seed_dashboard_card
 from tests_support.dashboard import seed_card_i18n as _seed_dashboard_card_i18n
 from tests_support.dashboard import seed_template as _seed_dashboard_template
@@ -261,7 +262,7 @@ class PlatformUnitCase(UnitCase):
     """
 
 
-class PlatformCase(ApiCase):
+class PlatformCase(LocalComponentAppMixin, ApiCase):
     """platform 服务用例基类：平台应用 + 系统管理员身份（经 HTTP 访问）。
 
     不声明 `db_kind`：这一类用例只经端点取数，库会话由应用在请求内自取。
@@ -305,7 +306,7 @@ class PlatformCase(ApiCase):
         return _locale_code_of(self.ns.prefix, suffix)
 
 
-class PlatformDbCase(DbCase):
+class PlatformDbCase(LocalComponentAppMixin, DbCase):
     """platform 服务用例基类：平台库会话（直连库验证，不经端点）。
 
     不声明 `identity`：纯库用例不需要登录态，也就不必反复绑定系统管理员角色。

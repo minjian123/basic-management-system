@@ -238,13 +238,13 @@ class TestCapabilityLayers(UnitCase):
                 register_case_providers(saved)
 
     async def test_db_url_for_takes_precedence_over_db_url(self) -> None:
-        """生产同构接线 `db_url_for` 优先于旧 `db_url`（按库类型 + 服务键取串）。"""
+        """生产拓扑接线 `db_url_for` 优先于旧 `db_url`（按库类型 + 租户编码取串）。"""
         url = shared_platform_url()
         saved = get_case_providers()
         calls: ConcurrentStableList[str] = ConcurrentStableList()
 
-        def _for(kind: str, service_key: str | None) -> str:
-            calls.add(f"{kind}:{service_key}")
+        def _for(kind: str, tenant: str) -> str:
+            calls.add(f"{kind}:{tenant}")
             return url
 
         register_case_providers(
@@ -259,18 +259,26 @@ class TestCapabilityLayers(UnitCase):
         try:
 
             class _Db(DbCase):
-                db_service_key = "txn"
+                db_tenant_code = "acme"
 
             case = _Db()
             case.nodeid = "t.py::db2"
             await case.asyncSetUp()
             try:
-                assert list(calls) == ["platform:txn"]
+                assert list(calls) == ["platform:acme"]
             finally:
                 await case.asyncTearDown()
         finally:
             if saved is not None:
                 register_case_providers(saved)
+
+    def test_service_base_url_requires_service_key(self) -> None:
+        """未声明 `service_key` 时取服务基址直接报配置错误（不静默回落）。"""
+        from bms_core.testing.case import Case
+
+        case = Case()
+        with pytest.raises(RuntimeError, match="service_key"):
+            case.service_base_url()
 
     async def test_flow_case_exposes_base_url(self) -> None:
         """`FlowCase.system` 经运行清单基址访问器取真实服务地址（多服务编排入口）。"""

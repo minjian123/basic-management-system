@@ -1,10 +1,10 @@
-"""测试基座插件（Kiwi 2590）：门名归一 / 会话入口 / 补丁与还原 / 唯一驱动。
+"""测试基座插件（Kiwi 2590）：系统 / 库就绪校验、本地临时宿主兜底与唯一驱动。
 
-重写口径：插件是全仓唯一的「会话入口 + 驱动」实现，用例直接调其函数验证契约——
-会话级准备（删库重建、运行标识）、补丁与还原（会话工厂 / SQLite 连接）、
-门名归一与门需求判定、驱动夹具对「非 Case 用例」的放行。
-会改全局状态的用例一律在 `finally` 里复位（本会话仍要继续跑）。
+重写口径（15_07）：插件不再装配服务应用，也不在每个 worker 建库——需要系统的用例经运行清单
+访问全局已启动系统；纯库用例按需经初始化通道确保生产库拓扑就绪；本地单进程无外部宿主时自动起停临时宿主。
 """
+
+# pyright: reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownLambdaType=false, reportArgumentType=false, reportAttributeAccessIssue=false, reportUnnecessaryCast=false
 
 from __future__ import annotations
 
@@ -17,196 +17,322 @@ from typing import Any, cast
 import pytest
 
 from bms_core.core.concurrent import ConcurrentStableList
-from bms_core.testing import fixtures, paths, plugin
-from bms_core.testing.case import UnitCase
+from bms_core.testing import plugin
+from bms_core.testing.case import ApiCase, DbCase, FlowCase, UnitCase
 
-pytestmark = [
-    pytest.mark.kiwi_id(2590),
-    pytest.mark.own_db("被测对象即建库 / 会话助手；探针库自造且用完即删", scope="create"),
-]
+pytestmark = [pytest.mark.kiwi_id(2590)]
 
 
-class _PinnedRootCase(UnitCase):
-    """本文件用例层公共段：测试库目录钉到 `tmp_path`，收尾还原。"""
+def _item(cls: type[Any]) -> SimpleNamespace:
+    """构造带 `cls` 的收集条目替身。
 
-    async def setup_layer(self) -> None:
-        """钉住基址与方言（插件会话入口会改基址；本文件按串行档文件语义断言，故钉 `sqlite`）。"""
-        await super().setup_layer()
-        self._saved_root = paths._project_root  # pyright: ignore[reportPrivateUsage]
-        paths.configure_project_root(str(self.workdir))
-        self.monkeypatch.setenv(fixtures.TEST_DB_DIALECT_ENV, "sqlite")
+    Args:
+        cls: 用例类。
 
-    async def cleanup_layer(self) -> None:
-        """还原基址。"""
-        paths._project_root = self._saved_root  # pyright: ignore[reportPrivateUsage]
-        await super().cleanup_layer()
+    Returns:
+        SimpleNamespace: 条目替身。
+    """
+    return SimpleNamespace(cls=cls)
 
 
-class TestBusyTimeout(_PinnedRootCase):
-    """忙等上限：环境变量解析，非法值回落缺省。"""
+class TestCollectionClassification(UnitCase):
+    """用例需求分类：系统 / 库 / 非 Case 条目。"""
 
-    async def test_reads_env_and_falls_back(self) -> None:
-        """缺省 0.1s；合法值透传；非法值回落缺省（不抛错）。"""
-        self.monkeypatch.delenv("BMS_TEST_SQLITE_BUSY_TIMEOUT", raising=False)
-        assert plugin._busy_timeout_from_env() == 0.1  # pyright: ignore[reportPrivateUsage]
+    async def test_needs_system_and_db(self) -> None:
+        """`service_key` / `FlowCase` 判需系统；`db_kind` 判需库；非 Case 不命中。"""
 
-        self.monkeypatch.setenv("BMS_TEST_SQLITE_BUSY_TIMEOUT", "0.5")
-        assert plugin._busy_timeout_from_env() == 0.5  # pyright: ignore[reportPrivateUsage]
+        class _Api(ApiCase):
+            service_key = "platform"
 
-        self.monkeypatch.setenv("BMS_TEST_SQLITE_BUSY_TIMEOUT", "abc")
-        assert plugin._busy_timeout_from_env() == 0.1  # pyright: ignore[reportPrivateUsage]
+        class _Flow(FlowCase):
+            pass
 
+        class _Db(DbCase):
+            pass
 
-class TestPrepareTestDir(_PinnedRootCase):
-    """会话入口准备：只清残留初始化锁，**不删库、不清就绪标记**（测试进程永不删库）。"""
+        class _Plain(UnitCase):
+            pass
 
-    async def test_stuck_lock_blocks(self) -> None:
-        """残留 `.init.lock` 清不掉：直接失败（带锁开跑会拖成一堆假超时）。"""
-        (fixtures.test_db_dir() / "stuck.init.lock").write_text("x", encoding="utf-8")
-        real_unlink = Path.unlink
+        assert plugin._needs_system_class(_Api) is True  # pyright: ignore[reportPrivateUsage]
+        assert plugin._needs_system_class(_Flow) is True  # pyright: ignore[reportPrivateUsage]
+        assert plugin._needs_system_class(_Db) is False  # pyright: ignore[reportPrivateUsage]
+        assert plugin._needs_system_class(SimpleNamespace) is False  # pyright: ignore[reportPrivateUsage]
 
-        def _unlink(self: Path, missing_ok: bool = False) -> None:
-            if self.name == "stuck.init.lock":
-                raise PermissionError("占用中")
-            real_unlink(self, missing_ok=missing_ok)
-
-        self.monkeypatch.setattr(Path, "unlink", _unlink)
-
-        with pytest.raises(RuntimeError, match="残留初始化锁清理失败"):
-            plugin._prepare_test_dir()  # pyright: ignore[reportPrivateUsage]
+        assert plugin._case_needs_system([_item(_Api)]) is True  # pyright: ignore[reportPrivateUsage]
+        assert plugin._case_needs_system([_item(_Plain)]) is False  # pyright: ignore[reportPrivateUsage]
+        assert plugin._case_needs_system([SimpleNamespace(cls=None)]) is False  # pyright: ignore[reportPrivateUsage]
+        assert plugin._case_needs_db([_item(_Db)]) is True  # pyright: ignore[reportPrivateUsage]
+        assert plugin._case_needs_db([_item(_Plain)]) is False  # pyright: ignore[reportPrivateUsage]
+        assert plugin._case_needs_db([SimpleNamespace(cls=None)]) is False  # pyright: ignore[reportPrivateUsage]
 
 
-class TestCollectionEntry(_PinnedRootCase):
-    """收集阶段收尾：控制器补建漏项，worker 只等不抢锁。"""
+class TestManifestReadiness(UnitCase):
+    """外部运行清单就绪校验。"""
 
-    async def test_skips_when_no_shared_database_needed(self) -> None:
-        """不收共享库夹具的会话：本钩子不做事（三库底座由会话入口负责）。"""
-        called: ConcurrentStableList[Any] = ConcurrentStableList()
+    async def test_missing_manifest_required_and_optional(self) -> None:
+        """无清单：可选放行；必需抛 UsageError 并给启动命令。"""
+        self.monkeypatch.delenv("BMS_TEST_SYSTEM_MANIFEST", raising=False)
 
-        def _record(names: Any, **_kwargs: Any) -> None:
-            called.append(names)
+        plugin._ensure_external_manifest_ready(required=False)  # pyright: ignore[reportPrivateUsage]
+        with pytest.raises(pytest.UsageError, match="缺少全局已启动系统运行清单"):
+            plugin._ensure_external_manifest_ready(required=True)  # pyright: ignore[reportPrivateUsage]
 
-        self.monkeypatch.setattr(fixtures, "prepare_shared_databases", _record)
+    async def test_manifest_healthy_unhealthy_and_error(self) -> None:
+        """有清单：健康放行；不健康列服务；读取异常转 UsageError。"""
+        self.monkeypatch.setenv("BMS_TEST_SYSTEM_MANIFEST", "D:/tmp/runtime.json")
+        manifest = SimpleNamespace(run_id="r")
+        from tests_support import system_manifest as manifest_module
 
-        plugin.pytest_collection_modifyitems(
-            cast("Any", None), cast("Any", [SimpleNamespace(fixturenames={"tmp_path"})])
-        )
+        self.monkeypatch.setattr(manifest_module, "read_manifest", lambda: manifest)
+        self.monkeypatch.setattr(manifest_module, "validate_manifest_ready", lambda item: {})
 
-        assert called == []
+        plugin._ensure_external_manifest_ready(required=True)  # pyright: ignore[reportPrivateUsage]
 
-    async def test_collection_only_waits_never_builds(self) -> None:
-        """收集完成只校验：一律 `wait_only`（建库在会话入口，worker 绝不抢锁重建）。"""
-        calls: ConcurrentStableList[Any] = ConcurrentStableList()
+        self.monkeypatch.setattr(manifest_module, "validate_manifest_ready", lambda item: {"txn": "/readyz 503"})
+        with pytest.raises(pytest.UsageError, match="txn"):
+            plugin._ensure_external_manifest_ready(required=True)  # pyright: ignore[reportPrivateUsage]
 
-        def _record(names: Any, **kwargs: Any) -> None:
-            calls.append((list(names), kwargs.get("wait_only")))
+        def _boom() -> Any:
+            raise RuntimeError("清单非法")
 
-        self.monkeypatch.setattr(fixtures, "prepare_shared_databases", _record)
-
-        plugin.pytest_collection_modifyitems(
-            cast("Any", None), cast("Any", [SimpleNamespace(fixturenames={"shared_platform_db_url"})])
-        )
-
-        assert calls == [(["platform"], True)]
+        self.monkeypatch.setattr(manifest_module, "read_manifest", _boom)
+        with pytest.raises(pytest.UsageError, match="清单非法"):
+            plugin._ensure_external_manifest_ready(required=True)  # pyright: ignore[reportPrivateUsage]
 
 
-class TestSessionStart(_PinnedRootCase):
-    """会话入口 = 初始化阶段（控制器建三库，worker 不重复建）。"""
+class TestDatabasesReadiness(UnitCase):
+    """纯库用例按需初始化库（不启动宿主）。"""
 
-    async def test_controller_builds_core_databases(self) -> None:
-        """控制器：会话一开就建三库底座（xdist 下控制器不收集用例，故不能放到收集钩子）。"""
-        calls: ConcurrentStableList[Any] = ConcurrentStableList()
+    async def test_skips_without_db_case(self) -> None:
+        """无用库用例：不调用初始化通道。"""
+        calls: ConcurrentStableList[str] = ConcurrentStableList()
+        from tests_support import system_init
 
-        def _record(names: Any, **_kwargs: Any) -> None:
-            calls.append(tuple(names))
-
-        self.monkeypatch.setattr(fixtures, "prepare_shared_databases", _record)
-        self.monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
-        session = cast("Any", SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(dist=None))))
-
-        plugin.pytest_sessionstart(session)  # pyright: ignore[reportPrivateUsage]
-
-        assert calls == [tuple(fixtures.ALL_SHARED_DB_NAMES)]
-        assert session.config.option.dist == "loadgroup"
-
-    async def test_worker_does_not_build(self) -> None:
-        """worker：会话入口不建库（初始化由控制器一次性完成）。"""
-        calls: ConcurrentStableList[Any] = ConcurrentStableList()
-
-        def _record(names: Any, **_kwargs: Any) -> None:
-            calls.append(tuple(names))
-
-        self.monkeypatch.setattr(fixtures, "prepare_shared_databases", _record)
-        self.monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
-        session = cast("Any", SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(dist=None))))
-
-        plugin.pytest_sessionstart(session)  # pyright: ignore[reportPrivateUsage]
-
+        self.monkeypatch.setattr(system_init, "prepare_system_databases", lambda run_id: calls.add(run_id))
+        plugin._ensure_databases_ready([_item(UnitCase)])  # pyright: ignore[reportPrivateUsage]
         assert calls == []
 
+    async def test_initializes_when_db_case_present(self) -> None:
+        """有用库用例：调初始化通道（run_id 缺省自动生成）。"""
+        calls: ConcurrentStableList[str] = ConcurrentStableList()
+        from tests_support import system_init
 
-class TestConfigureBranches(_PinnedRootCase):
-    """`pytest_configure` 的分支：无 basetemp、worker 进程、隔离提示。"""
+        self.monkeypatch.delenv("BMS_TEST_RUN_ID", raising=False)
+        self.monkeypatch.setattr(system_init, "prepare_system_databases", lambda run_id: calls.add(run_id))
+        plugin._ensure_databases_ready([_item(DbCase)])  # pyright: ignore[reportPrivateUsage]
+        assert len(calls) == 1
 
-    async def test_configure_without_basetemp_and_in_worker(self) -> None:
-        """无 basetemp 不建父目录；worker 进程不重复准备测试目录；隔离模式打印提示。"""
+    async def test_initialization_failure_reports_usage_error(self) -> None:
+        """初始化失败：转 UsageError 并带错误。"""
+        from tests_support import system_init
+
+        def _boom(run_id: str) -> Any:
+            raise RuntimeError(f"建库失败 {run_id}")
+
+        self.monkeypatch.setattr(system_init, "prepare_system_databases", _boom)
+        with pytest.raises(pytest.UsageError, match="建库失败"):
+            plugin._ensure_databases_ready([_item(DbCase)])  # pyright: ignore[reportPrivateUsage]
+
+
+class TestLocalHostFallback(UnitCase):
+    """本地无外部宿主时自动起停临时宿主。"""
+
+    async def test_starts_and_stops_local_host(self) -> None:
+        """启动成功记 run_id / 环境变量；会话结束调用 stop_host。"""
+        from tests_support import system_manifest as manifest_module
+        from tests_support import test_system_host as host
+
+        self.monkeypatch.delenv("BMS_TEST_SYSTEM_MANIFEST", raising=False)
+        self.monkeypatch.delenv("BMS_TEST_RUN_ID", raising=False)
+        self.monkeypatch.delenv("BMS_TEST_SYSTEM_SECRETS", raising=False)
+        self.monkeypatch.setattr(host, "new_run_id", lambda: "run-local")
+        self.monkeypatch.setattr(host, "start_host", lambda run_id, wait_seconds: None)
+        stopped: ConcurrentStableList[str] = ConcurrentStableList()
+        self.monkeypatch.setattr(host, "stop_host", lambda timeout, flush_timeout: stopped.add(str(timeout)))
+
+        plugin._ensure_local_host_started()  # pyright: ignore[reportPrivateUsage]
+        assert plugin._auto_host_run_id == "run-local"  # pyright: ignore[reportPrivateUsage]
+        assert os.environ["BMS_TEST_SYSTEM_MANIFEST"] == str(manifest_module.default_manifest_path())
+        assert os.environ["BMS_TEST_RUN_ID"] == "run-local"
+        assert Path(os.environ["BMS_TEST_SYSTEM_SECRETS"]).parts[-2:] == ("run-local", "secrets.json")
+
+        plugin.pytest_sessionfinish(cast("Any", None), 0)
+        assert plugin._auto_host_run_id is None  # pyright: ignore[reportPrivateUsage]
+        assert stopped == ["30.0"]
+
+    async def test_start_failure_reports_usage_error(self) -> None:
+        """启动失败：转 UsageError。"""
+        from tests_support import test_system_host as host
+
+        self.monkeypatch.setattr(host, "new_run_id", lambda: "run-fail")
+
+        def _fail(run_id: str, wait_seconds: float) -> None:
+            raise RuntimeError("起不来")
+
+        self.monkeypatch.setattr(host, "start_host", _fail)
+        with pytest.raises(pytest.UsageError, match="自动启动全局测试宿主失败"):
+            plugin._ensure_local_host_started()  # pyright: ignore[reportPrivateUsage]
+
+    async def test_missing_host_module_reports_usage_error(self) -> None:
+        """宿主实现缺失：显式 UsageError（不静默回落）。"""
+        import sys
+
+        import tests_support
+
+        self.monkeypatch.delattr(tests_support, "test_system_host", raising=False)
+        self.monkeypatch.setitem(sys.modules, "tests_support.test_system_host", None)
+        with pytest.raises(pytest.UsageError, match="未找到测试宿主实现"):
+            plugin._ensure_local_host_started()  # pyright: ignore[reportPrivateUsage]
+
+    async def test_sessionfinish_without_auto_host_is_noop_and_error_printed(self) -> None:
+        """未自动起宿主：结束不做事；停止抛错：打印诊断不改变退出码。"""
+        plugin.pytest_sessionfinish(cast("Any", None), 0)
+
+        from tests_support import test_system_host as host
+
+        plugin._auto_host_run_id = "run-err"  # pyright: ignore[reportPrivateUsage]
+
+        def _stop_fail(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("停不下去")
+
+        self.monkeypatch.setattr(host, "stop_host", _stop_fail)
+        plugin.pytest_sessionfinish(cast("Any", None), 0)
+        assert "自动停止测试宿主失败" in self.capsys.readouterr().out
+
+
+class TestHooksAndConfigure(UnitCase):
+    """配置钩子 / 收集钩子 / 会话钩子 / 驱动夹具分支。"""
+
+    async def test_configure_branches(self) -> None:
+        """配置：无 basetemp 分支、xdist worker 判定与雪花 WorkerId 错开。"""
+        from bms_core.core.id import id_generator
+
+        self.monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+        assert plugin._worker_id_for_snowflake() == 0  # pyright: ignore[reportPrivateUsage]
+        self.monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw3")
+        assert plugin._worker_id_for_snowflake() == 4  # pyright: ignore[reportPrivateUsage]
+        self.monkeypatch.setenv("PYTEST_XDIST_WORKER", "bad")
+        assert plugin._worker_id_for_snowflake() == 0  # pyright: ignore[reportPrivateUsage]
+        self.monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+        config = SimpleNamespace(option=SimpleNamespace(basetemp=""))
 
         def _get_plugin(name: str) -> object:
             del name
             return object()
 
-        config = SimpleNamespace(
-            option=SimpleNamespace(basetemp=""),
-            pluginmanager=SimpleNamespace(get_plugin=_get_plugin),
-        )
+        config.pluginmanager = SimpleNamespace(get_plugin=_get_plugin)
+        plugin.pytest_configure(cast("Any", config))
+        assert getattr(id_generator, "_worker_id", 0) == 0
+        assert plugin._is_xdist_worker(cast("Any", config)) is False  # pyright: ignore[reportPrivateUsage]
         self.monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
-        self.monkeypatch.setenv(fixtures.ISOLATED_ENV, "1")
-        prepared: ConcurrentStableList[str] = ConcurrentStableList()
-        self.monkeypatch.setattr(plugin, "_prepare_test_dir", lambda: prepared.append("called"))
+        assert plugin._is_xdist_worker(cast("Any", config)) is True  # pyright: ignore[reportPrivateUsage]
 
-        try:
-            plugin.pytest_configure(config)  # type: ignore[arg-type]
-        finally:
-            paths.configure_project_root(str(self.workdir))
-            os.environ.pop("PYTEST_XDIST_WORKER", None)
-            self.monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
-
-        assert prepared == []
-        assert fixtures.ISOLATED_ENV in self.capsys.readouterr().out
-
-    async def test_selector_loop_skipped_on_non_windows(self) -> None:
-        """非 Windows 平台直接返回：不碰事件循环策略（Linux / CI 无此差异）。"""
-        self.monkeypatch.setattr(plugin, "sys", SimpleNamespace(platform="linux"))
-
+    async def test_selector_loop_platform_branches(self) -> None:
+        """非 Windows 直接返回；Windows 设置 Selector 策略。"""
+        self.monkeypatch.setattr(plugin.sys, "platform", "linux")
         plugin._ensure_selector_event_loop()  # pyright: ignore[reportPrivateUsage]
 
+        import asyncio
+        import warnings
 
-class TestRestoreAndDriverPassThrough(_PinnedRootCase):
-    """补丁还原的收敛路径与驱动夹具对非 Case 用例的放行。
+        calls: ConcurrentStableList[str] = ConcurrentStableList()
 
-    还原会改进程级补丁，用例在 `finally` 里重新打上——本会话的其余用例仍按 autocommit 口径跑。
-    """
+        class _Policy:
+            def __init__(self) -> None:
+                calls.add("init")
 
-    async def test_restore_twice_then_unconfigure_is_noop(self) -> None:
-        """还原一次真正复位；再还原 / 会话结束钩子只走提前返回（不重复改全局）。"""
-        try:
-            plugin._restore_sqlite_connections()  # pyright: ignore[reportPrivateUsage]
-            plugin._restore_session_factory()  # pyright: ignore[reportPrivateUsage]
-            assert plugin._original_session_create is None  # pyright: ignore[reportPrivateUsage]
-            assert plugin._original_sqlite_connect is None  # pyright: ignore[reportPrivateUsage]
-            plugin.pytest_unconfigure(None)  # type: ignore[arg-type]
-        finally:
-            plugin._patch_session_factory_autocommit()  # pyright: ignore[reportPrivateUsage]
-            plugin._patch_sqlite_connections()  # pyright: ignore[reportPrivateUsage]
-        assert plugin._original_session_create is not None  # pyright: ignore[reportPrivateUsage]
-        assert plugin._original_sqlite_connect is not None  # pyright: ignore[reportPrivateUsage]
+        self.monkeypatch.setattr(plugin.sys, "platform", "win32")
+        self.monkeypatch.setattr(asyncio, "WindowsSelectorEventLoopPolicy", _Policy, raising=False)
+        self.monkeypatch.setattr(asyncio, "set_event_loop_policy", lambda policy: calls.add(type(policy).__name__))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            plugin._ensure_selector_event_loop()  # pyright: ignore[reportPrivateUsage]
+        assert tuple(calls) == ("init", "_Policy")
+
+    async def test_collection_modifyitems_branches(self) -> None:
+        """收集钩子：worker 需系统/不需系统、单进程起宿主/复用清单、纯库初始化。"""
+        calls: ConcurrentStableList[str] = ConcurrentStableList()
+        self.monkeypatch.setattr(
+            plugin, "_ensure_external_manifest_ready", lambda required: calls.add(f"ext:{required}")
+        )
+        self.monkeypatch.setattr(plugin, "_ensure_local_host_started", lambda: calls.add("local"))
+        self.monkeypatch.setattr(plugin, "_ensure_databases_ready", lambda items: calls.add("db"))
+
+        class _Api(ApiCase):
+            service_key = "platform"
+
+        self.monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+        plugin.pytest_collection_modifyitems(cast("Any", None), [_item(_Api)])
+        assert tuple(calls) == ("ext:True", "db")
+
+        calls.clear()
+        plugin.pytest_collection_modifyitems(cast("Any", None), [])
+        assert tuple(calls) == ("ext:False", "db")
+
+        calls.clear()
+        self.monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+        self.monkeypatch.delenv("BMS_TEST_SYSTEM_MANIFEST", raising=False)
+        plugin.pytest_collection_modifyitems(cast("Any", None), [_item(_Api)])
+        assert tuple(calls) == ("local", "db")
+
+        calls.clear()
+        self.monkeypatch.setenv("BMS_TEST_SYSTEM_MANIFEST", "D:/tmp/runtime.json")
+        plugin.pytest_collection_modifyitems(cast("Any", None), [_item(_Api)])
+        assert tuple(calls) == ("ext:False", "db")
+
+    async def test_sessionstart_branches(self) -> None:
+        """会话开始：控制器本地兜底只看无清单 / 非 collectonly / 非 0 并发。"""
+        calls: ConcurrentStableList[str] = ConcurrentStableList()
+        self.monkeypatch.setattr(plugin, "_ensure_local_host_started", lambda: calls.add("local"))
+        self.monkeypatch.delenv("BMS_TEST_SYSTEM_MANIFEST", raising=False)
+        self.monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+
+        def _session(collectonly: bool = False, numprocesses: Any = "auto") -> Any:
+            option = SimpleNamespace(dist=None, collectonly=collectonly, numprocesses=numprocesses)
+            return SimpleNamespace(config=SimpleNamespace(option=option))
+
+        worker = _session()
+        self.monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+        plugin.pytest_sessionstart(cast("Any", worker))
+        assert worker.config.option.dist == "loadgroup"
+        assert calls == []
+
+        self.monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+        plugin.pytest_sessionstart(cast("Any", _session(collectonly=True)))
+        plugin.pytest_sessionstart(cast("Any", _session(numprocesses=0)))
+        assert calls == []
+
+        plugin.pytest_sessionstart(cast("Any", _session()))
+        assert calls == ["local"]
 
     async def test_case_lifecycle_passes_through_non_case(self) -> None:
-        """驱动夹具遇到非 Case 实例：直接放行（yield 后结束，不跑基类生命周期）。"""
+        """驱动夹具遇到非 Case 实例：直接放行。"""
         request = SimpleNamespace(instance=None)
-        # pytest 禁止直接调夹具，取底层实现（`__wrapped__`）验证分支
-        body: Any = plugin.case_lifecycle.__wrapped__  # type: ignore[attr-defined]
+        body: Any = plugin.case_lifecycle.__wrapped__  # pyright: ignore[attr-defined]
         generator = cast("AsyncIterator[None]", body(request, self.workdir, self.capsys, self.monkeypatch))
         assert await anext(generator) is None
         with pytest.raises(StopAsyncIteration):
             await anext(generator)
+
+    async def test_case_lifecycle_runs_drive_case_and_teardown(self) -> None:
+        """驱动夹具对 Case：调 drive_case 并保证 asyncTearDown。"""
+        calls: ConcurrentStableList[str] = ConcurrentStableList()
+
+        case = UnitCase()
+
+        async def _teardown() -> None:
+            calls.add("teardown")
+
+        case.asyncTearDown = _teardown  # type: ignore[method-assign]
+
+        async def _drive(target: Any, *, nodeid: str, tmp_path: Path, capsys: Any, monkeypatch: Any) -> None:
+            calls.add(f"drive:{nodeid}")
+
+        self.monkeypatch.setattr("bms_core.testing.case.drive_case", _drive)
+        request = SimpleNamespace(instance=case, node=SimpleNamespace(nodeid="t.py::case"))
+        body: Any = plugin.case_lifecycle.__wrapped__  # pyright: ignore[attr-defined]
+        generator = cast("AsyncIterator[None]", body(request, self.workdir, self.capsys, self.monkeypatch))
+        assert await anext(generator) is None
+        with pytest.raises(StopAsyncIteration):
+            await anext(generator)
+        assert tuple(calls) == ("drive:t.py::case", "teardown")

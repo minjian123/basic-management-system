@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import httpx
 import pytest
 
 from bms_core.core.concurrent import ConcurrentStableFrozenList
@@ -99,8 +98,7 @@ class TestReaderEndpoints(PlatformTenantSessionCase):
 
     async def test_requires_login(self) -> None:
         """不带认证头访问读者面端点即 401。"""
-        transport = httpx.ASGITransport(app=self.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as anonymous:
+        async with self.new_http(headers={"X-Tenant-ID": "1001"}) as anonymous:
             response = await anonymous.get(f"{_API}/categories")
 
         assert response.status_code == 401

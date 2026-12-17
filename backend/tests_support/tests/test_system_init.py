@@ -15,6 +15,7 @@ from bms_core.testing.case import UnitCase
 from bms_core.testing.shared_db import open_shared_session
 from bms_txn.domains.txn.models.ledger import GlobalTxn
 from tests_support import system_init
+from tests_support.auth import TEST_SUBJECT
 from tests_support.system_init import SystemInitError, database_url
 
 pytestmark = pytest.mark.kiwi_id(3550)
@@ -27,16 +28,18 @@ class TestSystemInitTopology(UnitCase):
         result = await system_init.prepare_system_databases_async(f"t4-{os.getpid()}-{time.time_ns()}")
         assert len(result.services) == 9
         assert list(result.tenants) == ["platform", "demo", "acme"]
-        assert len(result.databases) == 37
-        assert "bms_test_platform" in result.databases
-        assert "bms_test_txn" in result.databases
-        assert "bms_test_platform_demo" in result.databases
-        assert "bms_test_archive" in result.databases
+        assert list(result.databases) == [
+            "bms_test_platform",
+            "bms_test_tenant_platform",
+            "bms_test_tenant_demo",
+            "bms_test_tenant_acme",
+            "bms_test_archive",
+        ]
 
-        async with open_shared_session(database_url("platform", "txn")) as session:
+        async with open_shared_session(database_url("platform")) as session:
             total_txn = (await session.execute(select(func.count()).select_from(GlobalTxn))).scalar_one()
             assert total_txn >= 0
-        async with open_shared_session(database_url("tenant", "platform", "demo")) as session:
+        async with open_shared_session(database_url("tenant", "demo")) as session:
             user_id = (await session.execute(select(SysUser.id).where(SysUser.id == 1001))).scalar_one_or_none()
             assert user_id is not None
         async with open_shared_session(database_url("archive")) as session:
@@ -61,10 +64,20 @@ class TestSystemInitTopology(UnitCase):
         assert "版本戳未知" in str(exc_info.value)
 
     async def test_force_rerun_is_idempotent(self) -> None:
-        tenant_db_url = database_url("tenant", "platform", "demo")
+        tenant_db_url = database_url("tenant", "demo")
+        seeded_subject = select(func.count()).select_from(SysUser).where(SysUser.id == int(TEST_SUBJECT))
         async with open_shared_session(tenant_db_url) as session:
-            before = (await session.execute(select(func.count()).select_from(SysUser))).scalar_one()
-        await system_init.prepare_system_databases_async(f"t4-force-{time.time_ns()}", force=True)
+            before = (await session.execute(seeded_subject)).scalar_one()
+        result = await system_init.prepare_system_databases_async(f"t4-force-{time.time_ns()}", force=True)
         async with open_shared_session(tenant_db_url) as session:
-            after = (await session.execute(select(func.count()).select_from(SysUser))).scalar_one()
+            after = (await session.execute(seeded_subject)).scalar_one()
+        # 共享租户库上并行用例会持续写入业务行，幂等锚定到初始化簇自持的种子主体与库拓扑。
+        assert before == 1
         assert after == before
+        assert list(result.databases) == [
+            "bms_test_platform",
+            "bms_test_tenant_platform",
+            "bms_test_tenant_demo",
+            "bms_test_tenant_acme",
+            "bms_test_archive",
+        ]

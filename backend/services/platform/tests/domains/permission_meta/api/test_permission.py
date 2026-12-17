@@ -23,7 +23,7 @@ from bms_core.permission.sources import (
 )
 from bms_platform.domains.permission_meta.api.permission import _to_metadata_result, _to_subject_result
 from tests_support.cases import PlatformDualSessionCase, PlatformUnitCase
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 
 pytestmark = pytest.mark.kiwi_id(3204)
 
@@ -42,7 +42,7 @@ class TestInvalidateEndpoint(PlatformDualSessionCase):
         """
         user = await self.create_user(suffix="perm-inv")
 
-        async with service_client(self.app, "mdm", domains=("permission_meta",)) as client:
+        async with service_http("platform", "mdm", domains=("permission_meta",)) as client:
             full = await client.post(f"{_API}/invalidate", json={})
             partial = await client.post(f"{_API}/invalidate", json={"user_ids": [str(user.id)]})
 
@@ -66,7 +66,7 @@ class TestSubjectEndpoint(PlatformDualSessionCase):
         role = await self.create_role(suffix="perm-sub")
         await self.create_user_role(role_id=int(role.id), user_id=int(user.id))
 
-        async with service_client(self.app, "identity", domains=("permission_meta",)) as client:
+        async with service_http("platform", "identity", domains=("permission_meta",)) as client:
             response = await client.post(f"{_API}/subject", json={"user_id": str(user.id)})
 
         data = response.json()["data"]
@@ -75,7 +75,7 @@ class TestSubjectEndpoint(PlatformDualSessionCase):
 
     async def test_subject_absent_user_returns_empty_aggregate(self) -> None:
         """未命中用户：返回五段齐全的空聚合（不透 null）。"""
-        async with service_client(self.app, "identity", domains=("permission_meta",)) as client:
+        async with service_http("platform", "identity", domains=("permission_meta",)) as client:
             response = await client.post(f"{_API}/subject", json={"user_id": str(_ABSENT_ID)})
 
         data = response.json()["data"]
@@ -90,7 +90,7 @@ class TestMetadataEndpoint(PlatformDualSessionCase):
 
     async def test_metadata_returns_indexes(self) -> None:
         """返回版本号与两类索引（平台库有菜单数据，故索引可为空但不报错）。"""
-        async with service_client(self.app, "identity", domains=("permission_meta",)) as client:
+        async with service_http("platform", "identity", domains=("permission_meta",)) as client:
             response = await client.get(f"{_API}/metadata", params={"locale": "zh-CN"})
 
         data = response.json()["data"]

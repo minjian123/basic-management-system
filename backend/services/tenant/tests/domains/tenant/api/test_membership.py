@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from tests_support.service_cases import TenantCase, TenantSessionCase
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 from tests_support.tenant import seed_membership, seed_tenant
 
 pytestmark = pytest.mark.kiwi_id(3388)
@@ -57,14 +57,14 @@ class TestAuth(TenantCase):
     async def test_org_and_identity_tokens_accepted(self) -> None:
         """签发方 org 与 identity 都能调（读路径返回空清单即通过鉴权）。"""
         for service in ("org", "identity"):
-            async with service_client(self.app, service) as client:
+            async with service_http("tenant", service) as client:
                 response = await client.get(_PATH, params={"owner_tenant_id": 1001, "user_id": 1001})
 
             assert response.status_code == 200
 
     async def test_other_service_token_rejected(self) -> None:
         """其他服务的令牌被拒（模块级 `require_service("org", "identity")`）。"""
-        async with service_client(self.app, "platform") as client:
+        async with service_http("tenant", "platform") as client:
             response = await client.get(_PATH, params={"owner_tenant_id": 1001, "user_id": 1001})
 
         assert response.status_code in (401, 403)
@@ -81,7 +81,7 @@ class TestList(_MembershipCase):
 
     async def test_empty_then_rows(self) -> None:
         """未建关系时为空；建行后返回目标条目。"""
-        async with service_client(self.app, "org") as client:
+        async with service_http("tenant", "org") as client:
             empty = await client.get(_PATH, params=self.query())
 
             await seed_membership(
@@ -109,7 +109,7 @@ class TestList(_MembershipCase):
         )
         await self.session.commit()
 
-        async with service_client(self.app, "org") as client:
+        async with service_http("tenant", "org") as client:
             strict = await client.get(_PATH, params=self.query())
             loose = await client.get(_PATH, params=self.query(include_disabled=True))
 
@@ -118,7 +118,7 @@ class TestList(_MembershipCase):
 
     async def test_rejects_non_positive_ids(self) -> None:
         """归属租户主键须为正（0 / 负数直接拒）。"""
-        async with service_client(self.app, "org") as client:
+        async with service_http("tenant", "org") as client:
             response = await client.get(_PATH, params={"owner_tenant_id": 0, "user_id": 1})
 
         body = response.json()
@@ -130,7 +130,7 @@ class TestEnsure(_MembershipCase):
 
     async def test_ensure_returns_targets(self) -> None:
         """建立后回该用户有效目标集合。"""
-        async with service_client(self.app, "org") as client:
+        async with service_http("tenant", "org") as client:
             response = await client.post(
                 _PATH,
                 json={
@@ -152,7 +152,7 @@ class TestEnsure(_MembershipCase):
             "target_tenant_id": self.target_id,
             "source": _SOURCE,
         }
-        async with service_client(self.app, "org") as client:
+        async with service_http("tenant", "org") as client:
             await client.post(_PATH, json=body)
             second = await client.post(_PATH, json=body)
 
@@ -160,7 +160,7 @@ class TestEnsure(_MembershipCase):
 
     async def test_ensure_rejects_unknown_source(self) -> None:
         """来源非法即 10001。"""
-        async with service_client(self.app, "org") as client:
+        async with service_http("tenant", "org") as client:
             response = await client.post(
                 _PATH,
                 json={
@@ -175,7 +175,7 @@ class TestEnsure(_MembershipCase):
 
     async def test_ensure_unknown_target_returns_82001(self) -> None:
         """目标租户不存在即 404 / 80001。"""
-        async with service_client(self.app, "org") as client:
+        async with service_http("tenant", "org") as client:
             response = await client.post(
                 _PATH,
                 json={
@@ -203,7 +203,7 @@ class TestRevoke(_MembershipCase):
         )
         await self.session.commit()
 
-        async with service_client(self.app, "identity") as client:
+        async with service_http("tenant", "identity") as client:
             response = await client.delete(_PATH, params=self.query(target_tenant_id=self.target_id))
 
         assert response.status_code == 200
@@ -219,7 +219,7 @@ class TestRevoke(_MembershipCase):
             )
         await self.session.commit()
 
-        async with service_client(self.app, "identity") as client:
+        async with service_http("tenant", "identity") as client:
             response = await client.delete(_PATH, params=self.query())
 
         assert response.status_code == 200

@@ -31,8 +31,7 @@ class TestProfilePreferenceApi(PlatformTenantSessionCase):
         """
         identity = str(user_id)
         headers = dict(auth_headers(subject=identity, session_id=identity))
-        transport = httpx.ASGITransport(app=self.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test", headers=headers) as client:
+        async with self.new_http(headers=headers) as client:
             yield client
 
     async def test_read_returns_effective_values(self) -> None:

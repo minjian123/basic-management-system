@@ -59,10 +59,13 @@ class TestJobUserApi(PlatformSessionCase):
         assert response.status_code == 401
 
     async def test_builds_real_internal_client(self) -> None:
-        """`_client()` 按装配态服务间调用实现构造契约客户端（未启用时才会抛错）。"""
+        """`_client()` 包装服务间调用客户端构造契约客户端（局部组件端口注入）。"""
+        inner = UnavailableJobInternalClient()
+        self.monkeypatch.setattr(job_api, "build_service_client", lambda: inner)
         client = job_api._client()
 
         assert isinstance(client, JobInternalClient)
+        assert client._client is inner  # pyright: ignore[reportPrivateUsage]
 
     async def test_list_types_contains_own_row(self) -> None:
         """类型目录分页包含本次声明的类型（服务键 + 状态筛选）。"""

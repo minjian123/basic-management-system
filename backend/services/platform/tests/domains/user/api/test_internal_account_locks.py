@@ -9,7 +9,7 @@ import pytest
 from bms_core.models.platform.user import SysUser
 from bms_platform.domains.user.services.account_lock import INACTIVE_LOCK_SENTINEL
 from tests_support.cases import PlatformTenantSessionCase
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 
 pytestmark = pytest.mark.kiwi_id(3093)
 
@@ -25,7 +25,7 @@ class TestInternalInactiveScanApi(PlatformTenantSessionCase):
         user.last_login_at = datetime(2000, 1, 1)
         await self.db.commit()
 
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             response = await client.post(_API, json={"user_ids": [int(user.id)]})
 
         data = response.json()["data"]
@@ -42,7 +42,7 @@ class TestInternalInactiveScanApi(PlatformTenantSessionCase):
         user.last_login_at = datetime(2000, 1, 1)
         await self.db.commit()
 
-        async with service_client(self.app, "platform") as client:
+        async with service_http("platform", "platform") as client:
             first = await client.post(_API, json={"user_ids": [int(user.id)]})
             second = await client.post(_API, json={"user_ids": [int(user.id)]})
 

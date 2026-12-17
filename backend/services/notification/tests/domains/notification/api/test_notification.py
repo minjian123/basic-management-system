@@ -21,7 +21,7 @@ from bms_notification.domains.notification.models.notification import SysNotific
 from tests_support.auth import auth_headers
 from tests_support.notification import seed_notification
 from tests_support.service_cases import NotificationSessionCase
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 
 pytestmark = pytest.mark.kiwi_id(3415)
 
@@ -233,7 +233,7 @@ class TestInternalUnread(_ApiCase):
         await seed_notification(self.session, user_id=self.uid, title=self.ns.code("i1"))
         await self.session.commit()
 
-        async with service_client(self.app, "platform") as client:
+        async with service_http("notification", "platform") as client:
             response = await client.get(_INTERNAL, params={"user_id": self.uid})
 
         assert response.status_code == 200
@@ -247,7 +247,7 @@ class TestInternalUnread(_ApiCase):
 
     async def test_non_positive_user_id_rejected(self) -> None:
         """`user_id` 须为正（0 直接被请求契约拦下）。"""
-        async with service_client(self.app, "platform") as client:
+        async with service_http("notification", "platform") as client:
             response = await client.get(_INTERNAL, params={"user_id": 0})
 
         assert response.status_code != 200 or response.json().get("code") != 0

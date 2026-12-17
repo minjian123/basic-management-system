@@ -182,29 +182,56 @@ class TestAuthorize(_Case):
     """授权跳转与授权 URL。"""
 
     async def test_authorize_redirects(self) -> None:
-        """`/authorize` 直接 `302` 到外部授权端点。"""
+        """`/authorize` 直接 `302` 到外部授权端点（局部组件直调，注入 MockTransport）。"""
+        from bms_core.api.deps import get_service_client as resolve_service_client
+
         await self.create_identity_provider(suffix="idp")
         install_mock_transport(self.monkeypatch, sso_api)
-
-        response = await self.http.get(
-            f"{_BASE}/{self.key('idp')}/authorize", params={"tenant": "demo"}, follow_redirects=False
-        )
+        request = self.request(path=f"{_BASE}/{self.key('idp')}/authorize")
+        with app_scope(self.app):
+            response = await sso_api.authorize(
+                request,
+                self.key("idp"),
+                None,
+                self.source(),
+                MemoryIdpStateStore(),
+                ScriptedRateLimiter(),
+                NullDistributedLock(),
+                RecordingOutbox(),
+                resolve_service_client(request),
+                "demo",
+            )
 
         assert response.status_code == 302
         assert response.headers["location"].startswith(f"{OIDC_TEST_ISSUER}/authorize?")
 
     async def test_authorize_url_json(self) -> None:
-        """`/authorize-url` 回 JSON 三段（URL / state / 有效期）。"""
+        """`/authorize-url` 回 JSON 三段（URL / state / 有效期；局部组件直调）。"""
+        from bms_core.api.deps import get_service_client as resolve_service_client
+
         await self.create_identity_provider(suffix="idp")
         install_mock_transport(self.monkeypatch, sso_api)
+        request = self.request(path=f"{_BASE}/{self.key('idp')}/authorize-url")
+        with app_scope(self.app):
+            result = await sso_api.authorize_url(
+                request,
+                self.key("idp"),
+                None,
+                self.source(),
+                MemoryIdpStateStore(),
+                ScriptedRateLimiter(),
+                NullDistributedLock(),
+                RecordingOutbox(),
+                resolve_service_client(request),
+                "demo",
+            )
 
-        response = await self.http.get(f"{_BASE}/{self.key('idp')}/authorize-url", params={"tenant": "demo"})
-
-        self.assert_no_error(response)
-        data = response.json()["data"]
-        assert data["authorize_url"].startswith(f"{OIDC_TEST_ISSUER}/authorize?")
-        assert data["state"]
-        assert data["expires_in"] == 300
+        assert isinstance(result, ApiResponse)
+        data = result.data
+        assert data is not None
+        assert data.authorize_url.startswith(f"{OIDC_TEST_ISSUER}/authorize?")
+        assert data.state
+        assert data.expires_in == 300
 
     async def test_direct_authorize_url(self) -> None:
         """直调形态与 HTTP 同口径（便于后续回调用例复用同一状态存储）。"""

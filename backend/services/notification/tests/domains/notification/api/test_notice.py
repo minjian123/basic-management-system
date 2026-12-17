@@ -24,7 +24,7 @@ from bms_notification.domains.notification.services.notice_audience import Notic
 from tests_support.auth import auth_headers
 from tests_support.notification import seed_notice, seed_notice_i18n, utc_now
 from tests_support.service_cases import NotificationSessionCase, ServiceUnitCase
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 
 pytestmark = pytest.mark.kiwi_id(3416)
 
@@ -342,7 +342,7 @@ class TestInternalExpire(_NoticeCase):
         )
         await self.session.commit()
 
-        async with service_client(self.app, "platform") as client:
+        async with service_http("notification", "platform") as client:
             response = await client.post(_INTERNAL_EXPIRE, json={"limit": 200})
         await self.session.commit()
         await self.session.refresh(row)

@@ -40,12 +40,31 @@ class TestChallengeEndpoint(IdentityCase):
         self.assert_error(response, code=10001)
 
     async def test_send_sms_masks_target(self) -> None:
-        """短信验证码回显脱敏手机号（不在响应里泄露完整号码）。"""
-        response = await self.http.post("/api/v1/captcha/sms", json={"phone": "13800000000", "scene": "login"})
+        """短信验证码回显脱敏手机号（局部组件直调，通知渠道用记录替身避免外部短信配置依赖）。"""
+        import fakeredis.aioredis
 
-        data = response.json()["data"]
-        assert data["kind"] == "sms"
-        assert data["target"] == "138****0000"
+        from bms_core.captcha.default import DefaultCaptcha
+        from bms_core.schemas.captcha import CaptchaSmsRequest
+        from bms_identity.domains.auth.api.captcha import send_sms_code
+        from tests_support.identity import RecordingNotifier
+
+        notifier = RecordingNotifier(delivered=True)
+        fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+        try:
+            captcha = DefaultCaptcha(
+                url="redis://localhost:6379/0",
+                client=fake_redis,
+                notifier=notifier,
+            )
+            response = await send_sms_code(captcha, CaptchaSmsRequest(phone="13800000000", scene="login"))
+        finally:
+            await fake_redis.aclose()
+
+        data = response.data
+        assert data is not None
+        assert data.kind == CaptchaKind.SMS
+        assert data.target == "138****0000"
+        assert len(notifier.messages) == 1
 
     async def test_send_sms_rejects_unknown_scene(self) -> None:
         """短信同样校验场景白名单。"""
@@ -58,10 +77,11 @@ class TestVerifyEndpoint(IdentityCase):
     """凭证校验（占位实现恒通过）。"""
 
     async def test_verify_passes(self) -> None:
-        """合法凭证：返回 `verified=True`。"""
+        """真实出题后携正确校验码校验：返回 `verified=True`。"""
+        credential = await self.captcha_credential("login")
         response = await self.http.post(
             "/api/v1/captcha/verify",
-            json={"captcha_id": "c1", "kind": "image", "code": "1234", "scene": "login", "trace": []},
+            json={**credential, "scene": "login"},
         )
 
         assert response.json()["data"]["verified"] is True

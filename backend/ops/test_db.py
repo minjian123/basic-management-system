@@ -130,7 +130,26 @@ SYSTEM_TENANTS: ConcurrentStableList[str] = ConcurrentStableList(("platform", "d
 """生产同构测试库拓扑的固定测试租户集合（平台租户 + 业务测试租户）。"""
 
 SYSTEM_DB_PREFIX = "bms_test"
-"""生产同构测试库名统一前缀（`bms_test_{service}` / `bms_test_{service}_{tenant}` / `bms_test_archive`）。"""
+"""生产同构测试库名统一前缀。
+
+单一平台库 `bms_test_platform` / 每租户库 `bms_test_tenant_{tenant}` / 归档库 `bms_test_archive`。
+"""
+
+SYSTEM_PLATFORM_DATABASE = f"{SYSTEM_DB_PREFIX}_platform"
+"""生产同构测试拓扑的单一平台库名（全部服务共用）。"""
+
+
+def system_tenant_database_name(tenant: str) -> str:
+    """生产同构测试拓扑的租户库名（每个租户一库，该租户下全部服务共用）。
+
+    Args:
+        tenant: 租户编码（小写）。
+
+    Returns:
+        str: 租户库名 `bms_test_tenant_{tenant}`。
+    """
+    return f"{SYSTEM_DB_PREFIX}_tenant_{tenant}"
+
 
 SYSTEM_HOSTED_SERVICES: ConcurrentStableList[str] = ConcurrentStableList(("workflow",))
 """由 platform 进程承载、不单建库的服务键（与 `tests_support/system_manifest.py` 同口径）。"""
@@ -400,13 +419,18 @@ def system_services() -> ConcurrentStableList[str]:
 
 
 def system_database_names() -> ConcurrentStableList[ConcurrentStableDict[str, str]]:
-    """生产同构测试库拓扑清单（服务 × 数据源 × 租户；不含连接串）。
+    """生产同构测试库拓扑清单（服务 × 数据源 × 租户的建表分片；不含连接串）。
+
+    每行仍对应一个「服务 × 数据源 × 租户」的建表分片（供初始化通道逐服务把各自表集建到
+    同一物理库），但物理库按生产口径归并：全部服务共用单一平台库 `bms_test_platform`，
+    每个租户一个 `bms_test_tenant_{tenant}` 库（该租户下全部服务共用），归档库
+    `bms_test_archive` 独立。
 
     Returns:
         ConcurrentStableList[ConcurrentStableDict[str, str]]: 条目含
         `service` / `datasource` / `tenant` / `database`。
     """
-    from bms_core.db.keys import archive_database_name, platform_database_name, tenant_database_name
+    from bms_core.db.keys import archive_database_name
 
     rows: ConcurrentStableList[ConcurrentStableDict[str, str]] = ConcurrentStableList()
     services = system_services()
@@ -417,7 +441,7 @@ def system_database_names() -> ConcurrentStableList[ConcurrentStableDict[str, st
                     "service": service,
                     "datasource": "platform",
                     "tenant": "",
-                    "database": platform_database_name(service, prefix=SYSTEM_DB_PREFIX),
+                    "database": SYSTEM_PLATFORM_DATABASE,
                 }
             )
         )
@@ -429,7 +453,7 @@ def system_database_names() -> ConcurrentStableList[ConcurrentStableDict[str, st
                         "service": service,
                         "datasource": "tenant",
                         "tenant": tenant,
-                        "database": tenant_database_name(service, tenant, prefix=SYSTEM_DB_PREFIX),
+                        "database": system_tenant_database_name(tenant),
                     }
                 )
             )
@@ -458,9 +482,10 @@ async def _run_system(args: argparse.Namespace) -> int:
         print(f"[test-db] {args.engine} system → 失败：未配置 BMS_TEST_DB_URL（或 --url）")
         return 1
     rows = system_database_names()
+    databases: ConcurrentStableList[str] = ConcurrentStableList(dict.fromkeys(row["database"] for row in rows))
     failures: ConcurrentStableList[str] = ConcurrentStableList()
-    for row in rows:
-        database = row["database"]
+    for database in databases:
+        row = next(row for row in rows if row["database"] == database)
         url = system_url_for(base_url, database)
         if args.command == "plan" or not args.execute:
             print(f"[test-db] {args.engine} system {row['service']} {row['datasource']} {database} | {_masked(url)}")

@@ -13,9 +13,8 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
-from typing import cast
+from typing import Any, cast
 
-import httpx
 import pytest
 
 from bms_core.core.concurrent import ConcurrentStableList
@@ -28,10 +27,10 @@ from bms_core.services.module_registry import (
     ModuleStatus,
     ServiceGroup,
 )
-from bms_core.testing.system import get_assembled_system
 from tests_support.auth import auth_headers
 from tests_support.cases import PlatformCase
-from tests_support.service_token import service_client
+from tests_support.identity import app_scope, build_request
+from tests_support.service_token import service_http
 
 pytestmark = pytest.mark.kiwi_id(3543)
 
@@ -117,6 +116,29 @@ class _AggregateCase(PlatformCase):
         self.monkeypatch.setattr(HttpServiceClient, "call", _call)
         return stub
 
+    async def aggregate_with_stub(self, stub: _StubCall) -> Any:
+        """局部组件直调聚合端点（显式注入服务调用替身，进程内生效）。"""
+        from bms_core.api.base import AuthContext
+        from bms_platform.api import plugins as plugins_api
+
+        request = build_request(self.app, path=_AGGREGATE, method="GET")
+        context = AuthContext(subject="identity", source="service")
+        with app_scope(self.app):
+            return await plugins_api.aggregate_plugins(request, context, cast("Any", stub))
+
+    async def own_plugin_groups(self) -> Any:
+        """局部组件直调共享插件清单端点，取本服务自身分组（与聚合同应用状态）。"""
+        from bms_core.api.base import AuthContext
+        from bms_core.api.plugins import list_plugins
+
+        request = build_request(self.app, path=_API, method="GET")
+        context = AuthContext(subject="identity", source="service")
+        with app_scope(self.app):
+            result = await list_plugins(request, context)
+        groups: Any = result.data
+        assert groups is not None
+        return [group.model_dump() for group in groups]
+
 
 class TestAggregateContract(_AggregateCase):
     """聚合真实响应契约（9 服务、自身直取、远端取数、不含密钥）。"""
@@ -148,39 +170,40 @@ class TestAggregateContract(_AggregateCase):
                 }
             ]
 
-        stub = self.install_stub(_StubCall(payload_factory=payload_for))
+        stub = _StubCall(payload_factory=payload_for)
 
-        response = await self.http.get(_AGGREGATE)
+        result = await self.aggregate_with_stub(stub)
 
-        assert response.status_code == 200
-        body = response.json()
-        assert body["code"] == 0
-        data = body["data"]
-        assert data["placeholder"] is False
-        services = data["services"]
-        assert [item["service_key"] for item in services] == keys
+        assert result.code == 0
+        data = result.data
+        assert data is not None
+        assert data.placeholder is False
+        services = data.services
+        assert [item.service_key for item in services] == keys
 
-        own_groups = (await self.http.get(_API)).json()["data"]
+        own_groups = await self.own_plugin_groups()
         catalog_titles = {cast("str", record.service_key): record.name for record in _target_records()}
         for item in services:
-            key = item["service_key"]
-            assert item["service_title"] == catalog_titles[key]
-            assert item["status"] == "ok"
+            key = item.service_key
+            assert item.service_title == catalog_titles[key]
+            assert item.status == "ok"
             if key == "platform":
-                assert item["groups"] == own_groups
+                assert [group.model_dump() for group in item.groups] == own_groups
             else:
-                group = item["groups"][0]
-                assert group["plugin_key"] == f"demo_{key}"
-                assert group["provider"] == f"{key}_impl"
-                assert [entry["status"] for entry in group["implementations"]] == ["active", "registered"]
-                assert set(group) == {"plugin_key", "provider", "implementations"}
+                group = item.groups[0]
+                assert group.plugin_key == f"demo_{key}"
+                assert group.provider == f"{key}_impl"
+                assert [entry.status for entry in group.implementations] == ["active", "registered"]
+                assert set(group.model_dump()) == {"plugin_key", "provider", "implementations"}
                 assert all(
-                    set(entry) == {"plugin_name", "contract_version", "status"} for entry in group["implementations"]
+                    set(entry.model_dump()) == {"plugin_name", "contract_version", "status"}
+                    for entry in group.implementations
                 )
 
-        assert "top-secret" not in response.text
-        assert "secret_key" not in response.text
-        assert "options" not in response.text
+        rendered = result.model_dump_json()
+        assert "top-secret" not in rendered
+        assert "secret_key" not in rendered
+        assert "options" not in rendered
 
         called = [call.service for call in stub.calls]
         assert sorted(called) == remote_keys
@@ -214,13 +237,13 @@ class TestAggregateConcurrency(_AggregateCase):
             active -= 1
             return _ok_response([])
 
-        stub = self.install_stub(_StubCall(responder=responder))
+        stub = _StubCall(responder=responder)
 
-        response = await self.http.get(_AGGREGATE)
+        result = await self.aggregate_with_stub(stub)
 
-        assert response.status_code == 200
-        data = response.json()["data"]
-        assert data["placeholder"] is False
+        data = result.data
+        assert data is not None
+        assert data.placeholder is False
         assert max_active == expected_remote
         assert len(stub.calls) == expected_remote
         assert set(call.service for call in stub.calls) == set(_service_keys()) - {"platform"}
@@ -272,21 +295,19 @@ class TestAggregateDegradation(_AggregateCase):
                 ]
             )
 
-        self.install_stub(_StubCall(responder=responder))
+        result = await self.aggregate_with_stub(_StubCall(responder=responder))
 
-        response = await self.http.get(_AGGREGATE)
-
-        assert response.status_code == 200
-        data = response.json()["data"]
-        assert data["placeholder"] is False
-        entries = {item["service_key"]: item for item in data["services"]}
+        data = result.data
+        assert data is not None
+        assert data.placeholder is False
+        entries = {item.service_key: item for item in data.services}
         for key in (unavailable, bad_status, bad_json, bad_code, bad_data, bad_item, param_error):
-            assert entries[key]["status"] == "unreachable"
-            assert entries[key]["groups"] == []
-        assert entries[healthy]["status"] == "ok"
-        assert entries[healthy]["groups"][0]["plugin_key"] == "cache"
-        assert entries["platform"]["status"] == "ok"
-        assert entries["platform"]["groups"]
+            assert entries[key].status == "unreachable"
+            assert list(entries[key].groups) == []
+        assert entries[healthy].status == "ok"
+        assert entries[healthy].groups[0].plugin_key == "cache"
+        assert entries["platform"].status == "ok"
+        assert entries["platform"].groups
 
     async def test_malformed_group_shapes_degrade(self) -> None:
         """分组条目 / 实现列表 / 实现项形态非法时整服务条目降级为 `unreachable`。"""
@@ -299,16 +320,16 @@ class TestAggregateDegradation(_AggregateCase):
             ]
         )
         for payload in cases:
-            self.install_stub(_StubCall(payload_factory=lambda _service, data=payload: data))
-            response = await self.http.get(_AGGREGATE)
+            result = await self.aggregate_with_stub(_StubCall(payload_factory=lambda _service, data=payload: data))
 
-            assert response.status_code == 200
-            entries = {item["service_key"]: item for item in response.json()["data"]["services"]}
-            assert entries["platform"]["status"] == "ok"
+            data = result.data
+            assert data is not None
+            entries = {item.service_key: item for item in data.services}
+            assert entries["platform"].status == "ok"
             for key, entry in entries.items():
                 if key != "platform":
-                    assert entry["status"] == "unreachable"
-                    assert entry["groups"] == []
+                    assert entry.status == "unreachable"
+                    assert list(entry.groups) == []
 
 
 class TestAggregateAuth(_AggregateCase):
@@ -316,9 +337,8 @@ class TestAggregateAuth(_AggregateCase):
 
     async def test_ordinary_login_forbidden(self) -> None:
         """无角色普通登录主体访问清单 / 明细 / 聚合均 403 + 30001。"""
-        transport = httpx.ASGITransport(app=self.app)
         headers = dict(auth_headers(subject=str(self.user_id())))
-        async with httpx.AsyncClient(transport=transport, base_url="http://test", headers=headers) as client:
+        async with self.new_http(headers=headers) as client:
             list_response = await client.get(_API)
             detail_response = await client.get(f"{_API}/health_check_registry")
             aggregate_response = await client.get(_AGGREGATE)
@@ -330,7 +350,7 @@ class TestAggregateAuth(_AggregateCase):
     async def test_service_identity_allowed(self) -> None:
         """服务身份（东西向服务 JWT）可读清单 / 明细 / 聚合，不要求权限码。"""
         self.install_stub(_StubCall())
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             list_response = await client.get(_API)
             detail_response = await client.get(f"{_API}/health_check_registry")
             aggregate_response = await client.get(_AGGREGATE)
@@ -342,8 +362,7 @@ class TestAggregateAuth(_AggregateCase):
 
     async def test_missing_credentials_unauthorized(self) -> None:
         """无凭证一律 401（无免登录面）。"""
-        transport = httpx.ASGITransport(app=self.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        async with self.new_http(headers={"X-Tenant-ID": "1001"}) as client:
             list_response = await client.get(_API)
             aggregate_response = await client.get(_AGGREGATE)
 
@@ -356,8 +375,7 @@ class TestSharedPluginsEndpoint(_AggregateCase):
 
     async def test_other_service_exposes_plugins(self) -> None:
         """`identity` 服务自动具备只读插件清单（`plugin_key` 升序），服务身份可读。"""
-        identity_app = get_assembled_system().app("identity")
-        async with service_client(identity_app, "platform") as client:
+        async with service_http("identity", "platform") as client:
             list_response = await client.get(_API)
             detail_response = await client.get(f"{_API}/{list_response.json()['data'][0]['plugin_key']}")
 
@@ -379,8 +397,7 @@ class TestSharedPluginsEndpoint(_AggregateCase):
 
     async def test_other_service_detail_unknown_404(self) -> None:
         """其他服务未登记能力仍走统一 404（10002）。"""
-        identity_app = get_assembled_system().app("identity")
-        async with service_client(identity_app, "platform") as client:
+        async with service_http("identity", "platform") as client:
             response = await client.get(f"{_API}/ghost")
 
         assert response.status_code == 404
@@ -400,8 +417,14 @@ class TestAggregateReadonlyAndContract(_AggregateCase):
 
     async def test_openapi_has_plugins_paths(self) -> None:
         """公开契约含共享清单与聚合路径，聚合说明为真实实现。"""
-        schema = self.app.openapi()
-        paths = schema["paths"]
+        from fastapi import APIRouter
+
+        from bms_core.api.plugins import router as plugins_router
+        from bms_platform.api.router import api_router
+
+        mounted_plugins = APIRouter()
+        mounted_plugins.include_router(plugins_router, prefix="/api/v1")
+        paths = self.openapi_paths(api_router, mounted_plugins)
         assert _API in paths
         assert f"{_API}/{{plugin_key}}" in paths
         assert _AGGREGATE in paths

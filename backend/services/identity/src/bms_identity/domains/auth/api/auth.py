@@ -468,15 +468,15 @@ async def change_password(
         raise AuthError("缺少登录用户")
     if tenant_ctx is None or tenant_ctx.tenant_id is None:
         raise AuthError("缺少租户标识")
-    tenant_code = tenant_ctx.code
+    tenant_id = str(tenant_ctx.tenant_id)
     platform = PlatformCredentialClient(client)
-    profile = await platform.user_profile(tenant_code, auth.user_id)
+    profile = await platform.user_profile(tenant_id, auth.user_id)
     if not profile.found or profile.user is None:
         raise AuthError("账号不存在或已停用")
-    verified = await platform.verify(tenant_code, profile.user.username, req.old_password)
+    verified = await platform.verify(tenant_id, profile.user.username, req.old_password)
     if not verified.valid:
         raise AuthError("旧口令不正确")
-    if not await platform.update_password(tenant_code, profile.user.username, req.new_password):
+    if not await platform.update_password(tenant_id, profile.user.username, req.new_password):
         raise AuthError("口令更新失败")
     registry: EngineRegistry = request.app.state.engine_registry
     factory = request.app.state.session_factory

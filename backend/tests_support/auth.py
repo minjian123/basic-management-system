@@ -162,9 +162,44 @@ def issue_access_token(
     }
     if tenant:
         claims["tenant_id"] = tenant
+        _ensure_session_marker(session_id=session_id, tenant=tenant, subject=subject)
     if scopes:
         claims["scope"] = " ".join(scopes)
     return jwt.encode({"alg": "RS256", "kid": kid}, claims, RSAKey.import_key(private_key))
+
+
+def _ensure_session_marker(*, session_id: str, tenant: str, subject: str) -> None:
+    """在共享真实 Redis 写入登录态会话标记（模拟登录接口写会话标记）。
+
+    Args:
+        session_id: 会话 id（JWT `jti`）。
+        tenant: 租户主键（会话标记租户位）。
+        subject: 用户主体（数字 id 字符串）。
+    """
+    manifest = os.environ.get("BMS_TEST_SYSTEM_MANIFEST", "").strip()
+    if not manifest:
+        return
+    try:
+        run_id = str(json.loads(Path(manifest).read_text(encoding="utf-8")).get("run_id", ""))
+        from bms_core.session.base import DEFAULT_SESSION_TTL, build_session_key
+        from tests_support import test_system_host as host
+
+        redis_url, db, _prefix = host._redis_settings(run_id)  # pyright: ignore[reportPrivateUsage]
+        import redis
+
+        client = redis.Redis.from_url(
+            redis_url, db=db, decode_responses=True, socket_timeout=3.0, socket_connect_timeout=3.0
+        )
+        try:
+            payload = json.dumps(
+                {"user_id": int(subject) if subject.isdigit() else subject, "tenant": tenant, "ip": None, "ua": None},
+                ensure_ascii=False,
+            )
+            client.set(build_session_key(session_id, tenant=tenant), payload, ex=DEFAULT_SESSION_TTL)
+        finally:
+            client.close()
+    except Exception:
+        return
 
 
 def auth_headers(

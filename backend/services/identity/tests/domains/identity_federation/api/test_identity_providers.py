@@ -18,6 +18,8 @@ from tests_support.identity import (
     DINGTALK_TEST_BASE,
     OIDC_TEST_ISSUER,
     WECOM_TEST_BASE,
+    app_scope,
+    build_request,
     default_idp_config,
     install_mock_transport,
 )
@@ -77,9 +79,63 @@ class _Case(IdentitySessionCase):
         Returns:
             httpx.AsyncClient: 不带 Authorization 的客户端。
         """
-        return httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=self.app), base_url="http://test", headers={"Accept-Language": "zh-CN"}
-        )
+        return self.new_http(headers={"Accept-Language": "zh-CN", "X-Tenant-ID": "1001"})
+
+    def _auth(self) -> Any:
+        """登录态上下文（测试主体）。"""
+        from bms_core.api.base import AuthContext
+
+        user_id = self.user_id()
+        return AuthContext(subject=str(user_id), user_id=user_id, tenant_code="demo")
+
+    def _tenant(self) -> Any:
+        """生效租户上下文（演示租户）。"""
+        from bms_core.db.keys import build_tenant_db_key
+        from bms_core.db.tenant import TenantContext
+
+        return TenantContext(code="demo", db_key=build_tenant_db_key("demo"), name="演示租户", tenant_id=1001)
+
+    def _request(self, path: str, method: str = "POST") -> Any:
+        """局部组件直调请求。"""
+        return build_request(self.app, path=path, method=method)
+
+    def _audit_and_limiter(self) -> tuple[Any, Any]:
+        """探测端点审计 / 限流依赖（局部组件替身）。"""
+        from tests_support.audit import RecordingAudit
+        from tests_support.identity import ScriptedRateLimiter
+
+        return RecordingAudit(), ScriptedRateLimiter()
+
+    async def probe_draft(self, payload: Any) -> Any:
+        """局部组件直调草稿探测端点（MockTransport 注入进程内生效）。"""
+        from bms_identity.domains.identity_federation.api import identity_providers as idp_api
+        from bms_identity.domains.identity_federation.schemas.identity_provider import IdpProviderTestRequest
+
+        audit, limiter = self._audit_and_limiter()
+        with app_scope(self.app):
+            return await idp_api.test_draft_provider(
+                self._request(f"{_BASE}/test"),
+                IdpProviderTestRequest.model_validate(payload),
+                self._tenant(),
+                self._auth(),
+                audit,
+                limiter,
+            )
+
+    async def probe_saved(self, provider_id: int) -> Any:
+        """局部组件直调已存 IdP 连通性探测端点。"""
+        from bms_identity.domains.identity_federation.api import identity_providers as idp_api
+
+        audit, limiter = self._audit_and_limiter()
+        with app_scope(self.app):
+            return await idp_api.test_saved_provider(
+                self._request(f"{_BASE}/{provider_id}/test", method="GET"),
+                provider_id,
+                self._tenant(),
+                self._auth(),
+                audit,
+                limiter,
+            )
 
 
 class TestWrite(_Case):
@@ -222,34 +278,38 @@ class TestProbe(_Case):
     """连通性测试（替换模块内桥接注入 MockTransport）。"""
 
     async def test_draft_reachable(self) -> None:
-        """草稿探测可达（不落库）。"""
+        """草稿探测可达（不落库；局部组件直调注入 MockTransport）。"""
         install_mock_transport(self.monkeypatch, idp_api, routes=_ROUTES)
 
-        response = await self.http.post(
-            f"{_BASE}/test",
-            json={"type": "oidc", "config": dict(default_idp_config("oidc")), "idp_key": self.key("draft")},
+        result = await self.probe_draft(
+            {"type": "oidc", "config": dict(default_idp_config("oidc")), "idp_key": self.key("draft")}
         )
 
-        self.assert_no_error(response)
-        data = response.json()["data"]
-        assert data["reachable"] is True
-        assert data["protocol"] == "oidc"
+        assert result.data is not None
+        assert result.data.reachable is True
+        assert result.data.protocol == "oidc"
 
     async def test_draft_probe_failure(self) -> None:
-        """探测不可达 → 20066 / 502（`data` 带结果）。"""
+        """探测不可达 → 20066（`data` 带结果；局部组件直调注入 MockTransport）。"""
         install_mock_transport(
             self.monkeypatch,
             idp_api,
             routes={f"{DINGTALK_TEST_BASE}/v1.0/oauth2/userAccessToken": (503, {"message": "down"})},
         )
 
-        response = await self.http.post(
-            f"{_BASE}/test",
-            json={"type": "dingtalk", "config": dict(default_idp_config("dingtalk")), "idp_key": self.key("draft")},
-        )
+        with pytest.raises(Exception) as exc:
+            await self.probe_draft(
+                {
+                    "type": "dingtalk",
+                    "config": dict(default_idp_config("dingtalk")),
+                    "idp_key": self.key("draft"),
+                }
+            )
 
-        self.assert_error(response, code=20066, status=502)
-        assert response.json()["data"]["status"] == 503
+        self.assert_error(exc.value, code=20066)
+        error: Any = exc.value
+        assert error.data is not None
+        assert error.data.status == 503
 
     async def test_draft_invalid_config(self) -> None:
         """草稿配置非法 → 20064 / 400（不外呼）。"""
@@ -262,14 +322,14 @@ class TestProbe(_Case):
         self.assert_error(response, code=20064, status=400)
 
     async def test_saved_reachable(self) -> None:
-        """已存行探测可达。"""
+        """已存行探测可达（局部组件直调注入 MockTransport）。"""
         install_mock_transport(self.monkeypatch, idp_api, routes=_ROUTES)
         created = await self.create_identity_provider(suffix="saved")
 
-        response = await self.http.get(f"{_BASE}/{created.id}/test")
+        result = await self.probe_saved(int(created.id))
 
-        self.assert_no_error(response)
-        assert response.json()["data"]["reachable"] is True
+        assert result.data is not None
+        assert result.data.reachable is True
 
     async def test_saved_missing(self) -> None:
         """已存行不存在 → 20063 / 404。"""
@@ -280,7 +340,7 @@ class TestProbe(_Case):
         self.assert_error(response, code=20063, status=404)
 
     async def test_saved_probe_failure(self) -> None:
-        """已存行探测失败 → 20066 / 502。"""
+        """已存行探测失败 → 20066（局部组件直调注入 MockTransport）。"""
         install_mock_transport(
             self.monkeypatch,
             idp_api,
@@ -288,9 +348,10 @@ class TestProbe(_Case):
         )
         created = await self.create_identity_provider(suffix="bad-creds", protocol="wecom")
 
-        response = await self.http.get(f"{_BASE}/{created.id}/test")
+        with pytest.raises(Exception) as exc:
+            await self.probe_saved(int(created.id))
 
-        self.assert_error(response, code=20066, status=502)
+        self.assert_error(exc.value, code=20066)
 
 
 class TestAuth(_Case):

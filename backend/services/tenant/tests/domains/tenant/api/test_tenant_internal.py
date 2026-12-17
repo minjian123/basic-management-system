@@ -6,13 +6,12 @@
 
 from __future__ import annotations
 
-import httpx
 import pytest
 
 from bms_core.models.tenant.tenant_module import TENANT_MODULE_DISABLED, TENANT_MODULE_ENABLED
 from bms_core.models.tenant.tenant_quota import QUOTA_KEY_STORAGE_BYTES, QUOTA_KEY_USER_COUNT
 from tests_support.service_cases import TenantCase, TenantSessionCase
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 from tests_support.tenant import seed_tenant, seed_tenant_module, seed_tenant_quota
 
 pytestmark = pytest.mark.kiwi_id(3389)
@@ -41,11 +40,8 @@ class TestAuth(TenantCase):
 
     async def test_anonymous_rejected(self) -> None:
         """匿名请求 401。"""
-        client = httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://test")
-        try:
+        async with self.new_http() as client:
             response = await client.get(_STATUS, params={"tenant_id": 1})
-        finally:
-            await client.aclose()
 
         assert response.status_code == 401
 
@@ -65,7 +61,7 @@ class TestModuleStatus(_InternalCase):
         await seed_tenant_module(self.session, mid=self.tenant_id, module_key="pay", status=TENANT_MODULE_DISABLED)
         await self.session.commit()
 
-        async with service_client(self.app, "platform") as client:
+        async with service_http("tenant", "platform") as client:
             response = await client.get(_STATUS, params={"tenant_id": self.tenant_id})
 
         assert response.status_code == 200
@@ -76,7 +72,7 @@ class TestModuleStatus(_InternalCase):
 
     async def test_unknown_tenant_returns_empty(self) -> None:
         """未开通任何模块的租户返回空清单（不是 404）。"""
-        async with service_client(self.app, "platform") as client:
+        async with service_http("tenant", "platform") as client:
             response = await client.get(_STATUS, params={"tenant_id": self.tenant_id + 1})
 
         assert response.status_code == 200
@@ -88,7 +84,7 @@ class TestQuotaCheck(_InternalCase):
 
     async def test_allows_without_quota_row(self) -> None:
         """无配额行视为不限制：放行、限额为空。"""
-        async with service_client(self.app, "platform") as client:
+        async with service_http("tenant", "platform") as client:
             response = await client.post(
                 _CHECK,
                 json={"tenant_id": str(self.tenant_id), "quota_key": QUOTA_KEY_USER_COUNT, "amount": 5},
@@ -104,7 +100,7 @@ class TestQuotaCheck(_InternalCase):
         )
         await self.session.commit()
 
-        async with service_client(self.app, "platform") as client:
+        async with service_http("tenant", "platform") as client:
             response = await client.post(
                 _CHECK,
                 json={"tenant_id": str(self.tenant_id), "quota_key": QUOTA_KEY_USER_COUNT, "amount": 1},
@@ -114,7 +110,7 @@ class TestQuotaCheck(_InternalCase):
 
     async def test_rejects_non_positive_amount(self) -> None:
         """占用数量须为正（0 被请求契约拦下；统一错误处理器以业务码表达）。"""
-        async with service_client(self.app, "platform") as client:
+        async with service_http("tenant", "platform") as client:
             response = await client.post(
                 _CHECK, json={"tenant_id": str(self.tenant_id), "quota_key": QUOTA_KEY_USER_COUNT, "amount": 0}
             )
@@ -142,7 +138,7 @@ class TestQuotaConsumeRelease(_InternalCase):
         await seed_tenant_quota(self.session, mid=self.tenant_id, quota_key=QUOTA_KEY_STORAGE_BYTES, limit_value=100)
         await self.session.commit()
 
-        async with service_client(self.app, "file") as client:
+        async with service_http("tenant", "file") as client:
             consumed = await client.post(
                 _CONSUME,
                 json={"tenant_id": str(self.tenant_id), "quota_key": QUOTA_KEY_STORAGE_BYTES, "amount": 2},
@@ -164,7 +160,7 @@ class TestQuotaConsumeRelease(_InternalCase):
         )
         await self.session.commit()
 
-        async with service_client(self.app, "file") as client:
+        async with service_http("tenant", "file") as client:
             response = await client.post(
                 _CONSUME,
                 json={"tenant_id": str(self.tenant_id), "quota_key": QUOTA_KEY_STORAGE_BYTES, "amount": 1},
@@ -183,7 +179,7 @@ class TestDataScoping(_InternalCase):
         await seed_tenant_module(self.session, mid=int(other.id), module_key="pay", status=TENANT_MODULE_ENABLED)
         await self.session.commit()
 
-        async with service_client(self.app, "platform") as client:
+        async with service_http("tenant", "platform") as client:
             mine = await client.get(_STATUS, params={"tenant_id": self.tenant_id})
             theirs = await client.get(_STATUS, params={"tenant_id": int(other.id)})
 

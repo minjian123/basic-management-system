@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from typing import cast
 
-import httpx
 import pytest
 
 from bms_core.audit.base import AuditCapturer
@@ -155,8 +154,7 @@ class TestUserListApi(PlatformTenantSessionCase):
 
     async def test_list_requires_login(self) -> None:
         """未登录（401）。"""
-        transport = httpx.ASGITransport(app=self.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as anonymous:
+        async with self.new_http(headers={"X-Tenant-ID": "1001"}) as anonymous:
             response = await anonymous.get(_API)
 
         assert response.status_code == 401
@@ -188,16 +186,21 @@ class TestUserCrudApi(PlatformTenantSessionCase):
         assert response.json()["code"] == 30003
 
     async def test_create_with_key_rejects_duplicate(self) -> None:
-        """带幂等键的重复建号（测试装配为占位幂等存储）仍按账号重复拒绝。"""
+        """带幂等键：同键同体重放返回同一结果，换键撞账号拒绝 409。"""
         username = self.ns.code("api-idem")
         headers = {"Idempotency-Key": self.ns.code("idem-key")}
 
         first = await self.http.post(_API, json={"username": username, "name": "幂等"}, headers=headers)
-        second = await self.http.post(_API, json={"username": username, "name": "幂等"}, headers=headers)
+        replay = await self.http.post(_API, json={"username": username, "name": "幂等"}, headers=headers)
+        conflict = await self.http.post(
+            _API, json={"username": username, "name": "幂等"}, headers={"Idempotency-Key": self.ns.code("idem-key-2")}
+        )
 
         assert first.json()["code"] == 0
-        assert second.status_code == 409
-        assert second.json()["code"] == 30003
+        assert replay.json()["code"] == 0
+        assert replay.json()["data"]["user"]["id"] == first.json()["data"]["user"]["id"]
+        assert conflict.status_code == 409
+        assert conflict.json()["code"] == 30003
 
     async def test_detail_and_absent(self) -> None:
         """详情回带版本；不存在（10002 / 404）。"""

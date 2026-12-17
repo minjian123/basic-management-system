@@ -16,7 +16,7 @@ from sqlalchemy import select
 from bms_notification.domains.notification.models.mail import SysMailLog
 from tests_support.auth import auth_headers
 from tests_support.service_cases import NotificationSessionCase
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 
 pytestmark = pytest.mark.kiwi_id(3419)
 
@@ -28,7 +28,7 @@ class TestInternalSend(NotificationSessionCase):
 
     async def test_email_raw_accepted(self) -> None:
         """邮件 raw：受理 pending 并落日志（模板列为空，正文进作业负载）。"""
-        async with service_client(self.app, "identity") as client:
+        async with service_http("notification", "identity") as client:
             response = await client.post(
                 _PATH,
                 json={
@@ -54,7 +54,7 @@ class TestInternalSend(NotificationSessionCase):
 
     async def test_email_requires_content(self) -> None:
         """邮件正文为空按 10001（raw 发送没有模板可回退）。"""
-        async with service_client(self.app, "identity") as client:
+        async with service_http("notification", "identity") as client:
             response = await client.post(
                 _PATH, json={"channel": "email", "recipient": "raw@example.com", "content": "   "}
             )
@@ -63,7 +63,7 @@ class TestInternalSend(NotificationSessionCase):
 
     async def test_sms_requires_template_code(self) -> None:
         """短信缺模板 code 按 10001（云短信只支持模板）。"""
-        async with service_client(self.app, "identity") as client:
+        async with service_http("notification", "identity") as client:
             response = await client.post(
                 _PATH, json={"channel": "sms", "recipient": "13800000000", "content": "验证码 1234"}
             )
@@ -72,7 +72,7 @@ class TestInternalSend(NotificationSessionCase):
 
     async def test_sms_template_without_provider_id(self) -> None:
         """内置模板未配置厂商 ID：按 70305（渠道配置非法）。"""
-        async with service_client(self.app, "identity") as client:
+        async with service_http("notification", "identity") as client:
             response = await client.post(
                 _PATH,
                 json={
@@ -87,7 +87,7 @@ class TestInternalSend(NotificationSessionCase):
 
     async def test_platform_service_rejected(self) -> None:
         """平台服务未获 `notification.send` 分配：403（能力面按分配判定）。"""
-        async with service_client(self.app, "platform") as client:
+        async with service_http("notification", "platform") as client:
             response = await client.post(
                 _PATH,
                 json={"channel": "email", "recipient": "raw@example.com", "content": "<p>x</p>"},

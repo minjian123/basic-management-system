@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tests_support.cases import PlatformTenantSessionCase
-from tests_support.service_token import service_client
+from tests_support.service_token import service_http
 
 pytestmark = pytest.mark.kiwi_id(3091)
 
@@ -20,7 +20,7 @@ class TestInternalUserApi(PlatformTenantSessionCase):
         """按主键取概要：命中回带用户，未命中 found=false。"""
         user = await self.create_user(suffix="int-profile")
 
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             found = await client.post(f"{_API}/profile", json={"user_id": int(user.id)})
             absent = await client.post(f"{_API}/profile", json={"user_id": _ABSENT_ID})
 
@@ -33,7 +33,7 @@ class TestInternalUserApi(PlatformTenantSessionCase):
         email = f"{self.ns.code('int-reset')}@example.com"
         await self.create_user(suffix="int-reset", email=email)
 
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             response = await client.post(f"{_API}/reset-target", json={"identifier": email})
 
         data = response.json()["data"]
@@ -46,7 +46,7 @@ class TestInternalUserApi(PlatformTenantSessionCase):
         username = self.ns.code("int-create")
         existing = await self.create_user(suffix="int-create-dup")
 
-        async with service_client(self.app, "identity") as client:
+        async with service_http("platform", "identity") as client:
             created = await client.post(f"{_API}/create", json={"username": username, "name": "内部建号"})
             conflict = await client.post(f"{_API}/create", json={"username": existing.username, "name": "撞名"})
 
@@ -59,7 +59,7 @@ class TestInternalUserApi(PlatformTenantSessionCase):
         """只读查询出口按主键集合分页返回。"""
         user = await self.create_user(suffix="int-query")
 
-        async with service_client(self.app, "notification") as client:
+        async with service_http("platform", "notification") as client:
             response = await client.post(f"{_API}/query", json={"ids": [int(user.id)], "size": 10})
 
         data = response.json()["data"]
@@ -68,7 +68,7 @@ class TestInternalUserApi(PlatformTenantSessionCase):
 
     async def test_query_rejects_invalid_status(self) -> None:
         """状态取值非法（10001）。"""
-        async with service_client(self.app, "notification") as client:
+        async with service_http("platform", "notification") as client:
             response = await client.post(f"{_API}/query", json={"status": "frozen"})
 
         assert response.json()["code"] == 10001

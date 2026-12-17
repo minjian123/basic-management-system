@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-import httpx
 import pytest
 from starlette.requests import Request as StarletteRequest
 
@@ -116,8 +115,7 @@ class TestCodeCheckApi(PlatformCase):
 
     async def test_requires_login(self) -> None:
         """未登录一律 401（设计期操作也要登录态）。"""
-        transport = httpx.ASGITransport(app=self.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as anonymous:
+        async with self.new_http() as anonymous:
             response = await anonymous.post(f"{_API}/validate-expression", json={"expr": "1"})
 
         assert response.status_code == 401
