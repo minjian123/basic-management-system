@@ -37,7 +37,6 @@ from bms_core.testing.assertions import assert_error, assert_no_error
 from bms_core.testing.logs import assert_logged, log_events
 from bms_core.testing.namespace import Namespace, prefix_for
 from bms_core.testing.output import CliResult, assert_output, run_cli, stdout_text
-from bms_core.testing.system import get_assembled_system
 
 __all__ = [
     "ApiCase",
@@ -74,6 +73,12 @@ class CaseProviders:
 
     headers: Callable[[], ConcurrentStableFrozenDict[str, str]]
     """认证头（客户端建好后统一注入；身份由 `identity` 决定）。"""
+
+    service_url: Callable[[str], str] | None = None
+    """服务键 → 全局已启动系统真实 HTTP 基址（运行清单读取）。"""
+
+    db_url_for: Callable[[str, str | None], str] | None = None
+    """（`db_kind`, 服务键）→ 生产同构测试库连接串（优先于 `db_url`）。"""
 
 
 _case_providers: CaseProviders | None = None
@@ -134,10 +139,13 @@ class Case:
     """
 
     db_kind: str | None = None
-    """库类型：`None` 不取库；`platform` / `tenant` / `own`。"""
+    """库类型：`None` 不取库；`platform` / `tenant` / `archive`。"""
+
+    db_service_key: str | None = None
+    """库归属服务键（纯库用例定位生产同构服务库；缺省回落 `service_key`）。"""
 
     service_key: str | None = None
-    """装配态服务键（取 `app` / `client`）。"""
+    """服务键（经全局运行清单取真实 HTTP 基址建客户端）。"""
 
     identity: str | None = None
     """身份：`system_admin` / `security_admin` / `None`。"""
@@ -293,22 +301,30 @@ class Case:
         from bms_core.db.sqlite import create_async_engine
         from bms_core.testing.transaction import write_session
 
-        engine = create_async_engine(_providers().db_url(self.db_kind))
+        providers = _providers()
+        service_key = self.db_service_key or self.service_key
+        if providers.db_url_for is not None and service_key:
+            url = providers.db_url_for(self.db_kind, service_key)
+        else:
+            url = providers.db_url(self.db_kind)
+        engine = create_async_engine(url)
         self._stack.push_async_callback(engine.dispose)
         self.db = await self._stack.enter_async_context(write_session(engine))
         self.layers.add(f"db={self.db_kind}")
 
     async def _apply_app(self) -> None:
-        """按 `service_key` 取装配态应用，并建带认证头的 ASGI 客户端。"""
+        """按 `service_key` 从全局运行清单取真实 HTTP 基址，建带认证头的客户端。"""
         if not self.service_key:
             return
-        self.app = get_assembled_system().app(self.service_key)
-        transport = httpx.ASGITransport(app=self.app)
-        client = await self._stack.enter_async_context(httpx.AsyncClient(transport=transport, base_url="http://test"))
-        client.headers.update(_providers().headers())
+        providers = _providers()
+        if providers.service_url is None:
+            raise RuntimeError("测试基类未接线服务地址（CaseProviders.service_url 缺失）")
+        base_url = providers.service_url(self.service_key)
+        client = await self._stack.enter_async_context(httpx.AsyncClient(base_url=base_url, timeout=30.0))
+        client.headers.update(providers.headers())
         client.headers.setdefault("Accept-Language", "zh-CN")
         self.client = client
-        self.layers.add(f"app={self.service_key}")
+        self.layers.add(f"service={self.service_key}")
 
     async def _apply_identity(self) -> None:
         """按 `identity` 授权（授权与快照失效都在实现里）。"""
@@ -354,16 +370,27 @@ class ApiCase(Case):
 
 
 class FlowCase(Case):
-    """能力层：多服务编排（`self.system.app(...)` 逐个取，不预设单一 `app`）。"""
+    """能力层：多服务编排（按运行清单逐个取服务真实 HTTP 基址）。"""
+
+    def base_url(self, service_key: str) -> str:
+        """取某服务真实 HTTP 基址。"""
+        providers = _providers()
+        if providers.service_url is None:
+            raise RuntimeError("测试基类未接线服务地址（CaseProviders.service_url 缺失）")
+        return providers.service_url(service_key)
 
     @property
     def system(self) -> Any:
-        """装配系统（进程内一次装配）。
+        """运行中系统访问器（提供 `base_url` / `service_keys`）。"""
+        providers = _providers()
+        if providers.service_url is None:
+            raise RuntimeError("测试基类未接线服务地址（CaseProviders.service_url 缺失）")
 
-        Returns:
-            Any: 装配系统对象。
-        """
-        return get_assembled_system()
+        class _SystemView:
+            def base_url(self, service_key: str) -> str:
+                return providers.service_url(service_key)  # type: ignore[misc]
+
+        return _SystemView()
 
 
 async def drive_case(case: Case, *, nodeid: str, tmp_path: Path, capsys: Any, monkeypatch: Any) -> None:

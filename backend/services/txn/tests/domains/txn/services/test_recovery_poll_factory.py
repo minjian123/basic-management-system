@@ -34,7 +34,7 @@ from bms_txn.domains.txn.services.recovery_poll import (
     _session_opener,
     register_transaction_recovery,
 )
-from tests_support.service_cases import ServiceUnitCase, TxnCase
+from tests_support.service_cases import ServiceUnitCase
 from tests_support.txn import RecordingBranchDriver, RecordingMetrics, ScriptedLock
 
 pytestmark = pytest.mark.kiwi_id(3507)
@@ -123,12 +123,31 @@ class TestDependencyFallbacks(ServiceUnitCase):
         assert _metrics_of(app) is metrics
 
 
-class TestSessionOpener(TxnCase):
-    """会话开启器按引擎注册表新建平台库会话。"""
+class TestSessionOpener(ServiceUnitCase):
+    """会话开启器按引擎注册表新建平台库会话（局部组件：自建引擎注册表，不依赖全局装配）。"""
+
+    def _local_app(self) -> FastAPI:
+        """构造只带真实引擎注册表的最小应用对象（连生产同构 txn 平台库）。"""
+        from bms_core.core.config import get_settings
+        from bms_core.db.engine import EngineFactory
+        from bms_core.db.registry import EngineRegistry
+        from bms_core.lock.null import NullDistributedLock
+        from bms_core.metrics.null import NullMetrics
+        from tests_support.system_init import database_url
+
+        settings = get_settings().model_copy(deep=True)
+        platform = settings.database.platform.model_copy(update={"url": database_url("platform", "txn")})
+        database = settings.database.model_copy(update={"platform": platform})
+        settings = settings.model_copy(
+            update={"database": database, "app": settings.app.model_copy(update={"service": "txn"})}
+        )
+        factory = EngineFactory(settings)
+        registry = EngineRegistry(factory, lock=NullDistributedLock(), metrics=NullMetrics())
+        return cast("FastAPI", SimpleNamespace(state=SimpleNamespace(engine_registry=registry)))
 
     async def test_opener_opens_session(self) -> None:
         """开启器产出可用会话（每轮新建，不与用例会话共用事务）。"""
-        opened = _session_opener(self.app)
+        opened = _session_opener(self._local_app())
 
         async with opened() as session:
             assert session is not None
@@ -150,7 +169,8 @@ class TestSessionOpener(TxnCase):
             yield SimpleNamespace()
 
         monkeypatch.setattr(recovery_poll, "session_scope", _recorder)
-        opened = _session_opener(self.app)
+        app = cast("FastAPI", SimpleNamespace(state=SimpleNamespace(engine_registry=object())))
+        opened = _session_opener(app)
 
         async with opened() as session:
             assert session is not None

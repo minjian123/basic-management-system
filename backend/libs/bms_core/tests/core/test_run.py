@@ -367,6 +367,63 @@ class TestServeService(UnitCase):
         assert logger.events[0][0] == "service_listening"
         assert logger.events[0][1]["port"] == 8080
 
+    async def test_external_stop_request_triggers_drain_and_shutdown(self) -> None:
+        """进程外停机请求：轮询谓词返回真时先摘流再触发优雅停机。"""
+        logger = _Logger()
+        self.monkeypatch.setattr(run_module, "get_logger", lambda _name="bms": logger)
+
+        def _install(loop: Any, handler: Any) -> Any:
+            del loop, handler
+            return object()
+
+        def _restore(loop: Any, installed: Any) -> None:
+            del loop, installed
+
+        self.monkeypatch.setattr(run_module, "_install_signal_handlers", _install)
+        self.monkeypatch.setattr(run_module, "_restore_signal_handlers", _restore)
+        flag: ConcurrentStableList[bool] = ConcurrentStableList([False])
+        drained: ConcurrentStableList[str] = ConcurrentStableList()
+
+        class _Runtime:
+            def start_drain(self) -> None:
+                drained.add("drain")
+
+        async def _fake_serve(app: Any, config: Any, *, shutdown_trigger: Any) -> None:
+            del app, config
+            flag.clear()
+            flag.add(True)
+            await shutdown_trigger()
+
+        self.monkeypatch.setattr(run_module, "serve", _fake_serve)
+        app = FastAPI()
+        settings = _settings()
+
+        await serve_service(app, settings, on_drain=cast("Any", _Runtime()), stop_requested=lambda: flag[0])
+
+        assert list(drained) == ["drain"]
+
+    async def test_external_stop_watcher_cancelled_when_service_returns_first(self) -> None:
+        """服务先退出（谓词恒假）：停机轮询任务在收尾取消，不泄漏后台任务。"""
+
+        async def _fake_serve(app: Any, config: Any, *, shutdown_trigger: Any) -> None:
+            del app, config, shutdown_trigger
+
+        self.monkeypatch.setattr(run_module, "get_logger", lambda _name="bms": _Logger())
+
+        def _install(loop: Any, handler: Any) -> Any:
+            del loop, handler
+            return object()
+
+        def _restore(loop: Any, installed: Any) -> None:
+            del loop, installed
+
+        self.monkeypatch.setattr(run_module, "_install_signal_handlers", _install)
+        self.monkeypatch.setattr(run_module, "_restore_signal_handlers", _restore)
+        self.monkeypatch.setattr(run_module, "serve", _fake_serve)
+
+        await serve_service(FastAPI(), _settings(), stop_requested=lambda: False)
+        assert len(asyncio.all_tasks()) == 1
+
 
 def _factory_for(app: FastAPI) -> Any:
     """构造返回预置应用的工厂类（`run_service` 会无参实例化它）。
@@ -413,8 +470,8 @@ class TestRunService(UnitCase):
         self.monkeypatch.setattr(run_module, "configure_logging", _configure)
         calls = ConcurrentStableList[Any]()
 
-        def _fake_serve(app: Any, settings_: Any, *, on_drain: Any = None) -> str:
-            calls.add((app, settings_, on_drain))
+        def _fake_serve(app: Any, settings_: Any, *, on_drain: Any = None, stop_requested: Any = None) -> str:
+            calls.add((app, settings_, on_drain, stop_requested))
             return "serve-coroutine"
 
         def _fake_run(coro: Any) -> None:
@@ -433,7 +490,7 @@ class TestRunService(UnitCase):
         run_service(_factory_for(app))
 
         assert list(logged) == [settings]
-        assert calls[0] == (app, settings, runtime)
+        assert calls[0] == (app, settings, runtime, None)
         assert list(calls[1]) == ["run", "serve-coroutine"]
 
     async def test_without_runtime_uses_no_drain_hook(self) -> None:
@@ -444,3 +501,13 @@ class TestRunService(UnitCase):
         run_service(_factory_for(app))
 
         assert calls[0][2] is None
+
+    async def test_passes_external_stop_request_predicate(self) -> None:
+        """进程外停机请求谓词透传给 serve_service（测试宿主包装器通道）。"""
+        app = FastAPI()
+        calls, _, _ = self._patch()
+        requested = lambda: True  # noqa: E731 - 测试谓词
+
+        run_service(_factory_for(app), stop_requested=requested)
+
+        assert calls[0][3] is requested

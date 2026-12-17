@@ -169,11 +169,15 @@ class TestAssembledApp(TxnCase):
         assert response.status_code == 401
         assert response.json()["code"] == 20001
 
-    async def test_recovery_provider_disabled_in_test_isolation(self) -> None:
-        """测试隔离显式关闭常驻恢复器：装配态解析为 `null`，避免每个工作进程在共享库跑全表清理。"""
-        providers = self.app.state.plugin_providers
+    async def test_real_system_checks_use_production_providers(self) -> None:
+        """真实服务进程的就绪探针检查真实 Redis / 数据库 / 服务目录（非测试关闭项）。"""
+        ready = await self.http.get("/readyz")
 
-        assert providers.get("transaction_recovery") == "null"
+        assert ready.status_code == 200
+        checks = ready.json()["checks"]
+        for name in ("redis", "database", "catalog"):
+            assert name in checks
+            assert checks[name]["ok"] is True
 
 
 def _with_recovery(value: str) -> Settings:

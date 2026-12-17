@@ -16,13 +16,12 @@
 
 import os
 import sys
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from bms_core.testing import ddl, fixtures
@@ -79,72 +78,8 @@ __all__ = (
 _OWN_GATE_PREFIX = "own-"
 """私有库（非共享测试库）的门名前缀。"""
 
-
-@pytest_asyncio.fixture(scope="session", loop_scope="session", autouse=True, name="assembled_system")
-async def _assembled_system_fixture(
-    shared_platform_db_url: str,
-    shared_tenant_db_url: str,
-    shared_archive_db_url: str,
-) -> AsyncIterator[Any]:
-    """全系统装配（测试体系）：初始化之后、用例之前，把本仓全部后端服务装配一次。
-
-    实现在 `fixtures.assembled_system`；本夹具只负责绑定为 pytest 夹具（autouse session 级），
-    这样各服务套件自成 rootdir 时也能取到同一份装配，不依赖根 conftest。
-
-    Args:
-        shared_platform_db_url: 会话级共享平台库连接串（保证初始化先完成）。
-        shared_tenant_db_url: 会话级共享租户库连接串。
-        shared_archive_db_url: 会话级共享归档库连接串（第三物理库）。
-
-    Yields:
-        Any: `AssembledSystem` 或 `None`（被 `BMS_TEST_ASSEMBLED=0` 关闭）。
-    """
-    generator = fixtures.assembled_system(shared_platform_db_url, shared_tenant_db_url, shared_archive_db_url)
-    try:
-        yield await anext(generator)
-    finally:
-        await generator.aclose()
-
-
-@pytest.fixture(autouse=True)
-def _reset_audit_staging() -> Iterator[None]:
-    """每例清空审计事件暂存区（测试体系：装配常驻后的每例复位项）。
-
-    装配的系统在后台运行时也会 `stage_event`；暂存区是 ContextVar，与用例同 context 时
-    会在用例请求收尾被一并 drain，表现为「本用例多出不属于它的事件」。
-
-    Yields:
-        None: 用例运行期。
-    """
-    from bms_core.audit.staging import reset_staged
-
-    reset_staged()
-    yield
-    reset_staged()
-
-
-@pytest.fixture(autouse=True)
-def _reset_assembled_per_test() -> Iterator[None]:
-    """每例复位已装配系统里跨用例存活的缓存（不重建应用；测试体系）。
-
-    装配常驻后 `service_app` 是会话级的「取实例」夹具，原先挂在它上面的每例清理没有执行点，
-    统一收到这里：前后各复位一次，保证用例之间不串租户缓存。
-
-    Yields:
-        None: 用例运行期。
-    """
-    from bms_core.testing.system import get_assembled_system
-
-    def _reset() -> None:
-        try:
-            system = get_assembled_system()
-        except RuntimeError:  # pragma: no cover - 未装配时直通（装配由会话夹具保证）
-            return
-        system.reset_per_test()
-
-    _reset()
-    yield
-    _reset()
+_auto_host_run_id: str | None = None
+"""本地兜底自动启动的宿主运行标识（会话结束停止用；None 表示未自动启动）。"""
 
 
 def _ensure_selector_event_loop() -> None:
@@ -210,11 +145,6 @@ def pytest_configure(config: pytest.Config) -> None:
     if basetemp:
         # `abspath` 结果必然含父目录，无需再判空
         os.makedirs(os.path.dirname(os.path.abspath(os.fspath(basetemp))), exist_ok=True)
-    # 测试体系：全系统装配夹具（autouse session 级）随基座插件注册。服务套件自成 rootdir 时只加载
-    # 本模块，根 conftest 不可见；实现在 `fixtures.assembled_system`，此处只做夹具绑定。
-    manager = getattr(config, "pluginmanager", None)
-    if manager is not None and manager.get_plugin("bms_testing_assembled_system") is None:
-        manager.register(_assembled_system_fixture, "bms_testing_assembled_system")
     notice = fixtures.isolation_notice()
     if notice:
         print(notice)
@@ -280,21 +210,92 @@ def _prepare_test_dir() -> None:
         )
 
 
+def _case_needs_system(items: Iterable[pytest.Item]) -> bool:
+    """收集到的用例中是否有依赖全局已启动系统的用例（`Case.service_key` 非空）。"""
+    from bms_core.testing.case import Case
+
+    for item in items:
+        cls = getattr(item, "cls", None)
+        if isinstance(cls, type) and issubclass(cls, Case) and getattr(cls, "service_key", None):
+            return True
+    return False
+
+
+def _ensure_external_manifest_ready(*, required: bool) -> None:
+    """校验外部运行清单就绪（无外部宿主且无需系统时不报错）。"""
+    import os
+
+    raw = os.environ.get("BMS_TEST_SYSTEM_MANIFEST", "").strip()
+    if not raw:
+        if required:
+            raise pytest.UsageError(
+                "缺少全局已启动系统运行清单（BMS_TEST_SYSTEM_MANIFEST）：请先启动测试宿主："
+                "python -m tests_support.test_system_host start"
+            )
+        return
+    try:
+        from tests_support.system_manifest import read_manifest, validate_manifest_ready
+
+        manifest = read_manifest()
+        unhealthy = validate_manifest_ready(manifest)
+    except Exception as exc:
+        raise pytest.UsageError(f"全局已启动系统不可用：{exc}；请执行 status / 重新 start") from exc
+    if unhealthy:
+        details = "；".join(f"{key}: {detail}" for key, detail in unhealthy.items())
+        raise pytest.UsageError(f"全局已启动系统有服务不健康：{details}；请执行 status / stop 后重新 start")
+
+
+def _ensure_local_host_started() -> None:
+    """本地单文件 / 单节点（单进程）无外部宿主时自动起停临时宿主。"""
+    import os
+
+    global _auto_host_run_id
+    try:
+        from tests_support import test_system_host as host
+        from tests_support.system_manifest import (
+            MANIFEST_ENV,
+            RUN_ID_ENV,
+            SECRETS_ENV,
+            default_manifest_path,
+            secrets_path,
+        )
+    except ImportError as exc:  # 产品仓未提供宿主实现：由 engkit / 调用方显式提供
+        raise pytest.UsageError(f"未找到测试宿主实现 tests_support.test_system_host：{exc}") from exc
+    run_id = host.new_run_id()
+    try:
+        host.start_host(run_id=run_id, wait_seconds=120.0)
+    except Exception as exc:
+        raise pytest.UsageError(f"自动启动全局测试宿主失败：{exc}") from exc
+    os.environ[MANIFEST_ENV] = str(default_manifest_path())
+    os.environ[RUN_ID_ENV] = run_id
+    os.environ[SECRETS_ENV] = str(secrets_path(run_id))
+    _auto_host_run_id = run_id
+
+
 def pytest_collection_modifyitems(
     config: pytest.Config,
     items: list[pytest.Item],  # bare-collections:allow - pytest 钩子签名（框架约定）
 ) -> None:
-    """收集完成后的**校验**（worker 侧）：三库底座的建库已在 `pytest_sessionstart` 完成。
+    """收集完成后的校验与本机临时宿主兜底（15_07 系统模型）。
 
-    这里只做「按夹具闭包核对已就绪」，一律 `wait_only`——worker 绝不抢锁重建（worker 抢锁正是
-    「把正在建库的持锁者判成陈旧、抢锁后撞有结构无版本戳」的来源，CI #1819~#1821）。第四库
-    `tenant_writable` 不走初始化：它由自己的夹具在用到时按需建（单库、影响面小）。
-
-    Args:
-        config: pytest 配置（未使用，保留钩子签名）。
-        items: 本次收集到的用例（读它们的夹具闭包）。
+    - 依赖全局系统的用例：有外部运行清单只校验就绪；单进程本地运行且无清单时自动起停临时宿主；
+      xdist worker 无清单明确报错（请加 `-n 0` 或先 `start` 外部宿主）；
+    - 纯单元 / 纯库会话不启动服务宿主；
+    - 旧共享三库准备集仍按夹具闭包等待就绪（过渡期纯库用例）。
     """
-    del config
+    import os
+
+    needs_system = _case_needs_system(items)
+    if _is_xdist_worker(config):
+        if needs_system:
+            _ensure_external_manifest_ready(required=True)
+        else:
+            _ensure_external_manifest_ready(required=False)
+    else:
+        if needs_system and not os.environ.get("BMS_TEST_SYSTEM_MANIFEST", "").strip():
+            _ensure_local_host_started()
+        else:
+            _ensure_external_manifest_ready(required=False)
     needed = fixtures.needed_shared_databases(items)
     if not needed:
         return
@@ -423,6 +424,30 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     session.config.option.dist = "loadgroup"
     if not _is_xdist_worker(session.config):
         fixtures.prepare_shared_databases(fixtures.ALL_SHARED_DB_NAMES)
+        # xdist 控制器侧兜底（P1；P5 由 engkit run_selected / 预检统一启停宿主接管）：
+        # 本地/预检以 xdist 跑且无外部运行清单时，控制器先起临时宿主，worker 继承运行清单环境变量。
+        if (
+            not os.environ.get("BMS_TEST_SYSTEM_MANIFEST", "").strip()
+            and not getattr(session.config.option, "collectonly", False)
+            and getattr(session.config.option, "numprocesses", None) not in (None, 0, "0")
+        ):
+            _ensure_local_host_started()
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """会话结束：自动启动的临时宿主统一优雅停止（外部宿主不由本插件停）。"""
+    del session, exitstatus
+    global _auto_host_run_id
+    if _auto_host_run_id is None:
+        return
+    run_id = _auto_host_run_id
+    _auto_host_run_id = None
+    try:
+        from tests_support import test_system_host as host
+
+        host.stop_host(timeout=30.0, flush_timeout=10.0)
+    except Exception as exc:  # pragma: no cover - 收尾失败打印诊断，不改变已有退出码
+        print(f"[bms_testing_plugin] 自动停止测试宿主失败（run_id={run_id}）：{type(exc).__name__}: {exc}")
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:
@@ -463,11 +488,6 @@ async def case_lifecycle(  # pyright: ignore[reportUnusedFunction]
     if not isinstance(case, Case):
         yield None
         return
-    # 三段式：统一初始化（控制器一次，见 `pytest_collection_modifyitems`）→ 统一装配（每个 worker
-    # 进程一次，由 `assembled_system` 会话级夹具完成）→ 用例只取用。只有声明了 `service_key`
-    # 的用例才触发装配，纯单元 / 纯库用例不碰装配。
-    if case.service_key:
-        request.getfixturevalue("assembled_system")
     nodeid = str(getattr(cast("Any", request).node, "nodeid", ""))
     await drive_case(case, nodeid=nodeid, tmp_path=tmp_path, capsys=capsys, monkeypatch=monkeypatch)
     try:

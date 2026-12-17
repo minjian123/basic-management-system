@@ -15,9 +15,9 @@ from typing import cast
 import pytest
 from fastapi import FastAPI
 
-from bms_core.servicecall.base import ServiceTargetAuthority
+from bms_core.servicecall.base import ServiceResponse, ServiceTargetAuthority
 from bms_txn.domains.txn.services.driver import BRANCHES_PATH, HttpBranchDriver
-from tests_support.service_cases import ServiceUnitCase, TxnCase
+from tests_support.service_cases import ServiceUnitCase
 from tests_support.txn import RecordingServiceClient
 
 pytestmark = pytest.mark.kiwi_id(3522)
@@ -68,17 +68,28 @@ class TestDriverLedgerRequests(ServiceUnitCase):
         ]
 
 
-class TestDriverAgainstAssembledApp(TxnCase):
-    """装配态真链路：台账目标穿过目录校验，失败发生在调用装配层而非目录闸。"""
+class _LedgerCallingClient(RecordingServiceClient):
+    """记录型客户端：被调用即断言台账权威/目标并模拟调用层失败（局部组件替身）。"""
+
+    async def call(self, request: object) -> ServiceResponse:
+        """校验驱动确实带着台账权威进入调用层，再抛出调用层未装配错误。"""
+        from bms_core.servicecall.base import ServiceRequest
+        from bms_core.servicecall.base import ServiceResponse as ResponseType
+
+        typed = request
+        assert isinstance(typed, ServiceRequest)
+        assert typed.target_authority == ServiceTargetAuthority.LEDGER
+        assert typed.service == _LEDGER_TARGET
+        raise RuntimeError("未装配") from None
+        return ResponseType(status_code=500)  # pragma: no cover - 上句恒抛
+
+
+class TestDriverLedgerCallBoundary(ServiceUnitCase):
+    """台账目标穿过目录校验，失败发生在调用层而非目录闸。"""
 
     async def test_ledger_target_passes_catalog_gate(self) -> None:
-        """产品服务不在本进程目录：台账寻址后进入真实调用（不再被 10001 拦下）。
-
-        装配态的客户端是**进程内直连**，目标未装配即由装配层抛 `RuntimeError`（`mdm` 不在本仓装配清单）；
-        生产走真实 HTTP，对应的是网络失败 `10007`。两条路径都证明「目录闸已放行」——修复前这里抛的是
-        `ParamError(10001, 未登记)`，根本进不到装配层。
-        """
-        driver = HttpBranchDriver(self.app)
+        """产品服务不在本服务目录：台账寻址后进入调用层（不再被 10001 拦下）。"""
+        driver = HttpBranchDriver(_app_with(_LedgerCallingClient()))
 
         with pytest.raises(RuntimeError, match="未装配"):
             await driver.verify(service=_LEDGER_TARGET, db_key="tenant_demo", xid="gt|b1")

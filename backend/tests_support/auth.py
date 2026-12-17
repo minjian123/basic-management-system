@@ -1,3 +1,5 @@
+# pyright: reportUnknownVariableType=false, reportUnknownMemberType=false, reportUnknownArgumentType=false
+# 理由：宿主生成的测试密钥为本地 JSON 文件，读取后按运行期字段做类型兜底。
 """跨服务测试共用夹具：测试用户令牌密钥对 + 环境注入 + 签发 access + 默认鉴权头。
 
 `require_auth` 真实化（01_05）后，受保护路由要求有效登录态。本模块提供**共享夹具**，让各服务
@@ -12,9 +14,11 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from collections.abc import Callable
 from functools import lru_cache
+from pathlib import Path
 
 from joserfc import jwt
 from joserfc.jwk import RSAKey
@@ -46,13 +50,52 @@ TOKEN_AUDIENCE_API = "api"
 _ACCESS_TTL = 1800
 
 
+def _host_secrets_path() -> Path | None:
+    """宿主生成的测试密钥文件（本地进程未注入宿主密钥时返回 None）。"""
+    raw = os.environ.get("BMS_TEST_SYSTEM_SECRETS", "").strip()
+    if raw:
+        path = Path(raw)
+        if path.is_file():
+            return path
+    manifest = os.environ.get("BMS_TEST_SYSTEM_MANIFEST", "").strip()
+    if manifest:
+        candidate = Path(manifest).parent
+        run_id = ""
+        try:
+            run_id = str(json.loads((candidate / "runtime.json").read_text(encoding="utf-8")).get("run_id", ""))
+        except OSError, json.JSONDecodeError:
+            run_id = ""
+        if run_id:
+            secrets = candidate / run_id / "secrets.json"
+            if secrets.is_file():
+                return secrets
+    return None
+
+
+def _host_secret(section: str) -> dict[str, str] | None:
+    path = _host_secrets_path()
+    if path is None:
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, json.JSONDecodeError:
+        return None
+    data = raw.get(section) if isinstance(raw, dict) else None
+    if not isinstance(data, dict):
+        return None
+    return {str(key): str(value) for key, value in data.items()}
+
+
 @lru_cache(maxsize=1)
 def _key_pems() -> tuple[str, str]:
-    """生成 / 复用测试 RSA 密钥对（公钥 PEM, 私钥 PEM）。
+    """取测试用户令牌 RSA 密钥对（优先宿主注入的同一把密钥，缺省本地生成）。
 
     Returns:
         tuple[str, str]: (公钥 PEM, 私钥 PEM)。
     """
+    host = _host_secret("user")
+    if host and host.get("public_key") and host.get("private_key"):
+        return host["public_key"], host["private_key"]
     key = RSAKey.generate_key(2048, private=True)
     return key.as_pem(private=False).decode(), key.as_pem(private=True).decode()
 
@@ -75,10 +118,16 @@ def configure_token_env(
     setter = set_env if set_env is not None else (monkeypatch.setenv if monkeypatch is not None else None)
     if setter is None:
         raise ValueError("configure_token_env 需要 monkeypatch 或 set_env 之一")
-    public_key, private_key = _key_pems()
-    keys = {TEST_KID: {"algorithm": "RS256", "public_key": public_key, "private_key": private_key}}
+    host = _host_secret("user")
+    if host and host.get("kid"):
+        kid = host["kid"]
+        public_key, private_key = host["public_key"], host["private_key"]
+    else:
+        kid = TEST_KID
+        public_key, private_key = _key_pems()
+    keys = {kid: {"algorithm": "RS256", "public_key": public_key, "private_key": private_key}}
     setter("BMS_SECURITY__KEYS", json.dumps(keys))
-    setter("BMS_SECURITY__ACTIVE_KID", TEST_KID)
+    setter("BMS_SECURITY__ACTIVE_KID", kid)
 
 
 def issue_access_token(
@@ -99,6 +148,8 @@ def issue_access_token(
         str: access 令牌紧凑串。
     """
     _, private_key = _key_pems()
+    host = _host_secret("user")
+    kid = host.get("kid") if host and host.get("kid") else TEST_KID
     now = int(time.time())
     claims: dict[str, object] = {
         "iss": TEST_ISSUER,
@@ -113,7 +164,7 @@ def issue_access_token(
         claims["tenant_id"] = tenant
     if scopes:
         claims["scope"] = " ".join(scopes)
-    return jwt.encode({"alg": "RS256", "kid": TEST_KID}, claims, RSAKey.import_key(private_key))
+    return jwt.encode({"alg": "RS256", "kid": kid}, claims, RSAKey.import_key(private_key))
 
 
 def auth_headers(
@@ -133,6 +184,11 @@ def auth_headers(
     Returns:
         ConcurrentStableFrozenDict[str, str]: 请求头映射（不可变值对象）。
     """
-    return ConcurrentStableFrozenDict(
+    headers: ConcurrentStableFrozenDict[str, str] = ConcurrentStableFrozenDict(
         {"Authorization": f"Bearer {issue_access_token(subject, session_id, tenant, scopes)}"}
     )
+    if tenant:
+        headers = ConcurrentStableFrozenDict(
+            {**headers, "X-Tenant-ID": tenant}  # bare-collections:allow - 头部映射构造
+        )
+    return headers

@@ -14,7 +14,7 @@ from fastapi import FastAPI
 
 from bms_core.core.exceptions import ServiceUnavailableError
 from bms_txn.domains.txn.services.driver import BRANCHES_PATH, HttpBranchDriver
-from tests_support.service_cases import ServiceUnitCase, TxnCase
+from tests_support.service_cases import ServiceUnitCase
 from tests_support.txn import RecordingServiceClient
 
 pytestmark = pytest.mark.kiwi_id(3503)
@@ -116,12 +116,15 @@ class TestHttpBranchDriver(ServiceUnitCase):
         assert "未装配" in str(exc.value)
 
 
-class TestHttpBranchDriverRealChain(TxnCase):
-    """装配态真链路：参与端点无人挂载 ⇒ 驱动明确失败（不是 404 静默通过）。"""
+class TestHttpBranchDriverUnmountedEndpoint(ServiceUnitCase):
+    """参与端点无人挂载（404）⇒ 驱动明确失败（不是 404 静默通过）。"""
 
-    async def test_verify_against_assembled_app_fails(self) -> None:
-        """用装配态服务客户端调参与端点：本仓无人挂载该路由，必须抛失败。"""
-        driver = HttpBranchDriver(self.app)
+    async def test_verify_unmounted_endpoint_fails(self) -> None:
+        """参与端点未挂载返回 404：驱动按 10007 失败。"""
+        driver = HttpBranchDriver(_app_with(RecordingServiceClient(status_code=404)))
 
-        with pytest.raises(ServiceUnavailableError):
+        with pytest.raises(ServiceUnavailableError) as exc:
             await driver.verify(service="identity", db_key="platform", xid="gt|b1")
+
+        assert exc.value.code == 10007
+        assert "HTTP 404" in str(exc.value)

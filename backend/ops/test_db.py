@@ -123,8 +123,17 @@ FLOW_STEPS: ConcurrentStableList[str] = ConcurrentStableList(("建库", "建表"
 """流程步骤（建库 → 建表 → 集成用例 → 删库清理；job 内独立、互不污染）。"""
 
 ENGINE_CHOICES: ConcurrentStableList[str] = ConcurrentStableList(("mysql", "postgres", "dm8"))
-SCOPE_CHOICES: ConcurrentStableList[str] = ConcurrentStableList(("all", "platform", "tenant", "archive"))
-"""`--scope` 取值（缺省 all = 平台 + 租户 + 归档三对象；归档库为独立库、不服务化）。"""
+SCOPE_CHOICES: ConcurrentStableList[str] = ConcurrentStableList(("all", "platform", "tenant", "archive", "system"))
+"""`--scope` 取值（缺省 all = 平台 + 租户 + 归档三对象；`system` = 15_07 生产同构库拓扑）。"""
+
+SYSTEM_TENANTS: ConcurrentStableList[str] = ConcurrentStableList(("platform", "demo", "acme"))
+"""生产同构测试库拓扑的固定测试租户集合（平台租户 + 业务测试租户）。"""
+
+SYSTEM_DB_PREFIX = "bms_test"
+"""生产同构测试库名统一前缀（`bms_test_{service}` / `bms_test_{service}_{tenant}` / `bms_test_archive`）。"""
+
+SYSTEM_HOSTED_SERVICES: ConcurrentStableList[str] = ConcurrentStableList(("workflow",))
+"""由 platform 进程承载、不单建库的服务键（与 `tests_support/system_manifest.py` 同口径）。"""
 
 
 def resolve_test_database(engine: str, scope: str = "platform") -> str:
@@ -383,6 +392,102 @@ def _scopes(scope: str) -> ConcurrentStableList[str]:
     return ConcurrentStableList(["platform", "tenant", "archive"] if scope == "all" else [scope])
 
 
+def system_services() -> ConcurrentStableList[str]:
+    """启用服务目录的独立进程服务键（9 个，排除 platform 承载的服务）。"""
+    from bms_core.services.module_registry import enabled_service_keys
+
+    return ConcurrentStableList(key for key in enabled_service_keys() if key and key not in SYSTEM_HOSTED_SERVICES)
+
+
+def system_database_names() -> ConcurrentStableList[ConcurrentStableDict[str, str]]:
+    """生产同构测试库拓扑清单（服务 × 数据源 × 租户；不含连接串）。
+
+    Returns:
+        ConcurrentStableList[ConcurrentStableDict[str, str]]: 条目含
+        `service` / `datasource` / `tenant` / `database`。
+    """
+    from bms_core.db.keys import archive_database_name, platform_database_name, tenant_database_name
+
+    rows: ConcurrentStableList[ConcurrentStableDict[str, str]] = ConcurrentStableList()
+    services = system_services()
+    for service in services:
+        rows.add(
+            ConcurrentStableDict(
+                {
+                    "service": service,
+                    "datasource": "platform",
+                    "tenant": "",
+                    "database": platform_database_name(service, prefix=SYSTEM_DB_PREFIX),
+                }
+            )
+        )
+    for service in services:
+        for tenant in SYSTEM_TENANTS:
+            rows.add(
+                ConcurrentStableDict(
+                    {
+                        "service": service,
+                        "datasource": "tenant",
+                        "tenant": tenant,
+                        "database": tenant_database_name(service, tenant, prefix=SYSTEM_DB_PREFIX),
+                    }
+                )
+            )
+    rows.add(
+        ConcurrentStableDict(
+            {
+                "service": "platform",
+                "datasource": "archive",
+                "tenant": "",
+                "database": archive_database_name(prefix=SYSTEM_DB_PREFIX),
+            }
+        )
+    )
+    return rows
+
+
+def system_url_for(base_url: str, database: str) -> str:
+    """把基础测试连接串的库名替换为指定目标库名。"""
+    return make_url(base_url).set(database=database).render_as_string(hide_password=False)
+
+
+async def _run_system(args: argparse.Namespace) -> int:
+    """生产同构库拓扑（`--scope system`）的 plan / create / drop。"""
+    base_url = resolve_test_url(args.engine, "platform", override=args.url)
+    if not base_url:
+        print(f"[test-db] {args.engine} system → 失败：未配置 BMS_TEST_DB_URL（或 --url）")
+        return 1
+    rows = system_database_names()
+    failures: ConcurrentStableList[str] = ConcurrentStableList()
+    for row in rows:
+        database = row["database"]
+        url = system_url_for(base_url, database)
+        if args.command == "plan" or not args.execute:
+            print(f"[test-db] {args.engine} system {row['service']} {row['datasource']} {database} | {_masked(url)}")
+            continue
+        target = resolve_target(url)
+        try:
+            if args.command == "create":
+                created = await create_database(target)
+                print(f"[test-db] {args.engine} system {database} → 建库：{'新建' if created else '已存在（跳过）'}")
+            elif args.command == "drop":
+                dropped = await drop_database(target)
+                print(f"[test-db] {args.engine} system {database} → 删库：{'已删除' if dropped else '不存在（跳过）'}")
+            else:
+                print(
+                    f"[test-db] {args.engine} system {database} → 失败："
+                    "system 模式不支持 migrate（由全局初始化通道建表）"
+                )
+                failures.add(f"{database}:unsupported_migrate")
+        except Exception as exc:  # 连接 / 权限 / 驱动异常：显式失败并继续其余库
+            print(f"[test-db] {args.engine} system {database} → 失败：{type(exc).__name__}: {exc}")
+            failures.add(f"{database}:{type(exc).__name__}")
+    if failures:
+        print(f"[test-db] 汇总：失败 {len(failures)} 项（{', '.join(failures)}）")
+        return 1
+    return 0
+
+
 def _url_of(args: argparse.Namespace, scope: str) -> str:
     """取该对象连接串（覆盖参数 > 环境变量）。"""
     override = {"platform": args.url, "tenant": args.tenant_url, "archive": args.archive_url}[scope]
@@ -447,6 +552,9 @@ async def _run(args: argparse.Namespace) -> int:
     """
     engine: str = args.engine
     failures: ConcurrentStableList[str] = ConcurrentStableList()
+
+    if args.scope == "system":
+        return await _run_system(args)
 
     if args.command == "plan":
         for scope in ("platform", "tenant", "archive"):

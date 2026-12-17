@@ -1,3 +1,5 @@
+# pyright: reportUnknownVariableType=false, reportUnknownMemberType=false, reportUnknownArgumentType=false
+# 理由：宿主生成的测试服务密钥经本地 JSON 读取，字段做运行期兜底。
 """服务令牌签发助手：用装配夹具注入的测试密钥签服务 JWT（跨服务用例共用）。
 
 为什么需要：装配态应用走**真实鉴权**，服务间端点的白名单校验（`sub` ∈ identity / platform）
@@ -17,6 +19,7 @@ import time
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -32,13 +35,47 @@ from bms_core.oauth.token import (
 )
 
 _KEYS_ENV = "BMS_TEST_SERVICE_TOKEN__KEYS"
-"""测试密钥环境变量（`BMS_TEST_` 前缀：配置隔离夹具只清 `BMS_*`，不清它）。"""
+"""测试密钥环境变量（`BMS_TEST_` 前缀）。"""
 
 _KID_ENV = "BMS_TEST_SERVICE_TOKEN__ACTIVE_KID"
 """当前签名 kid 的环境变量。"""
 
 _TTL = 300
 """签发有效期（秒）：仅覆盖单条用例的执行窗口。"""
+
+
+def _host_service_secret() -> tuple[str, str] | None:
+    """宿主生成的测试服务令牌密钥（`BMS_TEST_SYSTEM_SECRETS` 指向的本地文件）。"""
+    raw_path = os.environ.get("BMS_TEST_SYSTEM_SECRETS", "").strip()
+    if not raw_path:
+        manifest = os.environ.get("BMS_TEST_SYSTEM_MANIFEST", "").strip()
+        if manifest:
+            candidate = Path(manifest).parent
+            try:
+                run_id = str(json.loads((candidate / "runtime.json").read_text(encoding="utf-8")).get("run_id", ""))
+            except OSError, json.JSONDecodeError:
+                run_id = ""
+            if run_id:
+                secret_path = candidate / run_id / "secrets.json"
+                if secret_path.is_file():
+                    raw_path = str(secret_path)
+    if not raw_path or not Path(raw_path).is_file():
+        return None
+    try:
+        data = json.loads(Path(raw_path).read_text(encoding="utf-8"))
+    except OSError, json.JSONDecodeError:
+        return None
+    section = data.get("service") if isinstance(data, dict) else None
+    if not isinstance(section, dict):
+        return None
+    kid = str(section.get("kid") or "")
+    private = str(section.get("private_key") or "")
+    if not kid or not private:
+        return None
+    keys_json = json.dumps(
+        {kid: {"algorithm": "RS256", "public_key": str(section.get("public_key") or ""), "private_key": private}}
+    )
+    return kid, keys_json
 
 
 def issue_service_token(service: str, *, domains: tuple[str, ...] = ()) -> str:
@@ -60,7 +97,13 @@ def issue_service_token(service: str, *, domains: tuple[str, ...] = ()) -> str:
     raw = os.environ.get(_KEYS_ENV, "")
     kid = os.environ.get(_KID_ENV, "")
     if not raw or not kid:
-        raise RuntimeError("服务令牌测试密钥未注入：需要装配态夹具（已装配系统在装配前注入）")
+        host = _host_service_secret()
+        if host is not None:
+            kid, raw = host
+    if not raw or not kid:
+        raise RuntimeError(
+            "服务令牌测试密钥未注入：请先启动全局测试宿主（python -m tests_support.test_system_host start）"
+        )
     private = str(json.loads(raw)[kid].get("private_key") or "")
     if not private:
         raise RuntimeError(f"服务令牌密钥 {kid} 缺私钥，无法签发")
@@ -100,4 +143,33 @@ async def service_client(app: Any, service: str, *, domains: tuple[str, ...] = (
     headers = {"Authorization": f"Bearer {issue_service_token(service, domains=domains)}"}
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test", headers=headers) as client:
+        yield client
+
+
+@asynccontextmanager
+async def service_http(
+    service_key: str,
+    identity_service: str = "identity",
+    *,
+    domains: tuple[str, ...] = (),
+    tenant_id: str = "1001",
+) -> AsyncGenerator[httpx.AsyncClient]:
+    """以真实 HTTP + 服务 JWT 访问全局已启动系统中的某服务（15_07 系统模型）。
+
+    Args:
+        service_key: 目标服务键（运行清单中的服务）。
+        identity_service: 服务令牌的调用方服务标识。
+        domains: 服务令牌承载业务域。
+        tenant_id: 租户主键请求头（内部服务调用统一传主键）。
+
+    Yields:
+        httpx.AsyncClient: 指向真实服务的异步客户端。
+    """
+    from tests_support.case_providers import service_url
+
+    headers = {
+        "Authorization": f"Bearer {issue_service_token(identity_service, domains=domains)}",
+        "X-Tenant-ID": tenant_id,
+    }
+    async with httpx.AsyncClient(base_url=service_url(service_key), headers=headers, timeout=30.0) as client:
         yield client

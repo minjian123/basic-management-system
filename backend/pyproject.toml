@@ -109,6 +109,7 @@ asyncio_default_fixture_loop_scope = "session"
 addopts = "--import-mode=importlib -p bms_testing_plugin -n auto --dist=loadgroup --basetemp=.cache/pytest"
 testpaths = [
     "libs/bms_core/tests",
+    "tests_support/tests",
     "services/txn/tests",
     "services/platform/tests",
     "services/identity/tests",

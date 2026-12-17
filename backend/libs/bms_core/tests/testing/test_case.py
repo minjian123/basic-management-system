@@ -27,7 +27,6 @@ from bms_core.testing.case import (
     register_case_providers,
     reset_case_providers,
 )
-from bms_core.testing.system import get_assembled_system
 from tests_support.shared_access import shared_platform_url
 
 pytestmark = [
@@ -207,27 +206,147 @@ class TestCapabilityLayers(UnitCase):
                 register_case_providers(saved)
 
     async def test_api_case_with_service_key_builds_client(self) -> None:
-        """声明 `service_key` 时基类取装配态应用并建带认证头的客户端（`http` 可用）。"""
+        """声明 `service_key` 时基类按服务地址建真实 HTTP 客户端并注入认证头。"""
+        saved = get_case_providers()
 
         class _Api(ApiCase):
             service_key = "platform"
 
-        case = _Api()
-        case.nodeid = "t.py::api"
-        await case.asyncSetUp()
+        register_case_providers(
+            CaseProviders(
+                db_url=lambda kind: (_ for _ in ()).throw(AssertionError(kind)),
+                identity=lambda name: _async_noop(),
+                config=lambda values: _fail_config(values),
+                headers=lambda: ConcurrentStableFrozenDict({"Authorization": "Bearer probe"}),
+                service_url=lambda key: f"http://127.0.0.1:9/{key}",
+            )
+        )
         try:
-            assert case.app is get_assembled_system().app("platform")
-            assert case.http is case.client
-            assert "app=platform" in case.layers
-            assert case.http.headers["Accept-Language"] == "zh-CN"
+            case = _Api()
+            case.nodeid = "t.py::api"
+            await case.asyncSetUp()
+            try:
+                assert case.http is case.client
+                assert str(case.http.base_url) == "http://127.0.0.1:9/platform/"
+                assert "service=platform" in case.layers
+                assert case.http.headers["Accept-Language"] == "zh-CN"
+                assert case.http.headers["Authorization"] == "Bearer probe"
+            finally:
+                await case.asyncTearDown()
         finally:
-            await case.asyncTearDown()
+            if saved is not None:
+                register_case_providers(saved)
 
-    async def test_flow_case_exposes_assembled_system(self) -> None:
-        """`FlowCase.system` 取进程级装配系统（多服务编排入口）。"""
-        case = FlowCase()
+    async def test_db_url_for_takes_precedence_over_db_url(self) -> None:
+        """生产同构接线 `db_url_for` 优先于旧 `db_url`（按库类型 + 服务键取串）。"""
+        url = shared_platform_url()
+        saved = get_case_providers()
+        calls: ConcurrentStableList[str] = ConcurrentStableList()
 
-        assert case.system is get_assembled_system()
+        def _for(kind: str, service_key: str | None) -> str:
+            calls.add(f"{kind}:{service_key}")
+            return url
+
+        register_case_providers(
+            CaseProviders(
+                db_url=lambda kind: (_ for _ in ()).throw(AssertionError(kind)),
+                db_url_for=_for,
+                identity=lambda name: _async_noop(),
+                config=lambda values: _fail_config(values),
+                headers=lambda: ConcurrentStableFrozenDict(),
+            )
+        )
+        try:
+
+            class _Db(DbCase):
+                db_service_key = "txn"
+
+            case = _Db()
+            case.nodeid = "t.py::db2"
+            await case.asyncSetUp()
+            try:
+                assert list(calls) == ["platform:txn"]
+            finally:
+                await case.asyncTearDown()
+        finally:
+            if saved is not None:
+                register_case_providers(saved)
+
+    async def test_flow_case_exposes_base_url(self) -> None:
+        """`FlowCase.system` 经运行清单基址访问器取真实服务地址（多服务编排入口）。"""
+        saved = get_case_providers()
+        register_case_providers(
+            CaseProviders(
+                db_url=lambda kind: (_ for _ in ()).throw(AssertionError(kind)),
+                identity=lambda name: _async_noop(),
+                config=lambda values: _fail_config(values),
+                headers=lambda: ConcurrentStableFrozenDict(),
+                service_url=lambda key: f"http://127.0.0.1:10/{key}",
+            )
+        )
+        try:
+            case = FlowCase()
+            assert case.system.base_url("platform") == "http://127.0.0.1:10/platform"
+            assert case.base_url("txn") == "http://127.0.0.1:10/txn"
+        finally:
+            if saved is not None:
+                register_case_providers(saved)
+
+    async def test_flow_case_missing_service_url_reports_wiring_error(self) -> None:
+        """`FlowCase` 未接线服务地址：`system` 与 `base_url` 均显式报错。"""
+        saved = get_case_providers()
+        register_case_providers(
+            CaseProviders(
+                db_url=lambda kind: (_ for _ in ()).throw(AssertionError(kind)),
+                identity=lambda name: _async_noop(),
+                config=lambda values: _fail_config(values),
+                headers=lambda: ConcurrentStableFrozenDict(),
+            )
+        )
+        try:
+            case = FlowCase()
+            with pytest.raises(RuntimeError, match="service_url"):
+                _ = case.system
+            with pytest.raises(RuntimeError, match="service_url"):
+                case.base_url("platform")
+        finally:
+            if saved is not None:
+                register_case_providers(saved)
+
+    async def test_api_case_missing_service_url_reports_wiring_error(self) -> None:
+        """未提供 `service_url` 接线时声明 `service_key` 显式报错，不静默回落。"""
+        saved = get_case_providers()
+
+        class _Api(ApiCase):
+            service_key = "platform"
+
+        register_case_providers(
+            CaseProviders(
+                db_url=lambda kind: (_ for _ in ()).throw(AssertionError(kind)),
+                identity=lambda name: _async_noop(),
+                config=lambda values: _fail_config(values),
+                headers=lambda: ConcurrentStableFrozenDict(),
+            )
+        )
+        try:
+            case = _Api()
+            case.nodeid = "t.py::api-unwired"
+            with pytest.raises(RuntimeError, match="service_url"):
+                await case.asyncSetUp()
+        finally:
+            if saved is not None:
+                register_case_providers(saved)
+
+
+async def _async_noop() -> None:
+    """异步空操作（测试接线用）。"""
+
+
+@asynccontextmanager
+async def _fail_config(values: ConcurrentStableFrozenDict[str, object]) -> AsyncGenerator[None]:
+    """参数上下文替身：本组用例不声明 config，走到即失败。"""
+    raise AssertionError(f"本用例不该改参数：{values}")
+    yield  # pragma: no cover - 上句恒抛
 
     async def test_reset_case_providers_clears_wiring(self) -> None:
         """`reset_case_providers` 清空接线（用例隔离用；收尾由用例自己恢复）。"""

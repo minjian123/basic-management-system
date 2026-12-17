@@ -18,6 +18,7 @@ import asyncio
 import contextlib
 import os
 import signal
+from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
 from typing import Any
@@ -162,18 +163,36 @@ def _restore_signal_handlers(loop: asyncio.AbstractEventLoop, installed: Concurr
             signal.signal(sig, previous)
 
 
-async def serve_service(app: FastAPI, settings: Settings, *, on_drain: ServiceRuntime | None = None) -> None:
+async def serve_service(
+    app: FastAPI,
+    settings: Settings,
+    *,
+    on_drain: ServiceRuntime | None = None,
+    stop_requested: Callable[[], bool] | None = None,
+) -> None:
     """以 hypercorn 启动服务（含信号先摘流与二次强退）。
 
     Args:
         app: 应用实例。
         settings: 应用配置（读取 `[server]`）。
         on_drain: 停机回调（缺省不摘流，仅正常停机）。
+        stop_requested: 进程外停机请求轮询谓词（跨平台控制通道 / 测试宿主用；返回真时走与
+            首次信号相同的摘流 + 优雅停机路径）。
     """
     config = build_config(settings)
     loop = asyncio.get_running_loop()
     shutdown_event = asyncio.Event()
     controller = _SignalController(shutdown_event=shutdown_event, on_drain=on_drain)
+
+    async def _watch_stop_request() -> None:
+        assert stop_requested is not None
+        while not stop_requested():
+            await asyncio.sleep(0.1)
+        controller.handle(int(getattr(signal, "SIGTERM", 15)))
+
+    watcher: asyncio.Task[None] | None = None
+    if stop_requested is not None:
+        watcher = asyncio.create_task(_watch_stop_request())
     installed = _install_signal_handlers(loop, controller.handle)
     get_logger("bms_core.run").info(
         "service_listening",
@@ -185,18 +204,24 @@ async def serve_service(app: FastAPI, settings: Settings, *, on_drain: ServiceRu
     try:
         await serve(app, config, shutdown_trigger=shutdown_event.wait)  # pyright: ignore[reportArgumentType]
     finally:
+        if watcher is not None:
+            watcher.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await watcher
         _restore_signal_handlers(loop, installed)
 
 
-def run_service(factory: type[BaseApplicationFactory]) -> None:
+def run_service(factory: type[BaseApplicationFactory], *, stop_requested: Callable[[], bool] | None = None) -> None:
     """启动服务（`python -m bms_<服务名>` 的入口主流程）。
 
     Args:
         factory: 服务应用工厂类。
+        stop_requested: 进程外停机请求轮询谓词（缺省只由信号触发；测试宿主包装器经控制文件
+            桥接跨平台优雅停机）。
     """
     settings = get_settings()
     configure_logging(settings)
     app = factory().create(None)
     runtime = getattr(app.state, "service_runtime", None)
     on_drain = runtime if isinstance(runtime, ServiceRuntime) else None
-    asyncio.run(serve_service(app, settings, on_drain=on_drain))
+    asyncio.run(serve_service(app, settings, on_drain=on_drain, stop_requested=stop_requested))

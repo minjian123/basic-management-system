@@ -759,7 +759,7 @@ class IdentityDualSessionCase(IdentityDualDbCase):
 
 
 class TxnCase(_Naming, ApiCase):
-    """跨服务事务管理器用例基类：装配态 txn 应用 + 登录态客户端。
+    """跨服务事务管理器用例基类：对外部真实 txn 服务 + 登录态客户端。
 
     txn 的业务端点一律 `require_service()`（只认服务身份），登录态客户端只用于「用户票据被拒」
     与探针 / 根路由断言；真正调用业务面的用例经 `service_http()` 用服务令牌客户端。
@@ -769,29 +769,25 @@ class TxnCase(_Naming, ApiCase):
 
     @asynccontextmanager
     async def service_http(self, service: str = "identity") -> AsyncGenerator[httpx.AsyncClient]:
-        """以服务身份访问本应用（业务端点鉴权只认服务令牌）。
+        """以服务身份经真实 HTTP 访问全局 txn 服务。
 
         Args:
             service: 令牌声明的服务标识（`caller_service` 取自它）。
 
         Yields:
-            httpx.AsyncClient: 带服务令牌头的 ASGI 客户端。
+            httpx.AsyncClient: 带服务令牌头的真实 HTTP 客户端。
         """
-        from tests_support.service_token import service_client
+        from tests_support.service_token import service_http
 
-        async with service_client(self.app, service) as client:
+        async with service_http(self.service_key or "txn", service) as client:
             yield client
 
 
 class TxnDbCase(_Naming, DbCase):
-    """跨服务事务管理器库用例基类：共享**平台**库会话。
-
-    为什么 `db_kind` 是 `platform`：账本三表（`txn_global` / `txn_global_branch` /
-    `txn_global_recovery`）实测只在共享平台库 `bms_test_pg`（开批 `information_schema` + `count(*)`
-    逐库确认），租户库与归档库都没有这三张表；txn 本身**无跨库**，故不引双库 / 归档层。
-    """
+    """跨服务事务管理器库用例基类：生产同构拓扑下的 txn 服务平台库会话。"""
 
     db_kind = "platform"
+    db_service_key = "txn"
 
     @property
     def session(self) -> DbSession:
@@ -1090,30 +1086,26 @@ class TxnDbCase(_Naming, DbCase):
 
 
 class TxnSessionCase(TxnDbCase):
-    """跨服务事务管理器库 + 应用：先造账本行、再经端点 / 协调器验证。"""
+    """跨服务事务管理器库 + 外部真实服务：先造账本行、再经端点 / 协调器验证。"""
 
     service_key = "txn"
 
     @property
     def http(self) -> httpx.AsyncClient:
-        """带认证头的 ASGI 客户端（与 `ApiCase.http` 同口径）。
-
-        Returns:
-            httpx.AsyncClient: 客户端。
-        """
+        """带认证头的真实 HTTP 客户端（与 `ApiCase.http` 同口径）。"""
         return _http_of(self)
 
     @asynccontextmanager
     async def service_http(self, service: str = "identity") -> AsyncGenerator[httpx.AsyncClient]:
-        """以服务身份访问本应用（业务端点鉴权只认服务令牌）。
+        """以服务身份经真实 HTTP 访问全局 txn 服务。
 
         Args:
             service: 令牌声明的服务标识（`caller_service` 取自它）。
 
         Yields:
-            httpx.AsyncClient: 带服务令牌头的 ASGI 客户端。
+            httpx.AsyncClient: 带服务令牌头的真实 HTTP 客户端。
         """
-        from tests_support.service_token import service_client
+        from tests_support.service_token import service_http
 
-        async with service_client(self.app, service) as client:
+        async with service_http(self.service_key or "txn", service) as client:
             yield client
