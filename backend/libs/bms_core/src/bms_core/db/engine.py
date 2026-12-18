@@ -89,7 +89,11 @@ def _normalize_dialect_url(url: str) -> str:
         str: 归一后的连接串（达梦 → `dmxa+dmPython`）。
     """
     parsed = make_url(url)
-    if parsed.get_backend_name() == "dm":
+    if parsed.get_backend_name() in ("dm", "dmxa"):
+        # 达梦模式名由连接参数承载且大小写敏感；建模式通道统一大写，连接串模式段同步归一，
+        # 避免模板占位 `{tenant}` 展开后的小写库名连接报「无效的模式名」。
+        if parsed.database:
+            parsed = parsed.set(database=parsed.database.upper())
         return parsed.set(drivername="dmxa+dmPython").render_as_string(hide_password=False)
     return url
 

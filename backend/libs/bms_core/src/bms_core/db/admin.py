@@ -94,7 +94,7 @@ def database_name_of(url: str) -> str:
 
 
 def admin_url_for(url: str, *, override: str = "") -> str:
-    """推导管理连接串（显式覆盖优先；SQLite / 达梦回落目标连接串）。
+    """推导管理连接串（显式覆盖优先；SQLite 回落目标串、达梦去模式段、PG 用 `postgres` 库）。
 
     Args:
         url: 目标连接串。
@@ -107,8 +107,12 @@ def admin_url_for(url: str, *, override: str = "") -> str:
         return override
     parsed = make_url(url)
     dialect = parsed.get_backend_name()
-    if dialect in (_SQLITE, _DM):
+    if dialect == _SQLITE:
         return url
+    if dialect == _DM:
+        # 达梦模式段由连接参数承载：建 / 删模式时目标模式往往尚不存在，带模式段拆连会直接
+        # 报「无效的模式名」，故管理连接必须去掉模式段（模式名另由 `DatabaseTarget.name` 传入）。
+        return parsed._replace(database=None).render_as_string(hide_password=False)  # pyright: ignore[reportPrivateUsage]
     if dialect == "postgresql":
         return parsed.set(database=_PG_ADMIN_DATABASE).render_as_string(hide_password=False)
     # MySQL 管理连接不带库名（`URL.set(database=None)` 不会清库，须用 `_replace`）

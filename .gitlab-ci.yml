@@ -1183,9 +1183,8 @@ e2e-playwright:
   services:
     - name: redis:8
       alias: redis
-  variables:
-    BMS_ENV: test
-    BMS_TEST_REDIS_URL: redis://redis:6379/0
+  # 注意：YAML 锚点合并是浅合并——子 job 一旦声明 `variables:` 会整体替换锚点里的 `variables`，
+  # 故 `BMS_ENV` / `BMS_TEST_REDIS_URL` 由各 job 在自己的 `variables:` 中显式写全（勿只在锚点写）。
   rules:
     # 重验证层分档开关：deploy/ci/verify/db（P4，2026-09-22 激活）
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
@@ -1196,20 +1195,17 @@ e2e-playwright:
       exists:
         - deploy/ci/verify/db
   script:
-    # 真库阶段：**重建到空库** → 集成用例（建表 + 播种由 pytest 初始化阶段完成）→ 失败先导 dump 再清理
-    # 为什么不再 create + migrate：测试基座只按 `.cache/test/*.ready` 判「已初始化」，而 migrate 只建表、
-    # 不播种、也不落戳——先建表会让初始化阶段撞「有结构无版本戳」而拒跑（CI #1925 四个重验证 job 实测）；
-    # 若给 migrate 补戳又等于把**没播种的空壳库**宣告为可用（推送环 6591 例里 75 红 34 错实测）。
+    # 真库阶段（15_07 新宿主系统拓扑）：**重建生产同构 5 库到空库** → 全局测试宿主初始化通道建表播种 →
+    # 集成用例（用例只读写，不建库不建表）→ 失败先导 dump 再清理。旧三库对象（bms_test_*）已退役。
     - cd backend
     - uv sync --frozen
-    - uv run python -m ops.test_db plan --engine "$DB_DIALECT"
-    - uv run python -m ops.test_db drop --engine "$DB_DIALECT" --execute
-    - uv run python -m ops.test_db create --engine "$DB_DIALECT" --execute
-    # `-n 0`：真库档**串行**跑——同一套库被多 worker 同时跑时，各 worker 的应用装配会并发往
-    # 平台库写拓扑 / 作业目录行，MySQL 上实测 `1213 Deadlock`（整档判红，不是用例问题）。
+    - uv run python -m ops.test_db plan --engine "$DB_DIALECT" --scope system
+    - uv run python -m ops.test_db drop --engine "$DB_DIALECT" --scope system --execute
+    - uv run python -m ops.test_db create --engine "$DB_DIALECT" --scope system --execute
+    # `-n 0`：真库档**串行**跑——全局初始化通道单写者建 5 库结构并播种，避免多 worker 并发写平台库。
     - |
       if uv run pytest libs/bms_core/tests/integration -k "$DB_DIALECT" -n 0 -v; then
-        uv run python -m ops.test_db drop --engine "$DB_DIALECT" --execute || true
+        uv run python -m ops.test_db drop --engine "$DB_DIALECT" --scope system --execute || true
         exit 0
       fi
       DUMP_HOST="$(printf '%s' "$BMS_TEST_DB_URL" | sed -E 's#^[a-z+]+://[^@]*@([^:/]+).*#\1#')"
@@ -1217,7 +1213,7 @@ e2e-playwright:
         --db-name "$TEST_DB_NAME" --db-host "$DUMP_HOST" --db-port "$DUMP_PORT" \
         --db-user "$DUMP_USER" --db-password "$DUMP_PASSWORD" --case-id "1156" \
         --summary "三库真库集成用例失败（$DB_DIALECT）" || true
-      uv run python -m ops.test_db drop --engine "$DB_DIALECT" --execute || true
+      uv run python -m ops.test_db drop --engine "$DB_DIALECT" --scope system --execute || true
       exit 1
 
 # ---- 跨库两阶段提交真库（强一致专项 05_07）：MySQL × PostgreSQL × 达梦 同进程 2PC ----
@@ -1227,19 +1223,21 @@ e2e-playwright:
 txn-2pc:
   stage: verify
   image: $REGISTRY_IMAGE_PREFIX/ci-backend:py314
-  # 与 integration-* 同组串行（共用同一个 bms_test_mysql / bms_test_pg，见 .integration-base 注释）
+  # 与 integration-* 同组串行（共用 mjbk 实例测试库，见 .integration-base 注释）；新宿主需要真实 Redis
   resource_group: bms-real-db
+  services:
+    - name: redis:8
+      alias: redis
   variables:
     BMS_ENV: test
-    BMS_TEST_MYSQL_URL: mysql+pymysql://bms_test:$MYSQL_TEST_PASSWORD@192.168.0.107:3306/bms_test_mysql
-    BMS_TEST_PG_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg
-    # 三库（平台 / 租户 / 归档）都走 PG：用例基类的夹具链会取租户库连接串，缺任一条整批 ERROR
-    # （CI #1976 实测）；让**初始化阶段**按本档建表播种，账本三表与租户库表才都有。
-    BMS_TEST_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg
-    BMS_TEST_TENANT_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_t1
-    BMS_TEST_ARCHIVE_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_archive
+    BMS_TEST_REDIS_URL: redis://redis:6379/0
+    # 15_07 新宿主系统拓扑：三库均落到系统平台库 bms_test_platform（达梦模式名大写），
+    # 不再建旧 bms_test_mysql / bms_test_pg / bms_test_dm 三库对象。
+    BMS_TEST_MYSQL_URL: mysql+pymysql://bms_test:$MYSQL_TEST_PASSWORD@192.168.0.107:3306/bms_test_platform
+    BMS_TEST_PG_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_platform
+    BMS_TEST_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_platform
     # 达梦档（2026-10-18 纳入）：同步驱动串；测试库以 SYSDBA 承载（见 integration-dm8 注释）
-    BMS_TEST_DM_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_DM
+    BMS_TEST_DM_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_PLATFORM
   before_script:
     # 达梦客户端通信加密模块加载路径（POSIX 须进程启动前注入；`-70089`，见 integration-dm8 注释）
     - source scripts/tools/db/达梦环境.sh
@@ -1261,30 +1259,39 @@ txn-2pc:
   script:
     - cd backend
     - uv sync --frozen
-    # `ops.test_db` 走**异步**引擎，而本 job 的 2PC 用例变量是**同步**驱动串（`mysql+pymysql` /
-    # `postgresql+psycopg`，后者本身异步可用）⇒ MySQL 建库前把驱动段换成 `mysql+aiomysql`。
-    # `--scope platform`：2PC 只涉平台侧两库，不建本 job 用不到的租户库（避免「未配置连接串」计失败）。
-    # **先 drop 再 create**：三库由初始化阶段建表播种，若上一轮遗留了「有结构无戳」的库，
-    # 初始化阶段会按「结构变更必须重建」拒绝整场（CI #1956 实测）——先清成空库再交给初始化。
-    - uv run python -m ops.test_db drop --engine postgres --execute
-    - uv run python -m ops.test_db create --engine postgres --execute
+    # 15_07 新宿主系统拓扑：PG 走系统 5 库（宿主初始化 + TM 真库档账本），MySQL / 达梦各重建系统 5 库
+    # （仅 2PC 探针表使用平台库 `bms_test_platform`）。`ops.test_db` 走异步引擎，MySQL 建库前把
+    # 同步驱动段换成 `mysql+aiomysql`；达梦由 `admin_url_for` 去模式段 + 大写模式名。
+    # 先 drop 再 create：清除上一轮 backend-test / 集成档遗留的「有结构无版本戳」库。
+    - uv run python -m ops.test_db drop --engine postgres --scope system --execute
+    - uv run python -m ops.test_db create --engine postgres --scope system --execute
     - MYSQL_ASYNC_URL="$(printf '%s' "$BMS_TEST_MYSQL_URL" | sed -E 's#^mysql\+pymysql#mysql+aiomysql#')"
-    - uv run python -m ops.test_db create --engine mysql --scope platform --url "$MYSQL_ASYNC_URL" --execute
-    # 达梦档（2026-10-18 纳入）：测试模式建出后同一用例文件的 `dm8` 参数即可跑（缺库自动 skip）
-    - uv run python -m ops.test_db create --engine dm8 --scope platform --url "$BMS_TEST_DM_URL" --execute
+    - uv run python -m ops.test_db drop --engine mysql --scope system --url "$MYSQL_ASYNC_URL" --execute
+    - uv run python -m ops.test_db create --engine mysql --scope system --url "$MYSQL_ASYNC_URL" --execute
+    - uv run python -m ops.test_db drop --engine dm8 --scope system --url "$BMS_TEST_DM_URL" --execute
+    - uv run python -m ops.test_db create --engine dm8 --scope system --url "$BMS_TEST_DM_URL" --execute
     # 单库 / 跨库 2PC 真库用例（真 XA 分支执行器 + 真引擎）+ **TM 真库档**（恢复器在真库账本上
-    # 完成一轮对账；`services/txn/tests/integration`）。
-    # `-n 0`：真库档串行——多 worker 并发装配会同时往平台库写拓扑行，MySQL 上实测 `1213 Deadlock`。
-    - uv run pytest libs/bms_core/tests/integration/test_cross_db_2pc.py services/txn/tests/integration -n 0 -v
+    # 完成一轮对账；`services/txn/tests/integration`）；-n 0 串行，宿主由 pytest 插件自动启停。
+    - |
+      if uv run pytest libs/bms_core/tests/integration/test_cross_db_2pc.py services/txn/tests/integration -n 0 -v; then
+        uv run python -m ops.test_db drop --engine postgres --scope system --execute || true
+        uv run python -m ops.test_db drop --engine mysql --scope system --url "$MYSQL_ASYNC_URL" --execute || true
+        uv run python -m ops.test_db drop --engine dm8 --scope system --url "$BMS_TEST_DM_URL" --execute || true
+        exit 0
+      fi
+      uv run python -m ops.test_db drop --engine postgres --scope system --execute || true
+      uv run python -m ops.test_db drop --engine mysql --scope system --url "$MYSQL_ASYNC_URL" --execute || true
+      uv run python -m ops.test_db drop --engine dm8 --scope system --url "$BMS_TEST_DM_URL" --execute || true
+      exit 1
 
 integration-mysql:
   <<: *integration-base
   variables:
+    BMS_ENV: test
+    BMS_TEST_REDIS_URL: redis://redis:6379/0
     DB_DIALECT: mysql
-    BMS_TEST_DB_URL: mysql+aiomysql://bms_test:$MYSQL_TEST_PASSWORD@192.168.0.107:3306/bms_test_mysql
-    BMS_TEST_TENANT_DB_URL: mysql+aiomysql://bms_test:$MYSQL_TEST_PASSWORD@192.168.0.107:3306/bms_test_mysql_t1
-    BMS_TEST_ARCHIVE_DB_URL: mysql+aiomysql://bms_test:$MYSQL_TEST_PASSWORD@192.168.0.107:3306/bms_test_mysql_archive
-    TEST_DB_NAME: bms_test_mysql
+    BMS_TEST_DB_URL: mysql+aiomysql://bms_test:$MYSQL_TEST_PASSWORD@192.168.0.107:3306/bms_test_platform
+    TEST_DB_NAME: bms_test_platform
     DUMP_PORT: "3306"
     DUMP_USER: root
     DUMP_PASSWORD: $MYSQL_ROOT_PASSWORD
@@ -1292,11 +1299,11 @@ integration-mysql:
 integration-postgres:
   <<: *integration-base
   variables:
+    BMS_ENV: test
+    BMS_TEST_REDIS_URL: redis://redis:6379/0
     DB_DIALECT: postgres
-    BMS_TEST_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg
-    BMS_TEST_TENANT_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_t1
-    BMS_TEST_ARCHIVE_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_archive
-    TEST_DB_NAME: bms_test_pg
+    BMS_TEST_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_platform
+    TEST_DB_NAME: bms_test_platform
     DUMP_PORT: "5432"
     DUMP_USER: bms_test
     DUMP_PASSWORD: $POSTGRES_TEST_PASSWORD
@@ -1312,12 +1319,12 @@ integration-dm8:
   before_script:
     - source scripts/tools/db/达梦环境.sh
   variables:
+    BMS_ENV: test
+    BMS_TEST_REDIS_URL: redis://redis:6379/0
     DB_DIALECT: dm8
-    BMS_TEST_DB_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_DM
-    BMS_TEST_TENANT_DB_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_DM_T1
-    BMS_TEST_ARCHIVE_DB_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_DM_ARCHIVE
-    BMS_TEST_DM_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_DM
-    TEST_DB_NAME: BMS_TEST_DM
+    BMS_TEST_DB_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_PLATFORM
+    BMS_TEST_DM_URL: dm+dmPython://SYSDBA:$DM8_SYSDBA_PASSWORD@192.168.0.107:5236/BMS_TEST_PLATFORM
+    TEST_DB_NAME: BMS_TEST_PLATFORM
     DUMP_PORT: "5236"
     DUMP_USER: SYSDBA
     DUMP_PASSWORD: $DM8_SYSDBA_PASSWORD

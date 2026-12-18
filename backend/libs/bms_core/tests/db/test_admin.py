@@ -63,12 +63,12 @@ class TestTargetResolution(UnitCase):
         assert "bms_migrcheck" not in admin
 
     async def test_dm_target_uppercases_schema_name(self) -> None:
-        """达梦以模式为隔离单位：目标名统一大写，管理连接串回落目标串。"""
+        """达梦以模式为隔离单位：目标名统一大写；管理连接串去掉模式段（目标模式可能尚不存在）。"""
         target = resolve_target(_DM_URL)
 
         assert target.dialect == "dm"
         assert target.name == "BMSCHECK"
-        assert target.admin_url == _DM_URL
+        assert target.admin_url == _DM_URL.rsplit("/", 1)[0]
 
     async def test_sqlite_target_resolves_absolute_path(self) -> None:
         """SQLite 文件型目标：名即绝对路径，管理连接串回落目标串。"""

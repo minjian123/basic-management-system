@@ -9,6 +9,8 @@
   避免各检查项重复 try/except 与错误泄漏口径漂移；检查项 `name` 取 `DEPENDENCIES`（与降级 / 熔断 / 指标同源）。
 """
 
+import asyncio
+
 from fastapi import FastAPI
 from redis.asyncio import Redis
 from sqlalchemy import text
@@ -101,6 +103,16 @@ class DatabaseHealthCheck(BaseHealthCheck):
         Returns:
             HealthCheckResult: 就绪结果；异常由聚合层兜底为异常类名。
         """
+        is_sync_only = getattr(self._registry, "is_sync_only", None)
+        if callable(is_sync_only) and is_sync_only(PLATFORM_DB_KEY):  # pragma: no cover - 达梦同步方言
+            engine = await self._registry.get_sync(PLATFORM_DB_KEY)
+
+            def _ping() -> None:
+                with engine.connect() as connection:
+                    connection.execute(text("SELECT 1"))
+
+            await asyncio.to_thread(_ping)
+            return HealthCheckResult(name=self.key, ok=True)
         engine = await self._registry.get(PLATFORM_DB_KEY)
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))

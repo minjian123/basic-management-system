@@ -23,15 +23,16 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from sqlalchemy import inspect, select
 from sqlalchemy.pool import NullPool
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
 from bms_core.db.admin import create_database, resolve_target
-from bms_core.db.bootstrap import apply_unit_schema
+from bms_core.db.bootstrap import apply_unit_schema, default_schema_of
 from bms_core.db.sqlite import create_async_engine
+from bms_core.db.sync import create_sync_engine, is_sync_only_url
 from bms_core.models.ownership import SysTableOwnership
 from bms_core.models.platform.user import SysUser
 from bms_core.tenant.seed.module import seed_modules_entry
@@ -296,6 +297,24 @@ def _release_lock(lock: Path) -> None:
 
 async def _database_tables(url: str) -> ConcurrentStableList[str] | None:
     """探测库中已有表名；库不存在返回 None，服务器不可达抛 `SystemInitError`。"""
+    if is_sync_only_url(url):
+        schema = default_schema_of(url)
+
+        def _probe() -> list[str]:
+            engine = create_sync_engine(url, poolclass=NullPool)
+            try:
+                with engine.connect() as connection:
+                    return inspect(connection).get_table_names(schema=schema or None)
+            finally:
+                engine.dispose()
+
+        try:
+            return ConcurrentStableList(await asyncio.to_thread(_probe))
+        except Exception as exc:
+            message = str(exc).lower()
+            if any(token in message for token in ("does not exist", "不存在", "unknown database", "无效的模式名")):
+                return None
+            raise SystemInitError(f"测试库不可达或目标库无法访问：{type(exc).__name__}: {exc}") from exc
     engine = create_async_engine(url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:
@@ -305,7 +324,7 @@ async def _database_tables(url: str) -> ConcurrentStableList[str] | None:
         message = str(exc).lower()
         if "does not exist" in message or "不存在" in message or "unknown database" in message:
             return None
-        raise SystemInitError(f"测试 PostgreSQL 不可达或目标库无法访问：{type(exc).__name__}: {exc}") from exc
+        raise SystemInitError(f"测试库不可达或目标库无法访问：{type(exc).__name__}: {exc}") from exc
     finally:
         await engine.dispose()
 
@@ -412,6 +431,193 @@ async def _seed_tenant_service_db(url: str) -> None:
     await _bootstrap_platform_tenant(url)
 
 
+async def _sync_provision_platform_tenant(
+    *,
+    db_basis: str,
+    initial_password: str = "",
+    admin_username: str = "admin",
+    admin_name: str = "系统管理员",
+    platform: bool = False,
+) -> None:
+    """仅同步方言（达梦）下库侧播种的测试初始化替代实现（绕过生产 URL 异步引擎入口）。
+
+    达梦无异步驱动，生产 `provision_infrastructure` 内部经 `create_async_engine` 直连的种子入口
+    无法运行；本通道在表结构已由 `_initialize_targets` 建好（且 configs 已由
+    `_seed_tenant_platform_db` 播种）的基础上，用 `open_shared_session`（同步门面）+ 生产同源
+    会话级种子助手幂等补种默认管理员 / 平台 RBAC / IdP 占位，并由 `ensure_platform_tenant_row`
+    继续完成注册行与基础模块引导（PG / MySQL 仍走生产 `provision_infrastructure` 原路径）。
+    """
+    del initial_password, platform
+    from bms_core.config.seed import seed_configs
+    from bms_core.core.config import get_settings
+    from bms_core.db.engine import EngineFactory
+    from bms_core.db.keys import build_platform_db_key, build_tenant_db_key
+    from bms_core.models.platform.menu_form import SysForm, SysMenu
+    from bms_core.models.platform.permission_meta import SysAction, SysBusiness, SysPermission
+    from bms_core.models.platform.role import PERM_TYPE_FORM, PERM_TYPE_MENU, PERM_TYPE_PERMISSION
+    from bms_core.tenant.seed.platform import (
+        PLATFORM_ADMIN_ROLE_CODE,
+        PLATFORM_BUSINESS_CODES,
+        PLATFORM_OPS_PERMISSION_CODES,
+        PLATFORM_OPS_ROLE_CODE,
+        PLATFORM_TENANT_MENU_PATH,
+        ROLE_TYPE_CUSTOM,
+        ROLE_TYPE_PLATFORM_ADMIN,
+        PlatformSeedOutcome,
+        _ensure_assignment,
+        _ensure_grant,
+        _ensure_role,
+    )
+    from bms_core.tenant.seed.sso import placeholder_idp_config, upsert_identity_provider
+    from bms_core.tenant.seed.user import _generate_password, _hash_password
+
+    factory = EngineFactory(get_settings(), allow_cross_service=True)
+    tenant_url = factory.resolved_url(build_tenant_db_key(db_basis, service="platform"))
+    platform_url = factory.resolved_url(build_platform_db_key("platform"))
+
+    async with open_shared_session(tenant_url) as session:
+        await seed_configs(session)
+        await session.commit()
+    async with open_shared_session(tenant_url) as session:
+        existing_user = (
+            (
+                await session.execute(
+                    select(SysUser).where(SysUser.username == admin_username, SysUser.deleted_at.is_(None))
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if existing_user is None:
+            now = datetime.now(UTC).replace(tzinfo=None)
+            session.add(
+                SysUser(
+                    username=admin_username,
+                    password_hash=_hash_password(_generate_password()),
+                    name=admin_name,
+                    status="enabled",
+                    failed_count=0,
+                    locked_until=None,
+                    pwd_changed_at=now,
+                    pwd_reset_required=False,
+                )
+            )
+            await session.commit()
+
+    async with open_shared_session(platform_url) as session:
+        businesses = {
+            row.code: row
+            for row in (
+                await session.execute(
+                    select(SysBusiness).where(
+                        SysBusiness.code.in_(PLATFORM_BUSINESS_CODES), SysBusiness.deleted_at.is_(None)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        }
+        actions = {
+            row.id: row.code
+            for row in (await session.execute(select(SysAction).where(SysAction.deleted_at.is_(None)))).scalars().all()
+        }
+        permission_rows = await session.execute(
+            select(SysPermission).where(
+                SysPermission.business_id.in_([item.id for item in businesses.values()]),
+                SysPermission.deleted_at.is_(None),
+            )
+        )
+        permissions: dict[str, int] = {}
+        for row in permission_rows.scalars().all():
+            business = next((item for item in businesses.values() if item.id == row.business_id), None)
+            action = actions.get(row.action_id)
+            if business is not None and action is not None:
+                permissions[f"{business.code}:{action}"] = int(row.id)
+        menu_paths = ("/platform", PLATFORM_TENANT_MENU_PATH)
+        menus = [
+            int(row.id)
+            for row in (
+                await session.execute(select(SysMenu).where(SysMenu.path.in_(menu_paths), SysMenu.deleted_at.is_(None)))
+            )
+            .scalars()
+            .all()
+        ]
+        business_tenant = (
+            await session.execute(
+                select(SysBusiness).where(SysBusiness.code == "tenant", SysBusiness.deleted_at.is_(None))
+            )
+        ).scalar_one_or_none()
+        forms = (
+            [
+                int(row.id)
+                for row in (
+                    await session.execute(
+                        select(SysForm).where(
+                            SysForm.business_id == int(business_tenant.id), SysForm.deleted_at.is_(None)
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            ]
+            if business_tenant is not None
+            else []
+        )
+
+    outcome = PlatformSeedOutcome()
+    async with open_shared_session(tenant_url) as session:
+        admin_role = await _ensure_role(
+            session,
+            code=PLATFORM_ADMIN_ROLE_CODE,
+            name="平台超级管理员",
+            role_type=ROLE_TYPE_PLATFORM_ADMIN,
+            outcome=outcome,
+        )
+        ops_role = await _ensure_role(
+            session,
+            code=PLATFORM_OPS_ROLE_CODE,
+            name="平台运维员",
+            role_type=ROLE_TYPE_CUSTOM,
+            outcome=outcome,
+        )
+        for permission_id in permissions.values():
+            await _ensure_grant(
+                session, role_id=admin_role, perm_type=PERM_TYPE_PERMISSION, target_id=permission_id, outcome=outcome
+            )
+        for code in PLATFORM_OPS_PERMISSION_CODES:
+            permission_id = permissions.get(code)
+            if permission_id is None:
+                continue
+            await _ensure_grant(
+                session, role_id=ops_role, perm_type=PERM_TYPE_PERMISSION, target_id=permission_id, outcome=outcome
+            )
+        for menu_id in menus:
+            await _ensure_grant(session, role_id=ops_role, perm_type=PERM_TYPE_MENU, target_id=menu_id, outcome=outcome)
+        for form_id in forms:
+            await _ensure_grant(session, role_id=ops_role, perm_type=PERM_TYPE_FORM, target_id=form_id, outcome=outcome)
+        if admin_username:
+            user = (
+                await session.execute(
+                    select(SysUser).where(SysUser.username == admin_username, SysUser.deleted_at.is_(None))
+                )
+            ).scalar_one_or_none()
+            if user is not None:
+                await _ensure_assignment(session, role_id=admin_role, user_id=int(user.id), outcome=outcome)
+        await session.commit()
+
+    async with open_shared_session(tenant_url) as session:
+        await upsert_identity_provider(
+            session,
+            idp_key="keycloak",
+            name="Keycloak",
+            idp_type="oidc",
+            config=placeholder_idp_config(),
+            status="disabled",
+            sort=10,
+        )
+        await session.commit()
+
+
 async def _bootstrap_platform_tenant(platform_url: str) -> None:
     """受控引导平台租户注册行与基础模块（与生产 `ops.bootstrap_platform` 同源）。
 
@@ -462,6 +668,12 @@ async def _bootstrap_platform_tenant(platform_url: str) -> None:
             previous.set(key, existing)
         os.environ[key] = overrides[key]
     get_settings.cache_clear()
+    restore_provision: Any = None
+    if is_sync_only_url(platform_url):
+        from bms_tenant.domains.tenant.services import platform_tenant as platform_tenant_service
+
+        restore_provision = (platform_tenant_service, platform_tenant_service.provision_infrastructure)
+        platform_tenant_service.provision_infrastructure = cast("Any", _sync_provision_platform_tenant)
     try:
         settings = get_settings()
         async with open_shared_session(platform_url) as session:
@@ -503,6 +715,9 @@ async def _bootstrap_platform_tenant(platform_url: str) -> None:
             if row is None or row.status != TENANT_STATUS_ACTIVE:
                 raise SystemInitError("平台租户受控引导未完成：注册行缺失或未启用")
     finally:
+        if restore_provision is not None:
+            restore_module, restore_fn = cast("tuple[Any, Any]", restore_provision)
+            restore_module.provision_infrastructure = restore_fn
         for key in overrides:
             previous_value = previous.get(key)
             if previous_value is None:

@@ -50,6 +50,7 @@ from bms_core.db.admin import (
     run_statements,
 )
 from bms_core.db.bootstrap import apply_unit_schema
+from bms_core.db.sync import is_sync_only_url
 
 RUN_IMAGE = "*"
 """本脚本只依赖 `bms_core` 与 `ops`（不导入任何服务包），任意服务镜像均可运行。"""
@@ -477,7 +478,14 @@ def system_database_names() -> ConcurrentStableList[ConcurrentStableDict[str, st
 
 
 def system_url_for(base_url: str, database: str) -> str:
-    """把基础测试连接串的库名替换为指定目标库名。"""
+    """把基础测试连接串的库名替换为指定目标库名。
+
+    达梦以模式名承载库名且连接串模式段须与已建模式逐字同形（建模式经 `resolve_target` 统一
+    大写），故同步方言目标库名转大写；租户模板占位 `{tenant}` 保留原样（运行期格式化后再由
+    引擎层归一）。
+    """
+    if is_sync_only_url(base_url):
+        database = database.upper().replace("{TENANT}", "{tenant}")
     return make_url(base_url).set(database=database).render_as_string(hide_password=False)
 
 

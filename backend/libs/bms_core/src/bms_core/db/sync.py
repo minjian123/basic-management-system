@@ -10,6 +10,8 @@
 - **`create_sync_engine`**：按连接串建同步引擎的唯一出口（换同步驱动 + 达梦客户端自检），
   运行期 `EngineFactory.create_sync` 与测试初始化通道共用。
 - **退役条件**：达梦官方若提供异步方言驱动，本模块整体退役（改走 `AsyncSession` 路径）。
+- **模式名大小写**：达梦连接串以 `database` 段承载模式名（大写存储），运行期 `EngineFactory`
+  另将达梦 URL 模式段统一大写（见 `db/engine.py::_normalize_dialect_url`）。
 - 会话类型口径与登记见《后端基类清单》「数据访问与多租户基座」节。
 """
 
