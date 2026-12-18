@@ -524,6 +524,54 @@ def _prepare_secrets(run_id: str) -> ConcurrentStableDict[str, object]:
     return secrets
 
 
+def _cleanup_service_coverage_shards() -> None:
+    """全局初始化前清理上一轮残留的服务进程覆盖率分片（engkit 单一实现）。
+
+    Raises:
+        HostError: engkit 不可用或清理失败（不静默跳过，避免旧分片污染本轮合并）。
+    """
+    try:
+        from engkit.coverage import cleanup_service_shards
+    except Exception as exc:
+        raise HostError(1, f"清理服务覆盖率分片需要 engkit 工具包：{type(exc).__name__}: {exc}") from exc
+    try:
+        cleanup_service_shards(Path(coverage_data_file()))
+    except Exception as exc:
+        raise HostError(1, f"清理服务覆盖率分片失败：{type(exc).__name__}: {exc}") from exc
+
+
+def _coverage_requested() -> bool:
+    """当前宿主调用是否开启了覆盖率采集（与包装器读取的同一组环境变量）。"""
+    data = os.environ.get("BMS_COVERAGE_DATA", "").strip()
+    source = os.environ.get("BMS_COVERAGE_SOURCE", "").strip()
+    return bool(data and source)
+
+
+def _validate_flush_ack(key: str, ack: dict[str, object]) -> str | None:
+    """校验单个服务的刷盘确认与分片文件，返回失败明细（通过返回 None）。
+
+    Args:
+        key: 服务键。
+        ack: 包装器写入的确认对象。
+
+    Returns:
+        str | None: 失败说明；通过时为 None。
+    """
+    status = ack.get("status")
+    if status == "disabled":
+        if _coverage_requested():
+            return f"{key}: 服务未启用覆盖率采集（分片缺失）"
+        return None
+    if status != "flushed":
+        return f"{key}: {status} {ack.get('error', '')}".rstrip()
+    shard = str(ack.get("shard") or "").strip()
+    if not shard:
+        return f"{key}: 刷盘确认缺少分片路径"
+    if not Path(shard).is_file():
+        return f"{key}: 覆盖率分片缺失：{shard}"
+    return None
+
+
 def start_host(
     *,
     run_id: str = "",
@@ -551,6 +599,7 @@ def start_host(
             )
         _stale_manifest_cleanup(target_manifest)
 
+    _cleanup_service_coverage_shards()
     try:
         init_result = system_init.prepare_system_databases(run_id)
     except system_init.SystemInitError as exc:
@@ -707,8 +756,9 @@ def flush_coverage(
                 except OSError, json.JSONDecodeError:
                     ack = {}
                 if ack.get("token") == token:
-                    if ack.get("status") not in ("flushed", "disabled"):
-                        failures.add(f"{key}: {ack.get('status')} {ack.get('error', '')}")
+                    problem = _validate_flush_ack(key, ack)
+                    if problem is not None:
+                        failures.add(problem)
                     break
             _pause(0.1)
         else:
