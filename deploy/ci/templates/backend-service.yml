@@ -37,8 +37,8 @@ stages:
 service-test:
   stage: test
   image: $REGISTRY_IMAGE_PREFIX/ci-backend:py314
-  # 三库是**共享对象**（mjbk 上的 PostgreSQL 三库）：九个服务子流水线并行跑，谁先 drop 谁就把
-  # 别人的库清空。按库分组串行（与 integration-* 同一思路），保证「建库 → 预热 → 跑用例」独占。
+  # 测试库是**共享对象**（mjbk 测试 PostgreSQL 的生产同构 5 库）：九个服务子流水线并行跑，
+  # 谁先 drop 谁就把别人的库清空。按库分组串行（与 integration-* 同一思路），保证「建库 → 宿主启动 → 跑用例」独占。
   resource_group: bms-test-db
   # 真实 Redis（15_07 P5）：全局测试宿主 9 服务共享真实 Redis（运行级键前缀隔离）。
   services:

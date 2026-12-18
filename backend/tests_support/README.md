@@ -1,14 +1,15 @@
 # 测试用例结构范式（系统档 · 局部组件 · 生产同构隔离边界）
 
-> 本文件是**写用例的唯一依据**（15_07 P3 按全局测试宿主模型重写）。与旧文件冲突时以本文件为准。
+> 本文件是**写用例的唯一依据**（15_07 P3 按全局测试宿主模型重写，P6 补 engkit 托管入口与外部替身清单）。与旧文件冲突时以本文件为准。
 > 依据：《[测试规范](../../bms文档/规范/测试规范.md)》§2 / §4 / §14.4、《[测试体系架构](../../bms文档/设计/架构设计/42_架构设计_子系统_测试体系.md)》、《[测试基类体系说明](../../bms文档/设计/基类体系/测试基类体系说明.md)》、《[测试基类实现契约](../../bms文档/设计/基类体系/测试基类实现契约.md)》、《[AI开发规范](../../bms文档/规范/AI开发规范.md)》「覆盖率要求」。
 
 ## 一、先认五个事实（真实运行模型）
 
 1. **三段式运行**：一轮测试固定为「统一初始化 → 统一启动 → 并发用例」：
    - 统一初始化：初始化通道按生产库拓扑准备测试库（单一平台库 `bms_test_platform` + 每租户一库 `bms_test_tenant_{tenant}` + 归档库 `bms_test_archive`），播种、写版本戳；pytest 进程永不删库。
-   - 统一启动：独立测试宿主一服务一进程启动 9 个真实后端服务（platform → tenant → 其余并发拉起后统一等 `/readyz`），并托管外部对端替身 HTTP 端口（msg 发布 / OTLP 导出）；运行清单写 `.cache/test/system_host/runtime.json`。
+   - 统一启动：独立测试宿主一服务一进程启动 9 个真实后端服务（platform → tenant → 其余并发拉起后统一等 `/readyz`），并托管外部对端替身 HTTP 端口（msg 发布 / OTLP 导出）；运行清单写 `.cache/test/system_host/runtime.json`（schema v2 含 `external_peers`）。
    - 并发用例：xdist worker 只做客户端，经运行清单取真实 HTTP 基址、连共享测试库 / 共享真实 Redis；不在 worker 内装配服务应用。
+   - 宿主生命周期：推送预检 / 提交前预检 / CI `backend-test`（`run_selected`）/ 服务子流水线（`service-test` 模板）统一经 `engkit.toml [test_system]` 由 `engkit system-host start|status|stop|flush-coverage` 托管，测试段只启停一次、每轮覆盖率门禁前刷盘、`finally` 必停；本地单文件 / 单节点 pytest 无外部宿主时由基座插件自动起停本会话临时宿主，已有外部宿主只校验清单并复用。
 2. **服务独立进程**：9 个服务是独立 OS 进程，各自持有配置、连接池、常驻任务与客户端缓存；服务间经真实 HTTP + 服务 JWT，不走进程内直调。
 3. **共享库与共享真实 Redis**：单一平台库、每租户一库、全 worker 共用；真实 Redis 使用独立测试逻辑库 + 运行级键前缀（所有键构造器统一取运行时前缀），宿主只清理本次 run 前缀键。
 4. **服务端状态跨用例共享**：进程内缓存 / 权限快照 / 字典缓存 / 连接池 / 常驻任务按生产语义跨用例共享；不得逐例清空全局缓存、注册表、拓扑或重造应用/重载配置；数据隔离靠唯一命名空间与相对增量断言。
@@ -73,13 +74,24 @@ cd backend
 
 # 方式 C：纯单元 / 纯库用例（不启动服务宿主）
 .venv/Scripts/python.exe -m pytest libs/bms_core/tests/cache/test_redis.py -q -n 0
+
+# 方式 D：engkit 托管入口（推送预检 / 提交前预检 / CI backend-test / 服务子流水线）
+# 由 engkit 生命周期按 [test_system] 启停宿主一次并注入 BMS_TEST_SYSTEM_MANIFEST / BMS_TEST_RUN_ID；
+# 同一轮多批次 / 扩圈轮次复用，门禁前 flush-coverage、finally 必停。手工排障入口：
+.venv/Scripts/python.exe -m engkit system-host status --config ../engkit.toml --root ..
+.venv/Scripts/python.exe -m engkit system-host stop --config ../engkit.toml --root ..
 ```
+
+> 本地直接并行运行（默认 `-n auto`）且无外部宿主时，插件会在会话开始提前起一次临时宿主（纯单元 / 纯库也会，
+> 属 15_07 P5 已登记观察项，不在 P6 改插件启动时机）；纯单元 / 纯库本地建议 `-n 0`（不启服务宿主）。
+> 全量 `-n 6` 回归只由推送预检 / CI 执行，本地只跑单文件 / 单节。
 
 环境注意：
 
 - **连接串与凭据**：由宿主 / 测试基座从 `deploy/.env`（`MJBK_IP` + `POSTGRES_TEST_PASSWORD` + 测试 Redis）或环境变量解析；不要写死连接串或把凭据写进文档 / 清单。
 - **真实 Redis**：测试使用独立逻辑库（缺省 `BMS_TEST_REDIS_DB=15`）与运行级键前缀（`bms_test_<run_id>`）；宿主启动 / 停止只清理本次 run 前缀键。
-- **外部对端替身**：宿主自动启动回环 HTTP 替身进程（`external_peer_stub`，处理 `/api/v1/msg/publish` 与 `/v1/traces` 返回 200），`[event]` / `[event_consumer]` 走 `msg`、`[tracer]` 走 `otel`，仅实例地址 / OTLP 端点指向替身。
+- **外部对端替身清单**：当前**已替身**只有宿主托管回环 HTTP 替身进程 `external_peer_stub`（`/api/v1/msg/publish` 与 `/v1/traces` 返回 200 的最小桩，`[event]` / `[event_consumer]` 走 `msg`、`[tracer]` 走 `otel`，仅实例地址 / OTLP 端点指向替身）；**未落独立替身**的外部对端为外部 IdP、短信 / 邮件 / 企业 IM 通道、对象存储（测试环境未部署时以现有配置边界 / 局部组件单端口替身处理，不关闭产品内部 provider）；承载形态计划见计划 02 §7 第 4 条与 15_07 详细设计 §11。
+- **运行清单（schema v2）**：`.cache/test/system_host/runtime.json` 只记录 `schema_version` / `run_id` / `started_at` / `services`（`base_url` / `health_url` / `ready_url` / `pid` / `port` / `log_path` / `status`）/ `coverage_data_file` / `init`（库拓扑摘要）/ `external_peers`，**不含凭据**；测试密钥落同运行目录 `secrets.json`（受控本地文件，不入清单 / 日志 / 仓库）。
 - **本地无 `.env` 兜底**：测试连接串 / Redis 地址也可经 `BMS_TEST_DB_URL` / `BMS_TEST_REDIS_URL` 显式注入；未配置时宿主给出缺失项并退出非 0。
 - **覆盖率采集靠环境变量开关**：`[coverage].data_env` / `source_env`（`engkit.toml`，缺省 `BMS_COVERAGE_DATA` / `BMS_COVERAGE_SOURCE`）任一为空即不采集；**禁止** `pytest --cov` 手工采集，查缺口只走：
   `backend/.venv/Scripts/python.exe scripts/tools/preflight/coverage_report.py --module <点分模块>`（Linux 换 `bin/python`）。
@@ -90,7 +102,9 @@ cd backend
 
 | 助手 | 作用域 | 用途 |
 |---|---|---|
-| `tests_support/test_system_host.py` | 系统档宿主 | `start / status / stop / flush-coverage`；运行清单、外部替身进程、日志与 Redis 前缀清理 |
+| `tests_support/test_system_host.py` | 系统档宿主 | `start / status / stop / flush-coverage`；运行清单、外部替身进程、日志与 Redis 前缀清理；engkit 经 `system-host` 子命令调用同一实现 |
+| `tests_support/system_host_service.py` | 服务进程包装 | 导入服务包前启动覆盖率采集（`.coverage.svc<pid>`）→ 生产入口 `run_service`；控制文件通道刷盘 / 优雅停止 |
+| `tests_support/external_peer_stub.py` | 外部对端替身 | 宿主托管的回环 HTTP 最小桩（msg 发布 / OTLP 导出 200） |
 | `tests_support/system_init.py` | 初始化通道 | 5 库生产同构拓扑建库 / 建表 / 播种 / 版本戳；显式重建走 `ops.test_db` |
 | `tests_support/system_manifest.py` | 系统档 | 运行清单读写与就绪校验 |
 | `tests_support/component_app.py` | 局部组件 | `build_local_component_app` / `LocalComponentAppMixin`；`self.app` 惰性局部壳、`read_captcha_code` 读共享 Redis 真实验证码 |
