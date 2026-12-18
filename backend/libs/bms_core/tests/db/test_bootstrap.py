@@ -246,11 +246,13 @@ class TestAsyncAndEdgeBranches(UnitCase):
         closed = base.model_copy(update={"database": base.database.model_copy(update={"auto_create": False})})
         assert list(await ensure_unit_schema(closed)) == []
 
-        undeclared = base.model_copy(update={"app": base.app.model_copy(update={"unit": "", "service": ""})})
+        # 后两例必须显式启建表开关：test 环境配置默认 `auto_create=false`，否则会先在开关守卫早退。
+        enabled = base.model_copy(update={"database": base.database.model_copy(update={"auto_create": True})})
+        undeclared = enabled.model_copy(update={"app": enabled.app.model_copy(update={"unit": "", "service": ""})})
         assert list(await ensure_unit_schema(undeclared)) == []
 
-        unregistered_app = base.app.model_copy(update={"unit": "not_a_registered_unit"})
-        assert list(await ensure_unit_schema(base.model_copy(update={"app": unregistered_app}))) == []
+        unregistered_app = enabled.app.model_copy(update={"unit": "not_a_registered_unit"})
+        assert list(await ensure_unit_schema(enabled.model_copy(update={"app": unregistered_app}))) == []
 
     async def test_ensure_unit_schema_builds_each_datasource_once(self) -> None:
         """正常路径：三库类别各建一次，同一连接串只建一次（去重）。"""

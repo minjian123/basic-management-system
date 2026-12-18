@@ -639,6 +639,11 @@ class TestStartStop(UnitCase):
         assert consumer.closed == 1
         assert group._running is False
 
+        # 二次 stop 幂等：lanes 已释放（None）走跳过关闭分支（stop 循环继续收敛）。
+        await group.stop()
+        assert runtime.lanes is None
+        assert consumer.closed == 1
+
     async def test_aclose_delegates_to_stop(self, monkeypatch: pytest.MonkeyPatch) -> None:
         group = _group(monkeypatch)
         calls: ConcurrentStableList[str] = ConcurrentStableList()
