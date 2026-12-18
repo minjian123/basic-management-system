@@ -345,17 +345,6 @@ class TestCapabilityLayers(UnitCase):
             if saved is not None:
                 register_case_providers(saved)
 
-
-async def _async_noop() -> None:
-    """异步空操作（测试接线用）。"""
-
-
-@asynccontextmanager
-async def _fail_config(values: ConcurrentStableFrozenDict[str, object]) -> AsyncGenerator[None]:
-    """参数上下文替身：本组用例不声明 config，走到即失败。"""
-    raise AssertionError(f"本用例不该改参数：{values}")
-    yield  # pragma: no cover - 上句恒抛
-
     async def test_reset_case_providers_clears_wiring(self) -> None:
         """`reset_case_providers` 清空接线（用例隔离用；收尾由用例自己恢复）。"""
         saved = get_case_providers()
@@ -372,6 +361,17 @@ async def _fail_config(values: ConcurrentStableFrozenDict[str, object]) -> Async
         assert Case.service_key is None
         assert DbCase.db_kind == "platform"
         assert UnitCase.db_kind is None
+
+
+async def _async_noop() -> None:
+    """异步空操作（测试接线用）。"""
+
+
+@asynccontextmanager
+async def _fail_config(values: ConcurrentStableFrozenDict[str, object]) -> AsyncGenerator[None]:
+    """参数上下文替身：本组用例不声明 config，走到即失败。"""
+    raise AssertionError(f"本用例不该改参数：{values}")
+    yield  # pragma: no cover - 上句恒抛
 
 
 class TestDeclarationMerge(UnitCase):

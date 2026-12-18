@@ -51,7 +51,11 @@ class TestForgotEndpoint(_Case):
         """占位策略对找回场景强制验证码 → 20101。"""
         user = await self.create_user(suffix="forgot")
 
-        response = await self.http.post(_FORGOT, json={"identifier": user.username, "tenant": "demo"})
+        response = await self.http.post(
+            _FORGOT,
+            json={"identifier": user.username, "tenant": "demo"},
+            headers={"X-Forwarded-For": self.ns.code("ip")},
+        )
 
         self.assert_error(response, code=20101)
 
@@ -61,7 +65,9 @@ class TestForgotEndpoint(_Case):
 
         captcha = await self.captcha_credential("reset_password")
         response = await self.http.post(
-            _FORGOT, json={"identifier": user.username, "tenant": "demo", "captcha": captcha}
+            _FORGOT,
+            json={"identifier": user.username, "tenant": "demo", "captcha": captcha},
+            headers={"X-Forwarded-For": self.ns.code("ip")},
         )
 
         assert response.json()["code"] == 0
@@ -71,7 +77,9 @@ class TestForgotEndpoint(_Case):
         """未知账号同样 `sent=True`（不揭示账号是否存在）。"""
         captcha = await self.captcha_credential("reset_password")
         response = await self.http.post(
-            _FORGOT, json={"identifier": self.ns.code("ghost"), "tenant": "demo", "captcha": captcha}
+            _FORGOT,
+            json={"identifier": self.ns.code("ghost"), "tenant": "demo", "captcha": captcha},
+            headers={"X-Forwarded-For": self.ns.code("ip")},
         )
 
         assert response.json()["data"]["sent"] is True
