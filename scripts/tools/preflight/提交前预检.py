@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import subprocess
 import sys
@@ -51,6 +52,7 @@ from engkit_boot import REPO_ROOT, config_path, ensure_engkit  # noqa: E402
 ensure_engkit()
 
 from engkit import coverage as engkit_coverage  # noqa: E402
+from engkit import system_host  # noqa: E402
 from engkit.config import Config, load_for  # noqa: E402
 
 from bms_core.core.concurrent import (  # noqa: E402
@@ -369,6 +371,8 @@ class PlannedStep:
         stdin_text: 从标准输入喂给子进程的改动清单（空串表示该步骤不需要清单）。
         env: 追加给子进程的环境变量（缺省继承当前环境）。
         cov_reset: 执行前要清空的覆盖率数据基址（避免上一轮采集残留污染判定）。
+        host: 是否属于测试步骤（需全局测试宿主，本次提交全部测试步骤共享一次启停）。
+        host_flush: 是否在覆盖率门禁前先刷盘服务进程覆盖率分片。
     """
 
     label: str
@@ -377,6 +381,8 @@ class PlannedStep:
     stdin_text: str = ""
     env: ConcurrentStableFrozenDict[str, str] | None = None
     cov_reset: Path | None = None
+    host: bool = False
+    host_flush: bool = False
 
 
 def _git(root: Path, *args: str) -> str:
@@ -914,6 +920,7 @@ def plan_steps(
                         ),
                         cmd=ConcurrentStableList((python, "-m", "pytest", "-q", *targets)),
                         cwd="backend",
+                        host=True,
                     )
                 )
                 continue
@@ -926,6 +933,7 @@ def plan_steps(
                     cwd="backend",
                     env=coverage_env(cfg, modules, root / "backend"),
                     cov_reset=data_file,
+                    host=True,
                 )
             )
             planned.add(
@@ -945,6 +953,8 @@ def plan_steps(
                     ),
                     cwd="",
                     stdin_text=stdin_list,
+                    host=True,
+                    host_flush=True,
                 )
             )
             continue
@@ -1122,10 +1132,48 @@ def main(argv: ConcurrentStableList[str] | None = None) -> int:
 
     failed: ConcurrentStableList[str] = ConcurrentStableList()
     started = time.perf_counter()
-    for step in planned:
-        passed, _ = run_step(step, root=root)
-        if not passed:
-            failed.add(step.label)
+    host_stack = contextlib.ExitStack()
+    host_session: system_host.HostSession | None = None
+    host_failed = False
+    coverage_packages = list(cfg.backend.coverage_packages) if cfg.backend is not None else []
+    coverage_source = ",".join(sorted({module.split(".", 1)[0] for module in coverage_packages}))
+    try:
+        for step in planned:
+            if step.host:
+                if host_failed:
+                    continue
+                if host_session is None:
+                    try:
+                        host_session = host_stack.enter_context(
+                            system_host.managed_host(
+                                cfg,
+                                cleanup_coverage=True,
+                                coverage_source=coverage_source,
+                            )
+                        )
+                    except system_host.SystemHostError as exc:
+                        print(f"[precommit] 测试宿主启动失败：{exc}", file=sys.stderr)
+                        failed.add("测试宿主启动")
+                        host_failed = True
+                        continue
+                if step.host_flush:
+                    flush_code = host_session.flush()
+                    if flush_code != 0:
+                        print(
+                            f"[precommit] 宿主覆盖率刷盘失败（退出码 {flush_code}），跳过门禁：{step.label}",
+                            file=sys.stderr,
+                        )
+                        failed.add(step.label)
+                        continue
+            passed, _ = run_step(step, root=root)
+            if not passed:
+                failed.add(step.label)
+    finally:
+        try:
+            host_stack.close()
+        except system_host.SystemHostError as exc:
+            print(f"[precommit] 测试宿主停止失败：{exc}", file=sys.stderr)
+            failed.add("测试宿主停止")
     total = time.perf_counter() - started
     if failed:
         print(f"[precommit] 未通过 {len(failed)} 项：", file=sys.stderr)

@@ -40,14 +40,16 @@ service-test:
   # 三库是**共享对象**（mjbk 上的 PostgreSQL 三库）：九个服务子流水线并行跑，谁先 drop 谁就把
   # 别人的库清空。按库分组串行（与 integration-* 同一思路），保证「建库 → 预热 → 跑用例」独占。
   resource_group: bms-test-db
+  # 真实 Redis（15_07 P5）：全局测试宿主 9 服务共享真实 Redis（运行级键前缀隔离）。
+  services:
+    - name: redis:8
+      alias: redis
   variables:
     BMS_ENV: test
     BMS_LOG__LEVEL: INFO
-    # 并行档测试库（2026-12-05 B6）：SQLite 档已废止，测试库唯一连 PostgreSQL 三库；
-    # 缺这三条时并行档在每个 worker 启动即拒（父流水线 #1816 与服务子流水线 #1833 均实测）。
+    # 生产同构库拓扑（15_07 P5）：基址连接串供宿主派生 5 库（单一平台库 + 每租户库 + 归档库）。
     BMS_TEST_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg
-    BMS_TEST_TENANT_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_t1
-    BMS_TEST_ARCHIVE_DB_URL: postgresql+psycopg://bms_test:$POSTGRES_TEST_PASSWORD@192.168.0.107:5432/bms_test_pg_archive
+    BMS_TEST_REDIS_URL: redis://redis:6379/0
   script:
     # engkit 接入（engkit）：与主流水线用同一片段脚本（缺省跟随 engkit main 头，可 `ENGKIT_REV` 钉版本），
     # 一处维护。模板原先自带一套克隆逻辑并把 rev 钉在旧 SHA，导致新版才有的 `engkit.coverage_plugin`
@@ -82,31 +84,57 @@ service-test:
     # `--reinstall`（2026-10-12）：镜像预置 venv + 持久 uv 缓存下，工作区包（版本恒 0.1.0）会被判为
     # 「已满足」而沿用过期产物 ⇒ 运行时模型与当前仓库不一致（同 backend-test 口径）。
     - uv sync --frozen --reinstall
-    - uv run python -m ops.test_db drop --engine postgres --scope all --execute
-    - uv run python -m ops.test_db create --engine postgres --scope all --execute
+    # 生产同构库拓扑（15_07 P5）：一次运行最开始显式重建 5 库（单一平台库 + 每租户库 + 归档库）。
+    - uv run python -m ops.test_db drop --engine postgres --scope system --execute
+    - uv run python -m ops.test_db create --engine postgres --scope system --execute
+    # 全局测试宿主（15_07 P5）：启全部 9 服务一次（不再只装配本服务），所有步骤复用同一宿主；
+    # 运行清单 / 运行标识导出给 pytest 与 identity 平台前提；trap 保证失败时也 flush / stop。
+    # 覆盖率基址统一为 engkit.toml [coverage].data_file（仓内 .cache/coverage/.coverage）。
+    - |
+      COV_DATA="$CI_PROJECT_DIR/.cache/coverage/.coverage"
+      export BMS_TEST_RUN_ID="ci-${CI_PIPELINE_ID:-0}-${CI_JOB_ID:-0}-$SERVICE"
+      export BMS_TEST_SYSTEM_MANIFEST="$CI_PROJECT_DIR/.cache/test/system_host/runtime.json"
+      HOST_STARTED=0
+      cleanup_host() {
+        status=$?
+        if [ "$HOST_STARTED" = "1" ]; then
+          BMS_COVERAGE_DATA="$COV_DATA" BMS_COVERAGE_SOURCE="bms_$SERVICE" \
+            uv run python -m engkit system-host flush-coverage --config "$CI_PROJECT_DIR/engkit.toml" --root "$CI_PROJECT_DIR" || status=$?
+          BMS_COVERAGE_DATA="$COV_DATA" BMS_COVERAGE_SOURCE="bms_$SERVICE" \
+            uv run python -m engkit system-host stop --config "$CI_PROJECT_DIR/engkit.toml" --root "$CI_PROJECT_DIR" || status=$?
+        fi
+        exit "$status"
+      }
+      trap cleanup_host EXIT
+      BMS_COVERAGE_DATA="$COV_DATA" BMS_COVERAGE_SOURCE="bms_$SERVICE" \
+        uv run python -m engkit system-host start --config "$CI_PROJECT_DIR/engkit.toml" --root "$CI_PROJECT_DIR" || exit $?
+      HOST_STARTED=1
     # 前提数据（2026-12-05，两条口径都有 CI 实测背书，改这里请连证据一起看）：
     #
     # ① **全程同一 cwd（`backend/`）**：插件把工程根钉在会话起始 cwd，就绪标记落 `<cwd>/.cache/test/`，
     #    共享库目录与配置发现（`config.test.toml`）也随 cwd 变。曾在 `services/<svc>` 下跑，结果
     #    标记对不上（#1849「已有结构但版本戳未知」）+ 缺 `backend/conftest.py` 装配链（#1866 成片 403）。
-    #    库结构由初始化阶段（控制器 `pytest_sessionstart`，早于 worker 派生）一次建好，**不需要预热**。
     #
     # ② **RBAC 前提数据（仅 identity 需要）**：identity 的联邦端点用例依赖角色 / 权限码行，这些行由
     #    平台用例造出；子流水线只跑本服务时成片 403「缺少权限：open:manage / sso:bind / idp:manage」
     #    （#1866 / #1877 实测 42 条）。必须是**平台全套**——只跑 `role` 子目录时，角色分离用例自身
-    #    缺前置数据（业务/产品行）会先红（#1897 实测 2 条）。其余服务不需要这层，故按服务名限定。
+    #    缺前置数据（业务/产品行）会先红（#1897 实测 2 条）。其余服务不需要这层，故按服务名限定；
+    #    该前提复用同一宿主但不启用覆盖率采集（仅本服务 pytest 行带覆盖率变量）。
     - |
       if [ "$SERVICE" = "identity" ]; then
         echo "[service-test] identity 依赖平台 RBAC 行 ⇒ 先跑平台全套作前提"
         uv run pytest -q -n 6 services/platform/tests
       fi
     # 覆盖率采集（测试体系）：测试启动插件（backend/bms_testing_plugin.py）在**被测模块导入前**启动采集，
-    # 每个进程落一份 `<data-file>.<pid>`；结束后合并并判定「行 + 分支 100%」。
+    # 每个进程落一份 `<data-file>.<pid>`，服务进程落 `<data-file>.svc<pid>`；结束后合并并判定「行 + 分支 100%」。
     # 不再用 `pytest --cov`：探针晚于 conftest / 包导入，导入期执行的行会整片漏计（实测全仓 93.36%）。
     # worker 数与父流水线一致（`-n 6`）：`-n auto` 在核多的 runner 上会开更多进程，共享库里
     # 全表口径的行数/状态竞争随之变剧烈（本轮 #1906 的作业类型同步计数翻转即此）。
-    - BMS_COVERAGE_DATA="$CI_PROJECT_DIR/backend/.coverage-service" BMS_COVERAGE_SOURCE="bms_$SERVICE" PYTHONPATH="$CI_PROJECT_DIR/backend" uv run pytest -q -n 6 -p bms_testing_plugin "services/$SERVICE/tests"
-    - uv run python ../scripts/tools/preflight/coverage_gate.py --data-file .coverage-service --out coverage.json --module "bms_$SERVICE" --fail-under 100
+    - BMS_COVERAGE_DATA="$CI_PROJECT_DIR/.cache/coverage/.coverage" BMS_COVERAGE_SOURCE="bms_$SERVICE" PYTHONPATH="$CI_PROJECT_DIR/backend" uv run pytest -q -n 6 -p bms_testing_plugin "services/$SERVICE/tests"
+    # 覆盖率门禁前先刷盘服务进程分片（超时 / 分片缺失即失败），再合并 pytest + 服务分片判定。
+    - BMS_COVERAGE_DATA="$CI_PROJECT_DIR/.cache/coverage/.coverage" BMS_COVERAGE_SOURCE="bms_$SERVICE" uv run python -m engkit system-host flush-coverage --config "$CI_PROJECT_DIR/engkit.toml" --root "$CI_PROJECT_DIR"
+    - uv run python ../scripts/tools/preflight/coverage_gate.py --data-file "$CI_PROJECT_DIR/.cache/coverage/.coverage" --out coverage.json --module "bms_$SERVICE" --fail-under 100
+    - BMS_COVERAGE_DATA="$CI_PROJECT_DIR/.cache/coverage/.coverage" BMS_COVERAGE_SOURCE="bms_$SERVICE" uv run python -m engkit system-host stop --config "$CI_PROJECT_DIR/engkit.toml" --root "$CI_PROJECT_DIR" && HOST_STARTED=0
   coverage: '/\[coverage\].*percent=(\d+(?:\.\d+)?)/'
 
 # ---- 构建：按服务镜像（main + tag + 镜像档；标签 commit short SHA，不可变口径见 09_02）----

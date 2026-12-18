@@ -257,7 +257,9 @@ def pytest_sessionstart(session: pytest.Session) -> None:
         session: pytest 会话（取 config）。
     """
     session.config.option.dist = "loadgroup"
-    # xdist 控制器不收集用例，本地无外部宿主时由控制器先起临时宿主（P5 由 engkit 统一接线替换）。
+    # 本地 xdist 控制器兜底宿主（15_07 P5 确认保留）：engkit / CI 托管测试段会提前注入外部清单，
+    # 由宿主生命周期启停并由此插件复用；本地直接 pytest 无外部宿主时仍由本分支起停临时宿主。
+    # 默认 `-n auto` 下控制器提前起宿主的既有限制登记 P6 / 后续观察，不在 P5 改启动时机。
     if (
         not _is_xdist_worker(session.config)
         and not os.environ.get("BMS_TEST_SYSTEM_MANIFEST", "").strip()

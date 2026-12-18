@@ -254,6 +254,19 @@ pythonpath = ["backend"]
 data_file = ".cache/coverage/.coverage"
 interpreter = "uv run python"
 
+[test_system]
+# 通用测试宿主生命周期（15_07 P5）：engkit 在测试段启停一次全局宿主并在每轮门禁前刷盘。
+# 命令在 backend 下执行；宿主由 `tests_support.test_system_host` 管理（9 服务一进程 / 生产库拓扑）。
+enabled = true
+cwd = "backend"
+manifest_path = ".cache/test/system_host/runtime.json"
+start_cmd = ["uv", "run", "python", "-m", "tests_support.test_system_host", "start"]
+status_cmd = ["uv", "run", "python", "-m", "tests_support.test_system_host", "status"]
+stop_cmd = ["uv", "run", "python", "-m", "tests_support.test_system_host", "stop"]
+flush_cmd = ["uv", "run", "python", "-m", "tests_support.test_system_host", "flush-coverage"]
+manifest_env = "BMS_TEST_SYSTEM_MANIFEST"
+run_id_env = "BMS_TEST_RUN_ID"
+
 [pytest]
 cmd = "uv run pytest"
 cwd = "backend"
