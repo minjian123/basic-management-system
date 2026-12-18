@@ -18,6 +18,7 @@ from bms_core.servicecall.null import NullServiceClient
 from bms_core.storage.local import LocalObjectStorage
 from bms_file.domains.file.jobs import CleanupOrphansJob
 from bms_file.domains.file.models.file import FILE_STATUS_ORPHAN, FILE_STATUS_UPLOADING
+from bms_file.domains.file.repositories.file import FileRepository
 from tests_support.file import expired_at, seed_file
 from tests_support.job import job_context
 from tests_support.service_cases import FileDbCase
@@ -80,6 +81,15 @@ class _RecordingMultipart:
 class TestCleanupOrphansJob(FileDbCase):
     """作业执行。"""
 
+    def _only_scanned(self, row: Any) -> None:
+        """把全局过期上传扫描收敛到本用例行（并行档同批清理方可能先回收本用例的过期行）。"""
+
+        async def _only_mine(*args: Any, **kwargs: Any) -> ConcurrentStableList[Any]:
+            del args, kwargs
+            return ConcurrentStableList((row,))
+
+        self.monkeypatch.setattr(FileRepository, "list_expired_uploading", _only_mine)
+
     async def _run(
         self, *, multipart: object | None = None
     ) -> tuple[ConcurrentStableDict[str, object], ConcurrentStableList[tuple[int, int | None]]]:
@@ -115,6 +125,7 @@ class TestCleanupOrphansJob(FileDbCase):
             expires_at=expired_at(seconds=_ANCIENT_SECONDS),
         )
         multipart = _RecordingMultipart()
+        self._only_scanned(row)
 
         output, progress = await self._run(multipart=multipart)
         await self.session.refresh(row)
@@ -127,7 +138,7 @@ class TestCleanupOrphansJob(FileDbCase):
 
     async def test_single_failure_isolated(self) -> None:
         """单条回收失败只计入失败数，整作业仍成功（不留「部分成功」模糊态）。"""
-        await seed_file(
+        row = await seed_file(
             self.session,
             name=f"{self.slug('job-broken')}.txt",
             object_key=f"global/files/test/{self.slug('job-broken')}",
@@ -135,6 +146,7 @@ class TestCleanupOrphansJob(FileDbCase):
             upload_id=self.slug("job-broken-up"),
             expires_at=expired_at(seconds=_ANCIENT_SECONDS),
         )
+        self._only_scanned(row)
 
         output, _ = await self._run(multipart=_RecordingMultipart(fail=True))
 

@@ -109,6 +109,20 @@ class TestCleanupJob(ReportDbCase):
         job_id = await self._seed(suffix="a", keys=keys)
         storage = RecordingStorage(existing=keys)
         progress = ConcurrentStableList[tuple[int, int | None]]()
+        # 全局扫描在并行档可能被同批其他清理作业抢先处理本用例行（先标记 expired → 本轮 skipped）：
+        # 同 `test_delete_failure_raises` 口径把批源收敛到本用例行，断言只落在自己的产物上。
+        mine = JobArtifact(job_id=job_id, object_keys=keys, expired=False)
+        real_batch = cleanup_module._batch
+
+        async def _only_mine(ctx: Any, before: Any, *, limit: int, offset: int) -> ConcurrentStableList[JobArtifact]:
+            """首轮只返回本用例的作业产物（已被他方标记时仍保留可删 key）。"""
+            if offset:
+                return ConcurrentStableList()
+            items = await real_batch(ctx, before, limit=limit, offset=offset)
+            fresh = next((item for item in items if item.job_id == job_id and not item.expired), None)
+            return ConcurrentStableList((fresh or mine,))
+
+        self.monkeypatch.setattr(cleanup_module, "_batch", _only_mine)
 
         result = await PrintArtifactCleanupJob(storage=storage, limits=_LIMITS).run(
             job_context(self.session, job_id=job_id, job_type=JOB_TYPE, progress=progress)
