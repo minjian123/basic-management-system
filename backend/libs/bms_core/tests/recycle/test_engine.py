@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import importlib
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -32,6 +33,7 @@ from bms_core.core.exceptions import (
     RecycleRestoreConflictError,
     RecycleTableNotSupportedError,
 )
+from bms_core.db.migration import all_model_modules
 from bms_core.models.platform.form_design import SysFormLayout
 from bms_core.models.platform.help import (
     SysHelpArticle,
@@ -48,11 +50,16 @@ pytestmark = pytest.mark.kiwi_id(3027)
 
 # pyright: reportPrivateUsage=false, reportUnknownArgumentType=false
 
+# `RecycleEngine.modules()` 按回收站全量登记表遍历 `Base.metadata`：旧装配模型由服务启动导入全部模型，
+# 新模型下 pytest worker 不装配服务，这里在模块导入期补齐全量模型元数据（只注册表定义，不建连 / 不改库）。
+for _model_module in all_model_modules():
+    importlib.import_module(_model_module)
+
 
 class RecycleEngineCase(DbCase):
-    """公共前置：共享平台库会话与引擎构造。"""
+    """公共前置：共享租户库会话与引擎构造（回收站表均属租户层）。"""
 
-    db_kind = "platform"
+    db_kind = "tenant"
 
     def _engine(self, **overrides: object) -> RecycleEngine:
         """构造引擎（默认参数可覆盖）。"""

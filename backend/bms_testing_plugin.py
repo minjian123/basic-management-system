@@ -63,9 +63,30 @@ _ensure_engkit()
 _plugin: Any = importlib.import_module("engkit.coverage_plugin")
 """跨仓工程化工具包的 pytest 入口插件（采集 + 守卫的唯一实现）。"""
 
+_manifests_loaded = False
+"""本进程是否已装载本仓产品声明（种子 / 表归属 / 路由等合并视图的进程级来源）。"""
+
+
+def _load_local_manifests() -> None:
+    """装载本仓 `deploy/registry/*.toml` 声明（与生产平台启动装配同源，每进程一次）。
+
+    为什么测试进程需要：全局测试宿主把服务启动在独立进程里，pytest worker 不再装配服务应用；
+    而 `seed_catalog_view()` / `table_ownership_view()` 等合并视图依赖装载期登记（`seed-menu` 等
+    种子由 `platform.toml` 声明）。旧装配模型下「装配进程」会装载一次，新模型下由测试入口补上，
+    保证纯单元 / 纯库用例与生产声明视图一致（不建库、不起服务、不改任何运行时状态）。
+    """
+    global _manifests_loaded
+    if _manifests_loaded:
+        return
+    from bms_core.core.concurrent import ConcurrentStableList
+    from bms_core.registry.products import load_product_manifests
+
+    load_product_manifests(ConcurrentStableList())
+    _manifests_loaded = True
+
 
 def pytest_configure(config: Any) -> None:
-    """覆盖率入口守卫 → 守卫（全量测试 / 重命令）→ 注册测试基座夹具。
+    """覆盖率入口守卫 → 守卫（全量测试 / 重命令）→ 注册测试基座夹具 → 装载本仓声明。
 
     覆盖率入口守卫最先执行（本仓专属，见 `bms_core.testing.coverage_guard`）：
     `pytest --cov` 或换覆盖率落点一律在跑用例前退出（code=2）。
@@ -77,6 +98,7 @@ def pytest_configure(config: Any) -> None:
 
     assert_entrypoint(config)
     _plugin.pytest_configure(config)
+    _load_local_manifests()
     from bms_core.testing import plugin as base_plugin
 
     # 幂等注册：子工程 `addopts` 也会 `-p bms_core.testing.plugin`（窄跑时 rootdir 落到服务子工程，

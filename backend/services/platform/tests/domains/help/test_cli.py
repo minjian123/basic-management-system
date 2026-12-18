@@ -414,6 +414,9 @@ class TestTenantOrchestration(FlowCaseBase):
     async def setup_layer(self) -> None:
         """建真引擎、库键路由与真实引擎工厂（只解析地址，不建连）。"""
         await super().setup_layer()
+        from tests_support.component_app import _install_local_database_env
+
+        _install_local_database_env(self.monkeypatch, "platform")
         self.platform_engine = shared_engine(shared_platform_url())
         self.tenant_engine = shared_engine(shared_tenant_url())
         self.registry = _TenantAwareRouter(self.platform_engine, self.tenant_engine)
@@ -425,6 +428,9 @@ class TestTenantOrchestration(FlowCaseBase):
         await self.platform_engine.dispose()
         await self.tenant_engine.dispose()
         await super().cleanup_layer()
+        from bms_core.core.config import get_settings
+
+        get_settings.cache_clear()
 
     async def test_resolve_tenants_reads_registry(self) -> None:
         """显式租户编码与「全部租户」都经租户注册库解析（未知编码按编码本身派生库基）。"""

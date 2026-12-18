@@ -32,9 +32,9 @@ pytestmark = pytest.mark.kiwi_id(2979)
 
 
 class _SqlPreferenceCase(DbCase):
-    """公共前置：共享平台库真会话路由 + 当前用户上下文 + 隔离标识。"""
+    """公共前置：共享租户库真会话路由 + 当前用户上下文 + 隔离标识。"""
 
-    db_kind = "platform"
+    db_kind = "tenant"
 
     async def setup_layer(self) -> None:
         """建路由与存储，并注入当前用户上下文。"""

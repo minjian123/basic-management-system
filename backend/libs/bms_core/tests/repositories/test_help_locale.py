@@ -5,14 +5,15 @@
 ② **启用清单**只取 `status=enabled` 且未软删，按「默认语言在前、再按 sort / 主键」排序；
 ③ 清单为空时必须回落出厂默认语言，否则「语言还没播种」会把帮助维护整块卡死。
 
-库别口径：语言清单是**租户数据**（每个租户一套，由初始化通道播种），平台库不承载该表数据；
-因此「空清单回落」在平台库验证、「有数据时的顺序与取值」在租户库验证，两侧都不假设「库为空之外的巧合」。
+库别口径：语言清单是**租户数据**（每个租户一套，由初始化通道播种），平台库不承载该表；
+因此「空清单回落」在租户库的**未提交事务**内临时软删全部清单行后验证并回滚（他人不可见、不留痕），
+「有数据时的顺序与取值」在租户库验证，两侧都不假设「库为空之外的巧合」。
 """
 
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from bms_core.i18n.base import DEFAULT_LOCALE
 from bms_core.i18n.rules import normalize_locale
@@ -24,20 +25,30 @@ from bms_core.testing.case import DbCase
 pytestmark = pytest.mark.kiwi_id(2755)
 
 
-class TestEmptyPlatformCatalog(DbCase):
-    """平台库无语言清单：两个入口都回退出厂默认语言。"""
+class TestEmptyTenantCatalogFallback(DbCase):
+    """租户库语言清单临时置空（未提交事务，收尾回滚）：两个入口都回退出厂默认语言。"""
 
-    db_kind = "platform"
+    db_kind = "tenant"
 
     async def test_default_locale_falls_back(self) -> None:
         """无默认语言行即回退出厂默认语言（不返回空串）。"""
-        assert await load_help_default_locale(self.db) == DEFAULT_LOCALE
+        await self.db.execute(delete(SysI18nLocale).where(SysI18nLocale.code.is_not(None)))
+        await self.db.flush()
+        try:
+            assert await load_help_default_locale(self.db) == DEFAULT_LOCALE
+        finally:
+            await self.db.rollback()
 
     async def test_enabled_locales_fall_back(self) -> None:
         """启用清单为空时同样回落，且形态是集合类、默认语言在首位。"""
-        locales = await load_help_locales(self.db)
+        await self.db.execute(delete(SysI18nLocale).where(SysI18nLocale.code.is_not(None)))
+        await self.db.flush()
+        try:
+            locales = await load_help_locales(self.db)
 
-        assert list(locales) == [DEFAULT_LOCALE]
+            assert list(locales) == [DEFAULT_LOCALE]
+        finally:
+            await self.db.rollback()
 
 
 class TestTenantCatalog(DbCase):

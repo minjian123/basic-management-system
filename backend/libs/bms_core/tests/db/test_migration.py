@@ -279,11 +279,12 @@ class TestConnectionsAndRevisions(UnitCase):
         database = base.database.model_copy(
             update={
                 "sqlite_dir": "",
+                "platform": base.database.platform.model_copy(update={"url_template": ""}),
                 "archive": base.database.archive.model_copy(
                     update={"url": "postgresql+psycopg://u:p@h:5432/bms_archive"}
                 ),
                 "tenants": base.database.tenants.model_copy(
-                    update={"url": "postgresql+psycopg://u:p@h:5432/bms_tenant"}
+                    update={"url": "postgresql+psycopg://u:p@h:5432/bms_tenant", "url_template": ""}
                 ),
             }
         )

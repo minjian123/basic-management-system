@@ -171,7 +171,19 @@ class TestFactoryAndProvider(UnitCase):
 
     def test_factory_resolves_both_issuers(self) -> None:
         """工厂按配置解析服务令牌与用户令牌签发者并构造校验器。"""
-        verifier = UnifiedTokenVerifierFactory(Settings()).create()
+        from bms_core.core.plugin import default_plugin_registry, register_plugin
+        from bms_core.oauth.jwt import JwtServiceTokenIssuerFactory
+        from bms_core.oauth.user_jwt import JwtUserTokenIssuerFactory
+
+        settings = Settings()
+        registry = default_plugin_registry()
+        registry.reset()
+        try:
+            register_plugin("service_token", "jwt", JwtServiceTokenIssuerFactory(settings))
+            register_plugin("user_token", "jwt", JwtUserTokenIssuerFactory(settings))
+            verifier = UnifiedTokenVerifierFactory(settings).create()
+        finally:
+            registry.reset()
 
         assert isinstance(verifier, UnifiedTokenVerifier)
         assert verifier.plugin_name == "unified"

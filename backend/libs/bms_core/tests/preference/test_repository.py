@@ -27,9 +27,9 @@ pytestmark = pytest.mark.kiwi_id(2978)
 
 
 class _PreferenceRepositoryCase(DbCase):
-    """公共前置：共享平台库会话 + 本用例专属用户与键前缀。"""
+    """公共前置：共享租户库会话 + 本用例专属用户与键前缀。"""
 
-    db_kind = "platform"
+    db_kind = "tenant"
 
     async def setup_layer(self) -> None:
         """生成隔离标识并构造仓储。"""

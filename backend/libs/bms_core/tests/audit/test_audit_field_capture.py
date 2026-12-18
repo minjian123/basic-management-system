@@ -68,6 +68,7 @@ def _payload(row: SysOutbox) -> ConcurrentStableDict[str, Any]:
 class _CaptureCase(DbCase):
     """公共前置：真挂全局监听 + 租户 / 操作人上下文 + 自造行工具。"""
 
+    db_kind = "tenant"
     tenant_id: str = ""
     tenant_int: int = 0
     operator_id: int = 0

@@ -106,8 +106,8 @@ class TestEngineFactorySyncPath(UnitCase):
         settings = Settings.model_validate(
             {
                 "database": {
-                    "platform": {"url": _DM_URL},
-                    "tenants": {"url": _DM_URL},
+                    "platform": {"url": _DM_URL, "url_template": ""},
+                    "tenants": {"url": _DM_URL, "url_template": ""},
                     "archive": {"url": _DM_URL},
                 }
             }

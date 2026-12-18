@@ -38,8 +38,8 @@ def _settings() -> Settings:
     return Settings.model_validate(
         {
             "database": {
-                "platform": {"url": platform_url},
-                "tenants": {"url": _providers().db_url("tenant")},
+                "platform": {"url": platform_url, "url_template": ""},
+                "tenants": {"url": _providers().db_url("tenant"), "url_template": ""},
                 "archive": {"url": platform_url},
             }
         }

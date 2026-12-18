@@ -282,8 +282,16 @@ class TestBuildClient(UnitCase):
     """工厂：按配置解析服务间调用实现。"""
 
     def test_returns_registered_client(self) -> None:
-        """已装配环境下解析出真实客户端实现。"""
-        resolved = build_service_client()
+        """作业插件登记后解析出真实客户端实现（与 worker 进程同路径）。"""
+        from bms_core.core.plugin import default_plugin_registry
+        from bms_core.jobs.plugins import ensure_job_plugins
+
+        default_plugin_registry().reset()
+        try:
+            ensure_job_plugins()
+            resolved = build_service_client()
+        finally:
+            default_plugin_registry().reset()
 
         assert isinstance(resolved, BaseServiceClient)
 

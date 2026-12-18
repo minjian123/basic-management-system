@@ -42,7 +42,12 @@ from bms_core.services.module_registry import (
 )
 from bms_core.tenant.seed.orchestrator import SeedPlanItem, build_branch_ops
 from bms_core.testing.case import DbCase, UnitCase
-from tests_support.shared_access import shared_platform_url, shared_session
+from tests_support.shared_access import (
+    shared_archive_url,
+    shared_platform_url,
+    shared_session,
+    shared_tenant_url,
+)
 
 pytestmark = pytest.mark.kiwi_id(3530)
 
@@ -254,10 +259,12 @@ class TestDataSeedExecutor(DbCase):
                 )
             )
         )
-        async with shared_session(shared_platform_url(), read_only=False) as session:
+        async with shared_session(shared_tenant_url(), read_only=False) as session:
+            await session.execute(delete(SysI18nLocale).where(SysI18nLocale.code.is_not(None)))
+            await session.flush()
             retired = await _retire_out_of_list(session, package, ConcurrentStableFrozenList())
             assert isinstance(retired, int)
-            assert retired >= 0
+            assert retired == 0
             await session.rollback()
 
     async def test_ref_resolves_parent_value(self) -> None:
@@ -455,12 +462,14 @@ class TestResolveWithoutSoftDelete(DbCase):
 
     async def test_ref_on_table_without_deleted_at(self) -> None:
         """无 `deleted_at` 的引用表：条件里不出现软删过滤，缺行报「引用无法解析」。"""
-        with pytest.raises(ParamError, match="引用无法解析"):
-            await resolve_data_value(
-                DataRef(
-                    table="sys_archive_record",
-                    key=ConcurrentStableFrozenDict({"source_id": "missing"}),
-                    column="source_table",
-                ),
-                self.db,
-            )
+        async with shared_session(shared_archive_url(), read_only=False) as session:
+            with pytest.raises(ParamError, match="引用无法解析"):
+                await resolve_data_value(
+                    DataRef(
+                        table="sys_archive_record",
+                        key=ConcurrentStableFrozenDict({"source_id": "missing"}),
+                        column="source_table",
+                    ),
+                    session,
+                )
+            await session.rollback()

@@ -33,6 +33,7 @@ from bms_core.models.platform.catalog import SysModule
 from bms_core.servicecall.base import BaseServiceClient, ServiceRequest, ServiceResponse
 from bms_core.services.module_registry import ModuleRecord
 from bms_core.testing.case import DbCase, UnitCase
+from tests_support.component_app import LocalComponentAppMixin
 
 pytestmark = pytest.mark.kiwi_id(3063)
 
@@ -185,10 +186,8 @@ class TestCatalogAuthority(UnitCase):
                 _drop_reader()
 
 
-class TestAuthoritySnapshot(DbCase):
-    """权威路径：经共享平台库真会话读快照。"""
-
-    service_key = "platform"
+class TestAuthoritySnapshot(LocalComponentAppMixin, DbCase):
+    """权威路径：经局部组件应用壳（真实测试平台库会话）读快照。"""
 
     async def setup_layer(self) -> None:
         """用例前留存原读取器。"""
@@ -217,7 +216,7 @@ class TestAuthoritySnapshot(DbCase):
 
     async def test_missing_reader_is_catalog_error(self) -> None:
         """权威读取器未登记：目录错误（启动期拒启口径）。"""
-        catalog_loader._CATALOG_READERS.delete(CATALOG_SERVICE_KEY)
+        _drop_reader()
 
         with pytest.raises(CatalogError) as exc:
             await load_catalog_snapshot(self.app)

@@ -25,6 +25,7 @@ from bms_core.health.checks import CATALOG_CHECK_KEY, CatalogHealthCheck, Databa
 from bms_core.redis.base import clear_shared_redis_client, current_shared_redis_client, set_shared_redis_client
 from bms_core.services.module_registry import ModuleRecord
 from bms_core.testing.case import DbCase
+from tests_support.component_app import LocalComponentAppMixin
 from tests_support.db_key_router import ExistingEngineRouter
 from tests_support.redis import install_process_fake_redis_client
 
@@ -116,10 +117,8 @@ class TestDatabaseCheck(DbCase):
         assert "未登记的库键" in str(exc.value)
 
 
-class TestCatalogCheck(DbCase):
-    """服务目录探针：非必需项，三态可区分。"""
-
-    service_key = "platform"
+class TestCatalogCheck(LocalComponentAppMixin, DbCase):
+    """服务目录探针：非必需项，三态可区分（局部组件应用壳，真实测试平台库）。"""
 
     async def test_success_returns_ready(self) -> None:
         """权威服务经登记读取器取快照成功。"""
