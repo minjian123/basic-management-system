@@ -117,6 +117,7 @@ RUNNABLE_STEPS: ConcurrentStableFrozenSet[str] = ConcurrentStableFrozenSet(
         "check_ci_config.py",
         "check_test_db_isolation.py",
         "check_test_premises.py",
+        "check_test_system.py",
         "check_test_structure.py",
         "check_test_structure.py",
         "check_bare_collections.py",
@@ -257,6 +258,7 @@ STEP_SCOPES: ConcurrentStableFrozenDict[str, ConcurrentStableFrozenList[str]] = 
         "check_ci_config.py": ConcurrentStableFrozenList((".gitlab-ci.yml", "deploy/ci/", "deploy/compose/")),
         "check_test_db_isolation.py": ConcurrentStableFrozenList(),
         "check_test_premises.py": ConcurrentStableFrozenList(),
+        "check_test_system.py": ConcurrentStableFrozenList(),
         "check_bare_collections.py": ConcurrentStableFrozenList(),
         # i18n 附表台账：只有模型层附表 / 台账模块 / 台账文档 / 脚本本身变化时才可能漂移
         "check_i18n_attachments.py": ConcurrentStableFrozenList(

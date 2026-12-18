@@ -4,9 +4,10 @@
 `bms_core.testing.plugin` 的唯一驱动夹具递送（《测试规范》14.4 与《测试基类体系说明》）；
 `conftest.py` 再声明夹具就会重新长出入口，故结构护栏（`base test-structure`）禁止本文件出现夹具。
 
-共享库准备集回调不在这里登记：`bms_core.testing.fixtures.module_prepare` 直接取
-`tests_support.shared_db.prepare_platform` / `prepare_tenant`，两处算法同源，
-不再需要「根 conftest 提供同名夹具」这一层转发。
+共享库准备集不在根 conftest 登记：测试库由全局初始化通道 `tests_support.system_init` 按生产库
+拓扑统一准备（结构类用例走受控一次性库 `tests_support.init_channel`），准备集实现由
+`tests_support.shared_db` 与基座 `bms_core.testing.shared_db` 提供，不再需要「根 conftest 提供
+同名夹具」这一层转发。
 
 口径见《[AI开发规范]「覆盖率要求」》与 `bms_core.testing.coverage_guard`。
 """

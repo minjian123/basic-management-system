@@ -42,6 +42,7 @@ from bms_core.testing.shared_db import (
     seed_table_ownership,
 )
 from ops.test_db import (
+    SYSTEM_DB_PREFIX,
     SYSTEM_PLATFORM_DATABASE,
     SYSTEM_TENANTS,
     system_database_names,
@@ -184,10 +185,11 @@ def database_url(kind: str, tenant: str = "demo") -> str:
     return system_url_for(_base_test_url(), name)
 
 
-def _hash_files(files: list[Path]) -> str:
+def _hash_files(root: Path, files: list[Path]) -> str:
+    """按「相对仓根 POSIX 路径 + 文件内容」计算摘要（跨挂载路径 / 容器 / OS 稳定）。"""
     digest = hashlib.sha256()
     for path in sorted(files):
-        digest.update(str(path).encode("utf-8"))
+        digest.update(path.relative_to(root).as_posix().encode("utf-8"))
         digest.update(path.read_bytes())
     return digest.hexdigest()
 
@@ -198,6 +200,7 @@ def system_version() -> str:
     files: list[Path] = []
     for rel in (
         "backend/tests_support/shared_db.py",
+        "backend/tests_support/system_init.py",
         "backend/tests_support/form_design_changes.py",
         "backend/tests_support/widget_model.py",
         "backend/libs/bms_core/src/bms_core/testing/shared_db.py",
@@ -216,7 +219,7 @@ def system_version() -> str:
         "backend/services/*/src/*/models/**/*.py",
     ):
         files.extend(path for path in root.glob(pattern) if path.is_file() and "__pycache__" not in path.parts)
-    return _hash_files(sorted(set(files)))
+    return _hash_files(root, sorted(set(files)))
 
 
 def _read_marker() -> ConcurrentStableDict[str, object] | None:
@@ -401,11 +404,112 @@ async def _seed_tenant_platform_db(url: str) -> None:
 
 
 async def _seed_tenant_service_db(url: str) -> None:
-    """tenant 服务平台库播种：演示租户注册行与固定主键对齐。"""
+    """tenant 服务平台库播种：演示租户注册行、固定主键对齐与平台租户受控引导。"""
     async with open_shared_session(url) as session:
         await seed_tenants_entry(session, ConcurrentStableDict())
         await session.commit()
     await align_seed_tenant_ids(url)
+    await _bootstrap_platform_tenant(url)
+
+
+async def _bootstrap_platform_tenant(platform_url: str) -> None:
+    """受控引导平台租户注册行与基础模块（与生产 `ops.bootstrap_platform` 同源）。
+
+    说明：`ensure_platform_tenant_row` 内部经 `get_settings()` 解析库连接串，故本阶段临时注入
+    测试库环境变量并清空配置缓存，确保引导落到测试拓扑（单一平台库 / 每租户库），结束后原样恢复；
+    平台目录快照从本机平台库 `sys_module` 读取后经本地目录页客户端提供（初始化期服务尚未启动）。
+    """
+    from bms_core.core.config import get_settings
+    from bms_core.models.platform.catalog import SysModule
+    from bms_core.models.tenant.tenant import TENANT_STATUS_ACTIVE
+    from bms_core.outbox.null import NullOutboxStore
+    from bms_core.servicecall.base import BaseServiceClient, ServiceRequest, ServiceResponse
+    from bms_core.services.module_registry import tenant_base_module_keys
+    from bms_tenant.domains.tenant.repositories.tenant_registry import TenantRegistryRepository
+    from bms_tenant.domains.tenant.services.platform_tenant import ensure_platform_tenant_row
+    from bms_tenant.domains.tenant.services.tenant_admin import TenantAdminService
+    from bms_tenant.domains.tenant.services.tenant_module import ModuleCatalog, TenantModuleService
+    from bms_tenant.domains.tenant.services.tenant_quota import TenantQuotaService
+
+    class _LocalCatalogClient(BaseServiceClient):
+        """本地目录页客户端：初始化期无服务进程，直接返回本机平台库模块快照。"""
+
+        plugin_name = "local_catalog"
+
+        def __init__(self, rows: ConcurrentStableList[ConcurrentStableDict[str, object]]) -> None:
+            self._rows = rows
+
+        async def call(self, request: ServiceRequest) -> ServiceResponse:
+            """返回模块目录快照响应（形态同平台 `/api/v1/modules/snapshot`）。"""
+            del request
+            rows = [dict(item) for item in self._rows]
+            payload = {"code": 0, "message": "ok", "data": rows}
+            return ServiceResponse(status_code=200, content=json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+    base = _base_test_url()
+    overrides = ConcurrentStableDict(
+        {
+            "BMS_DATABASE__NAME_PREFIX": SYSTEM_DB_PREFIX,
+            "BMS_DATABASE__PLATFORM__URL_TEMPLATE": system_url_for(base, SYSTEM_PLATFORM_DATABASE),
+            "BMS_DATABASE__TENANTS__URL_TEMPLATE": system_url_for(base, f"{SYSTEM_DB_PREFIX}_tenant_{{tenant}}"),
+            "BMS_DATABASE__ARCHIVE__URL": system_url_for(base, f"{SYSTEM_DB_PREFIX}_archive"),
+        }
+    )
+    previous: ConcurrentStableDict[str, str] = ConcurrentStableDict()
+    for key in overrides:
+        existing = os.environ.get(key)
+        if existing is not None:
+            previous.set(key, existing)
+        os.environ[key] = overrides[key]
+    get_settings.cache_clear()
+    try:
+        settings = get_settings()
+        async with open_shared_session(platform_url) as session:
+            base_keys = set(tenant_base_module_keys())
+            statement = select(SysModule).where(SysModule.deleted_at.is_(None))
+            module_rows = (await session.execute(statement)).scalars().all()
+            catalog_rows = ConcurrentStableList(
+                ConcurrentStableDict(
+                    {
+                        "module_key": row.module_key,
+                        "name": row.name,
+                        "table_prefix": row.table_prefix,
+                        "errcode_segment": row.errcode_segment,
+                        "service_group": row.service_group,
+                        "status": row.status,
+                        "tenant_base": row.module_key in base_keys,
+                    }
+                )
+                for row in module_rows
+            )
+            modules = TenantModuleService(
+                session=session,
+                catalog=ModuleCatalog(client=_LocalCatalogClient(catalog_rows), cache=None),
+            )
+            admin = TenantAdminService(
+                session=session,
+                modules=modules,
+                quotas=TenantQuotaService(session, settings),
+                outbox=NullOutboxStore(),
+            )
+            await ensure_platform_tenant_row(
+                session=session,
+                settings=settings,
+                modules=modules,
+                admin=admin,
+                outbox=NullOutboxStore(),
+            )
+            row = await TenantRegistryRepository(session).by_code(settings.platform_tenant.code.strip().lower())
+            if row is None or row.status != TENANT_STATUS_ACTIVE:
+                raise SystemInitError("平台租户受控引导未完成：注册行缺失或未启用")
+    finally:
+        for key in overrides:
+            previous_value = previous.get(key)
+            if previous_value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = previous_value
+        get_settings.cache_clear()
 
 
 async def _seed_table_ownership_count(url: str) -> None:

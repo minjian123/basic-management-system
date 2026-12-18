@@ -35,7 +35,7 @@
     },
     {
       "module": "bms_core.testing.plugin",
-      "reason": "2026-12-14 全量档暴露：`_apply_windows_event_loop_policy` 的 Windows 专用分支（`sys.platform == 'win32'` 后的策略设置 9 行）在 CI（Linux）恒不可达；本机 Windows 可覆盖但 CI 不判。按「不为绕门禁改结构」口径保留挂账（不把平台判定改为可注入）。",
+      "reason": "2026-12-14 全量档暴露：`_ensure_selector_event_loop` 的 Windows 专用分支（`sys.platform != 'win32'` 提前返回之后的策略设置行）在 CI（Linux）恒不可达；本机 Windows 可覆盖但 CI 不判。按「不为绕门禁改结构」口径保留挂账（不把平台判定改为可注入）。",
       "since": "2026-12-14"
     }
   ]

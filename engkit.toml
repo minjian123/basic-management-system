@@ -80,7 +80,6 @@ unit_coverage_excludes = [
   "bms_core.tenant.seed.user",
   # 测试基座自身：会话初始化 / 建库 / schema 派生只在 pytest 进程启动阶段执行，
   # 属覆盖率采集边界外的进程级路径（用例侧已逐条覆盖可测分支）
-  "bms_core.testing.fixtures",
   "bms_core.testing.schema",
   # 服务进程入口：`__main__` / `asgi` 只在容器启动路径执行，单元档不加载
   "bms_ai.__main__",
@@ -321,6 +320,12 @@ label = "护栏：测试结构（全量；继承链 / 夹具边界 / 生命周�
 cmd = ["{python}", "scripts/tools/base_check/check_test_structure.py", "{root}"]
 
 [[preflight.steps]]
+label = "护栏：测试运行模型边界（全量）"
+# 15_07：旧装配 / 旧夹具 / 旧排障开关全仓硬禁、零豁免；系统档替身 / 本地全局复位按方法级与
+# 模块边界判定（局部单元 / 组件直调方法放行，替身定义模块进白名单）。
+cmd = ["{python}", "scripts/tools/base_check/check_test_system.py", "{root}"]
+
+[[preflight.steps]]
 label = "护栏：pragma 理由（全量；存量基线只减不增）"
 # 覆盖率豁免必须写明不可达原因；无理由的分支缺口会永远补不上（口径见《AI开发规范》「覆盖率要求」）
 cmd = ["{python}", "scripts/tools/preflight/check_pragma_reason.py", "{root}"]
@@ -540,6 +545,11 @@ deps = ["scripts/tools/base_check/check_product_literals.py", "backend/libs/bms_
 label = "文档：check_docs_scope --self-test"
 cmd = ["{python}", "scripts/tools/base_check/check_docs_scope.py", "--self-test"]
 deps = ["scripts/tools/base_check/check_docs_scope.py", "backend/libs/bms_core/"]
+
+[[preflight.self_tests]]
+label = "护栏：check_test_system --self-test"
+cmd = ["{python}", "scripts/tools/base_check/check_test_system.py", "--self-test"]
+deps = ["scripts/tools/base_check/check_test_system.py", "backend/libs/bms_core/"]
 
 [[preflight.self_tests]]
 label = "记录：check_task_records --self-test"
@@ -875,6 +885,80 @@ settings_getters = ["get_settings"]
 settings_names = ["settings"]
 baseline = "deploy/boundaries/test_premises_baseline.json"
 baseline_version = 1
+exclude_parts = ["__pycache__", ".venv", "node_modules", ".git"]
+
+[rules.test_system]
+# 测试运行模型边界静态护栏（15_07，2026-12-18 业主确认）：
+# S1 旧装配 / 旧夹具 / 旧排障开关残留全仓硬禁、零豁免；
+# S2 系统档替身与本地全局复位按方法级（发真实 HTTP 的系统档方法）与模块边界（系统档宿主 / 基座
+# 模块、测试模块顶层）判定；局部单元 / 组件直调方法天然放行，替身定义模块进白名单。
+scan_targets = [
+  "backend/bms_testing_plugin.py",
+  "backend/conftest.py",
+  "backend/libs/bms_core/src/bms_core/testing",
+  "backend/libs/bms_core/tests",
+  "backend/services",
+  "backend/tests_support",
+]
+skip_non_test_under = ["backend/services"]
+system_roots = [
+  "backend/bms_testing_plugin.py",
+  "backend/conftest.py",
+  "backend/libs/bms_core/src/bms_core/testing",
+  "backend/tests_support",
+]
+test_markers = ["/tests/"]
+banned_symbols = [
+  "assembled_system",
+  "AssembledSystem",
+  "in_process_service_calls",
+  "AssembledTransport",
+  "ServiceContextMiddleware",
+  "service_settings",
+  "_apply_isolated_env",
+  "bms_isolate_settings",
+  "isolated_env_module",
+  "installed_fake_tenant_source",
+  "stub_permission_provider",
+]
+banned_imports = [
+  "tests_support.app_state",
+  "tests_support.assembled_services",
+  "tests_support.permission_stub",
+  "tests_support.permission_grants",
+  "tests_support.plugin_registry",
+  "bms_core.testing.system",
+  "bms_core.testing.fixtures",
+]
+banned_env_names = [
+  "BMS_TEST_ASSEMBLED",
+  "BMS_TEST_BUILD_OWN_APP",
+  "BMS_TEST_FAKE_TENANT",
+  "BMS_TEST_STUB_PERMISSION",
+  "BMS_WORKER_ID__ENABLED",
+  "BMS_APP__WORKER_ID",
+]
+env_access_tokens = ["environ", "getenv", "setenv", "delenv"]
+substitution_symbols = [
+  "FakeTenantSource",
+  "FakeSharedRedisClient",
+  "install_fake_redis_client",
+  "install_process_fake_redis_client",
+  "reset_permission_cache_store",
+  "clear_tenant_cache",
+  "reset_plugin_registry",
+  "reset_request_context",
+  "isolated_topology",
+  "isolated_collaboration_catalogs",
+  "clear_collaboration_catalogs",
+]
+allow_files = [
+  "backend/tests_support/tenant_source.py",
+  "backend/tests_support/redis.py",
+  "backend/tests_support/collaboration.py",
+  "backend/tests_support/component_app.py",
+]
+http_call_tokens = ["self.http", "service_http", "self.service_http"]
 exclude_parts = ["__pycache__", ".venv", "node_modules", ".git"]
 
 [rules.test_structure]
