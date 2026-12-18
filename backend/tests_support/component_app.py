@@ -34,16 +34,19 @@ def read_captcha_code(captcha_id: str) -> str:
     import redis
 
     from bms_core.captcha.base import build_captcha_key
+    from bms_core.core.keyspace import key_prefix_scope
     from tests_support import test_system_host as host
     from tests_support.system_manifest import read_manifest
 
     manifest = read_manifest()
-    redis_url, db, _prefix = host._redis_settings(manifest.run_id)
+    redis_url, db, prefix = host._redis_settings(manifest.run_id)
+    with key_prefix_scope(prefix):
+        captcha_key = build_captcha_key(captcha_id)
     client = redis.Redis.from_url(
         redis_url, db=db, decode_responses=True, socket_timeout=3.0, socket_connect_timeout=3.0
     )
     try:
-        raw = client.get(build_captcha_key(captcha_id))
+        raw = client.get(captcha_key)
     finally:
         client.close()
     if not raw:
@@ -127,6 +130,7 @@ def build_local_component_app(*, service_key: str = "platform") -> Any:
     from tests_support import auth as test_auth
     from tests_support.identity import MemoryIdpStateStore
     from tests_support.shared_access import (
+        shared_archive_url,
         shared_engine,
         shared_platform_url,
         shared_session,
@@ -154,6 +158,8 @@ def build_local_component_app(*, service_key: str = "platform") -> Any:
             del read_only
             if db_key == "platform" or db_key.startswith("platform_"):
                 url = shared_platform_url()
+            elif db_key == "archive":
+                url = shared_archive_url()
             elif db_key.startswith("tenant_"):
                 tenant = db_key[len("tenant_") :]
                 # 全限定键 tenant_{service}_{tenant} 仅取尾部租户编码（生产一租户一库，服务共用）
@@ -309,12 +315,25 @@ def build_local_component_app(*, service_key: str = "platform") -> Any:
             # 局部组件壳按生产装配同款装载本仓清单（协作能力 / 域 / 选项集 / 产品声明）与消费方使用声明
             # （`mdm.mdm.user-roles` 等降级声明依赖此视图，否则主体链解析直接报「能力未声明」）。
             from bms_core.collaboration.usage import register_capability_usages
+            from bms_core.optionset.manifest import ManifestOptionSet
             from bms_core.registry.products import load_product_manifests
 
             loads = load_product_manifests(ConcurrentStableList())
             for manifest in loads:
                 if manifest.usages:
                     register_capability_usages(manifest.product_key, manifest.usages)
+            platform_option_sets = ConcurrentStableList(
+                ManifestOptionSet(record)
+                for manifest in loads
+                if manifest.product_key == "platform"
+                for record in manifest.option_sets
+            )
+            product_option_sets = ConcurrentStableList(
+                ManifestOptionSet(record)
+                for manifest in loads
+                if manifest.product_key != "platform"
+                for record in manifest.option_sets
+            )
             engine_factory = EngineFactory(settings)
             empty_injected_forms: ConcurrentStableList[FormRecord] = ConcurrentStableList()
             self.state = SimpleNamespace(
@@ -327,9 +346,9 @@ def build_local_component_app(*, service_key: str = "platform") -> Any:
                 module_registry=ModuleRegistry(),
                 service_identity=ServiceIdentity(name=service_key, version="0.1.0"),
                 service_client=instances.get("service_client"),
-                platform_option_sets=ConcurrentStableList(),
-                product_option_sets=ConcurrentStableList(),
-                option_sets=ConcurrentStableList(),
+                platform_option_sets=platform_option_sets,
+                product_option_sets=product_option_sets,
+                option_sets=ConcurrentStableList((*platform_option_sets, *product_option_sets)),
                 capability_usages=ConcurrentStableList(),
                 service_product_key="",
                 service_injected_records=ConcurrentStableList(),
@@ -390,24 +409,32 @@ def build_local_component_app(*, service_key: str = "platform") -> Any:
 
 
 class LocalComponentAppMixin:
-    """局部组件应用壳混入（服务中间层基类继承，用例按需经 `self.app` 调用）。"""
+    """局部组件应用壳混入（服务中间层基类继承，用例按需经 `self.app` 调用）。
+
+    系统档 HTTP / 纯库用例不访问 `self.app` 时不会安装假 Redis、不会覆写本进程库环境；
+    仅真正走局部组件壳时才惰性进入局部替身作用域（组件用例边界，不得冒充系统档）。
+    """
 
     _local_component_app: Any = None
+    _local_component_env_ready: bool = False
 
-    async def setup_layer(self) -> None:
-        """局部组件用例统一装入进程内假共享 Redis 与测试库连接串（单用例作用域，退出自动清理）。"""
+    def _ensure_local_component_env(self) -> None:
+        """惰性装入局部组件用例的进程内假共享 Redis 与测试库连接串（单用例作用域）。"""
+        if self._local_component_env_ready:
+            return
         from tests_support.redis import install_fake_redis_client
 
         self._stack.enter_context(install_fake_redis_client())
         service_key = str(getattr(self, "service_key", None) or "platform")
         _install_local_database_env(cast("Any", self.monkeypatch), service_key)
-        await super().setup_layer()
+        self._local_component_env_ready = True
 
     @property
     def app(self) -> Any:
-        """按需构造局部组件应用（真实 HTTP 用例不访问时不创建）。"""
+        """按需构造局部组件应用（真实 HTTP 用例不访问时不创建、不安装替身）。"""
         if self._local_component_app is None:
             service_key = str(getattr(self, "service_key", None) or "platform")
+            self._ensure_local_component_env()
             self._local_component_app = build_local_component_app(service_key=service_key)
         return self._local_component_app
 
@@ -417,6 +444,7 @@ class LocalComponentAppMixin:
         if app is not None:
             self._local_component_app = None
             await app.aclose()
+        self._local_component_env_ready = False
         await super().cleanup_layer()
         from bms_core.core.config import get_settings
 

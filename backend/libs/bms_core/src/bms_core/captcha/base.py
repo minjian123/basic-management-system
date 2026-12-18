@@ -28,6 +28,7 @@ from fastapi import Request
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenList, ConcurrentStableList
 from bms_core.core.config import Settings
 from bms_core.core.exceptions import CaptchaVerifyError
+from bms_core.core.keyspace import runtime_key_prefix
 from bms_core.core.objects import BaseCaptchaContract, BaseValueObject
 from bms_core.core.plugin import DEFAULT_CONTRACT_VERSION, NULL_PLUGIN_NAME, BasePluggable, resolve_plugin
 from bms_core.masking.default import BUILTIN_MASK_SPECS, mask_edges
@@ -81,7 +82,7 @@ def build_captcha_key(captcha_id: str) -> str:
     Returns:
         str: 验证码 key。
     """
-    return f"{CAPTCHA_KEY_PREFIX}:{GLOBAL_CAPTCHA_SCOPE}:captcha:{captcha_id}"
+    return f"{runtime_key_prefix()}:{GLOBAL_CAPTCHA_SCOPE}:captcha:{captcha_id}"
 
 
 def mask_phone(phone: str) -> str:

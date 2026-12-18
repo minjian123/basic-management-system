@@ -91,7 +91,24 @@ engine_idle_timeout = 1800.0
 # 无任何来源时是否回落演示租户（开发兜底；prod 覆盖为 false）
 allow_demo_fallback = true
 # 租户解析豁免路径（精确匹配）
-exempt_paths = ["/", "/docs", "/redoc", "/openapi.json", "/healthz", "/readyz", "/metrics", "/.well-known/jwks.json", "/api/v1/auth/introspect"]
+exempt_paths = [
+  "/",
+  "/docs",
+  "/redoc",
+  "/openapi.json",
+  "/healthz",
+  "/readyz",
+  "/metrics",
+  "/.well-known/jwks.json",
+  "/api/v1/auth/introspect",
+  # 全局内部配置 / 注册契约入口：无租户上下文，供多服务启动期与内部读取（按租户内部入口如 configs/resolve 不豁免）
+  "/api/v1/platform/internal/tenant-topologies",
+  "/api/v1/platform/internal/capability-grants",
+  "/api/v1/modules/snapshot",
+  "/api/v1/tenant-registry",
+  "/api/v1/tenant-registry/active",
+  "/api/v1/tenant-registry/active-single",
+]
 # 免登录链路延迟解析路径（前缀匹配；有来源则解析、无来源置空放行，由端点层再解析）
 deferred_paths = ["/api/v1/auth/login", "/api/v1/auth/platform-tenant", "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password", "/api/v1/captcha", "/api/v1/auth/sso"]
 # 启动期自动建表覆盖的租户编码（auto_create 生效；每服务按 tenant_{code} 相对键建表）

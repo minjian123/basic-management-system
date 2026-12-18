@@ -14,6 +14,7 @@ import hmac
 from bms_core.core.config import Settings
 from bms_core.core.factory import BasePluginFactory
 from bms_core.core.id import id_generator
+from bms_core.core.keyspace import runtime_key_prefix
 from bms_core.security.base import BaseSessionSecurity
 
 __all__ = [
@@ -69,7 +70,7 @@ class DefaultSessionSecurity(BaseSessionSecurity):
         Returns:
             str: `bms:global:token:blacklist:{session_id}`。
         """
-        return f"{BLACKLIST_KEY_PREFIX}:{session_id}"
+        return f"{runtime_key_prefix()}:global:token:blacklist:{session_id}"
 
 
 class DefaultSessionSecurityFactory(BasePluginFactory[DefaultSessionSecurity]):

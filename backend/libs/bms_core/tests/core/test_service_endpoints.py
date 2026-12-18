@@ -18,6 +18,7 @@ from bms_core.core.service_endpoints import (
     normalize_service_endpoints,
     normalize_service_instances,
     register_service_endpoints,
+    register_service_instances,
     reset_service_endpoints,
     service_base_url,
 )
@@ -132,3 +133,24 @@ class TestRegistration(UnitCase):
             assert service_base_url("platform", "http://{service}:8000") == "http://127.0.0.5:8000"
         finally:
             reset_service_endpoints()
+
+    async def test_instances_take_precedence_and_reset_clears(self) -> None:
+        """多实例首址优先于端点覆盖与模板；复位一并清空；非法多实例登记不破坏既有表。"""
+        try:
+            register_service_endpoints(ConcurrentStableDict[str, str]({"platform": "http://127.0.0.5:8000"}))
+            register_service_instances(
+                ConcurrentStableDict[str, ConcurrentStableList[str]](
+                    {"platform": ConcurrentStableList(["http://127.0.0.6:9000/"])}
+                )
+            )
+            assert service_base_url("platform", "http://{service}:8000") == "http://127.0.0.6:9000"
+            with pytest.raises(ConfigError):
+                register_service_instances(
+                    ConcurrentStableDict[str, ConcurrentStableList[str]](
+                        {"platform": ConcurrentStableList(["ftp://x"])}
+                    )
+                )
+            assert service_base_url("platform", "http://{service}:8000") == "http://127.0.0.6:9000"
+        finally:
+            reset_service_endpoints()
+        assert service_base_url("platform", "http://{service}:8000") == "http://platform:8000"

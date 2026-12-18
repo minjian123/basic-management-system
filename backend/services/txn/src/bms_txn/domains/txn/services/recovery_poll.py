@@ -30,7 +30,7 @@ from bms_core.db.keys import PLATFORM_DB_KEY
 from bms_core.db.registry import EngineRegistry
 from bms_core.db.session import DbSession, SessionFactory, session_scope
 from bms_core.db.unit_of_work import DbUnitOfWork
-from bms_core.lock.base import BaseDistributedLock
+from bms_core.lock.base import BaseDistributedLock, build_lock_key
 from bms_core.lock.null import NullDistributedLock
 from bms_core.metrics.base import BaseMetrics
 from bms_core.transaction.base import TRANSACTION_RECOVERY_KEY, BaseTransactionRecovery
@@ -112,7 +112,7 @@ class PollTransactionRecovery(BaseTransactionRecovery):
         lock: BaseDistributedLock,
         driver: BranchDriver,
         interval_seconds: float = 30.0,
-        leader_lock_key: str = "bms:global:lock:txn:leader",
+        leader_lock_key: str = "",
         leader_lock_ttl: int = 30,
         deadline_seconds: float = DEFAULT_DEADLINE_SECONDS,
         batch_limit: int = DEFAULT_BATCH_LIMIT,
@@ -150,7 +150,7 @@ class PollTransactionRecovery(BaseTransactionRecovery):
         self._lock = lock
         self._driver = driver
         self._interval_seconds = interval_seconds
-        self._leader_lock_key = leader_lock_key
+        self._leader_lock_key = leader_lock_key or build_lock_key(tenant=None, resource="txn:leader")
         self._leader_lock_ttl = leader_lock_ttl
         self._deadline_seconds = deadline_seconds
         self._batch_limit = batch_limit

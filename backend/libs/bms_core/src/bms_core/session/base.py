@@ -16,6 +16,7 @@ from fastapi import Request
 
 from bms_core.core.concurrent import ConcurrentStableDict
 from bms_core.core.config import Settings
+from bms_core.core.keyspace import runtime_key_prefix
 from bms_core.core.plugin import DEFAULT_CONTRACT_VERSION, NULL_PLUGIN_NAME, BasePluggable, resolve_plugin
 
 __all__ = [
@@ -43,7 +44,7 @@ def build_session_key(session_id: str, *, tenant: str | None = None) -> str:
     Returns:
         str: 会话标记键。
     """
-    return f"{SESSION_KEY_PREFIX}:{tenant or 'global'}:sess:{session_id}"
+    return f"{runtime_key_prefix()}:{tenant or 'global'}:sess:{session_id}"
 
 
 class BaseSessionStore(BasePluggable, ABC):

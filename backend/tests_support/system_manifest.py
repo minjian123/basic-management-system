@@ -48,8 +48,8 @@ __all__ = (
     "write_manifest",
 )
 
-SCHEMA_VERSION = 1
-"""运行清单结构版本（读取方不匹配即报错）。"""
+SCHEMA_VERSION = 2
+"""运行清单结构版本（2：增 `external_peers` 外部替身记录；读取方不匹配即报错）。"""
 
 MANIFEST_ENV = "BMS_TEST_SYSTEM_MANIFEST"
 """运行清单绝对路径环境变量。"""
@@ -193,17 +193,22 @@ class SystemManifest:
     services: ConcurrentStableDict[str, ServiceRecord] = field(default_factory=ConcurrentStableDict)
     coverage_data_file: str = ""
     init: ConcurrentStableDict[str, object] = field(default_factory=ConcurrentStableDict)
+    external_peers: ConcurrentStableDict[str, ServiceRecord] = field(default_factory=ConcurrentStableDict)
 
     def to_dict(self) -> ConcurrentStableDict[str, object]:
         services: ConcurrentStableDict[str, object] = ConcurrentStableDict()
         for key, record in self.services.items():
             services.set(key, record.to_dict())
+        peers: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        for key, record in self.external_peers.items():
+            peers.set(key, record.to_dict())
         return ConcurrentStableDict(
             {
                 "schema_version": self.schema_version,
                 "run_id": self.run_id,
                 "started_at": self.started_at,
                 "services": services,
+                "external_peers": peers,
                 "coverage_data_file": self.coverage_data_file,
                 "init": self.init,
             }
@@ -286,11 +291,20 @@ def read_manifest(path: Path | None = None) -> SystemManifest:
         if not isinstance(key, str):
             raise ManifestError("运行清单服务键必须是字符串")
         services.set(key, ServiceRecord.from_dict(value))
+    peers: ConcurrentStableDict[str, ServiceRecord] = ConcurrentStableDict()
+    peers_raw = mapping.get("external_peers", {})
+    if not isinstance(peers_raw, dict):
+        raise ManifestError("运行清单 external_peers 必须是对象")
+    for key, value in cast("dict[str, Any]", peers_raw).items():
+        if not isinstance(key, str):
+            raise ManifestError("运行清单外部替身键必须是字符串")
+        peers.set(key, ServiceRecord.from_dict(value))
     return SystemManifest(
         schema_version=version,
         run_id=run_id,
         started_at=started_at,
         services=services,
+        external_peers=peers,
         coverage_data_file=coverage,
         init=_validate_init_summary(mapping.get("init", {})),
     )

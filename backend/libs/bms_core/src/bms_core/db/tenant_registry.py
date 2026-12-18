@@ -11,14 +11,25 @@ from typing import Any, cast
 
 from bms_core.cache.base import build_cache_key
 from bms_core.core.concurrent import ConcurrentStableDict
+from bms_core.core.keyspace import runtime_key_prefix
 from bms_core.core.objects import BaseTenantViewContract
 from bms_core.db.tenant import TenantContext, build_tenant_db_key
 
 TENANT_CACHE_DOMAIN = "tenant"
 """租户注册缓存域（平台数据）。"""
 
-TENANT_VERSION_KEY = build_cache_key(tenant=None, domain=TENANT_CACHE_DOMAIN, business_key="version")
-"""租户注册全局版本键（`bms:global:tenant:version`；写方变更后 INCR）。"""
+TENANT_VERSION_KEY = f"{runtime_key_prefix()}:global:{TENANT_CACHE_DOMAIN}:version"
+"""缺省前缀下的租户注册全局版本键（兼容导出；运行时请用 `tenant_version_key()`）。"""
+
+
+def tenant_version_key() -> str:
+    """租户注册全局版本键（`{前缀}:global:tenant:version`；写方变更后 INCR）。
+
+    Returns:
+        str: 版本键。
+    """
+    return build_cache_key(tenant=None, domain=TENANT_CACHE_DOMAIN, business_key="version")
+
 
 ACTIVE_STATUS = "active"
 """租户可用状态（其余状态一律按停用拒绝）。"""

@@ -12,14 +12,29 @@ from typing import Any, cast
 
 import pytest
 
-from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStableList
+from bms_core.config.base import BaseConfigSource
+from bms_core.core.concurrent import (
+    ConcurrentStableDict,
+    ConcurrentStableFrozenList,
+    ConcurrentStableList,
+)
+from bms_core.core.context import get_tenant_context
 from bms_core.core.exceptions import ConfigError
+from bms_core.db.keys import build_tenant_db_key
+from bms_core.db.tenant import TenantContext, TenantNotFoundError
 from bms_core.models.tenant.tenant import (
+    TENANT_KIND_PLATFORM,
     TENANT_STATUS_ACTIVE,
     TENANT_STATUS_DELETED,
     TENANT_STATUS_SUSPENDED,
 )
 from bms_tenant.domains.tenant.repositories.tenant_registry import TenantRegistryRepository
+from bms_tenant.domains.tenant.services.platform_config import (
+    PlatformTenantConfigSource,
+    platform_tenant_context,
+    repository_tenant_context_provider,
+    tenant_source_context_provider,
+)
 from bms_tenant.domains.tenant.services.tenant_purge import (
     PURGED_EVENT,
     TenantPurgeService,
@@ -240,25 +255,147 @@ class TestScan(_PurgeCase):
         assert row.purge_at is not None
         assert row.purge_at.date() == (_NOW + timedelta(days=1)).date()
 
-    async def test_retention_days_reads_repository_when_config_not_injected(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """未注入参数端口时经仓储读取保留期（仓储直读归属租户库，故本用例以桩承接跨库读取）。"""
+    async def test_retention_days_defaults_when_config_not_injected(self) -> None:
+        """未注入参数端口时回落代码缺省 30 天（不再跨数据源直读平台库）。"""
+        tenant_id = await self.seed_deleted("nocfg", deletion_requested_at=_NOW)
 
-        async def _value(_self: TenantRegistryRepository, key: str) -> str:
-            assert key == "tenant.deletion.retention_days"
-            return "7"
-
-        monkeypatch.setattr(TenantRegistryRepository, "config_value", _value)
-        tenant_id = await self.seed_deleted("repocfg", deletion_requested_at=_NOW)
-
-        outcome = await self.service(config=None).scan(only_codes=ConcurrentStableList([self.ns.code("repocfg")]))
+        outcome = await self.service(config=None).scan(only_codes=ConcurrentStableList([self.ns.code("nocfg")]))
 
         row = await TenantRegistryRepository(self.session).by_id(tenant_id)
         assert row is not None
         assert row.purge_at is not None
-        assert row.purge_at.date() == (_NOW + timedelta(days=7)).date()
+        assert row.purge_at.date() == (_NOW + timedelta(days=30)).date()
         assert outcome.backfilled == 1
+
+
+class _RecordingConfig(BaseConfigSource):
+    """记录取数时上下文的配置源桩。"""
+
+    plugin_name = "recording"
+
+    def __init__(self, *, raises: bool = False) -> None:
+        """初始化。
+
+        Args:
+            raises: 取数时是否抛错（验证异常也恢复上下文）。
+        """
+        self._raises = raises
+        self.contexts: ConcurrentStableList[TenantContext | None] = ConcurrentStableList()
+
+    async def get_many(self, keys: ConcurrentStableList[str]) -> ConcurrentStableDict[str, str]:
+        """记录当前上下文并返回固定键值。"""
+        del keys
+        self.contexts.add(get_tenant_context())
+        if self._raises:
+            raise RuntimeError("config failed")
+        return ConcurrentStableDict({"tenant.deletion.retention_days": "7"})
+
+
+class _Lookup:
+    """租户源桩：按编码返回固定上下文并记录调用。"""
+
+    def __init__(self, context: TenantContext) -> None:
+        """初始化。"""
+        self._context = context
+        self.codes: ConcurrentStableList[str] = ConcurrentStableList()
+
+    async def by_code(self, code: str, *, readonly: bool = False) -> TenantContext:
+        """按编码返回上下文。"""
+        del readonly
+        self.codes.add(code)
+        if code != self._context.code:
+            raise TenantNotFoundError(code)
+        return self._context
+
+
+class TestPlatformTenantConfigSource(_PurgeCase):
+    """平台租户配置源包装：固定平台租户上下文并恢复。"""
+
+    async def test_wraps_repository_context_and_restores(self) -> None:
+        """仓储解析平台租户行后取数，上下文含平台主键并恢复到调用前。"""
+        code = self.ns.code("plat")
+        row = await seed_tenant(
+            self.session,
+            code=code,
+            name="",
+            domain=self.ns.code("dom"),
+            kind=TENANT_KIND_PLATFORM,
+            db_basis=self.ns.code("basis"),
+        )
+        await self.session.commit()
+        inner = _RecordingConfig()
+        provider = repository_tenant_context_provider(TenantRegistryRepository(self.session), code)
+        source = PlatformTenantConfigSource(inner, provider)
+
+        result = await source.get_many(ConcurrentStableList(["tenant.deletion.retention_days"]))
+
+        assert result.get("tenant.deletion.retention_days") == "7"
+        seen = inner.contexts[0]
+        assert seen is not None
+        assert (seen.code, seen.tenant_id, seen.name, seen.db_key) == (
+            code,
+            int(row.id),
+            code,
+            build_tenant_db_key(self.ns.code("basis")),
+        )
+        assert get_tenant_context() is None
+
+    async def test_missing_platform_row_falls_back_to_code_context(self) -> None:
+        """平台租户行缺失时回落仅编码上下文，不抛错阻断取数。"""
+        code = self.ns.code("absentplat")
+        inner = _RecordingConfig()
+        source = PlatformTenantConfigSource(
+            inner,
+            repository_tenant_context_provider(TenantRegistryRepository(self.session), code),
+        )
+
+        result = await source.get_many(ConcurrentStableList(["tenant.deletion.retention_days"]))
+
+        assert result.get("tenant.deletion.retention_days") == "7"
+        seen = inner.contexts[0]
+        assert seen is not None
+        assert (seen.code, seen.tenant_id, seen.db_key) == (code, None, build_tenant_db_key(code))
+        assert get_tenant_context() is None
+
+    async def test_platform_row_without_database_basis_falls_back_to_code(self) -> None:
+        """平台租户行缺库名对照时以编码作库键基，名称缺失回落编码。"""
+        code = self.ns.code("nobasis")
+        row = await seed_tenant(self.session, code=code, name="", kind=TENANT_KIND_PLATFORM)
+        await self.session.commit()
+
+        context = await platform_tenant_context(TenantRegistryRepository(self.session), code)
+
+        assert (context.code, context.tenant_id, context.name, context.db_key) == (
+            code,
+            int(row.id),
+            code,
+            build_tenant_db_key(code),
+        )
+
+    async def test_restores_context_on_error(self) -> None:
+        """内层取数异常时也恢复原上下文。"""
+        context = TenantContext(code="platform", db_key="tenant_platform", name="平台", tenant_id=1)
+
+        async def _provider() -> TenantContext:
+            return context
+
+        source = PlatformTenantConfigSource(_RecordingConfig(raises=True), _provider)
+
+        with pytest.raises(RuntimeError):
+            await source.get_many(ConcurrentStableList(["k"]))
+
+        assert get_tenant_context() is None
+
+    async def test_tenant_source_provider_delegates_by_code(self) -> None:
+        """请求态租户源提供者按平台编码解析上下文。"""
+        context = TenantContext(code="platform", db_key="tenant_platform", name="平台", tenant_id=1)
+        lookup = _Lookup(context)
+        provider = tenant_source_context_provider(cast("Any", lookup), "platform")
+
+        resolved = await provider()
+
+        assert resolved is context
+        assert list(lookup.codes) == ["platform"]
 
 
 class TestPurgeSkips(_PurgeCase):

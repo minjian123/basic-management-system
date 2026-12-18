@@ -6,6 +6,7 @@ from typing import cast
 from fastapi import Request
 
 from bms_core.core.config import Settings
+from bms_core.core.keyspace import runtime_key_prefix
 from bms_core.core.plugin import DEFAULT_CONTRACT_VERSION, NULL_PLUGIN_NAME, BasePluggable, resolve_plugin
 
 CACHE_KEY_PREFIX = "bms"
@@ -13,7 +14,7 @@ GLOBAL_TENANT = "global"
 
 
 def build_cache_key(*, tenant: str | None, domain: str, business_key: str) -> str:
-    """构建缓存 key（规范 `bms:{租户|global}:{域}:{业务键}`）。
+    """构建缓存 key（规范 `{前缀}:{租户|global}:{域}:{业务键}`）。
 
     Args:
         tenant: 租户标识；None 表示全局（`global`）。
@@ -23,7 +24,7 @@ def build_cache_key(*, tenant: str | None, domain: str, business_key: str) -> st
     Returns:
         str: 缓存 key。
     """
-    return f"{CACHE_KEY_PREFIX}:{tenant or GLOBAL_TENANT}:{domain}:{business_key}"
+    return f"{runtime_key_prefix()}:{tenant or GLOBAL_TENANT}:{domain}:{business_key}"
 
 
 class CacheRegion(BasePluggable, ABC):

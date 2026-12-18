@@ -18,6 +18,7 @@ from fastapi import Request
 
 from bms_core.core.config import Settings
 from bms_core.core.exceptions import ConcurrentConflictError
+from bms_core.core.keyspace import runtime_key_prefix
 from bms_core.core.plugin import DEFAULT_CONTRACT_VERSION, NULL_PLUGIN_NAME, BasePluggable, resolve_plugin
 
 LOCK_KEY_PREFIX = "bms"
@@ -43,7 +44,7 @@ def build_lock_key(*, tenant: str | None, resource: str) -> str:
     Returns:
         str: 锁 key。
     """
-    return f"{LOCK_KEY_PREFIX}:{tenant or GLOBAL_LOCK_SCOPE}:lock:{resource}"
+    return f"{runtime_key_prefix()}:{tenant or GLOBAL_LOCK_SCOPE}:lock:{resource}"
 
 
 class BaseDistributedLock(BasePluggable, ABC):

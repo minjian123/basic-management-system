@@ -19,6 +19,7 @@ from typing import cast
 from fastapi import Request
 
 from bms_core.core.config import Settings
+from bms_core.core.keyspace import runtime_key_prefix
 from bms_core.core.plugin import DEFAULT_CONTRACT_VERSION, NULL_PLUGIN_NAME, BasePluggable, resolve_plugin
 
 CONSISTENCY_KEY_PREFIX = "bms"
@@ -44,7 +45,7 @@ def build_consistency_key(*, scope: str, tenant: str | None = None) -> str:
     Returns:
         str: 一致性屏障键。
     """
-    return f"{CONSISTENCY_KEY_PREFIX}:{tenant or GLOBAL_CONSISTENCY_SCOPE}:consistency:{scope}"
+    return f"{runtime_key_prefix()}:{tenant or GLOBAL_CONSISTENCY_SCOPE}:consistency:{scope}"
 
 
 class BaseConsistencyBarrier(BasePluggable, ABC):

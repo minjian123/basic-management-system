@@ -20,6 +20,7 @@ import structlog
 from fastapi import FastAPI
 
 from bms_core.core.config import Settings, get_settings
+from bms_core.core.keyspace import configure_runtime_key_prefix
 from bms_core.core.logging import get_logger
 from bms_core.core.roots import BaseFrameworkObject, BaseValueObject
 
@@ -127,6 +128,7 @@ def attach_service(
         ServiceRuntime: 运行时实例。
     """
     resolved_settings = settings or get_settings()
+    configure_runtime_key_prefix(resolved_settings.redis.key_prefix)
     configured = resolved_settings.app.service.strip()
     name = configured or declared_name
     if not configured:

@@ -36,6 +36,7 @@ from bms_core.outbox.base import BaseOutboxStore
 from bms_core.tenant.provisioning import enabled_tenant_services
 from bms_tenant.domains.tenant.repositories.tenant_registry import TenantRegistryRepository
 from bms_tenant.domains.tenant.services.tenant_admin import (
+    DEFAULT_RETENTION_DAYS,
     DELETION_RETENTION_KEY,
     parse_retention_days,
 )
@@ -133,8 +134,8 @@ class TenantPurgeService(BaseFrameworkObject):
             services: 服务清单提供者（None 取服务目录已启用服务）。
             drop: 删库执行器（None 走运维通道 `drop_database`，需 `settings`）。
             clock: 时钟（测试注入固定 `now`，不用 sleep）。
-            config: 系统参数取数（保留期）；None 按会话直读平台库 `sys_config`（作业内无请求态）。
-                与 `TenantAdminService.config` 同口径：非空时走该端口，不再读库。
+            config: 系统参数取数（保留期，须由调用方绑定平台租户上下文或注入测试桩）；
+                None 时回落代码缺省 30 天，不再跨数据源直读。
         """
         self._session = session
         self._repo = TenantRegistryRepository(session)
@@ -330,17 +331,17 @@ class TenantPurgeService(BaseFrameworkObject):
         )
 
     async def _retention_days(self) -> int:
-        """取保留期天数（平台库 `sys_config`；缺失 / 非法回落缺省 30）。
+        """取保留期天数（平台租户 `sys_config`；缺失 / 非法 / 未注入端口回落缺省 30）。
 
-        注入 `config` 时走该端口（与 `TenantAdminService` 同口径），否则按会话直读平台库——
-        作业内无请求态，只能按会话读。
+        `config` 统一由调用方注入（生产作业为绑定平台租户上下文的配置源；单测注入桩），
+        与 `TenantAdminService` 同口径；不再经平台库会话直读 `sys_config`（跨数据源）。
 
         Returns:
             int: 保留期天数（恒 > 0）。
         """
-        if self._config is not None:
-            return parse_retention_days(await self._config.get(DELETION_RETENTION_KEY))
-        return parse_retention_days(await self._repo.config_value(DELETION_RETENTION_KEY))
+        if self._config is None:
+            return DEFAULT_RETENTION_DAYS
+        return parse_retention_days(await self._config.get(DELETION_RETENTION_KEY))
 
     def _archive_ready(self) -> bool:
         """归档能力是否就绪（provider 为空 / null 即未就绪，回填继续等待）。

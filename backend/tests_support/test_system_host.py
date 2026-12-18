@@ -169,11 +169,10 @@ def _cleanup_redis_keys(url: str, prefix: str) -> int:
     client = redis.Redis.from_url(url, socket_timeout=3.0, socket_connect_timeout=3.0)
     removed = 0
     try:
-        # 系统档真实 Redis 测试逻辑库：运行级前缀键 + 业务键（当前共享 9 服务仍用 bms: 前缀，
-        # 宿主启动 / 停止时一并清理，避免跨测试运行残留限流 / 会话计数污染并行用例）
-        for pattern in (f"{prefix}*", "bms:*"):
-            for key in client.scan_iter(match=pattern, count=500):
-                removed += int(client.delete(key))
+        # 系统档真实 Redis 测试逻辑库：所有服务 / 测试进程键构造器统一使用运行级前缀，
+        # 宿主只清理本次 run 前缀键（不同宿主 / 服务子流水线共享同一 Redis 库互不干扰）
+        for key in client.scan_iter(match=f"{prefix}:*", count=500):
+            removed += int(client.delete(key))
     except Exception as exc:
         raise HostError(1, f"清理运行级 Redis 键失败（前缀 {prefix}）：{type(exc).__name__}: {exc}") from exc
     finally:
@@ -253,11 +252,15 @@ def _service_urls(ports: ConcurrentStableDict[str, int]) -> ConcurrentStableDict
 
 
 def build_host_environment(
-    run_id: str, ports: ConcurrentStableDict[str, int], secrets: ConcurrentStableDict[str, object]
+    run_id: str,
+    ports: ConcurrentStableDict[str, int],
+    secrets: ConcurrentStableDict[str, object],
+    *,
+    peer_url: str,
 ) -> ConcurrentStableDict[str, str]:
     """构造服务进程环境（不含凭据输出；凭据只在子进程 env 中）。"""
     base = _base_test_url()
-    from ops.test_db import SYSTEM_DB_PREFIX, SYSTEM_PLATFORM_DATABASE
+    from ops.test_db import SYSTEM_DB_PREFIX, SYSTEM_PLATFORM_DATABASE, system_url_for
 
     platform_template = _database_url_template(base, SYSTEM_PLATFORM_DATABASE)
     tenant_template = _database_url_template(base, f"{SYSTEM_DB_PREFIX}_tenant_{{tenant}}")
@@ -268,22 +271,15 @@ def build_host_environment(
     redis_url, redis_db, redis_prefix = _redis_settings(run_id)
     user_keys, user_kid = _secret_keys_json(cast("ConcurrentStableDict[str, object]", secrets["user"]))
     service_keys_json, service_kid = _secret_keys_json(cast("ConcurrentStableDict[str, object]", secrets["service"]))
-    from ops.test_db import system_url_for
-
     archive_db = system_url_for(base, "bms_test_archive")
-    endpoints = {key: f"http://127.0.0.1:{port}" for key, port in ports.items()}
-    endpoints_json = json.dumps(endpoints, ensure_ascii=False)
+    instances: dict[str, list[str]] = {key: [f"http://127.0.0.1:{port}"] for key, port in ports.items()}
+    instances["msg"] = [peer_url]
+    instances_json = json.dumps(instances, ensure_ascii=False)
     fail_service = os.environ.get("BMS_TEST_SYSTEM_FAIL_SERVICE", "").strip()
     env.update(
         {
             "BMS_ENV": "test",
             "PYTHONUNBUFFERED": "1",
-            "BMS_LOG__LEVEL": "INFO",
-            "BMS_APP__SERVICE": "platform",
-            "BMS_APP__VALIDATE_CATALOG_ON_STARTUP": "true",
-            "BMS_APP__SKIP_DB_INIT": "false",
-            "BMS_APP__ALLOW_RUNTIME_DDL": "false",
-            "BMS_DATABASE__AUTO_CREATE": "false",
             "BMS_DATABASE__NAME_PREFIX": "bms_test",
             "BMS_DATABASE__PLATFORM__URL_TEMPLATE": platform_template,
             "BMS_DATABASE__TENANTS__URL_TEMPLATE": tenant_template,
@@ -291,48 +287,8 @@ def build_host_environment(
             "BMS_REDIS__URL": redis_url,
             "BMS_REDIS__DB": str(redis_db),
             "BMS_REDIS__KEY_PREFIX": redis_prefix,
-            "BMS_REDIS__PROVIDER": "redis",
-            "BMS_REDIS__REQUIRED": "true",
-            "BMS_DICT_CACHE_REGION__PROVIDER": "redis",
-            "BMS_WORKER_ID__ENABLED": "true",
-            "BMS_SERVICE_CLIENT__PROVIDER": "http",
-            "BMS_SERVICE_CLIENT__OPTIONS": '{"attach_service_token": true}',
-            "BMS_SERVICE_CLIENT__ENDPOINTS": endpoints_json,
-            # 基线 config.toml 缺省（dev 环境才配、生产同款真实实现）：系统档显式注入真实提供者
-            "BMS_CONFIG_SOURCE__PROVIDER": "sql",
-            "BMS_QUERY_SCHEME_STORE__PROVIDER": "sql",
-            "BMS_FIELD_TYPE_REGISTRY__PROVIDER": "local",
-            "BMS_QUERY_PROVIDER_REGISTRY__PROVIDER": "local",
-            "BMS_TOPOLOGY__DISTRIBUTE": "true",
-            # 本机测试入口为回环 HTTP（非 HTTPS）：refresh cookie 不带 Secure（测试环境差异）
-            "BMS_LOGIN__COOKIE_SECURE": "false",
-            "BMS_TENANT__ALLOW_DEMO_FALLBACK": "false",
-            "BMS_TENANT__EXEMPT_PATHS": json.dumps(
-                [
-                    "/",
-                    "/docs",
-                    "/redoc",
-                    "/openapi.json",
-                    "/healthz",
-                    "/readyz",
-                    "/metrics",
-                    "/.well-known/jwks.json",
-                    "/api/v1/auth/introspect",
-                    "/api/v1/platform/internal/tenant-topologies",
-                    "/api/v1/platform/internal/capability-grants",
-                    "/api/v1/modules/snapshot",
-                    "/api/v1/tenant-registry",
-                    "/api/v1/tenant-registry/active",
-                    "/api/v1/tenant-registry/active-single",
-                ],
-                ensure_ascii=False,
-            ),
-            "BMS_REGISTRY__REGISTER_ON_STARTUP": "true",
-            "BMS_PLATFORM_TENANT__AUTO_BOOTSTRAP": "false",
-            "BMS_EVENT__PROVIDER": "",
-            "BMS_EVENT_CONSUMER__PROVIDER": "",
-            "BMS_EVENT_CONSUMER__ENABLED": "false",
-            "BMS_TRACER__PROVIDER": "",
+            "BMS_SERVICE_CLIENT__INSTANCES": instances_json,
+            "BMS_TRACER__OTLP_ENDPOINT": peer_url,
             "BMS_SECURITY__KEYS": user_keys,
             "BMS_SECURITY__ACTIVE_KID": user_kid,
             "BMS_SERVICE_TOKEN__KEYS": service_keys_json,
@@ -374,6 +330,7 @@ def _spawn_service(
         raise HostError(1, f"未登记服务模块：{key}")
     env = ConcurrentStableDict(base_env)
     env.set("BMS_APP__SERVICE", key)
+    env.set("BMS_CONFIG_SOURCE__PROVIDER", "sql" if key == "platform" else "http")
     env.set("BMS_SERVER__HOST", "127.0.0.1")
     env.set("BMS_SERVER__PORT", str(port))
     for suffix in ("flush", "flush.ack", "stop", "stop.ack", "final.ack"):
@@ -409,6 +366,47 @@ def _spawn_service(
     finally:
         log_file.close()
     return proc
+
+
+def _spawn_external_peer(
+    port: int,
+    *,
+    log_dir: Path,
+    base_env: ConcurrentStableDict[str, str],
+) -> subprocess.Popen[bytes]:
+    """启动外部对端替身 HTTP 进程（msg 发布 / OTLP 导出共用回环端口）。"""
+    stop_file = log_dir / "external_peer.stop"
+    stop_file.unlink(missing_ok=True)
+    log_path = log_dir / "external_peer.log"
+    log_file = open(log_path, "wb")  # noqa: SIM115 - 子进程继承后父进程立即关闭
+    creationflags = 0
+    start_new_session = False
+    if os.name == "nt":
+        creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        start_new_session = True
+    command = [
+        sys.executable,
+        "-m",
+        "tests_support.external_peer_stub",
+        "--port",
+        str(port),
+        "--stop-file",
+        str(stop_file),
+    ]
+    try:
+        return subprocess.Popen(
+            command,
+            cwd=str(repo_root() / "backend"),
+            env=dict(base_env),
+            stdin=subprocess.DEVNULL,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            creationflags=creationflags,
+            start_new_session=start_new_session,
+        )
+    finally:
+        log_file.close()
 
 
 def _log_tail(path: str, lines: int = 40) -> str:
@@ -451,6 +449,13 @@ def _force_kill(pid: int) -> None:
     else:
         with contextlib.suppress(OSError):
             os.kill(pid, signal.SIGKILL)
+
+
+def _single_record(key: str, record: ServiceRecord) -> ConcurrentStableDict[str, ServiceRecord]:
+    """构造单条记录映射（供 `_stop_records` 停止单个进程）。"""
+    single: ConcurrentStableDict[str, ServiceRecord] = ConcurrentStableDict()
+    single.set(key, record)
+    return single
 
 
 def _request_graceful_stop(key: str, record: ServiceRecord, token: str) -> None:
@@ -507,6 +512,11 @@ def _stale_manifest_cleanup(manifest_path: Path) -> None:
         if _pid_alive(record.pid):
             records.set(key, record)
     _stop_records(records, 5.0)
+    peer_records: ConcurrentStableDict[str, ServiceRecord] = ConcurrentStableDict()
+    for key, peer in existing.external_peers.items():
+        if _pid_alive(peer.pid):
+            peer_records.set(key, peer)
+    _stop_records(peer_records, 5.0)
     manifest_path.unlink(missing_ok=True)
 
 
@@ -621,11 +631,15 @@ def start_host(
     ports: ConcurrentStableDict[str, int] = ConcurrentStableDict()
     for key in ordered:
         ports.set(key, allocate_port())
+    peer_port = allocate_port()
+    peer_url = f"http://127.0.0.1:{peer_port}"
     secrets = _prepare_secrets(run_id)
-    base_env = build_host_environment(run_id, ports, secrets)
+    base_env = build_host_environment(run_id, ports, secrets, peer_url=peer_url)
 
     started: ConcurrentStableDict[str, subprocess.Popen[bytes]] = ConcurrentStableDict()
     records: ConcurrentStableDict[str, ServiceRecord] = ConcurrentStableDict()
+    peers: ConcurrentStableDict[str, ServiceRecord] = ConcurrentStableDict()
+    peer_proc: subprocess.Popen[bytes] | None = None
     deadline = time.time() + wait_seconds
 
     def _wait_ready(key: str, proc: subprocess.Popen[bytes], port: int) -> None:
@@ -661,7 +675,50 @@ def start_host(
             "--- 日志末尾 ---\n" + _log_tail(log_path),
         )
 
+    def _stop_peer() -> None:
+        if peer_proc is not None:
+            current = peers.get("external_peer")
+            if current is not None:
+                _stop_records(_single_record("external_peer", current), 5.0)
+            elif peer_proc.poll() is None and not _terminate_pid(peer_proc.pid, 5.0):
+                _force_kill(peer_proc.pid)
+
     try:
+        peer_proc = _spawn_external_peer(peer_port, log_dir=run_log_dir, base_env=base_env)
+        peer_log_path = str(run_log_dir / "external_peer.log")
+        peer_health = f"{peer_url}/healthz"
+        peer_deadline = time.time() + 15.0
+        peer_detail = ""
+        while time.time() < peer_deadline:
+            if peer_proc.poll() is not None:
+                raise HostError(
+                    1,
+                    f"外部对端替身启动失败（退出码 {peer_proc.returncode}）；日志：{peer_log_path}\n"
+                    "--- 日志末尾 ---\n" + _log_tail(peer_log_path),
+                )
+            ok, peer_detail = _readiness(peer_health)
+            if ok:
+                break
+            _pause(0.05)
+        else:
+            raise HostError(
+                1,
+                f"外部对端替身就绪超时（{peer_detail}）；日志：{peer_log_path}\n"
+                "--- 日志末尾 ---\n" + _log_tail(peer_log_path),
+            )
+        peers.set(
+            "external_peer",
+            ServiceRecord(
+                base_url=peer_url,
+                health_url=peer_health,
+                ready_url=peer_health,
+                pid=peer_proc.pid,
+                port=peer_port,
+                log_path=peer_log_path,
+                status="running",
+            ),
+        )
+        deadline = time.time() + wait_seconds
         # 平台先就绪（其余服务的目录校验与拓扑分发依赖它）；tenant 次之（平台拓扑出口经它取租户注册），
         # 其余服务并行拉起后统一等待就绪（实测依赖顺序见实施记录）。
         for key in ordered[:2]:
@@ -678,10 +735,11 @@ def start_host(
             proc = started[key]
             _wait_ready(key, proc, ports[key])
     except BaseException as exc:
-        # 任一服务失败：停掉全部已起进程，不留孤儿
+        # 任一服务 / 替身失败：停掉全部已起进程（先服务后替身），不留孤儿
         for _key, proc in reversed(list(started.items())):
             if proc.poll() is None and not _terminate_pid(proc.pid, 5.0):
                 _force_kill(proc.pid)
+        _stop_peer()
         if isinstance(exc, HostError):
             raise
         raise HostError(1, f"宿主启动失败：{type(exc).__name__}: {exc}") from exc
@@ -696,6 +754,7 @@ def start_host(
         run_id=run_id,
         started_at=datetime.now(UTC).isoformat(),
         services=ordered_records,
+        external_peers=peers,
         coverage_data_file=coverage_data_file(),
         init=ConcurrentStableDict(
             {
@@ -713,6 +772,7 @@ def start_host(
         write_manifest(temp_manifest, target_manifest)
     except BaseException:
         _stop_records(records, 5.0)
+        _stop_peer()
         raise
     return temp_manifest
 
@@ -784,6 +844,10 @@ def stop_host(
     if flush_failures:
         print(f"[system_host] 覆盖率刷盘未全部确认：{'；'.join(flush_failures)}")
     problems = _stop_records(manifest.services, timeout)
+    # 服务停完后回收外部替身端口（服务优雅退出期间仍可导出链路 / 发布事件到替身）
+    if manifest.external_peers:
+        for item in _stop_records(manifest.external_peers, timeout):
+            problems.add(item)
     try:
         redis_url, _db, prefix = _redis_settings(manifest.run_id)
         removed = _cleanup_redis_keys(redis_url, prefix)
@@ -793,6 +857,11 @@ def stop_host(
     residual = [key for key, record in manifest.services.items() if _pid_alive(record.pid)]
     if residual:
         problems.add(f"残留进程：{', '.join(f'{key}(pid={manifest.services[key].pid})' for key in residual)}")
+    peer_residual = [key for key, record in manifest.external_peers.items() if _pid_alive(record.pid)]
+    if peer_residual:
+        problems.add(
+            f"残留外部替身进程：{', '.join(f'{key}(pid={manifest.external_peers[key].pid})' for key in peer_residual)}"
+        )
     target.unlink(missing_ok=True)
     for line in problems:
         print(f"[system_host] {line}", file=sys.stderr)

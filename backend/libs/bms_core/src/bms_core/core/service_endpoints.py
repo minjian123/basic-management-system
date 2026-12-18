@@ -28,6 +28,7 @@ __all__ = [
     "normalize_service_endpoints",
     "normalize_service_instances",
     "register_service_endpoints",
+    "register_service_instances",
     "reset_service_endpoints",
     "service_base_url",
 ]
@@ -112,6 +113,11 @@ def normalize_service_instances(
 _service_endpoints: ConcurrentStableFrozenDict[str, str] = ConcurrentStableFrozenDict[str, str]()
 """已登记的服务端点覆盖（装配期按配置登记；空表 = 全部按基址模板派生）。"""
 
+_service_instances: ConcurrentStableFrozenDict[str, ConcurrentStableFrozenList[str]] = ConcurrentStableFrozenDict[
+    str, ConcurrentStableFrozenList[str]
+]()
+"""已登记的服务多实例地址（优先于端点覆盖与基址模板；空表 = 不配置）。"""
+
 
 def register_service_endpoints(endpoints: ServiceEndpointSource | None) -> None:
     """登记服务端点覆盖（装配期调用；重复登记以后者为准）。
@@ -126,14 +132,28 @@ def register_service_endpoints(endpoints: ServiceEndpointSource | None) -> None:
     _service_endpoints = normalize_service_endpoints(endpoints)
 
 
+def register_service_instances(instances: ServiceInstanceSource | None) -> None:
+    """登记服务多实例地址（装配期调用；优先于端点覆盖与基址模板）。
+
+    Args:
+        instances: 原始多实例表（校验口径同 `normalize_service_instances`）。
+
+    Raises:
+        ConfigError: 多实例表非法（服务键为空 / 地址列表为空 / 非 `http(s)` 绝对地址）。
+    """
+    global _service_instances
+    _service_instances = normalize_service_instances(instances)
+
+
 def reset_service_endpoints() -> None:
-    """复位服务端点覆盖（应用生命周期收尾与测试隔离用；生产路径不单独调用）。"""
-    global _service_endpoints
+    """复位服务端点覆盖与多实例地址（应用生命周期收尾与测试隔离用；生产路径不单独调用）。"""
+    global _service_instances, _service_endpoints
     _service_endpoints = ConcurrentStableFrozenDict[str, str]()
+    _service_instances = ConcurrentStableFrozenDict[str, ConcurrentStableFrozenList[str]]()
 
 
 def service_base_url(service: str, base_url_template: str) -> str:
-    """取目标服务基址：覆盖优先，未覆盖按基址模板派生。
+    """取目标服务基址：多实例首址 → 端点覆盖 → 基址模板，按此优先级派生。
 
     Args:
         service: 目标服务标识。
@@ -142,6 +162,9 @@ def service_base_url(service: str, base_url_template: str) -> str:
     Returns:
         str: 目标服务基址（无尾斜杠）。
     """
+    instances = _service_instances.get(service)
+    if instances:
+        return instances[0]
     override = _service_endpoints.get(service)
     if override is not None:
         return override

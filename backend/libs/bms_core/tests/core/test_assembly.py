@@ -1,10 +1,10 @@
 """core 装配接线（Kiwi 2610）：平台插件登记矩阵、各工厂配置驱动构造、装配流程拒绝分支。
 
-为什么这个模块要按「装配态」写：`assembly` 不是纯单元模块——一半以上的工厂在 `create()`
+为什么这个模块要按局部组件应用壳写：`assembly` 不是纯单元模块——一半以上的工厂在 `create()`
 里读 `app.state`（引擎注册表 / 配置 / 语言清单 / 缓存域 / 服务间客户端），另有拒绝分支只在
-「依赖缺失 / 配置不全 / 实现不配对 / 注册表解析失败」时可达。若用例自建应用壳，测到的就是
-「只有我在跑」的假运行形态；故一律取会话级装配实例的槽位，只在验证「槽位缺失 / 装配失败」
-这类防御分支时用最小状态替身（测试体系 允许「自带应用」验证装配失败，不写装配态应用的任何槽位）。
+「依赖缺失 / 配置不全 / 实现不配对 / 注册表解析失败」时可达。用例经 `LocalComponentAppMixin`
+惰性取得按生产同构测试库构造的局部组件应用壳（真实引擎注册表 / 配置 / 资源表），验证
+「槽位缺失 / 装配失败」等防御分支时另用最小状态替身；不写任何共享装配态槽位。
 
 覆盖口径（逐条对应工厂的 `create()` 分支）：memory/redis 两态、worker_id 开/关、
 local/minio 两态与三条配对拒绝、print_template 非 builtin 的解析、装配流程的
@@ -159,19 +159,20 @@ from bms_core.storage.minio import MinioObjectStorage
 from bms_core.storage.multipart_local import LocalMultipartUpload
 from bms_core.storage.multipart_minio import MinioMultipartUpload
 from bms_core.tenant_module.remote import RemoteTenantModuleGate
-from bms_core.testing.case import FlowCase
+from bms_core.testing.case import UnitCase
 from bms_core.transfer.openpyxl import OpenpyxlImporter
 from bms_core.transfer.openpyxl_exporter import OpenpyxlExporter
 from bms_core.workerid.null import NullWorkerIdRegistry
 from bms_core.workerid.redis import RedisWorkerIdRegistry
+from tests_support.component_app import LocalComponentAppMixin, build_local_component_app
 
 pytestmark = pytest.mark.kiwi_id(2610)
 
 PLATFORM_KEY = "platform"
-"""取装配态槽位的服务键（服务目录首个，能力槽位最全）。"""
+"""局部组件应用壳的服务键（服务目录首个，能力槽位最全）。"""
 
 IDENTITY_KEY = "identity"
-"""换应用重建注册表归属时使用的第二个服务键。"""
+"""换应用重建注册表归属时使用的第二个局部组件服务键。"""
 
 MINIO_MODULE = "minio"
 """MinIO SDK 模块名（依赖缺失分支要按名拦截导入）。"""
@@ -222,28 +223,40 @@ def _state_app(**slots: object) -> FastAPI:
     return cast("FastAPI", SimpleNamespace(state=SimpleNamespace(**slots)))
 
 
-class AssemblyCase(FlowCase):
-    """装配接线用例基类：统一取装配态应用与其配置对象。"""
+class AssemblyCase(LocalComponentAppMixin, UnitCase):
+    """装配接线用例基类：统一取局部组件应用壳与其配置对象。"""
+
+    _other_app: Any = None
 
     @property
     def platform(self) -> FastAPI:
-        """装配态平台应用。
+        """局部组件平台应用。
 
         Returns:
-            FastAPI: 已进入 lifespan 的平台服务应用。
+            FastAPI: 局部组件应用壳（真实引擎注册表 / 配置 / 资源表）。
         """
-        return cast("FastAPI", self.system.app(PLATFORM_KEY))
+        return cast("FastAPI", self.app)
 
     @property
     def other_app(self) -> FastAPI:
-        """另一个装配态服务应用（用于验证注册表按应用重建归属）。
+        """另一个局部组件服务应用（用于验证注册表按应用重建归属）。
 
         注意不能命名为 `identity`：那是测试基类的身份声明字段，覆盖后会破坏基类生命周期。
 
         Returns:
-            FastAPI: 已进入 lifespan 的身份服务应用。
+            FastAPI: 局部组件的第二个服务应用（身份服务键）。
         """
-        return cast("FastAPI", self.system.app(IDENTITY_KEY))
+        if self._other_app is None:
+            self._other_app = build_local_component_app(service_key=IDENTITY_KEY)
+        return cast("FastAPI", self._other_app)
+
+    async def cleanup_layer(self) -> None:
+        """先释放第二个局部组件应用，再交给局部组件基类清理。"""
+        other = self._other_app
+        if other is not None:
+            self._other_app = None
+            await other.aclose()
+        await super().cleanup_layer()
 
     def slot(self, name: str) -> Any:
         """取平台应用的状态槽位值（装配期写入的实例）。
@@ -383,11 +396,14 @@ class TestPlatformRegistration(AssemblyCase):
 
     async def test_registration_rebuilds_when_registry_unbuilt(self) -> None:
         """注册表被复位（未构建）时按当前应用重新登记并绑定归属。"""
+        platform = self.platform
+        cfg = self.cfg
+        resources = self.registry_resources
         registry = default_plugin_registry()
         registry.reset()
         assert registry.is_built is False
-        register_platform_plugins(self.cfg, self.platform, self.registry_resources)
-        assert registry.owned_by(self.platform) is True
+        register_platform_plugins(cfg, platform, resources)
+        assert registry.owned_by(platform) is True
         assert registry.is_built is False, "登记本身不应触发构建（构建由装配流程显式调用）"
         rebuilt = registry.snapshot()
         locale_bucket = cast("Any", rebuilt.get("locale_registry"))
@@ -853,9 +869,10 @@ class TestAssemblyFlow(AssemblyCase):
             """
             raise ValueError(f"工厂炸了：{plugin_key}/{provider}/{expected_version}")
 
+        cfg = self.cfg
         self.monkeypatch.setattr(assembly_module, "resolve_plugin", _boom)
         with pytest.raises(PluginError, match="插件实例化失败"):
-            await assemble_plugins(_state_app(), self.cfg, ResourceManager(), only=ConcurrentStableList(["cache"]))
+            await assemble_plugins(_state_app(), cfg, ResourceManager(), only=ConcurrentStableList(["cache"]))
 
     async def test_passes_through_plugin_error(self) -> None:
         """插件层已判定为拒启的错误原样抛出（不再包一层，保留原始定位信息）。"""
@@ -873,9 +890,10 @@ class TestAssemblyFlow(AssemblyCase):
             """
             raise PluginError(f"未注册的 {plugin_key} 实现：{provider}")
 
+        cfg = self.cfg
         self.monkeypatch.setattr(assembly_module, "resolve_plugin", _reject)
         with pytest.raises(PluginError) as info:
-            await assemble_plugins(_state_app(), self.cfg, ResourceManager(), only=ConcurrentStableList(["cache"]))
+            await assemble_plugins(_state_app(), cfg, ResourceManager(), only=ConcurrentStableList(["cache"]))
         assert "未注册的 cache 实现" in str(info.value)
 
     async def test_wraps_setup_failure(self) -> None:
@@ -904,9 +922,10 @@ class TestAssemblyFlow(AssemblyCase):
             """
             return _Broken()
 
+        cfg = self.cfg
         self.monkeypatch.setattr(assembly_module, "resolve_plugin", _resolve_broken)
         with pytest.raises(PluginError, match="插件 setup 失败"):
-            await assemble_plugins(_state_app(), self.cfg, ResourceManager(), only=ConcurrentStableList(["cache"]))
+            await assemble_plugins(_state_app(), cfg, ResourceManager(), only=ConcurrentStableList(["cache"]))
 
     async def test_tolerates_implementation_without_lifecycle_hooks(self) -> None:
         """实现既非异步资源、也无 `setup()` 时：不登记资源、不调生命周期钩子，照常落槽位。
@@ -927,9 +946,10 @@ class TestAssemblyFlow(AssemblyCase):
             """
             return plain
 
+        cfg = self.cfg
         self.monkeypatch.setattr(assembly_module, "resolve_plugin", _resolve_plain)
         stub = _state_app()
-        await assemble_plugins(stub, self.cfg, ResourceManager(), only=ConcurrentStableList(["cache"]))
+        await assemble_plugins(stub, cfg, ResourceManager(), only=ConcurrentStableList(["cache"]))
         state = cast("Any", stub.state)
         assert state.cache is plain
         assert state.plugin_instances.get("cache") is plain

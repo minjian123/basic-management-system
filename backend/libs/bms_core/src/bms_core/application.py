@@ -67,7 +67,11 @@ from bms_core.core.logging import configure_logging, get_logger
 from bms_core.core.plugin import build_plugin_registry, resolve_plugin
 from bms_core.core.resources import ResourceManager
 from bms_core.core.service import ServiceIdentity, attach_service
-from bms_core.core.service_endpoints import register_service_endpoints, reset_service_endpoints
+from bms_core.core.service_endpoints import (
+    register_service_endpoints,
+    register_service_instances,
+    reset_service_endpoints,
+)
 from bms_core.datasource.registry import DATA_SOURCE_CATALOG, DataSourceOrigin, DataSourceRegistry
 from bms_core.db.bootstrap import ensure_unit_schema
 from bms_core.db.engine import EngineFactory
@@ -509,6 +513,7 @@ async def service_lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # 服务端点覆盖（本机裸跑寻址补充）：装配前登记，服务间调用与能力寻址同口径取用
     # （容器部署 endpoints 为空表，行为与未引入覆盖时一致）；收尾复位，避免同进程多次装配互相污染。
     register_service_endpoints(settings.service_client.endpoints)
+    register_service_instances(settings.service_client.instances)
     for message in pool_budget_warnings(settings):
         get_logger("bms_core.db").warning("pool_budget_exceeded", detail=message)
     for message in tenant_pool_budget_warnings(settings, settings.tenant.engine_max_active):

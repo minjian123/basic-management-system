@@ -47,7 +47,13 @@ def _settings(service: str) -> Any:
     Returns:
         Any: 配置替身。
     """
-    return cast("Any", SimpleNamespace(app=SimpleNamespace(service=service)))
+    return cast(
+        "Any",
+        SimpleNamespace(
+            app=SimpleNamespace(service=service),
+            redis=SimpleNamespace(key_prefix="bms"),
+        ),
+    )
 
 
 class TestServiceIdentity(UnitCase):

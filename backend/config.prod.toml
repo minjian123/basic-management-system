@@ -17,6 +17,10 @@ allow_origins = []
 [tenant]
 allow_demo_fallback = false
 
+# 生产环境关闭启动期平台租户自举（由 ops.bootstrap_platform 显式执行）
+[platform_tenant]
+auto_bootstrap = false
+
 # 生产环境关闭启动期自动建表：结构变更经 ops 显式建表入口（建表先行，见《部署发布规范》）
 [database]
 auto_create = false

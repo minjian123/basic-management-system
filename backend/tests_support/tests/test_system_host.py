@@ -17,6 +17,7 @@ import pytest
 from bms_core.testing.case import UnitCase
 from tests_support import test_system_host as host
 from tests_support.system_manifest import (
+    SCHEMA_VERSION,
     _pid_alive,
     read_manifest,
     runtime_dir,
@@ -42,7 +43,7 @@ class TestSystemHostStartup(UnitCase):
             try:
                 assert list(manifest.services.keys()) == list(service_keys())
                 assert len(manifest.services) == 9
-                assert manifest.schema_version == 1
+                assert manifest.schema_version == SCHEMA_VERSION
                 assert manifest.coverage_data_file
                 assert manifest.init.get("services")
                 assert manifest.init.get("tenants")

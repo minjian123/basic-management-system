@@ -39,6 +39,7 @@ from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import get_settings
 from bms_core.core.plugin import build_plugin_registry, resolve_plugin
 from bms_core.core.resources import ResourceManager
+from bms_core.core.service_endpoints import register_service_instances
 from bms_core.db.engine import PLATFORM_DB_KEY, EngineFactory
 from bms_core.db.registry import EngineRegistry
 from bms_core.db.session import SessionFactory, session_scope
@@ -288,6 +289,7 @@ async def _resolve_rollback(args: argparse.Namespace) -> int:
     """
     settings = get_settings()
     register_service_endpoints(settings.service_client.endpoints)
+    register_service_instances(settings.service_client.instances)
     registry = EngineRegistry(EngineFactory(settings))
     probe = HttpEndpointProbe(base_url_template=_service_base_template())
     dry_run = bool(args.dry_run or not args.yes)

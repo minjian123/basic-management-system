@@ -12,7 +12,6 @@ from datetime import datetime
 
 from sqlalchemy import delete, func, select
 
-from bms_core.config.models import SysConfig
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.objects import BaseFrameworkObject
 from bms_core.db.session import DbSession
@@ -343,21 +342,6 @@ class TenantRegistryRepository(BaseFrameworkObject):
         row.purge_at = purge_at
         await self._session.flush()
         return row
-
-    async def config_value(self, key: str) -> str | None:
-        """取平台库系统参数值（未软删；缺失返回 None）。
-
-        保留期等租户侧平台参数落在 tenant 服务平台库 `sys_config`；清理扫描在 worker 内无请求态，
-        故按会话直读（不经请求态参数取数，避免装配面依赖）。
-
-        Args:
-            key: 参数键（如 `tenant.deletion.retention_days`）。
-
-        Returns:
-            str | None: 参数值；未登记 / 已删返回 None（调用方回落代码缺省）。
-        """
-        statement = select(SysConfig.value).where(SysConfig.config_key == key, SysConfig.deleted_at.is_(None)).limit(1)
-        return (await self._session.execute(statement)).scalar_one_or_none()
 
     async def set_deleted(self, row: SysTenant, *, requested_at: datetime, purge_at: datetime | None) -> SysTenant:
         """置「已注销」并记保留期时点（**不软删**：`deleted_at` 保持 NULL 到物理清理）。

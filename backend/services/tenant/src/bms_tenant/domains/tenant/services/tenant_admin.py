@@ -81,7 +81,7 @@ class TenantAdminService(BaseFrameworkObject):
             modules: 租户模块服务。
             quotas: 租户配额服务。
             outbox: 事务性发件箱。
-            config: 系统参数取数（保留期）；None 用缺省 30 天。
+            config: 系统参数取数（保留期，须由调用方绑定平台租户上下文或注入测试桩）；None 用缺省 30 天。
             settings: 应用配置（判归档能力是否就绪）；None 视为未就绪（`purge_at` 留空）。
         """
         self._session = session

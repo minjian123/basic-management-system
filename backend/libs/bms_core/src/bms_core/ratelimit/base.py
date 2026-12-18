@@ -22,6 +22,7 @@ from fastapi import Request
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import Settings
 from bms_core.core.exceptions import RateLimitError
+from bms_core.core.keyspace import runtime_key_prefix
 from bms_core.core.objects import BaseDecisionContract, BaseValueObject
 from bms_core.core.plugin import DEFAULT_CONTRACT_VERSION, NULL_PLUGIN_NAME, BasePluggable, resolve_plugin
 
@@ -49,7 +50,7 @@ def build_rate_limit_key(*, dimension: str, target: str, tenant: str | None = No
     Returns:
         str: 限流 key。
     """
-    return f"{RATE_KEY_PREFIX}:{tenant or GLOBAL_RATE_SCOPE}:rate:{dimension}:{target}"
+    return f"{runtime_key_prefix()}:{tenant or GLOBAL_RATE_SCOPE}:rate:{dimension}:{target}"
 
 
 @dataclass(frozen=True)

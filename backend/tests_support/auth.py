@@ -1,13 +1,13 @@
 # pyright: reportUnknownVariableType=false, reportUnknownMemberType=false, reportUnknownArgumentType=false
 # 理由：宿主生成的测试密钥为本地 JSON 文件，读取后按运行期字段做类型兜底。
-"""跨服务测试共用夹具：测试用户令牌密钥对 + 环境注入 + 签发 access + 默认鉴权头。
+"""系统档测试客户端助手：测试用户令牌密钥对 + 签发 access + 默认鉴权头。
 
-`require_auth` 真实化（01_05）后，受保护路由要求有效登录态。本模块提供**共享夹具**，让各服务
-`conftest` 的 `client` 默认携带一枚真实签名的用户令牌（`aud=api`、`type=access`，`jti` 与会话 id 同值），
-使既有受保护路由用例在真实鉴权下零改动通过；会话标记校验交由测试环境的 `NullSessionStore`（恒定
-返回占位）通过。
+`require_auth` 真实化后，接口用例经真实 HTTP 访问全局宿主，默认携带真实签名用户令牌
+（`aud=api`、`type=access`，`jti` 与会话 id 同值）与 `X-Tenant-ID` 租户头（模拟网关注入）；
+登录态会话标记写入共享真实 Redis（按运行级键前缀），校验由服务端真实会话存储完成。
 
-- 密钥对进程内惰性生成（`session` 级复用），测试密钥仅存环境变量、不落仓库。
+- 密钥优先取全局测试宿主生成的一次性密钥文件（所有服务进程与 worker 共享），本地局部组件用例
+  缺宿主密钥时进程内惰性生成、仅存内存不落仓库。
 - 令牌 `iss=bms`、`aud=api`，与 `[user_token].issuer` / `UnifiedTokenVerifier` 口径一致。
 """
 
@@ -87,8 +87,21 @@ def _host_secret(section: str) -> dict[str, str] | None:
 
 
 @lru_cache(maxsize=1)
+def _local_key_pems() -> tuple[str, str]:
+    """本地生成的测试用户令牌 RSA 密钥对（无宿主密钥时兜底，进程内复用）。
+
+    Returns:
+        tuple[str, str]: (公钥 PEM, 私钥 PEM)。
+    """
+    key = RSAKey.generate_key(2048, private=True)
+    return key.as_pem(private=False).decode(), key.as_pem(private=True).decode()
+
+
 def _key_pems() -> tuple[str, str]:
     """取测试用户令牌 RSA 密钥对（优先宿主注入的同一把密钥，缺省本地生成）。
+
+    宿主密钥随 `BMS_TEST_SYSTEM_SECRETS` / 运行清单变化（同进程多轮或临时宿主各自生成），
+    故不做跨调用缓存；仅无宿主密钥时的本地兜底密钥对按进程缓存复用。
 
     Returns:
         tuple[str, str]: (公钥 PEM, 私钥 PEM)。
@@ -96,8 +109,7 @@ def _key_pems() -> tuple[str, str]:
     host = _host_secret("user")
     if host and host.get("public_key") and host.get("private_key"):
         return host["public_key"], host["private_key"]
-    key = RSAKey.generate_key(2048, private=True)
-    return key.as_pem(private=False).decode(), key.as_pem(private=True).decode()
+    return _local_key_pems()
 
 
 def configure_token_env(
@@ -181,10 +193,13 @@ def _ensure_session_marker(*, session_id: str, tenant: str, subject: str) -> Non
         return
     try:
         run_id = str(json.loads(Path(manifest).read_text(encoding="utf-8")).get("run_id", ""))
+        from bms_core.core.keyspace import key_prefix_scope
         from bms_core.session.base import DEFAULT_SESSION_TTL, build_session_key
         from tests_support import test_system_host as host
 
-        redis_url, db, _prefix = host._redis_settings(run_id)  # pyright: ignore[reportPrivateUsage]
+        redis_url, db, prefix = host._redis_settings(run_id)  # pyright: ignore[reportPrivateUsage]
+        with key_prefix_scope(prefix):
+            session_key = build_session_key(session_id, tenant=tenant)
         import redis
 
         client = redis.Redis.from_url(
@@ -195,7 +210,7 @@ def _ensure_session_marker(*, session_id: str, tenant: str, subject: str) -> Non
                 {"user_id": int(subject) if subject.isdigit() else subject, "tenant": tenant, "ip": None, "ua": None},
                 ensure_ascii=False,
             )
-            client.set(build_session_key(session_id, tenant=tenant), payload, ex=DEFAULT_SESSION_TTL)
+            client.set(session_key, payload, ex=DEFAULT_SESSION_TTL)
         finally:
             client.close()
     except Exception:

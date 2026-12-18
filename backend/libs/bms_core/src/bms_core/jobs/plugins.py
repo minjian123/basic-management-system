@@ -20,18 +20,35 @@ def ensure_job_plugins(settings: Settings | None = None) -> None:
         settings: 应用配置；None 取全局单例。
     """
     resolved = settings if settings is not None else get_settings()
+    from importlib import import_module
+
+    # 服务端非零参工厂依赖的 null 实现经导入登记（worker 不构造应用，不走 register_platform_plugins）
+    for module in (
+        "bms_core.circuit.null",
+        "bms_core.fallback.null",
+        "bms_core.ratelimit.null",
+        "bms_core.servicecall.null",
+        "bms_core.oauth.null",
+    ):
+        import_module(module)
     from bms_core.core.assembly import (
+        HttpServiceClientFactory,
         LocalMultipartUploadFactory,
         LocalObjectStorageFactory,
         MinioMultipartUploadFactory,
         MinioObjectStorageFactory,
+        RedisRateLimiterFactory,
     )
+    from bms_core.oauth.jwt import JwtServiceTokenIssuerFactory
 
     registrations = (
         ("object_storage", "local", LocalObjectStorageFactory(resolved)),
         ("object_storage", "minio", MinioObjectStorageFactory(resolved)),
         ("multipart_upload", "local", LocalMultipartUploadFactory(resolved)),
         ("multipart_upload", "minio", MinioMultipartUploadFactory(resolved)),
+        ("rate_limiter", "redis", RedisRateLimiterFactory(resolved)),
+        ("service_token", "jwt", JwtServiceTokenIssuerFactory(resolved)),
+        ("service_client", "http", HttpServiceClientFactory(resolved)),
     )
     for plugin_key, name, factory in registrations:
         try:

@@ -30,9 +30,9 @@ from bms_core.db.session import SessionFactory
 from bms_core.db.tenant import TenantContext, is_tenant_code
 from bms_core.db.tenant_registry import (
     ACTIVE_STATUS,
-    TENANT_VERSION_KEY,
     TenantSnapshot,
     snapshot_cache_key,
+    tenant_version_key,
     to_tenant_context,
 )
 from bms_core.db.tenant_source import register_tenant_lookup
@@ -344,7 +344,7 @@ class RemoteTenantSource(BaseFrameworkObject):
             return None
         payload = cast("Mapping[str, object]", raw)
         version = payload.get("version")
-        if not isinstance(version, int) or cache.is_stale(TENANT_VERSION_KEY, version):
+        if not isinstance(version, int) or cache.is_stale(tenant_version_key(), version):
             return None
         try:
             return TenantSnapshot.from_payload(ConcurrentStableDict(payload))
@@ -381,7 +381,7 @@ class RemoteTenantSource(BaseFrameworkObject):
             return None
         payload = cast("Mapping[str, object]", raw)
         version = payload.get("version")
-        if not isinstance(version, int) or cache.is_stale(TENANT_VERSION_KEY, version):
+        if not isinstance(version, int) or cache.is_stale(tenant_version_key(), version):
             return None
         items = payload.get("items")
         if not isinstance(items, list):

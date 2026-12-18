@@ -1138,9 +1138,10 @@ class PlatformTenantSessionCase(PlatformTenantDbCase):
 
 
 class FlowCaseBase(LocalComponentAppMixin, FlowCase):
-    """跨服务编排用例基类：不预设单一应用，按 `self.system.app(key)` 逐个取。
+    """跨服务编排用例基类：系统档经运行清单基址走真实 HTTP；局部组件分支按需取 `self.app`。
 
-    继承局部组件壳混入：局部编排用例需按测试库口径取配置时由基类统一装入。
+    继承局部组件壳混入：仅访问 `self.app` 时才惰性装入局部组件环境（假 Redis 与测试库连接串），
+    系统档真实 HTTP / 纯库用例不触发。
     """
 
     identity = "system_admin"

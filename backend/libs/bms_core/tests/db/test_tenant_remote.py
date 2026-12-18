@@ -36,7 +36,8 @@ from bms_core.db.tenant_remote import (
     register_remote_tenant_source,
 )
 from bms_core.servicecall.base import ServiceRequest, ServiceResponse
-from bms_core.testing.case import FlowCase, UnitCase
+from bms_core.testing.case import UnitCase
+from tests_support.component_app import LocalComponentAppMixin
 
 pytestmark = pytest.mark.kiwi_id(2617)
 
@@ -392,12 +393,12 @@ class TestSingleAndDirectory(UnitCase):
         assert await source.active_tenants() == ConcurrentStableList()
 
 
-class TestAssemblyRegistration(FlowCase):
-    """装配登记：工厂按配置构造远程源（服务客户端经插件解析、回收走引擎注册表）。"""
+class TestAssemblyRegistration(LocalComponentAppMixin, UnitCase):
+    """装配登记：工厂按配置构造远程源（局部组件应用壳，回收走真实引擎注册表）。"""
 
     async def test_factory_builds_source(self) -> None:
         """`remote` 工厂解析服务客户端、注入缓存 TTL 与回收回调。"""
-        registry = self.system.app("platform").state.engine_registry
+        registry = self.app.state.engine_registry
         cfg = Settings()
         cfg.tenant.resolve_cache_ttl = 45
         cfg.app.env = "dev"

@@ -1,3 +1,5 @@
+# pyright: reportPrivateUsage=false
+# 理由：用例直接验证作业模块参数取数装配助手 `_config_source` 的分支行为。
 """租户清理作业（Kiwi 3384）：两个 handler 的声明与执行语义。
 
 扫描作业只「回填 + 提交」，删库在独立作业里做——这样单租户失败的重试粒度是一个租户而不是整轮扫描；
@@ -6,13 +8,18 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
+from bms_core.config.null import NullConfigSource
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.core.config import Settings
+from bms_core.core.exceptions import ServiceUnavailableError
 from bms_core.db.session import DbSession
 from bms_core.jobs.base import JobContext
+from bms_core.servicecall.null import NullServiceClient
 from bms_tenant.domains.tenant.jobs import (
     DOMAIN_KEY,
     SERVICE_KEY,
@@ -20,9 +27,11 @@ from bms_tenant.domains.tenant.jobs import (
     TENANT_PURGE_SCAN_JOB_TYPE,
     TenantPurgeJob,
     TenantPurgeScanJob,
+    _config_source,
     job_handlers,
     job_specs,
 )
+from bms_tenant.domains.tenant.services.platform_config import PlatformTenantConfigSource
 from bms_tenant.domains.tenant.services.tenant_purge import (
     DEFAULT_PURGE_BATCH_SIZE,
     PurgeOutcome,
@@ -163,6 +172,43 @@ class TestDeclarations(ServiceUnitCase):
         assert purge.handler == "bms_tenant.domains.tenant.jobs:TenantPurgeJob"
         assert purge.concurrency == 1
         assert purge.timeout_seconds == 1800
+
+
+class TestJobConfigSource(TenantDbCase):
+    """作业参数取数装配：服务间客户端可用则包装为平台租户上下文，否则回落空占位。"""
+
+    @staticmethod
+    def settings(*, platform_code: str | None = "platform") -> Settings:
+        """构造最小配置桩（只读平台租户编码）。"""
+        if platform_code is None:
+            return cast("Settings", SimpleNamespace())
+        return cast("Settings", SimpleNamespace(platform_tenant=SimpleNamespace(code=platform_code)))
+
+    def test_unavailable_client_returns_null_source(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """服务间调用未启用（provider 空）时回落空占位，保留期走代码缺省。"""
+
+        def _raise() -> Any:
+            raise ServiceUnavailableError("disabled")
+
+        monkeypatch.setattr("bms_tenant.domains.tenant.jobs.build_service_client", _raise)
+
+        assert isinstance(_config_source(self.session, self.settings()), NullConfigSource)
+
+    def test_null_client_returns_null_source(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """构建结果为空实现时同样回落空占位。"""
+        monkeypatch.setattr("bms_tenant.domains.tenant.jobs.build_service_client", lambda: NullServiceClient())
+
+        assert isinstance(_config_source(self.session, self.settings()), NullConfigSource)
+
+    def test_wraps_http_source_with_platform_context(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """服务间客户端可用时返回绑定平台租户上下文的配置源。"""
+        monkeypatch.setattr("bms_tenant.domains.tenant.jobs.build_service_client", lambda: cast("Any", object()))
+
+        wrapped = _config_source(self.session, self.settings())
+        fallback_code = _config_source(self.session, self.settings(platform_code=None))
+
+        assert isinstance(wrapped, PlatformTenantConfigSource)
+        assert isinstance(fallback_code, PlatformTenantConfigSource)
 
 
 class TestPurgeJob(TenantDbCase):

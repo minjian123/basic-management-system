@@ -52,8 +52,8 @@ def _install(
 class TestRegistration(UnitCase):
     """登记：四套实现、按需冻结、冻结后忽略重复登记。"""
 
-    def test_registers_four_implementations(self) -> None:
-        """四个实现按「存储 / 分片 × 本地 / 对象存储」全部登记。"""
+    def test_registers_required_implementations(self) -> None:
+        """登记存储 / 分片 / 限流 / 服务令牌 / 服务间调用工厂（worker 解析依赖）。"""
         recorded, builds = _install(self.monkeypatch)
 
         ensure_job_plugins(Settings())
@@ -64,6 +64,9 @@ class TestRegistration(UnitCase):
             ("object_storage", "minio"),
             ("multipart_upload", "local"),
             ("multipart_upload", "minio"),
+            ("rate_limiter", "redis"),
+            ("service_token", "jwt"),
+            ("service_client", "http"),
         ]
         assert list(builds) == ["built"]
 

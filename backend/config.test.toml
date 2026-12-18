@@ -1,12 +1,15 @@
-# test 环境覆盖（结构化日志，不开放跨域）
+# test 环境覆盖：按生产有效基线（config.toml + config.prod.toml）对齐，
+# 仅保留地址 / 凭据 / 日志 / HTTP 回环 cookie Secure 等环境差异（15_07 P3）。
+
+[app]
+# 与生产一致关闭文档端点（契约唯一来源为 CI 快照）
+docs_enabled = false
 
 [database]
 # 测试不启动建表：共享库结构由初始化独立阶段一次建好（测试基座 `[app].skip_db_init=true`）
 auto_create = false
-# 测试库唯一连 PostgreSQL（mjbk 的 bms_test_pg / bms_test_pg_t1 / bms_test_pg_archive）：
-# 连接串由 BMS_TEST_DB_URL / BMS_TEST_TENANT_DB_URL / BMS_TEST_ARCHIVE_DB_URL 注入，
-# 本机缺省由测试基座从 deploy/.env（MJBK_IP + POSTGRES_TEST_PASSWORD）兜底；
-# SQLite 测试档已于 2026-11-30 废止（《测试规范》§2 第 12 条），不再配置 sqlite_dir。
+# 测试库唯一连 PostgreSQL（mjbk 的 bms_test_platform / bms_test_tenant_<tenant> / bms_test_archive）：
+# 连接串由宿主按环境变量 / URL 模板注入；SQLite 测试档已于 2026-11-30 废止（《测试规范》§2 第 12 条）。
 
 [log]
 level = "INFO"
@@ -17,35 +20,49 @@ slow_request_ms = 1000
 [cors]
 allow_origins = []
 
-[registry]
-# 清单来源＝本仓 `deploy/registry/*.toml`；单测不依赖产品仓在场（需要时由用例显式注册记录）。
-# 启动期不自动注册平台自身声明（07B `02_06`）：用例显式调注册端点，
-# 避免「声明即全量」的退役口径把夹具种下的目录行清掉；生产 / 部署态缺省开启
-register_on_startup = false
+[tenant]
+# 系统档不回落演示租户（与生产一致）：无租户来源一律拒绝；豁免路径取 config.toml 全局入口列表
+allow_demo_fallback = false
 
 [platform_tenant]
-# CI / 单测默认不引导平台租户（需要时显式调用 ops.bootstrap_platform 或用例内直接调用）
+# 与生产（config.prod.toml）一致不自动引导平台租户（由显式引导 `ops.bootstrap_platform` 创建；初始化通道播种演示租户）
 auto_bootstrap = false
 
-[topology]
-# 单测不起平台进程，启动期拉取拓扑快照必然失败（只会走降级路径、徒增耗时与日志噪声）；
-# 装配期分发口径由用例显式调用 `bootstrap_remote_topologies` 覆盖
-distribute = false
+[dict_cache_region]
+# 与生产覆盖一致：字典缓存域走真实共享 Redis（连接串 / 逻辑库 / 前缀由宿主环境注入）
+provider = "redis"
 
-
-# 字典取数缓存（02_01）：测试环境压短 TTL，用例不等 300 秒；缓存域继承基线 memory（单测不依赖 Redis）
-[dict]
-type_ttl_seconds = 5
-empty_ttl_seconds = 1
-lock_ttl_seconds = 2
-lock_wait_seconds = 0.01
-
-# 事件总线：单测不连 msg（发布 / 消费均为 null）
 [event]
-provider = ""
+# 与生产一致使用消息平台适配器；测试宿主把 msg 实例地址指向外部对端替身端口
+provider = "msg"
 options = {}
 
 [event_consumer]
-provider = ""
+# 与生产一致装载消费组声明但不启用拉取（host=worker 与生产编排口径一致）
+provider = "msg"
 enabled = false
-host = "in_service"
+host = "worker"
+
+[tracer]
+# 与生产采样率一致；OTLP 端点由宿主注入外部对端替身端口
+sampler_ratio = 0.1
+
+[login]
+# 测试服务监听回环 HTTP（非 HTTPS）：refresh cookie 不带 Secure（环境差异）
+cookie_secure = false
+
+[config_source]
+# 生产同款真实实现（非 platform 服务由宿主按服务注入 http 经 platform 内部契约读取）
+provider = "sql"
+
+[query_scheme_store]
+# 生产同款真实实现（基线 config.toml 未列，测试档显式启用）
+provider = "sql"
+
+[field_type_registry]
+# 生产同款真实实现（同上）
+provider = "local"
+
+[query_provider_registry]
+# 生产同款真实实现（同上）
+provider = "local"

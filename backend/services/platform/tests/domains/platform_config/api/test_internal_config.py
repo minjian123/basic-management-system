@@ -35,16 +35,17 @@ class TestInternalConfigApi(PlatformTenantSessionCase):
         assert values == {_SEED_KEY: _SEED_VALUE}
 
     async def test_second_whitelisted_service_allowed(self) -> None:
-        """`file` 同样在白名单内。"""
-        async with service_http("platform", "file") as client:
-            response = await client.post(_RESOLVE_API, json={"keys": [_SEED_KEY]})
+        """本仓其余平台自持服务（如 `file` / `tenant`）同在白名单内。"""
+        for service in ("file", "tenant"):
+            async with service_http("platform", service) as client:
+                response = await client.post(_RESOLVE_API, json={"keys": [_SEED_KEY]})
 
-        assert response.status_code == 200
-        assert response.json()["data"]["values"] == {_SEED_KEY: _SEED_VALUE}
+            assert response.status_code == 200
+            assert response.json()["data"]["values"] == {_SEED_KEY: _SEED_VALUE}
 
     async def test_other_service_rejected(self) -> None:
-        """非白名单服务（notification）被拒（403）。"""
-        async with service_http("platform", "notification") as client:
+        """非白名单外部服务（如 `biz`）且无能力分配时被拒（403）。"""
+        async with service_http("platform", "biz") as client:
             response = await client.post(_RESOLVE_API, json={"keys": [_SEED_KEY]})
 
         assert response.status_code == 403

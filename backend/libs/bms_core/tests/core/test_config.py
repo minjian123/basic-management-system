@@ -1,4 +1,4 @@
-"""配置基座（Kiwi 2607）：分层加载、分区校验、SQLite 路径归一与按服务分槽。
+"""配置基座（Kiwi 2607）：分层加载、分区校验、SQLite 路径归一与单例缓存。
 
 为什么用临时配置目录驱动加载链路：`_resolve_environment` / `Settings` 的优先级由「进程变量 →
 `.env` → 基线 TOML → 环境覆盖」四层决定，任何一层都依赖磁盘与进程环境；把配置目录指到
@@ -18,6 +18,9 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy.engine import make_url
 
+from bms_core.cache.base import build_cache_key
+from bms_core.captcha.base import build_captcha_key
+from bms_core.consistency.base import build_consistency_key
 from bms_core.core import config
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.config import (
@@ -34,15 +37,26 @@ from bms_core.core.config import (
     Settings,
     TopologySettings,
     WorkerIdLeaseSettings,
-    current_service,
     get_settings,
     load_settings,
-    reset_current_service,
     resolve_sqlite_dir,
-    set_current_service,
     validate_startup,
 )
 from bms_core.core.exceptions import ConfigError
+from bms_core.core.keyspace import (
+    configure_runtime_key_prefix,
+    key_prefix_scope,
+    reset_runtime_key_prefix,
+    runtime_key_prefix,
+)
+from bms_core.db.tenant_registry import tenant_version_key
+from bms_core.events.dedup import dedup_key
+from bms_core.idempotency.base import build_idempotency_key
+from bms_core.idp.state.base import build_idp_state_key
+from bms_core.lock.base import build_lock_key
+from bms_core.ratelimit.base import build_rate_limit_key
+from bms_core.security.session import DefaultSessionSecurity
+from bms_core.session.base import build_session_key
 from bms_core.testing.case import UnitCase
 
 pytestmark = pytest.mark.kiwi_id(2607)
@@ -381,33 +395,18 @@ class TestSqliteDir(UnitCase):
 
 
 class TestSettingsSingletons(UnitCase):
-    """单例与按服务分槽：默认实例只建一次，服务槽按 `app.service` 独立。"""
+    """单例缓存：默认实例只建一次，清理后重建。"""
 
     async def test_default_singleton_is_cached(self) -> None:
-        """未指定服务键时取默认单例：两次调用同一对象，清理后重建。"""
+        """两次调用同一对象，清理后重建。"""
         get_settings.cache_clear()
 
         first = config._cached_settings()
-        second = config._cached_settings()
+        second = get_settings()
 
         assert first is second
         get_settings.cache_clear()
         assert config._cached_settings() is not first
-
-    async def test_service_slot_rewrites_service_and_hits_cache(self) -> None:
-        """服务槽：首次构造回写 `app.service`，第二次命中缓存；复位后回到默认单例。"""
-        get_settings.cache_clear()
-        token = set_current_service("alpha")
-        try:
-            first = get_settings()
-            second = get_settings()
-            assert first is second
-            assert first.app.service == "alpha"
-        finally:
-            reset_current_service(token)
-
-        assert current_service() == ""
-        assert get_settings() is config._cached_settings()
 
     async def test_provider_is_callable_and_named(self) -> None:
         """`get_settings` 保留依赖注入需要的 `__name__`，并暴露 `cache_clear`。"""
@@ -415,6 +414,85 @@ class TestSettingsSingletons(UnitCase):
         assert get_settings.__name__ == "get_settings"
         get_settings.cache_clear()
         assert config._cached_settings.cache_info().currsize == 0
+
+
+class TestRuntimeKeyPrefix(UnitCase):
+    """运行级 Redis 键前缀：上下文覆盖 / 应用固化 / 环境 / 缺省回落。"""
+
+    async def test_runtime_key_prefix_precedence(self) -> None:
+        """上下文覆盖优先于固化值与环境变量，退出后恢复；固化值可复位。"""
+        self.monkeypatch.delenv("BMS_REDIS__KEY_PREFIX", raising=False)
+        assert runtime_key_prefix() == "bms"
+
+        self.monkeypatch.setenv("BMS_REDIS__KEY_PREFIX", "env_fx")
+        assert runtime_key_prefix() == "env_fx"
+
+        token = configure_runtime_key_prefix("app_fx")
+        try:
+            assert runtime_key_prefix() == "app_fx"
+            with key_prefix_scope("scope_fx"):
+                assert runtime_key_prefix() == "scope_fx"
+            assert runtime_key_prefix() == "app_fx"
+        finally:
+            reset_runtime_key_prefix(token)
+        assert runtime_key_prefix() == "env_fx"
+
+        with key_prefix_scope(""):
+            assert runtime_key_prefix() == "bms"
+
+        # 固化空串回落缺省（缺省固化值时再回落环境变量）
+        self.monkeypatch.delenv("BMS_REDIS__KEY_PREFIX", raising=False)
+        empty_token = configure_runtime_key_prefix("  ")
+        try:
+            assert runtime_key_prefix() == "bms"
+        finally:
+            reset_runtime_key_prefix(empty_token)
+
+    async def test_builders_follow_scoped_prefix(self) -> None:
+        """全部键构造器统一跟随上下文前缀（默认 `bms` 不变）。"""
+        with key_prefix_scope("run_fx"):
+            assert build_cache_key(tenant=None, domain="d", business_key="k") == "run_fx:global:d:k"
+            assert build_lock_key(tenant=None, resource="r") == "run_fx:global:lock:r"
+            assert build_rate_limit_key(dimension="ip", target="1") == "run_fx:global:rate:ip:1"
+            assert build_idempotency_key(key="k") == "run_fx:global:idem:k"
+            assert build_consistency_key(scope="s") == "run_fx:global:consistency:s"
+            assert build_captcha_key("c") == "run_fx:global:captcha:c"
+            assert build_session_key("sid") == "run_fx:global:sess:sid"
+            assert build_idp_state_key("st") == "run_fx:global:idpstate:st"
+            assert dedup_key(group="g", event_id="e") == "run_fx:global:event:consumed:g:e"
+            assert DefaultSessionSecurity(secret_key="s").blacklist_key("j") == "run_fx:global:token:blacklist:j"
+            assert tenant_version_key() == "run_fx:global:tenant:version"
+
+
+class TestRedisKeyConfigAlignment(UnitCase):
+    """配置键字段随 `[redis].key_prefix` 对齐（自定义前缀原样保留）。"""
+
+    async def test_fields_follow_custom_prefix(self) -> None:
+        """自定义前缀时四个默认 `bms:` 键字段改写为目标前缀，自定义值不改。"""
+        self.monkeypatch.delenv("BMS_ENV", raising=False)
+        self.monkeypatch.setattr(config, "_config_dir", lambda: self.workdir)
+        _prepare(
+            self.workdir,
+            base=_MINIMAL_CONFIG + '[redis]\nkey_prefix = "bms_fx"\n' + '[task_scheduler]\nqueue_key = "custom:q"\n',
+        )
+
+        settings = load_settings()
+
+        assert settings.task_scheduler.queue_key == "custom:q"
+        assert settings.task_scheduler.change_channel == "bms_fx:global:task:changed"
+        assert settings.jobs.change_channel == "bms_fx:global:job:changed"
+        assert settings.transaction_manager.leader_lock_key == "bms_fx:global:lock:txn:leader"
+
+    async def test_empty_prefix_falls_back_to_default(self) -> None:
+        """空前缀回落缺省 `bms`（不再改写已有键字段）。"""
+        self.monkeypatch.delenv("BMS_ENV", raising=False)
+        self.monkeypatch.setattr(config, "_config_dir", lambda: self.workdir)
+        _prepare(self.workdir, base=_MINIMAL_CONFIG + '[redis]\nkey_prefix = "  "\n')
+
+        settings = load_settings()
+
+        assert settings.redis.key_prefix == "bms"
+        assert settings.task_scheduler.change_channel == "bms:global:task:changed"
 
 
 class _GeneratorSpy:

@@ -56,6 +56,10 @@ from bms_tenant.domains.tenant.schemas.tenant_admin import (
     TenantQuotaUpdateRequest,
     TenantUpdateRequest,
 )
+from bms_tenant.domains.tenant.services.platform_config import (
+    PlatformTenantConfigSource,
+    tenant_source_context_provider,
+)
 from bms_tenant.domains.tenant.services.provisioning import TenantProvisionService
 from bms_tenant.domains.tenant.services.tenant_admin import TenantAdminService
 from bms_tenant.domains.tenant.services.tenant_module import ModuleCatalog, TenantModuleService
@@ -157,15 +161,19 @@ def _admin(session: DbSession, request: Request, client: BaseServiceClient, cach
 
 
 def _config_source(request: Request) -> BaseConfigSource:
-    """取系统参数取数（保留期等运行期可调参数）。
+    """取系统参数取数（固定平台租户上下文；保留期全局策略与清理作业同源）。
 
     Args:
         request: 请求对象。
 
     Returns:
-        BaseConfigSource: 参数取数实现（未装配时为恒空占位，调用方回落代码缺省）。
+        BaseConfigSource: 绑定平台租户上下文的参数取数（未装配时为恒空占位，调用方回落代码缺省）。
     """
-    return get_config_source(request)
+    settings = _settings(request)
+    source = cast("TenantLookup", request.app.state.tenant_source)
+    return PlatformTenantConfigSource(
+        get_config_source(request), tenant_source_context_provider(source, settings.platform_tenant.code)
+    )
 
 
 def _outbox(request: Request) -> BaseOutboxStore:

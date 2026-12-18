@@ -18,6 +18,7 @@ from typing import cast
 from fastapi import Request
 
 from bms_core.core.config import Settings
+from bms_core.core.keyspace import runtime_key_prefix
 from bms_core.core.plugin import DEFAULT_CONTRACT_VERSION, NULL_PLUGIN_NAME, BasePluggable, resolve_plugin
 
 IDEM_KEY_PREFIX = "bms"
@@ -46,7 +47,7 @@ def build_idempotency_key(*, key: str, tenant: str | None = None) -> str:
     Returns:
         str: 幂等 key。
     """
-    return f"{IDEM_KEY_PREFIX}:{tenant or GLOBAL_IDEM_SCOPE}:idem:{key}"
+    return f"{runtime_key_prefix()}:{tenant or GLOBAL_IDEM_SCOPE}:idem:{key}"
 
 
 class IdempotencyStore(BasePluggable, ABC):

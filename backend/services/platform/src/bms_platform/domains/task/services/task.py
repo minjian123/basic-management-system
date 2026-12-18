@@ -66,7 +66,7 @@ TASK_STATUSES = ConcurrentStableList([TASK_STATUS_ENABLED, TASK_STATUS_DISABLED]
 """任务状态取值域（`sys_task.status`）。"""
 
 TRIGGER_KEY_PREFIX = "bms:global:task:trigger"
-"""手动触发冷却键前缀（完整键 `bms:global:task:trigger:{任务 id}`）。"""
+"""手动触发冷却键前缀（默认文档口径；实际键经 `runtime_key_prefix()` 派生）。"""
 
 
 def _utc_now() -> datetime:
@@ -412,7 +412,9 @@ class TaskService(BaseFrameworkObject):
         seconds = self._settings.trigger_cooldown_seconds
         if seconds <= 0:
             return
-        key = f"{TRIGGER_KEY_PREFIX}:{task_id}"
+        from bms_core.core.keyspace import runtime_key_prefix
+
+        key = f"{runtime_key_prefix()}:global:task:trigger:{task_id}"
         try:
             client = self._redis if self._redis is not None else shared_async_client()
             acquired = await client.set(key, "1", nx=True, ex=seconds)

@@ -182,6 +182,7 @@ async def bump_permission_version(tenant_id: str = "1001") -> None:
     Args:
         tenant_id: 租户主键（缺省演示租户 1001）。
     """
+    from bms_core.core.keyspace import key_prefix_scope
     from bms_core.permission.version import permission_version_key
     from tests_support import test_system_host as host
     from tests_support.system_manifest import read_manifest
@@ -190,14 +191,16 @@ async def bump_permission_version(tenant_id: str = "1001") -> None:
         manifest = read_manifest()
     except Exception:
         return
-    redis_url, db, _prefix = host._redis_settings(manifest.run_id)  # pyright: ignore[reportPrivateUsage]
+    redis_url, db, prefix = host._redis_settings(manifest.run_id)  # pyright: ignore[reportPrivateUsage]
+    with key_prefix_scope(prefix):
+        key = permission_version_key(tenant_id)
     import redis
 
     client = redis.Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
         redis_url, db=db, decode_responses=True, socket_timeout=3.0, socket_connect_timeout=3.0
     )
     try:
-        client.incr(permission_version_key(tenant_id))
+        client.incr(key)
     finally:
         client.close()
 

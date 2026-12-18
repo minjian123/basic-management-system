@@ -17,15 +17,27 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime
 
+from bms_core.config.base import BaseConfigSource
+from bms_core.config.http import HttpConfigSource
+from bms_core.config.null import NullConfigSource
 from bms_core.core.concurrent import ConcurrentStableDict
 from bms_core.core.config import Settings, get_settings
+from bms_core.core.exceptions import ServiceUnavailableError
 from bms_core.db.session import DbSession
 from bms_core.jobs.base import BaseJobHandler, JobContext, JobResult
+from bms_core.jobs.client import build_service_client
 from bms_core.jobs.limits import JobLimits
+from bms_core.jobs.plugins import ensure_job_plugins
 from bms_core.jobs.registry import JobHandlerRegistry
 from bms_core.jobs.runner import JobRunner
 from bms_core.jobs.spec import JobSubmission, JobTypeSpec
 from bms_core.outbox.store import SqlOutboxStore
+from bms_core.servicecall.null import NullServiceClient
+from bms_tenant.domains.tenant.repositories.tenant_registry import TenantRegistryRepository
+from bms_tenant.domains.tenant.services.platform_config import (
+    PlatformTenantConfigSource,
+    repository_tenant_context_provider,
+)
 from bms_tenant.domains.tenant.services.tenant_purge import (
     DEFAULT_PURGE_BATCH_SIZE,
     PurgeOutcome,
@@ -95,10 +107,12 @@ class TenantPurgeJob(BaseJobHandler):
         if self._service_factory is not None:
             return self._service_factory(session)
         settings = self._settings if self._settings is not None else get_settings()
+        ensure_job_plugins(settings)
         return TenantPurgeService(
             session=session,
             outbox=self._outbox if self._outbox is not None else SqlOutboxStore(),
             settings=settings,
+            config=_config_source(session, settings),
         )
 
     async def run(self, ctx: JobContext) -> JobResult:
@@ -161,10 +175,12 @@ class TenantPurgeScanJob(BaseJobHandler):
         if self._service_factory is not None:
             return self._service_factory(session)
         settings = self._settings if self._settings is not None else get_settings()
+        ensure_job_plugins(settings)
         return TenantPurgeService(
             session=session,
             outbox=self._outbox if self._outbox is not None else SqlOutboxStore(),
             settings=settings,
+            config=_config_source(session, settings),
         )
 
     async def run(self, ctx: JobContext) -> JobResult:
@@ -267,6 +283,28 @@ def _runner() -> JobRunner:
         specs=dict(job_specs()),
         limits=JobLimits(get_settings().jobs),
     )
+
+
+def _config_source(session: DbSession, settings: Settings) -> BaseConfigSource:
+    """构造绑定平台租户上下文的参数取数（清理作业无请求态，经服务间契约读 platform）。
+
+    Args:
+        session: 平台库会话（查平台租户主键 / 状态）。
+        settings: 应用配置（取平台租户编码与服务间调用配置）。
+
+    Returns:
+        BaseConfigSource: 配置取数（服务间客户端不可用时回落空占位，保留期回代码缺省 30 天）。
+    """
+    try:
+        client = build_service_client()
+    except ServiceUnavailableError:
+        return NullConfigSource()
+    if isinstance(client, NullServiceClient):
+        return NullConfigSource()
+    inner = HttpConfigSource(client=client)
+    platform_code = getattr(getattr(settings, "platform_tenant", None), "code", "") or "platform"
+    provider = repository_tenant_context_provider(TenantRegistryRepository(session), platform_code)
+    return PlatformTenantConfigSource(inner, provider)
 
 
 def _batch_size(payload: ConcurrentStableDict[str, object]) -> int:

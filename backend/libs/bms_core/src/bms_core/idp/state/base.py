@@ -18,6 +18,7 @@ from fastapi import Request
 
 from bms_core.core.concurrent import ConcurrentStableDict
 from bms_core.core.config import Settings
+from bms_core.core.keyspace import runtime_key_prefix
 from bms_core.core.objects import BaseValueObject
 from bms_core.core.plugin import DEFAULT_CONTRACT_VERSION, NULL_PLUGIN_NAME, BasePluggable, resolve_plugin
 
@@ -52,7 +53,7 @@ def build_idp_state_key(state: str, *, tenant: str | None = None, namespace: str
     Returns:
         str: 流程状态键。
     """
-    return f"{IDP_STATE_KEY_PREFIX}:{tenant or 'global'}:{namespace}:{state}"
+    return f"{runtime_key_prefix()}:{tenant or 'global'}:{namespace}:{state}"
 
 
 @dataclass(frozen=True)

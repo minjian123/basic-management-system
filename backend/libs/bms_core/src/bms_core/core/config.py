@@ -11,7 +11,6 @@
 import os
 import re
 import tomllib
-from contextvars import ContextVar, Token
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
@@ -32,6 +31,7 @@ from sqlalchemy.engine import make_url
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.exceptions import ConfigError
 from bms_core.core.id_bits import MAX_WORKER_ID
+from bms_core.core.keyspace import DEFAULT_KEY_PREFIX
 from bms_core.core.objects.roots import BaseFrameworkObject
 from bms_core.core.paths import resolve_backend_root
 from bms_core.core.service_endpoints import normalize_service_endpoints, normalize_service_instances
@@ -2129,6 +2129,32 @@ class Settings(PydanticBaseSettings, BaseSettings):  # pyright: ignore[reportInc
         # 该存根避免严格模式把「必填模型字段」误判为构造必传实参。
         def __init__(self, **data: Any) -> None: ...
 
+    @model_validator(mode="after")
+    def _align_redis_key_prefix(self) -> Settings:
+        """把配置中带 ``bms:`` 缺省前缀的键字段对齐到生效 ``[redis].key_prefix``。
+
+        Returns:
+            Settings: 自身。
+        """
+        prefix = self.redis.key_prefix.strip() or DEFAULT_KEY_PREFIX
+        self.redis.key_prefix = prefix
+        if prefix == DEFAULT_KEY_PREFIX:
+            return self
+        anchors: ConcurrentStableList[tuple[object, str]] = ConcurrentStableList(
+            (
+                (self.task_scheduler, "queue_key"),
+                (self.task_scheduler, "change_channel"),
+                (self.jobs, "change_channel"),
+                (self.transaction_manager, "leader_lock_key"),
+            )
+        )
+        old = f"{DEFAULT_KEY_PREFIX}:"
+        for section, field in anchors:
+            value = str(getattr(section, field))
+            if value.startswith(old):
+                setattr(section, field, f"{prefix}:{value[len(old) :]}")
+        return self
+
     @classmethod
     def settings_customise_sources(  # pyright: ignore[reportIncompatibleMethodOverride]  # 08_05：注解落集合类，值形态由契约/外部决定
         cls,
@@ -2206,94 +2232,16 @@ def _cached_settings() -> Settings:
     return load_settings()
 
 
-_current_service: ContextVar[str] = ContextVar("bms_current_service", default="")
-"""当前服务键（装配期由装配容器设置，请求期由服务上下文中间件设置；空表示未指定）。"""
-
-_service_settings: ConcurrentStableDict[str, Settings] = ConcurrentStableDict()
-"""按服务键缓存的配置实例。
-
-生产形态是「每服务独立进程、各自读配置」；测试同进程装配全部服务时，按服务键分槽才能与
-生产等价（否则首个服务的 `[app].service` 会回写全局单例，后续服务身份与配置全部串味）。
-"""
-
-
-def set_current_service(service: str) -> Token[str]:
-    """设置当前服务键（用于装配期 / 请求期切换）。
-
-    Args:
-        service: 服务键（如 `platform`）。
-
-    Returns:
-        Token[str]: 恢复凭据（`reset_current_service` 用）。
-    """
-    return _current_service.set(service)
-
-
-def reset_current_service(token: Token[str]) -> None:
-    """恢复上一个服务键。
-
-    Args:
-        token: `set_current_service` 返回的恢复凭据。
-    """
-    _current_service.reset(token)
-
-
-def current_service() -> str:
-    """取当前服务键。
-
-    Returns:
-        str: 服务键；未指定为空串。
-    """
-    return _current_service.get()
-
-
-def _settings_for_service(service: str) -> Settings:
-    """按服务键构造独立配置实例（等价该服务独立进程读到的配置）。
-
-    Args:
-        service: 服务键。
-
-    Returns:
-        Settings: 该服务的配置实例。
-
-    Raises:
-        ConfigError: 校验失败。
-    """
-    data = load_settings().model_dump()
-    data["app"]["service"] = service
-    try:
-        return Settings.model_validate(data)
-    except ValidationError as exc:  # pragma: no cover - 数据源是已校验配置，重建不会再失败
-        raise ConfigError(_summarize(exc)) from exc
-
-
-def _resolve_settings() -> Settings:
-    """按当前服务键取配置（未指定服务键时取默认单例）。
-
-    Returns:
-        Settings: 应用配置。
-    """
-    service = _current_service.get()
-    if not service:
-        return _cached_settings()
-    cached = _service_settings.get(service)
-    if cached is None:
-        cached = _settings_for_service(service)
-        _service_settings[service] = cached
-    return cached
-
-
 def _clear_settings_cache() -> None:
     """清空配置缓存（测试隔离用；与原先 `lru_cache` 的 `cache_clear` 同义）。"""
     _cached_settings.cache_clear()
-    _service_settings.clear()
 
 
 class _SettingsProvider(BaseFrameworkObject):
     """配置取值入口：可调用取配置，并保留 `cache_clear`（既有测试隔离调用点不变）。
 
     为什么不用函数：`get_settings.cache_clear()` 在测试基座与各服务夹具里被大量调用；
-    改成普通函数后该属性不存在，改成按服务分槽的 `lru_cache` 又无法按服务区分缓存。
+    改为普通函数后该属性不存在。
 
     `__name__` 必须显式给：FastAPI 的 `Depends(get_settings)` 取 `call.__name__` 做依赖标识，
     实例缺该属性会在构依赖时 `AttributeError`（表现为接口 500）。
@@ -2309,10 +2257,10 @@ class _SettingsProvider(BaseFrameworkObject):
         Returns:
             Settings: 应用配置。
         """
-        return _resolve_settings()
+        return _cached_settings()
 
     def cache_clear(self) -> None:
-        """清空全部配置缓存（含默认单例与各服务分槽）。"""
+        """清空全部配置缓存。"""
         _clear_settings_cache()
 
 

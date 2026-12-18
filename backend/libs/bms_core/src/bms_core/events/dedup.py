@@ -18,6 +18,7 @@ from redis.asyncio import Redis
 
 from bms_core.core.concurrent import ConcurrentStableFrozenDict, ConcurrentStableList
 from bms_core.core.exceptions import RedisUnavailableError
+from bms_core.core.keyspace import runtime_key_prefix
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseFrameworkObject
 
@@ -42,7 +43,7 @@ def dedup_key(*, group: str, event_id: str) -> str:
     Returns:
         str: Redis 键。
     """
-    return EVENT_DEDUP_KEY_TEMPLATE.format(group=group, event_id=event_id)
+    return f"{runtime_key_prefix()}:global:event:consumed:{group}:{event_id}"
 
 
 class EventConsumeDedup(BaseFrameworkObject):

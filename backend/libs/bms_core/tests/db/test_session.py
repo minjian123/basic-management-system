@@ -1,9 +1,9 @@
 """db 会话入口与租户源装配（Kiwi 2614）：读写选引擎、降级守卫、会话作用域、租户源选源。
 
 为什么请求对象自己拼：这层的输入就是「一个请求」（租户上下文 / 只读标记 / 应用槽位），
-用装配态的引擎注册表与会话工厂、配一个最小 ASGI scope，就能把「选哪个库、走主还是副本、
-降级时写不被放行」逐条跑出来，而不必为每种组合各造一个服务应用。槽位仍取装配态实例，
-不写任何 `app.state`。
+用局部组件应用壳按生产同构测试库构造的真实引擎注册表与会话工厂、配一个最小 ASGI scope，
+就能把「选哪个库、走主还是副本、降级时写不被放行」逐条跑出来，而不必为每种组合各造一个
+服务应用。槽位取局部组件应用实例，不写任何共享 `app.state`。
 """
 
 # pyright: reportPrivateUsage=false
@@ -38,17 +38,19 @@ from bms_core.db.tenant_source import (
     register_tenant_lookup,
     registered_tenant_sources,
 )
-from bms_core.testing.case import FlowCase
+from bms_core.testing.case import UnitCase
+from tests_support.component_app import LocalComponentAppMixin
 
 pytestmark = pytest.mark.kiwi_id(2614)
 
 
-class TestTenantSourceRegistry(FlowCase):
+class TestTenantSourceRegistry(LocalComponentAppMixin, UnitCase):
     """租户源装配点：登记、列举、按名构造（空名自动选源）。"""
 
     async def setup_layer(self) -> None:
-        """保存已登记租户源（用例会改它，收尾还原）。"""
+        """先建局部组件应用（登记真实远程源），再保存租户源表供用例修改与收尾还原。"""
         await super().setup_layer()
+        _ = self.app
         self._saved_sources = ConcurrentStableDict(tenant_source_module._LOOKUP_FACTORIES)
 
     async def cleanup_layer(self) -> None:
@@ -97,7 +99,7 @@ class TestTenantSourceRegistry(FlowCase):
         return ConcurrentStableDict(
             {
                 "settings": cfg,
-                "registry": self.system.app("platform").state.engine_registry,
+                "registry": self.app.state.engine_registry,
                 "cache": None,
                 "session_factory": None,
             }
@@ -143,15 +145,15 @@ class TestTenantSourceRegistry(FlowCase):
             build_tenant_lookup("nope", **self._build_kwargs("platform"))
 
 
-class TestRequestSessionDeps(FlowCase):
+class TestRequestSessionDeps(LocalComponentAppMixin, UnitCase):
     """请求级会话依赖：按请求选库 / 读写角色、归档库固定键、主库降级守卫。
 
-    请求对象只带 ASGI scope（`app` 槽位指向装配态应用），引擎与会话工厂一律取装配态实例——
-    不新建引擎、不写任何 `app.state`（《测试规范》P5 / G7）。
+    请求对象只带 ASGI scope（`app` 槽位指向局部组件应用），引擎与会话工厂统一取该应用在
+    生产同构测试库上构造的实例——不新建引擎、不写共享 `app.state`（《测试规范》P5 / G7）。
     """
 
     def _request(self, *, tenant: Any = None) -> Request:
-        """造一个最小请求（`app` 槽位＝装配态平台应用）。
+        """造一个最小请求（`app` 槽位＝局部组件平台应用）。
 
         Args:
             tenant: 租户上下文对象（缺省无租户上下文，回落平台库）。
@@ -165,7 +167,7 @@ class TestRequestSessionDeps(FlowCase):
                 "method": "GET",
                 "path": "/",
                 "headers": ConcurrentStableList(),
-                "app": self.system.app("platform"),
+                "app": self.app,
                 "state": ConcurrentStableDict(),
             }
         )

@@ -1,14 +1,11 @@
 # pyright: reportUnknownVariableType=false, reportUnknownMemberType=false, reportUnknownArgumentType=false
 # 理由：宿主生成的测试服务密钥经本地 JSON 读取，字段做运行期兜底。
-"""服务令牌签发助手：用装配夹具注入的测试密钥签服务 JWT（跨服务用例共用）。
+"""服务令牌签发助手：用全局测试宿主生成的测试密钥签服务 JWT（跨服务用例共用）。
 
-为什么需要：装配态应用走**真实鉴权**，服务间端点的白名单校验（`sub` ∈ identity / platform）
-必须用**合法签名的服务令牌**才能验证；用替身替换 `get_token_verifier` 属「改装配状态」，
-已按 测试体系 口径禁止。
-
-密钥来源：装配夹具在装配前把测试密钥写到 `BMS_TEST_SERVICE_TOKEN__KEYS` /
-`BMS_TEST_SERVICE_TOKEN__ACTIVE_KID`（`ops.contract_smoke.smoke_service_token_keys` 生成）。
-用 `BMS_TEST_` 前缀是为了避开**每例的配置隔离夹具**——它清空 `BMS_*`，不清 `BMS_TEST_*`。
+系统档服务间调用走真实 HTTP 与服务 JWT（`aud=service`），服务端端点按真实白名单 / 能力分配
+鉴权；用例不得用替身替换令牌校验器或改应用状态。密钥来源为宿主一次性生成的本地密钥文件
+（`tests_support/test_system_host.py`，不入库、不写清单）；`service_http` 直接对已启动系统
+发真实 HTTP，`service_client` 仅用于局部自建 app 的局部组件直调用例（不得冒充系统档）。
 """
 
 from __future__ import annotations
@@ -92,7 +89,7 @@ def issue_service_token(service: str, *, domains: tuple[str, ...] = ()) -> str:
         str: 紧凑 JWT。
 
     Raises:
-        RuntimeError: 装配夹具没跑（测试密钥未注入）。
+        RuntimeError: 全局测试宿主未启动 / 测试密钥未注入。
     """
     raw = os.environ.get(_KEYS_ENV, "")
     kid = os.environ.get(_KID_ENV, "")
@@ -127,13 +124,14 @@ def issue_service_token(service: str, *, domains: tuple[str, ...] = ()) -> str:
 
 @asynccontextmanager
 async def service_client(app: Any, service: str, *, domains: tuple[str, ...] = ()) -> AsyncGenerator[httpx.AsyncClient]:
-    """以服务身份访问装配态应用的 ASGI 客户端（服务间端点专用）。
+    """以服务身份直调局部组件应用的 ASGI 客户端（局部组件用例专用）。
 
     为什么单独提供：内部端点鉴权是 `require_service(...)` / 能力分配判定，必须用**真服务令牌**；
-    用户票据与匿名客户端一律拒。把「签令牌 + 建客户端」收在一处，用例只写业务意图。
+    用户票据与匿名客户端一律拒。系统档跨服务调用请用 `service_http` 走真实 HTTP。
+    把「签令牌 + 建客户端」收在一处，局部组件用例只写业务意图。
 
     Args:
-        app: 装配态应用（`self.app`）。
+        app: 局部组件应用（`self.app`）。
         service: 服务标识（`identity` / `platform` / `notification` 等）。
         domains: 令牌承载业务域（按能力分配的端点需要）。
 
