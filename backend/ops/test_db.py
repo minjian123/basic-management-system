@@ -4,8 +4,9 @@
 
 ```bash
 cd backend
-# 计划（无副作用；CI 常跑 job 与本地核对用）
+# 计划（无副作用；CI 常跑 job 与本地核对用；--scope 缺省 all，system 输出生产同构 5 库清单）
 uv run python -m ops.test_db plan --engine mysql
+uv run python -m ops.test_db plan --engine postgres --scope system
 # 真实执行（本地首次：需管理凭据；CI：测试账号已存在，凭据由 CI 变量注入）
 uv run python -m ops.test_db create  --engine mysql --execute
 uv run python -m ops.test_db migrate --engine mysql --execute
@@ -387,6 +388,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     plan = subparsers.add_parser("plan", help="输出固定对象清单与执行步骤（无副作用）")
     plan.add_argument("--engine", required=True, choices=ENGINE_CHOICES)
+    # `plan` 与 create / drop 同口径接受 `--scope`（缺省 all = 平台 + 租户 + 归档三对象）：
+    # `_run` 统一按 `args.scope` 分流，缺参数会让 CI `integration-plan` / `integration-*` 的
+    # `plan --engine ...` 直接 AttributeError（2026-12-18 CI #2185 实测回归）。
+    plan.add_argument("--scope", default="all", choices=SCOPE_CHOICES, help="对象（缺省 all）")
+    plan.add_argument("--url", default="", help="平台对象连接串（缺省取 BMS_TEST_DB_URL）")
 
     for name, help_text in (
         ("create", "建库 / 建模式 + 幂等建测试账号与授权"),

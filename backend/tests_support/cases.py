@@ -63,7 +63,7 @@ from bms_core.models.platform.role import (
 )
 from bms_core.models.platform.user import SysUser
 from bms_core.testing import ApiCase, DbCase, FlowCase, UnitCase
-from tests_support.component_app import LocalComponentAppMixin
+from tests_support.component_app import LocalComponentAppMixin, ensure_local_component_plugins
 from tests_support.dashboard import seed_card as _seed_dashboard_card
 from tests_support.dashboard import seed_card_i18n as _seed_dashboard_card_i18n
 from tests_support.dashboard import seed_template as _seed_dashboard_template
@@ -313,6 +313,17 @@ class PlatformDbCase(LocalComponentAppMixin, DbCase):
     """
 
     db_kind = "platform"
+
+    async def setup_layer(self) -> None:
+        """纯库 / 直调服务前装入局部组件环境（测试库连接串 + 共享 Redis 替身）。
+
+        worker 进程不接服务宿主环境；直调的服务 / 作业代码经 `get_settings()` 与共享 Redis
+        取资源时须指向测试库拓扑与进程内 Redis。系统档 HTTP 用例继承 `PlatformCase` /
+        `FlowCase`，不经过本层。
+        """
+        await super().setup_layer()
+        self._ensure_local_component_env()
+        ensure_local_component_plugins()
 
     @property
     def session(self) -> DbSession:

@@ -177,6 +177,16 @@ class ServiceDbCase(LocalComponentAppMixin, _Naming, DbCase):
 
     db_kind = "tenant"
 
+    async def setup_layer(self) -> None:
+        """直调服务前装入局部组件环境（测试库连接串 + 共享 Redis 替身）。
+
+        worker 进程不接服务宿主环境；服务实现经 `get_settings()` 或共享 Redis（如文件分片
+        会话快照）取资源时须指向测试库拓扑与进程内 Redis。系统档 HTTP 用例继承各服务
+        `*Case`（`ApiCase`/`FlowCase`），不经过本层。
+        """
+        await super().setup_layer()
+        self._ensure_local_component_env()
+
     @property
     def session(self) -> DbSession:
         """本用例的库会话（基类已按 `db_kind` 打开）。

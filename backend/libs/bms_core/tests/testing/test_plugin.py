@@ -242,7 +242,9 @@ class TestHooksAndConfigure(UnitCase):
                 calls.add("init")
 
         self.monkeypatch.setattr(plugin.sys, "platform", "win32")
-        self.monkeypatch.setattr(asyncio, "WindowsSelectorEventLoopPolicy", _Policy, raising=False)
+        # Linux 上 `asyncio.WindowsSelectorEventLoopPolicy` 不存在，直接 setattr 会触发
+        # `asyncio.__getattr__` 访问未导入的 `windows_events`（NameError）；写模块字典绕过探测。
+        self.monkeypatch.setitem(asyncio.__dict__, "WindowsSelectorEventLoopPolicy", _Policy)
         self.monkeypatch.setattr(asyncio, "set_event_loop_policy", lambda policy: calls.add(type(policy).__name__))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

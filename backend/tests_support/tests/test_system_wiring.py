@@ -16,6 +16,8 @@ import contextlib
 import dataclasses
 import importlib.util
 import io
+import os
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -197,6 +199,30 @@ class TestSystemWiring(UnitCase):
             if "system-host stop" in str(line) and "&& HOST_STARTED=0" in str(line)
         )
         assert start_at < identity_at < pytest_at < flush_at < gate_at < stop_at
+
+    async def test_ops_test_db_plan_cli_accepts_missing_scope(self) -> None:
+        """CI `ops.test_db plan --engine mysql` 不带 `--scope` 正常输出三对象规划（#2185 回归）。"""
+        result = subprocess.run(
+            [sys.executable, "-m", "ops.test_db", "plan", "--engine", "mysql"],
+            cwd=_BMS_ROOT / "backend",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        assert "[test-db] mysql platform" in result.stdout
+        assert "[test-db] mysql tenant" in result.stdout
+        assert "[test-db] mysql archive" in result.stdout
+        system = subprocess.run(
+            [sys.executable, "-m", "ops.test_db", "plan", "--engine", "postgres", "--scope", "system"],
+            cwd=_BMS_ROOT / "backend",
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, "BMS_TEST_DB_URL": "postgresql+psycopg://u:p@127.0.0.1:5432/bms_test_pg"},
+        )
+        assert system.returncode == 0, system.stderr
+        assert "bms_test_platform" in system.stdout
 
     async def test_engkit_run_selected_starts_host_once_and_flushes_before_gate(self) -> None:
         """engkit run_selected：多轮扩圈共享一次启停，每轮门禁前刷盘、环境注入正确。"""

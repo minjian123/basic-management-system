@@ -368,6 +368,8 @@ class TestGetTenantDependency(UnitCase):
     async def test_resolves_from_settings_and_source(self) -> None:
         """请求态无租户时按配置的路径清单与租户源解析。"""
         cfg = Settings()
+        # test 配置按生产基线对齐（`allow_demo_fallback=false`）；本用例验证豁免路径与回落分支。
+        cfg.tenant.allow_demo_fallback = True
         cfg.tenant.exempt_paths = ConcurrentStableList(["/api/v1/users"])
         request = self._request(state=ConcurrentStableDict(), settings=cfg, source=None)
         assert await get_tenant(request) is None

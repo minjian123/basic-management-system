@@ -9,12 +9,38 @@ from __future__ import annotations
 # pyright: reportPrivateUsage=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportAttributeAccessIssue=false
 from typing import Any, cast
 
-__all__ = [
+__all__ = (
     "LocalComponentAppMixin",
     "build_local_component_app",
+    "ensure_local_component_plugins",
     "openapi_paths_of",
     "read_captcha_code",
-]
+)
+
+_plugin_owner: Any = None
+"""直调服务用例专用插件注册表归属占位应用（进程级；不承载请求）。"""
+
+_plugin_resources: Any = None
+"""占位归属应用随附的资源登记表（`register_platform_plugins` 契约入参）。"""
+
+
+def ensure_local_component_plugins() -> None:
+    """为直调服务 / 作业用例登记生产同款插件集合（worker 进程无应用装配时兜底）。
+
+    使用进程级占位应用绑定插件工厂，不构造请求应用壳；真实局部组件应用后续调用
+    `register_platform_plugins` 时会按归属检查重置并重新绑定到当前应用，互不串用。
+    """
+    global _plugin_owner, _plugin_resources
+    from types import SimpleNamespace
+
+    from bms_core.core.assembly import register_platform_plugins
+    from bms_core.core.config import get_settings
+    from bms_core.core.resources import ResourceManager
+
+    if _plugin_owner is None:
+        _plugin_owner = SimpleNamespace(state=SimpleNamespace(resources=ResourceManager()))
+        _plugin_resources = _plugin_owner.state.resources
+    register_platform_plugins(get_settings(), _plugin_owner, _plugin_resources)
 
 
 def read_captcha_code(captcha_id: str) -> str:

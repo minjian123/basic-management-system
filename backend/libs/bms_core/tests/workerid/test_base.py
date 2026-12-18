@@ -94,6 +94,8 @@ class TestKeyShape(UnitCase):
 
     async def test_prefix_and_key(self) -> None:
         """键前缀含环境与单元段；号追加在后（`v2` 版本段保证新旧口径不混）。"""
+        # CI 注入 `BMS_ENV=test` 时生效环境优先于入参 `[app].env`；本用例固定验证 dev 口径。
+        self.monkeypatch.setenv("BMS_ENV", "dev")
         settings = _settings()
 
         assert build_worker_id_prefix(settings) == "bms:dev:unit1:worker_id:v2:"

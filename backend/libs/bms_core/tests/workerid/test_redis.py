@@ -112,8 +112,9 @@ class _LeaseCase(UnitCase):
     """公共前置：独立 fakeredis 承载 + 用例登记（结束统一释放）。"""
 
     async def setup_layer(self) -> None:
-        """建客户端与登记表。"""
+        """建客户端与登记表（固定 dev 口径，避免 CI `BMS_ENV=test` 改写键前缀）。"""
         await super().setup_layer()
+        self.monkeypatch.setenv("BMS_ENV", "dev")
         self.redis = FakeSharedRedisClient(key_prefix="bms-test").sync_client()
         self._registries: ConcurrentStableList[RedisWorkerIdRegistry] = ConcurrentStableList()
 
