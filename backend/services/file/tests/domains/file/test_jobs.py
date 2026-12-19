@@ -153,7 +153,13 @@ class TestCleanupOrphansJob(FileDbCase):
         assert _count(output, "failed") >= 1
 
     async def test_no_candidates(self) -> None:
-        """没有超期行时三项计数为 0（作业照常成功）。"""
+        """没有超期行时三项计数为 0（作业照常成功；局部空候选，不全局扫描共享库其他用例行）。"""
+
+        async def _none(*args: Any, **kwargs: Any) -> ConcurrentStableList[Any]:
+            del args, kwargs
+            return ConcurrentStableList()
+
+        self.monkeypatch.setattr(FileRepository, "list_expired_uploading", _none)
         output, _ = await self._run()
 
         assert _count(output, "scanned") >= 0
