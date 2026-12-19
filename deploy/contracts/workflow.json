@@ -28,6 +28,33 @@
         "title": "ApiResponse",
         "type": "object"
       },
+      "ApiResponse_BasePageResponse_ProcessDefinitionListItem__": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BasePageResponse_ProcessDefinitionListItem_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BasePageResponse[ProcessDefinitionListItem]]",
+        "type": "object"
+      },
       "ApiResponse_BranchRecoverView_": {
         "additionalProperties": false,
         "properties": {
@@ -80,6 +107,144 @@
           }
         },
         "title": "ApiResponse[BranchStateView]",
+        "type": "object"
+      },
+      "ApiResponse_NoneType_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "title": "Data",
+            "type": "null"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[NoneType]",
+        "type": "object"
+      },
+      "ApiResponse_ProcessDefinitionDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessDefinitionDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProcessDefinitionDetail]",
+        "type": "object"
+      },
+      "ApiResponse_ProcessDefinitionListItem_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessDefinitionListItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProcessDefinitionListItem]",
+        "type": "object"
+      },
+      "ApiResponse_list_ProcessDefinitionListItem__": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProcessDefinitionListItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[ProcessDefinitionListItem]]",
+        "type": "object"
+      },
+      "BasePageResponse_ProcessDefinitionListItem_": {
+        "additionalProperties": false,
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessDefinitionListItem"
+            },
+            "title": "List",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size"
+        ],
+        "title": "BasePageResponse[ProcessDefinitionListItem]",
         "type": "object"
       },
       "BranchExecuteRequest": {
@@ -185,6 +350,248 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ProcessDefinitionDetail": {
+        "additionalProperties": false,
+        "description": "流程定义版本详情（含 BPMN XML，只读）。",
+        "properties": {
+          "bpmn_xml": {
+            "description": "BPMN 2.0 定义 XML（含 DI 布局信息；只读快照）",
+            "title": "Bpmn Xml",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "创建时间（UTC）",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "definition_key": {
+            "description": "流程标识（同一流程多版本共享）",
+            "title": "Definition Key",
+            "type": "string"
+          },
+          "definition_version": {
+            "description": "业务版本号",
+            "minimum": 1.0,
+            "title": "Definition Version",
+            "type": "integer"
+          },
+          "id": {
+            "description": "定义版本行主键（雪花 ID，字符串输出）",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "流程名称",
+            "title": "Name",
+            "type": "string"
+          },
+          "offline_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "下架时间（UTC）",
+            "title": "Offline At"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "发布时间（UTC）",
+            "title": "Published At"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "备注 / 版本说明",
+            "title": "Remark"
+          },
+          "status": {
+            "description": "状态（draft / published / offline）",
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "更新时间（UTC）",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "definition_key",
+          "name",
+          "definition_version",
+          "status",
+          "created_at",
+          "updated_at",
+          "bpmn_xml"
+        ],
+        "title": "ProcessDefinitionDetail",
+        "type": "object"
+      },
+      "ProcessDefinitionListItem": {
+        "additionalProperties": false,
+        "description": "流程定义版本摘要（列表 / 历史版本 / 下架响应）。",
+        "properties": {
+          "created_at": {
+            "description": "创建时间（UTC）",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "definition_key": {
+            "description": "流程标识（同一流程多版本共享）",
+            "title": "Definition Key",
+            "type": "string"
+          },
+          "definition_version": {
+            "description": "业务版本号",
+            "minimum": 1.0,
+            "title": "Definition Version",
+            "type": "integer"
+          },
+          "id": {
+            "description": "定义版本行主键（雪花 ID，字符串输出）",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "流程名称",
+            "title": "Name",
+            "type": "string"
+          },
+          "offline_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "下架时间（UTC）",
+            "title": "Offline At"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "发布时间（UTC）",
+            "title": "Published At"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "备注 / 版本说明",
+            "title": "Remark"
+          },
+          "status": {
+            "description": "状态（draft / published / offline）",
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "更新时间（UTC）",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "definition_key",
+          "name",
+          "definition_version",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProcessDefinitionListItem",
+        "type": "object"
+      },
+      "ProcessDefinitionSaveRequest": {
+        "additionalProperties": false,
+        "description": "保存流程定义草稿请求（同 `definition_key` 覆盖唯一草稿）。",
+        "properties": {
+          "bpmn_xml": {
+            "description": "BPMN 2.0 定义 XML（非空，UTF-8 ≤ 60000 字节；校验失败 60006）",
+            "title": "Bpmn Xml",
+            "type": "string"
+          },
+          "definition_key": {
+            "description": "流程标识（同一流程多版本共享；snake_case，1~64）",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Definition Key",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "流程名称（缺省取 BPMN 流程名 / 流程标识）",
+            "title": "Name"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "备注 / 版本说明",
+            "title": "Remark"
+          }
+        },
+        "required": [
+          "definition_key",
+          "bpmn_xml"
+        ],
+        "title": "ProcessDefinitionSaveRequest",
         "type": "object"
       },
       "ValidationError": {
@@ -998,6 +1405,844 @@
         "summary": "Rollback Branch",
         "tags": [
           "txn"
+        ]
+      }
+    },
+    "/api/v1/wf/processes": {
+      "get": {
+        "description": "流程定义版本分页列表（含版本 / 状态筛选）。\n\nArgs:\n    service: 流程定义管理服务。\n    page: 分页与排序参数。\n    definition_key: 流程标识精确筛选。\n    keyword: 流程标识 / 名称模糊筛选。\n    status: 状态筛选（`draft` / `published` / `offline`）。\n    definition_version: 版本号精确筛选。\n\nReturns:\n    ApiResponse[BasePageResponse[ProcessDefinitionListItem]]: 版本摘要分页。",
+        "operationId": "list_process_definitions_api_v1_wf_processes_get",
+        "parameters": [
+          {
+            "description": "流程标识（精确筛选）",
+            "in": "query",
+            "name": "definition_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "流程标识（精确筛选）",
+              "title": "Definition Key"
+            }
+          },
+          {
+            "description": "流程标识 / 名称关键字（模糊筛选）",
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "流程标识 / 名称关键字（模糊筛选）",
+              "title": "Keyword"
+            }
+          },
+          {
+            "description": "状态（draft / published / offline）",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "状态（draft / published / offline）",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "流程版本号（详情缺省最大版本）",
+            "in": "query",
+            "name": "definition_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "流程版本号（详情缺省最大版本）",
+              "title": "Definition Version"
+            }
+          },
+          {
+            "description": "页码（从 1 起）",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码（从 1 起）",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数（默认 20，上限 200）",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "每页条数（默认 20，上限 200）",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "排序字段，逗号分隔多值（如 status,created_at）",
+            "in": "query",
+            "name": "order_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序字段，逗号分隔多值（如 status,created_at）",
+              "title": "Order By"
+            }
+          },
+          {
+            "description": "排序方向数组，与 order_by 位置一一对应",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序方向数组，与 order_by 位置一一对应",
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BasePageResponse_ProcessDefinitionListItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List Process Definitions",
+        "tags": [
+          "wf-process"
+        ]
+      },
+      "post": {
+        "description": "保存流程定义草稿（同 `definition_key` 覆盖唯一草稿）。\n\nArgs:\n    service: 流程定义管理服务。\n    req: 保存草稿请求。\n\nReturns:\n    ApiResponse[ProcessDefinitionDetail]: 保存后的草稿详情。",
+        "operationId": "save_process_definition_api_v1_wf_processes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessDefinitionSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessDefinitionDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Save Process Definition",
+        "tags": [
+          "wf-process"
+        ]
+      }
+    },
+    "/api/v1/wf/processes/{definition_key}": {
+      "get": {
+        "description": "取流程定义版本详情（缺省最大版本行；可指定历史版本只读查询）。\n\nArgs:\n    service: 流程定义管理服务。\n    definition_key: 流程标识。\n    definition_version: 版本号（None 取最大版本）。\n\nReturns:\n    ApiResponse[ProcessDefinitionDetail]: 版本详情（含 BPMN XML）。",
+        "operationId": "get_process_definition_api_v1_wf_processes__definition_key__get",
+        "parameters": [
+          {
+            "description": "流程标识（snake_case，1~64）",
+            "in": "path",
+            "name": "definition_key",
+            "required": true,
+            "schema": {
+              "description": "流程标识（snake_case，1~64）",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "title": "Definition Key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "流程版本号（详情缺省最大版本）",
+            "in": "query",
+            "name": "definition_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "流程版本号（详情缺省最大版本）",
+              "title": "Definition Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessDefinitionDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Get Process Definition",
+        "tags": [
+          "wf-process"
+        ]
+      }
+    },
+    "/api/v1/wf/processes/{definition_key}/deploy": {
+      "post": {
+        "description": "发布流程当前草稿（原地置已发布并写 `wf.process.deployed` 事件）。\n\nArgs:\n    service: 流程定义管理服务。\n    definition_key: 流程标识。\n\nReturns:\n    ApiResponse[ProcessDefinitionDetail]: 已发布版本详情（无草稿且已发布时幂等返回）。",
+        "operationId": "deploy_process_definition_api_v1_wf_processes__definition_key__deploy_post",
+        "parameters": [
+          {
+            "description": "流程标识（snake_case，1~64）",
+            "in": "path",
+            "name": "definition_key",
+            "required": true,
+            "schema": {
+              "description": "流程标识（snake_case，1~64）",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "title": "Definition Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessDefinitionDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Deploy Process Definition",
+        "tags": [
+          "wf-process"
+        ]
+      }
+    },
+    "/api/v1/wf/processes/{definition_key}/versions": {
+      "get": {
+        "description": "取流程全部版本摘要（按版本号倒序、只读）。\n\nArgs:\n    service: 流程定义管理服务。\n    definition_key: 流程标识。\n\nReturns:\n    ApiResponse[list[ProcessDefinitionListItem]]: 版本摘要清单（统一响应 data 数组）。",
+        "operationId": "list_process_versions_api_v1_wf_processes__definition_key__versions_get",
+        "parameters": [
+          {
+            "description": "流程标识（snake_case，1~64）",
+            "in": "path",
+            "name": "definition_key",
+            "required": true,
+            "schema": {
+              "description": "流程标识（snake_case，1~64）",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "title": "Definition Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_ProcessDefinitionListItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List Process Versions",
+        "tags": [
+          "wf-process"
+        ]
+      }
+    },
+    "/api/v1/wf/processes/{definition_key}/versions/{definition_version}": {
+      "delete": {
+        "description": "软删除流程定义版本（被未删实例引用返回 60007；重复删除幂等）。\n\nArgs:\n    service: 流程定义管理服务。\n    definition_key: 流程标识。\n    definition_version: 版本号。\n\nReturns:\n    ApiResponse[None]: 删除成功 `data=null`。",
+        "operationId": "delete_process_definition_api_v1_wf_processes__definition_key__versions__definition_version__delete",
+        "parameters": [
+          {
+            "description": "流程标识（snake_case，1~64）",
+            "in": "path",
+            "name": "definition_key",
+            "required": true,
+            "schema": {
+              "description": "流程标识（snake_case，1~64）",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "title": "Definition Key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "流程版本号",
+            "in": "path",
+            "name": "definition_version",
+            "required": true,
+            "schema": {
+              "description": "流程版本号",
+              "minimum": 1,
+              "title": "Definition Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Delete Process Definition",
+        "tags": [
+          "wf-process"
+        ]
+      }
+    },
+    "/api/v1/wf/processes/{definition_key}/versions/{definition_version}/offline": {
+      "post": {
+        "description": "下架已发布版本（不改实例与快照；重复下架幂等）。\n\nArgs:\n    service: 流程定义管理服务。\n    definition_key: 流程标识。\n    definition_version: 版本号。\n\nReturns:\n    ApiResponse[ProcessDefinitionListItem]: 下架后的版本摘要。",
+        "operationId": "offline_process_definition_api_v1_wf_processes__definition_key__versions__definition_version__offline_post",
+        "parameters": [
+          {
+            "description": "流程标识（snake_case，1~64）",
+            "in": "path",
+            "name": "definition_key",
+            "required": true,
+            "schema": {
+              "description": "流程标识（snake_case，1~64）",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "title": "Definition Key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "流程版本号",
+            "in": "path",
+            "name": "definition_version",
+            "required": true,
+            "schema": {
+              "description": "流程版本号",
+              "minimum": 1,
+              "title": "Definition Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessDefinitionListItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Offline Process Definition",
+        "tags": [
+          "wf-process"
         ]
       }
     },

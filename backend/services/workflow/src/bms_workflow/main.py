@@ -8,6 +8,7 @@ from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import Settings
 from bms_workflow import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __version__
 from bms_workflow.api.router import api_router
+from bms_workflow.domains.workflow.services.definition.validator import DefinitionValidationResource
 from bms_workflow.domains.workflow.services.engine.factory import (
     SPIFF_PROVIDER_NAME,
     register_spiff_workflow_engine,
@@ -50,6 +51,17 @@ class ApplicationFactory(BaseServiceApplicationFactory):
         """
         if settings.workflow_engine.provider == SPIFF_PROVIDER_NAME:
             register_spiff_workflow_engine(settings, app)
+
+    def configure_service(self, app: FastAPI, settings: Settings) -> None:
+        """注入流程定义校验器资源（停机统一回收线程池）。
+
+        Args:
+            app: 应用实例。
+            settings: 应用配置（复用 `[workflow_engine].options` 超时与线程数）。
+        """
+        resource = DefinitionValidationResource.from_settings(settings)
+        app.state.definition_validator = resource.validator
+        app.state.resources.register(resource)
 
     def service_routers(self) -> ConcurrentStableList[APIRouter]:
         """业务路由（探针路由由基座统一挂载）。

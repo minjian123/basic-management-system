@@ -35,6 +35,18 @@ class WfInstanceRepository(BaseDbRepository[WfInstance]):
         )
         return (await self._session.execute(statement)).scalars().first() is not None
 
+    async def exists_for_process(self, process_id: int) -> bool:
+        """是否存在引用指定流程定义版本行的未删实例（任意实例状态均算引用）。
+
+        Args:
+            process_id: 流程定义版本行主键。
+
+        Returns:
+            bool: 存在引用返回 True。
+        """
+        statement = self._select().where(WfInstance.process_id == process_id).limit(1)
+        return (await self._session.execute(statement)).scalars().first() is not None
+
     async def cas_update(
         self,
         instance_id: int,

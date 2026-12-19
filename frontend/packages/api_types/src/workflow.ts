@@ -216,6 +216,186 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wf/processes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Process Definitions
+         * @description 流程定义版本分页列表（含版本 / 状态筛选）。
+         *
+         *     Args:
+         *         service: 流程定义管理服务。
+         *         page: 分页与排序参数。
+         *         definition_key: 流程标识精确筛选。
+         *         keyword: 流程标识 / 名称模糊筛选。
+         *         status: 状态筛选（`draft` / `published` / `offline`）。
+         *         definition_version: 版本号精确筛选。
+         *
+         *     Returns:
+         *         ApiResponse[BasePageResponse[ProcessDefinitionListItem]]: 版本摘要分页。
+         */
+        get: operations["list_process_definitions_api_v1_wf_processes_get"];
+        put?: never;
+        /**
+         * Save Process Definition
+         * @description 保存流程定义草稿（同 `definition_key` 覆盖唯一草稿）。
+         *
+         *     Args:
+         *         service: 流程定义管理服务。
+         *         req: 保存草稿请求。
+         *
+         *     Returns:
+         *         ApiResponse[ProcessDefinitionDetail]: 保存后的草稿详情。
+         */
+        post: operations["save_process_definition_api_v1_wf_processes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wf/processes/{definition_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Process Definition
+         * @description 取流程定义版本详情（缺省最大版本行；可指定历史版本只读查询）。
+         *
+         *     Args:
+         *         service: 流程定义管理服务。
+         *         definition_key: 流程标识。
+         *         definition_version: 版本号（None 取最大版本）。
+         *
+         *     Returns:
+         *         ApiResponse[ProcessDefinitionDetail]: 版本详情（含 BPMN XML）。
+         */
+        get: operations["get_process_definition_api_v1_wf_processes__definition_key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wf/processes/{definition_key}/deploy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deploy Process Definition
+         * @description 发布流程当前草稿（原地置已发布并写 `wf.process.deployed` 事件）。
+         *
+         *     Args:
+         *         service: 流程定义管理服务。
+         *         definition_key: 流程标识。
+         *
+         *     Returns:
+         *         ApiResponse[ProcessDefinitionDetail]: 已发布版本详情（无草稿且已发布时幂等返回）。
+         */
+        post: operations["deploy_process_definition_api_v1_wf_processes__definition_key__deploy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wf/processes/{definition_key}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Process Versions
+         * @description 取流程全部版本摘要（按版本号倒序、只读）。
+         *
+         *     Args:
+         *         service: 流程定义管理服务。
+         *         definition_key: 流程标识。
+         *
+         *     Returns:
+         *         ApiResponse[list[ProcessDefinitionListItem]]: 版本摘要清单（统一响应 data 数组）。
+         */
+        get: operations["list_process_versions_api_v1_wf_processes__definition_key__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wf/processes/{definition_key}/versions/{definition_version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Process Definition
+         * @description 软删除流程定义版本（被未删实例引用返回 60007；重复删除幂等）。
+         *
+         *     Args:
+         *         service: 流程定义管理服务。
+         *         definition_key: 流程标识。
+         *         definition_version: 版本号。
+         *
+         *     Returns:
+         *         ApiResponse[None]: 删除成功 `data=null`。
+         */
+        delete: operations["delete_process_definition_api_v1_wf_processes__definition_key__versions__definition_version__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wf/processes/{definition_key}/versions/{definition_version}/offline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Offline Process Definition
+         * @description 下架已发布版本（不改实例与快照；重复下架幂等）。
+         *
+         *     Args:
+         *         service: 流程定义管理服务。
+         *         definition_key: 流程标识。
+         *         definition_version: 版本号。
+         *
+         *     Returns:
+         *         ApiResponse[ProcessDefinitionListItem]: 下架后的版本摘要。
+         */
+        post: operations["offline_process_definition_api_v1_wf_processes__definition_key__versions__definition_version__offline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -298,6 +478,20 @@ export interface components {
              */
             message: string;
         };
+        /** ApiResponse[BasePageResponse[ProcessDefinitionListItem]] */
+        ApiResponse_BasePageResponse_ProcessDefinitionListItem__: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["BasePageResponse_ProcessDefinitionListItem_"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
         /** ApiResponse[BranchRecoverView] */
         ApiResponse_BranchRecoverView_: {
             /**
@@ -325,6 +519,75 @@ export interface components {
              * @default ok
              */
             message: string;
+        };
+        /** ApiResponse[NoneType] */
+        ApiResponse_NoneType_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            /** Data */
+            data?: null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[ProcessDefinitionDetail] */
+        ApiResponse_ProcessDefinitionDetail_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["ProcessDefinitionDetail"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[ProcessDefinitionListItem] */
+        ApiResponse_ProcessDefinitionListItem_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["ProcessDefinitionListItem"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[list[ProcessDefinitionListItem]] */
+        ApiResponse_list_ProcessDefinitionListItem__: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            /** Data */
+            data?: components["schemas"]["ProcessDefinitionListItem"][] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** BasePageResponse[ProcessDefinitionListItem] */
+        BasePageResponse_ProcessDefinitionListItem_: {
+            /** List */
+            list: components["schemas"]["ProcessDefinitionListItem"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
         };
         /**
          * BranchExecuteRequest
@@ -386,6 +649,153 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * ProcessDefinitionDetail
+         * @description 流程定义版本详情（含 BPMN XML，只读）。
+         */
+        ProcessDefinitionDetail: {
+            /**
+             * Bpmn Xml
+             * @description BPMN 2.0 定义 XML（含 DI 布局信息；只读快照）
+             */
+            bpmn_xml: string;
+            /**
+             * Created At
+             * Format: date-time
+             * @description 创建时间（UTC）
+             */
+            created_at: string;
+            /**
+             * Definition Key
+             * @description 流程标识（同一流程多版本共享）
+             */
+            definition_key: string;
+            /**
+             * Definition Version
+             * @description 业务版本号
+             */
+            definition_version: number;
+            /**
+             * Id
+             * @description 定义版本行主键（雪花 ID，字符串输出）
+             */
+            id: string;
+            /**
+             * Name
+             * @description 流程名称
+             */
+            name: string;
+            /**
+             * Offline At
+             * @description 下架时间（UTC）
+             */
+            offline_at?: string | null;
+            /**
+             * Published At
+             * @description 发布时间（UTC）
+             */
+            published_at?: string | null;
+            /**
+             * Remark
+             * @description 备注 / 版本说明
+             */
+            remark?: string | null;
+            /**
+             * Status
+             * @description 状态（draft / published / offline）
+             */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             * @description 更新时间（UTC）
+             */
+            updated_at: string;
+        };
+        /**
+         * ProcessDefinitionListItem
+         * @description 流程定义版本摘要（列表 / 历史版本 / 下架响应）。
+         */
+        ProcessDefinitionListItem: {
+            /**
+             * Created At
+             * Format: date-time
+             * @description 创建时间（UTC）
+             */
+            created_at: string;
+            /**
+             * Definition Key
+             * @description 流程标识（同一流程多版本共享）
+             */
+            definition_key: string;
+            /**
+             * Definition Version
+             * @description 业务版本号
+             */
+            definition_version: number;
+            /**
+             * Id
+             * @description 定义版本行主键（雪花 ID，字符串输出）
+             */
+            id: string;
+            /**
+             * Name
+             * @description 流程名称
+             */
+            name: string;
+            /**
+             * Offline At
+             * @description 下架时间（UTC）
+             */
+            offline_at?: string | null;
+            /**
+             * Published At
+             * @description 发布时间（UTC）
+             */
+            published_at?: string | null;
+            /**
+             * Remark
+             * @description 备注 / 版本说明
+             */
+            remark?: string | null;
+            /**
+             * Status
+             * @description 状态（draft / published / offline）
+             */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             * @description 更新时间（UTC）
+             */
+            updated_at: string;
+        };
+        /**
+         * ProcessDefinitionSaveRequest
+         * @description 保存流程定义草稿请求（同 `definition_key` 覆盖唯一草稿）。
+         */
+        ProcessDefinitionSaveRequest: {
+            /**
+             * Bpmn Xml
+             * @description BPMN 2.0 定义 XML（非空，UTF-8 ≤ 60000 字节；校验失败 60006）
+             */
+            bpmn_xml: string;
+            /**
+             * Definition Key
+             * @description 流程标识（同一流程多版本共享；snake_case，1~64）
+             */
+            definition_key: string;
+            /**
+             * Name
+             * @description 流程名称（缺省取 BPMN 流程名 / 流程标识）
+             */
+            name?: string | null;
+            /**
+             * Remark
+             * @description 备注 / 版本说明
+             */
+            remark?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -915,6 +1325,567 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_BranchStateView_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    list_process_definitions_api_v1_wf_processes_get: {
+        parameters: {
+            query?: {
+                /** @description 流程标识（精确筛选） */
+                definition_key?: string | null;
+                /** @description 流程标识 / 名称关键字（模糊筛选） */
+                keyword?: string | null;
+                /** @description 状态（draft / published / offline） */
+                status?: string | null;
+                /** @description 流程版本号（详情缺省最大版本） */
+                definition_version?: number | null;
+                /** @description 页码（从 1 起） */
+                page?: number;
+                /** @description 每页条数（默认 20，上限 200） */
+                size?: number;
+                /** @description 排序字段，逗号分隔多值（如 status,created_at） */
+                order_by?: string | null;
+                /** @description 排序方向数组，与 order_by 位置一一对应 */
+                order?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BasePageResponse_ProcessDefinitionListItem__"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    save_process_definition_api_v1_wf_processes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProcessDefinitionSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ProcessDefinitionDetail_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    get_process_definition_api_v1_wf_processes__definition_key__get: {
+        parameters: {
+            query?: {
+                /** @description 流程版本号（详情缺省最大版本） */
+                definition_version?: number | null;
+            };
+            header?: never;
+            path: {
+                /** @description 流程标识（snake_case，1~64） */
+                definition_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ProcessDefinitionDetail_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    deploy_process_definition_api_v1_wf_processes__definition_key__deploy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 流程标识（snake_case，1~64） */
+                definition_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ProcessDefinitionDetail_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    list_process_versions_api_v1_wf_processes__definition_key__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 流程标识（snake_case，1~64） */
+                definition_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_ProcessDefinitionListItem__"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    delete_process_definition_api_v1_wf_processes__definition_key__versions__definition_version__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 流程标识（snake_case，1~64） */
+                definition_key: string;
+                /** @description 流程版本号 */
+                definition_version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_NoneType_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    offline_process_definition_api_v1_wf_processes__definition_key__versions__definition_version__offline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 流程标识（snake_case，1~64） */
+                definition_key: string;
+                /** @description 流程版本号 */
+                definition_version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ProcessDefinitionListItem_"];
                 };
             };
             /** @description 未认证 */
