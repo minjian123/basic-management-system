@@ -60,6 +60,6 @@ class NullWorkflowEngine(BaseWorkflowEngine, BaseNullObject):
             variables: 推进变量（占位忽略）。
 
         Returns:
-            ProcessInstance: 占位实例（`process_id` 为 `NULL_INSTANCE_ID`、`status="completed"`）。
+            ProcessInstance: 占位实例（`process_id` 为 `NULL_INSTANCE_ID`、`status="finished"`）。
         """
-        return ProcessInstance(process_id=NULL_INSTANCE_ID, status="completed")
+        return ProcessInstance(process_id=NULL_INSTANCE_ID, status="finished")

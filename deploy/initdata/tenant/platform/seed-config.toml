@@ -410,3 +410,9 @@ table = "sys_config"
 key = { code = "tenant.deletion.retention_days" }
 values = { form_key = "config", name = "", status = "enabled", value = "30", is_overridden = false, remark = "租户注销保留期（天；改配置即时生效，过期即可物理清理）" }
 update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "wf.task_timeout_days" }
+values = { form_key = "config", name = "", status = "enabled", value = "0", is_overridden = false, remark = "待办超时提醒天数（0=不启用；04_02 细化）" }
+update_when = { is_overridden = false }

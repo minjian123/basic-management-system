@@ -58,6 +58,7 @@ known-first-party = [
     "bms_search",
     "bms_ai",
     "bms_report",
+    "bms_workflow",
     "ops",
     "scripts",
     "tests_support",
@@ -82,6 +83,7 @@ extraPaths = [
     "services/search/src",
     "services/ai/src",
     "services/report/src",
+    "services/workflow/src",
     # 跨仓工程化工具包（engkit）：工作区平级克隆（CI 由 job 按锁定 SHA 克隆到 ../engkit），
     # 类型门禁按源码解析；未克隆的机器上不参与，不影响其它工程
     "../../engkit/src",
@@ -119,6 +121,7 @@ testpaths = [
     "services/search/tests",
     "services/ai/tests",
     "services/report/tests",
+    "services/workflow/tests",
 ]
 pythonpath = [
     ".",

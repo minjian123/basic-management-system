@@ -5,7 +5,7 @@
 覆盖：
 
 - engkit 服务分片清理与宿主启动清理口径（宿主 start 只清 `svc` 旧分片、不误删 pytest 分片）；
-- 真实九服务宿主开启覆盖率后，刷盘确认校验每服务 ack 与分片文件存在，缺失分片负例失败；
+- 真实十服务宿主开启覆盖率后，刷盘确认校验每服务 ack 与分片文件存在，缺失分片负例失败；
 - 服务进程导入期采集与真实 HTTP 请求触达的端点行 / 分支进入 engkit 合并报告；
 - 普通 `cleanup()` 不误删服务分片，`cleanup_service_shards()` 才清理服务分片。
 """
@@ -183,7 +183,7 @@ class TestFlushCoverageGate(UnitCase):
 
 
 class TestCrossProcessCoverageMerge(UnitCase):
-    """真实九服务宿主跨进程覆盖率合并与清理验收。"""
+    """真实十服务宿主跨进程覆盖率合并与清理验收。"""
 
     async def test_real_host_service_shards_merge_http_and_cleanup(self) -> None:
         """起真实宿主：导入期行与 HTTP 端点行 / 分支进入合并报告，清理不误删服务分片。"""

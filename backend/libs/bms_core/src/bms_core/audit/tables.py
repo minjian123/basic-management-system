@@ -37,14 +37,13 @@ AUDITED_TABLES: ConcurrentStableFrozenSet[str] = ConcurrentStableFrozenSet(
         "sys_role_permission",
         "sys_role_field",
         "sys_help_article",
-        "wf_process",
     )
 )
 """基座关键表清单（《概要设计 · 审计合规》§2.2 中归属 platform 的表）。
 
-`sys_tenant_quota` 等**归属其他服务**的关键表不在本常量内——基座不得引用他人服务库的表名
+`sys_tenant_quota` / `wf_process` 等**归属其他服务**的关键表不在本常量内——基座不得引用他人服务库的表名
 （跨服务库访问门禁）；由该服务在装载期经 `register_audited_tables()` 自行注册（tenant 服务已注册
-`sys_tenant_quota`）。主数据表与产品业务表同理，由产品仓注册后纳入。
+`sys_tenant_quota`、workflow 服务已注册 `wf_process`）。主数据表与产品业务表同理，由产品仓注册后纳入。
 """
 
 INFRA_TABLES: ConcurrentStableFrozenSet[str] = ConcurrentStableFrozenSet(

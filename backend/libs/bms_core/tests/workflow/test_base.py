@@ -66,8 +66,8 @@ class TestConstants(UnitCase):
     """常量：实例状态清单、占位标识与审批动作取值。"""
 
     def test_status_list_covers_lifecycle(self) -> None:
-        """状态清单为运行中 / 已完成 / 已驳回三态（顺序即展示序）。"""
-        assert list(WORKFLOW_STATUS) == ["running", "completed", "rejected"]
+        """状态清单为运行中 / 已完成 / 已驳回 / 异常四态（顺序即展示序）。"""
+        assert list(WORKFLOW_STATUS) == ["running", "finished", "rejected", "abnormal"]
 
     def test_placeholder_ids_are_distinct(self) -> None:
         """占位实例 id 与占位任务 id 不同（前端据此区分「未落库」）。"""
@@ -75,8 +75,14 @@ class TestConstants(UnitCase):
         assert NULL_INSTANCE_ID and NULL_TASK_ID
 
     def test_workflow_action_values(self) -> None:
-        """审批动作三个取值与契约字符串一致（写库与事件负载直接用）。"""
-        assert [item.value for item in WorkflowAction] == ["approve", "reject", "withdraw"]
+        """审批动作五个取值与契约字符串一致（写库与事件负载直接用）。"""
+        assert [item.value for item in WorkflowAction] == [
+            "approve",
+            "reject",
+            "withdraw",
+            "transfer",
+            "comment",
+        ]
 
 
 class TestValueObjects(UnitCase):
@@ -110,7 +116,7 @@ class TestValueObjects(UnitCase):
         instance = ProcessInstance(process_id="p-1")
 
         with pytest.raises(Exception):  # noqa: B017 - frozen dataclass 的写保护异常类型由 dataclasses 给定
-            cast("Any", instance).status = "completed"
+            cast("Any", instance).status = "finished"
 
 
 class TestContractShape(UnitCase):

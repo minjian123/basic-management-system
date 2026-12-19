@@ -153,10 +153,6 @@ def system_tenant_database_name(tenant: str) -> str:
     return f"{SYSTEM_DB_PREFIX}_tenant_{tenant}"
 
 
-SYSTEM_HOSTED_SERVICES: ConcurrentStableList[str] = ConcurrentStableList(("workflow",))
-"""由 platform 进程承载、不单建库的服务键（与 `tests_support/system_manifest.py` 同口径）。"""
-
-
 def resolve_test_database(engine: str, scope: str = "platform") -> str:
     """按方言与对象取测试库 / 模式名。
 
@@ -419,10 +415,10 @@ def _scopes(scope: str) -> ConcurrentStableList[str]:
 
 
 def system_services() -> ConcurrentStableList[str]:
-    """启用服务目录的独立进程服务键（9 个，排除 platform 承载的服务）。"""
+    """启用服务目录的独立进程服务键（10 个）。"""
     from bms_core.services.module_registry import enabled_service_keys
 
-    return ConcurrentStableList(key for key in enabled_service_keys() if key and key not in SYSTEM_HOSTED_SERVICES)
+    return ConcurrentStableList(key for key in enabled_service_keys() if key)
 
 
 def system_database_names() -> ConcurrentStableList[ConcurrentStableDict[str, str]]:

@@ -242,6 +242,27 @@ services:
       BMS_APP__WORKER_ID: ${BMS_WORKER_ID_REPORT_JOBS:-103}
       BMS_APP__SERVICE: report
 
+  workflow:
+    <<: *service-base
+    image: ${REGISTRY_IMAGE_PREFIX:?REGISTRY_IMAGE_PREFIX required}/bms-workflow:${BMS_TAG_WORKFLOW:?BMS_TAG_WORKFLOW required}
+    container_name: bms-workflow
+    environment:
+      <<: *service-env
+      BMS_APP__SERVICE: workflow
+      BMS_APP__WORKER_ID: ${BMS_WORKER_ID_WORKFLOW:-20}
+
+  workflow-jobs:
+    <<: *service-base
+    image: ${REGISTRY_IMAGE_PREFIX:?REGISTRY_IMAGE_PREFIX required}/bms-workflow:${BMS_TAG_WORKFLOW:?BMS_TAG_WORKFLOW required}
+    container_name: bms-workflow-jobs
+    command: ["python", "-m", "bms_workflow.jobs"]
+    expose: []
+    healthcheck: *jobs-healthcheck
+    environment:
+      <<: *service-env
+      BMS_APP__WORKER_ID: ${BMS_WORKER_ID_WORKFLOW_JOBS:-107}
+      BMS_APP__SERVICE: workflow
+
   txn:
     <<: *service-base
     image: ${REGISTRY_IMAGE_PREFIX:?REGISTRY_IMAGE_PREFIX required}/bms-txn:${BMS_TAG_TXN:?BMS_TAG_TXN required}

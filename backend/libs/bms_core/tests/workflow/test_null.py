@@ -49,7 +49,7 @@ class TestStart(UnitCase):
 class TestCompleteTask(UnitCase):
     """完成任务：固定返回完成态占位实例。"""
 
-    async def test_complete_task_returns_completed_instance(self) -> None:
+    async def test_complete_task_returns_finished_instance(self) -> None:
         """完成任务返回完成态占位实例（忽略任务 id / 动作 / 变量）。"""
         engine = NullWorkflowEngine()
 
@@ -60,7 +60,7 @@ class TestCompleteTask(UnitCase):
         )
 
         assert instance.process_id == NULL_INSTANCE_ID
-        assert instance.status == "completed"
+        assert instance.status == "finished"
 
     async def test_complete_task_accepts_missing_variables(self) -> None:
         """变量可省略（占位不读变量）。"""
@@ -68,7 +68,7 @@ class TestCompleteTask(UnitCase):
 
         instance = await engine.complete_task("task-1", action=WorkflowAction.REJECT)
 
-        assert instance.status == "completed"
+        assert instance.status == "finished"
 
 
 class TestPlaceholderShape(UnitCase):

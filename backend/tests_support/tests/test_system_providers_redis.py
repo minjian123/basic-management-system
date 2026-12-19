@@ -3,7 +3,7 @@
 """共享真实 Redis 与系统档 provider 配置验收（T5，15_07 P3，Kiwi 3553）。
 
 验证：
-- 真实九服务宿主进程使用共享真实 Redis，运行级键前缀键可查（含各服务 WorkerId 租约键）；
+- 真实十服务宿主进程使用共享真实 Redis，运行级键前缀键可查（含各服务 WorkerId 租约键）；
 - 系统档 provider 与生产有效基线一致（配置源按所有权分服务：platform=sql、其余=http；缓存 / 限流 /
   会话 / 锁 / 幂等 / 字典缓存域走 redis；事件与消费走 msg；链路走 otel；目录校验与拓扑分发开启）；
 - 外部对端替身端口承接 msg 发布与 OTLP 导出返回 200，日志与清单可见；
@@ -50,7 +50,7 @@ class TestSystemSharedRedisProviders(UnitCase):
     """T5 真实验收：共享 Redis / provider 配置 / 外部替身 / 运行前缀清理。"""
 
     async def test_shared_redis_providers_and_peer_stub(self) -> None:
-        """真实九服务宿主：Redis 键带运行前缀、provider 为生产实现、外部替身可达、停止清前缀。"""
+        """真实十服务宿主：Redis 键带运行前缀、provider 为生产实现、外部替身可达、停止清前缀。"""
         run_id = f"t5-{os.getpid()}-{time.time_ns()}"
         manifest_path = runtime_dir() / f"runtime-{run_id}.json"
         manifest_path.unlink(missing_ok=True)
@@ -74,7 +74,7 @@ class TestSystemSharedRedisProviders(UnitCase):
                     with urllib.request.urlopen(request, timeout=3.0) as response:
                         assert response.status == 200
 
-                # 真实共享 Redis：9 服务均以本次运行级前缀写入 WorkerId 租约键（非每进程假 Redis）
+                # 真实共享 Redis：10 服务均以本次运行级前缀写入 WorkerId 租约键（非每进程假 Redis）
                 keys = [str(key) for key in client.scan_iter(match=f"{prefix}:*", count=200)]
                 for key in service_keys():
                     needle = f":test:{key}:worker_id:v2:"
@@ -102,7 +102,7 @@ class TestSystemSharedRedisProviders(UnitCase):
                 assert platform_providers["scope_resolver"] == "source"
                 assert platform_providers["data_ownership_guard"] == "table"
                 assert platform_providers["worker_id_registry"] == "redis"
-                for key in ("identity", "tenant", "txn", "ai", "file", "notification", "search", "report"):
+                for key in ("identity", "tenant", "txn", "ai", "file", "notification", "search", "report", "workflow"):
                     providers = _last_providers(Path(manifest.services[key].log_path))
                     assert providers["config_source"] == "http", f"{key}.config_source={providers['config_source']}"
                     assert providers["cache"] == "redis"

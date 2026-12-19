@@ -657,8 +657,9 @@ SERVICE_CATALOG: ConcurrentStableList[ModuleRecord] = ConcurrentStableList(
             event_domain="wf",
             service_group=ServiceGroup.CAPABILITY,
             build_batch=2,
+            contract_version="0.1.0",
             tenant_base=True,
-            status=ModuleStatus.PLANNED,
+            status=ModuleStatus.ENABLED,
         ),
         ModuleRecord(
             module_key="pur",

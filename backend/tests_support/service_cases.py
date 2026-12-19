@@ -6,8 +6,8 @@
 分层沿用《测试规范》14.4：根系 `Case` → 能力层 `ApiCase` / `DbCase` → **本文件的服务中间层** →
 用例层。服务中间层只声明该服务的默认前提（`service_key` / `db_kind`）与专属造数入口：
 
-- `SearchCase` / `AiCase` / `ReportCase` / `FileCase`：装配态应用 + 带认证头的 ASGI 客户端；
-- `ReportDbCase` / `FileDbCase`：租户库会话（两个服务的表都在租户库）；
+- `SearchCase` / `AiCase` / `ReportCase` / `FileCase` / `WorkflowCase`：装配态应用 + 带认证头的 ASGI 客户端；
+- `ReportDbCase` / `FileDbCase` / `WorkflowDbCase`：租户库会话（表的库归属以服务表文件为准）；
 - `ReportSessionCase` / `FileSessionCase`：库会话 + 应用客户端（先造数、再经端点验证）；
 - `TenantCase` / `TenantDbCase` / `TenantSessionCase`（第 79 批）：租户服务的表**全在平台服务库**
   （`sys_tenant` / `sys_tenant_database` / `sys_tenant_module` / `sys_tenant_quota` / `sys_user_tenant`），
@@ -82,6 +82,8 @@ __all__ = [
     "TxnCase",
     "TxnDbCase",
     "TxnSessionCase",
+    "WorkflowCase",
+    "WorkflowDbCase",
 ]
 
 
@@ -172,6 +174,12 @@ class FileCase(LocalComponentAppMixin, _Naming, ApiCase):
     service_key = "file"
 
 
+class WorkflowCase(LocalComponentAppMixin, _Naming, ApiCase):
+    """工作流服务用例基类：工作流应用 + 登录态（无业务端点时访问分支路由与服务探针）。"""
+
+    service_key = "workflow"
+
+
 class ServiceDbCase(LocalComponentAppMixin, _Naming, DbCase):
     """非 platform 服务库用例基类：服务租户库会话（各服务自带库归属）。"""
 
@@ -212,6 +220,10 @@ class ReportDbCase(ServiceDbCase):
 
 class FileDbCase(ServiceDbCase):
     """文件服务库用例基类（`sys_file` / `sys_file_part` 租户链）。"""
+
+
+class WorkflowDbCase(ServiceDbCase):
+    """工作流服务库用例基类（8 张 `wf_*` 表在 workflow 服务租户库）。"""
 
 
 class ReportSessionCase(ReportDbCase):

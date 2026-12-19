@@ -14,6 +14,7 @@ members = [
     "bms-search",
     "bms-tenant",
     "bms-txn",
+    "bms-workflow",
 ]
 
 [manifest.dependency-groups]
@@ -430,6 +431,21 @@ requires-dist = [
 name = "bms-txn"
 version = "0.1.0"
 source = { editable = "services/txn" }
+dependencies = [
+    { name = "bms-core" },
+    { name = "fastapi" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "bms-core", editable = "libs/bms_core" },
+    { name = "fastapi", specifier = ">=0.115" },
+]
+
+[[package]]
+name = "bms-workflow"
+version = "0.1.0"
+source = { editable = "services/workflow" }
 dependencies = [
     { name = "bms-core" },
     { name = "fastapi" },

@@ -720,6 +720,17 @@ public_api = [
 ]
 
 [[domains]]
+domain_key = "workflow"
+service_key = "workflow"
+status = "placement"
+paths = [
+  "backend/services/workflow/src/bms_workflow/domains/workflow/**/*.py",
+]
+public_api = [
+  "bms_workflow.domains.workflow.public",
+]
+
+[[domains]]
 domain_key = "job"
 service_key = "platform"
 status = "placement"

@@ -1,7 +1,7 @@
 """工作流能力域：统一引擎适配契约（真实 SpiffWorkflow + BPMN 解析随工作流阶段回补）。
 
 - `WORKFLOW_STATUS` / `NULL_INSTANCE_ID` / `NULL_TASK_ID`：实例状态清单与占位 id。
-- `WorkflowAction`：审批动作枚举（`approve` 同意 / `reject` 驳回 / `withdraw` 撤回）。
+- `WorkflowAction`：审批动作枚举（`approve` / `reject` / `withdraw` / `transfer` / `comment` 五类）。
 - `ProcessDefinition` / `ProcessInstance` / `WorkflowTask`：定义 / 实例 / 任务数据契约（frozen dataclass）。
 - `BaseWorkflowEngine`：能力域中间层契约（`key = "workflow_engine"`）——异步 `deploy` / `start` / `complete_task`。
 - `get_workflow_engine`：依赖注入提供者（应用级单例；公共依赖经 `app/api/deps.py` 统一导出）。
@@ -35,8 +35,8 @@ __all__ = [
     "get_workflow_engine",
 ]
 
-WORKFLOW_STATUS: ConcurrentStableList[str] = ConcurrentStableList(("running", "completed", "rejected"))
-"""实例状态清单；占位期仅登记不校验。"""
+WORKFLOW_STATUS: ConcurrentStableList[str] = ConcurrentStableList(("running", "finished", "rejected", "abnormal"))
+"""实例状态清单（四态）：运行中 / 已完成 / 已驳回 / 异常。"""
 
 NULL_INSTANCE_ID = "null-instance-id"
 """占位实例 id（NullWorkflowEngine 固定返回）。"""
@@ -56,6 +56,12 @@ class WorkflowAction(StrEnum):
 
     WITHDRAW = "withdraw"
     """撤回。"""
+
+    TRANSFER = "transfer"
+    """转办。"""
+
+    COMMENT = "comment"
+    """评论。"""
 
 
 @dataclass(frozen=True)
@@ -92,7 +98,7 @@ class ProcessInstance(BaseProcessContract):
     """当前节点。"""
 
     status: str = "running"
-    """实例状态（取值见 `WORKFLOW_STATUS`）。"""
+    """实例状态（四态：`running` / `finished` / `rejected` / `abnormal`，取值见 `WORKFLOW_STATUS`）。"""
 
 
 @dataclass(frozen=True)

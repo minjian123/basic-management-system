@@ -46,6 +46,7 @@ COPY services/notification/pyproject.toml services/notification/pyproject.toml
 COPY services/search/pyproject.toml services/search/pyproject.toml
 COPY services/ai/pyproject.toml services/ai/pyproject.toml
 COPY services/report/pyproject.toml services/report/pyproject.toml
+COPY services/workflow/pyproject.toml services/workflow/pyproject.toml
 COPY services/txn/pyproject.toml services/txn/pyproject.toml
 # 第三方依赖层（不装工作区成员；锁文件零漂移）
 # `--no-dev`：dev 组含跨仓路径依赖 `engkit`（`../../engkit`，2026-10-27 起），镜像内无该源码；

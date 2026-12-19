@@ -318,6 +318,12 @@ provider = ""
 # 非敏感选项（密钥一律经环境变量注入，不写入本文件）
 options = {}
 
+[workflow_engine]
+# 工作流引擎实现选择（插件化配置；空串解析到 null 占位实现；真实实现由 01_02 接入）
+provider = ""
+# 非敏感选项（密钥一律经环境变量注入，不写入本文件）
+options = {}
+
 [archive]
 # 归档管理运行参数（14_01）：执行 / 冷化 / 查询 / 清理；策略自身字段见 sys_archive_policy
 batch_size_default = 1000           # 策略未配批次时的缺省批次

@@ -21,7 +21,6 @@ from typing import Any, cast
 
 from bms_core.core.concurrent import (
     ConcurrentStableDict,
-    ConcurrentStableFrozenSet,
     ConcurrentStableList,
 )
 from bms_core.services.module_registry import SERVICE_CATALOG
@@ -71,12 +70,10 @@ SERVICE_MODULES: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "notification": "bms_notification.main",
         "report": "bms_report.main",
         "search": "bms_search.main",
+        "workflow": "bms_workflow.main",
     }
 )
 """服务键 → 服务应用工厂模块（`ApplicationFactory`）。"""
-
-PLATFORM_HOSTED_SERVICES: ConcurrentStableFrozenSet[str] = ConcurrentStableFrozenSet({"workflow"})
-"""由 platform 进程承载、无独立服务进程的服务键。"""
 
 PLATFORM_FIRST = "platform"
 """最先启动并等待就绪的服务键（保证其他服务启动校验时平台目录已就绪）。"""
@@ -125,11 +122,11 @@ def new_run_id() -> str:
 
 
 def service_keys() -> ConcurrentStableList[str]:
-    """按服务目录序返回本仓启用独立进程的服务键（9 个）。"""
+    """按服务目录序返回本仓启用独立进程的服务键（10 个）。"""
     keys: ConcurrentStableList[str] = ConcurrentStableList()
     for record in SERVICE_CATALOG:
         key = record.service_key
-        if not key or key in PLATFORM_HOSTED_SERVICES:
+        if not key:
             continue
         keys.add(key)
     return keys

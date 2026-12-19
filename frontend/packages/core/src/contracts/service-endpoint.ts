@@ -20,7 +20,7 @@ import { ErrorCodes } from '../mechanisms/error-codes'
 /** 服务键（运行期取自目录快照；类型放宽为字符串，校验在运行期）。 */
 export type ServiceKey = string
 
-/** 编译期服务键基线（未加载目录时的回退与「目录派生一致性」对账基准；9 个已启用平台服务）。 */
+/** 编译期服务键基线（未加载目录时的回退与「目录派生一致性」对账基准；10 个已启用平台服务）。 */
 export const SERVICE_KEYS: readonly ServiceKey[] = [
   'platform',
   'identity',
@@ -30,6 +30,7 @@ export const SERVICE_KEYS: readonly ServiceKey[] = [
   'search',
   'ai',
   'report',
+  'workflow',
   'txn',
 ]
 

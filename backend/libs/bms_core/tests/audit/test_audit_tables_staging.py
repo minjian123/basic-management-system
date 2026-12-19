@@ -42,7 +42,7 @@ class TestAuditedTables(UnitCase):
     """白名单三个来源与两类硬排除。"""
 
     def test_constants(self) -> None:
-        for table in ("sys_user", "sys_role", "sys_user_role", "wf_process"):
+        for table in ("sys_user", "sys_role", "sys_user_role", "sys_help_article"):
             assert table in AUDITED_TABLES
         for table in ("sys_outbox", "sys_event_dead_letter", "sys_job"):
             assert table in INFRA_TABLES

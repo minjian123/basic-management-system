@@ -2,7 +2,7 @@
 # 理由：本文件验证宿主运行清单与运行级 Redis 清理，直接调用宿主内部辅助与 redis 客户端。
 """全局测试宿主全量启动与停止（T1，Kiwi 3547）。
 
-覆盖：9 服务一服务一进程启动、就绪探针、运行清单字段与日志路径、`status` / `flush-coverage` /
+覆盖：10 服务一服务一进程启动、就绪探针、运行清单字段与日志路径、`status` / `flush-coverage` /
 `stop` 行为、停止后无残留进程与运行级 Redis 键清理。
 """
 
@@ -42,7 +42,7 @@ class TestSystemHostStartup(UnitCase):
             manifest = host.start_host(run_id=run_id, wait_seconds=120.0, manifest_path=manifest_path)
             try:
                 assert list(manifest.services.keys()) == list(service_keys())
-                assert len(manifest.services) == 9
+                assert len(manifest.services) == 10
                 assert manifest.schema_version == SCHEMA_VERSION
                 assert manifest.coverage_data_file
                 assert manifest.init.get("services")

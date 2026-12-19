@@ -28,7 +28,7 @@ class TestSystemInitTopology(UnitCase):
 
     async def test_topology_result_and_representative_databases(self) -> None:
         result = await system_init.prepare_system_databases_async(f"t4-{os.getpid()}-{time.time_ns()}")
-        assert len(result.services) == 9
+        assert len(result.services) == 10
         assert list(result.tenants) == ["platform", "demo", "acme"]
         assert list(result.databases) == [
             "bms_test_platform",

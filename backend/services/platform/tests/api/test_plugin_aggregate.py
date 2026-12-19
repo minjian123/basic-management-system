@@ -141,7 +141,7 @@ class _AggregateCase(PlatformCase):
 
 
 class TestAggregateContract(_AggregateCase):
-    """聚合真实响应契约（9 服务、自身直取、远端取数、不含密钥）。"""
+    """聚合真实响应契约（10 服务、自身直取、远端取数、不含密钥）。"""
 
     async def test_aggregate_real_contract(self) -> None:
         """聚合返回全部启用平台服务、字段正确且不透传远端多余密钥字段。"""
@@ -258,8 +258,10 @@ class TestAggregateDegradation(_AggregateCase):
     async def test_single_service_failures_degrade(self) -> None:
         """调用异常 / 非 2xx / 非法载荷均只影响该服务条目。"""
         remote_keys = [key for key in _service_keys() if key != "platform"]
-        assert len(remote_keys) == 8
-        unavailable, bad_status, bad_json, bad_code, bad_data, bad_item, param_error, healthy = remote_keys
+        assert len(remote_keys) == 9
+        unavailable, bad_status, bad_json, bad_code, bad_data, bad_item, param_error, healthy, healthy_extra = (
+            remote_keys
+        )
 
         def responder(request: ServiceRequest) -> ServiceResponse:
             if request.service == unavailable:
@@ -306,6 +308,8 @@ class TestAggregateDegradation(_AggregateCase):
             assert list(entries[key].groups) == []
         assert entries[healthy].status == "ok"
         assert entries[healthy].groups[0].plugin_key == "cache"
+        assert entries[healthy_extra].status == "ok"
+        assert entries[healthy_extra].groups[0].plugin_key == "cache"
         assert entries["platform"].status == "ok"
         assert entries["platform"].groups
 

@@ -115,6 +115,7 @@ SERVICES: ConcurrentStableList[str] = ConcurrentStableList(
         "search",
         "ai",
         "report",
+        "workflow",
         "txn",
     )
 )

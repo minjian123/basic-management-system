@@ -1,6 +1,6 @@
 """本地单文件 / 单节点兜底验收（T9，15_07，Kiwi 3556）。
 
-覆盖：无外部宿主时插件自动起停临时全局宿主（真实九服务）并无孤儿；已有外部宿主时复用且不停止
+覆盖：无外部宿主时插件自动起停临时全局宿主（真实十服务）并无孤儿；已有外部宿主时复用且不停止
 外部宿主；纯单元 / 纯库用例不启动服务宿主；临时宿主启动失败时退出码正确、输出可诊断且无孤儿。
 """
 
@@ -98,7 +98,7 @@ class TestLocalHostFallback(UnitCase):
     """本地兜底真实行为（子进程 pytest 会话）。"""
 
     async def test_no_external_host_auto_start_and_stop(self) -> None:
-        """无外部宿主：自动启动临时九服务宿主、用例通过、退出后清单清理与无孤儿。"""
+        """无外部宿主：自动启动临时十服务宿主、用例通过、退出后清单清理与无孤儿。"""
         run_id = f"t9-auto-{os.getpid()}-{time.time_ns()}"
         manifest_path = self.workdir / f"auto-{run_id}.json"
         env = _base_env()

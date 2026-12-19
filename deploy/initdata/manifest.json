@@ -149,7 +149,7 @@
   {
     "code_reason": "",
     "data_file": "tenant/platform/seed-config.toml",
-    "data_sha256": "dbf0d9f09c44ffbb68b1daf7ca74dbd0d124c0b040e2b9f0b5364fa79dc51e34",
+    "data_sha256": "c9af9753c438b90f21a479b6fe5d9d0a0a7f00942d5ab0d902c1f6ee907424ba",
     "db_kind": "tenant",
     "declared_version": 1,
     "environments": [

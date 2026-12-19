@@ -37,10 +37,10 @@ stages:
 service-test:
   stage: test
   image: $REGISTRY_IMAGE_PREFIX/ci-backend:py314
-  # 测试库是**共享对象**（mjbk 测试 PostgreSQL 的生产同构 5 库）：九个服务子流水线并行跑，
+  # 测试库是**共享对象**（mjbk 测试 PostgreSQL 的生产同构 5 库）：十个服务子流水线并行跑，
   # 谁先 drop 谁就把别人的库清空。按库分组串行（与 integration-* 同一思路），保证「建库 → 宿主启动 → 跑用例」独占。
   resource_group: bms-test-db
-  # 真实 Redis（15_07 P5）：全局测试宿主 9 服务共享真实 Redis（运行级键前缀隔离）。
+  # 真实 Redis（15_07 P5）：全局测试宿主 10 服务共享真实 Redis（运行级键前缀隔离）。
   services:
     - name: redis:8
       alias: redis
@@ -53,7 +53,7 @@ service-test:
   script:
     # engkit 接入（engkit）：与主流水线用同一片段脚本（缺省跟随 engkit main 头，可 `ENGKIT_REV` 钉版本），
     # 一处维护。模板原先自带一套克隆逻辑并把 rev 钉在旧 SHA，导致新版才有的 `engkit.coverage_plugin`
-    # 缺失、`service-test` 加载插件即失败（2026-10-28 #1296 九个服务子流水线实测）。
+    # 缺失、`service-test` 加载插件即失败（2026-10-28 #1296 十个服务子流水线实测）。
     - . scripts/tools/ci/engkit_setup.sh
     - test -n "$SERVICE" || { echo "缺少 SERVICE 变量（须由父流水线 trigger 传入）"; exit 1; }
     - test -d "backend/services/$SERVICE" || { echo "服务目录不存在：backend/services/$SERVICE"; exit 1; }
@@ -87,7 +87,7 @@ service-test:
     # 生产同构库拓扑（15_07 P5）：一次运行最开始显式重建 5 库（单一平台库 + 每租户库 + 归档库）。
     - uv run python -m ops.test_db drop --engine postgres --scope system --execute
     - uv run python -m ops.test_db create --engine postgres --scope system --execute
-    # 全局测试宿主（15_07 P5）：启全部 9 服务一次（不再只装配本服务），所有步骤复用同一宿主；
+    # 全局测试宿主（15_07 P5）：启全部 10 服务一次（不再只装配本服务），所有步骤复用同一宿主；
     # 运行清单 / 运行标识导出给 pytest 与 identity 平台前提；trap 保证失败时也 flush / stop。
     # 覆盖率基址统一为 engkit.toml [coverage].data_file（仓内 .cache/coverage/.coverage）。
     - |

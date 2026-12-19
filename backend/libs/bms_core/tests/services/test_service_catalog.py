@@ -231,12 +231,12 @@ class TestServiceRecords(_RegistryCase):
 
         assert [item.module_key for item in merged] == ["demo", "demo", "other"]
 
-    async def test_enabled_service_keys_excludes_product_and_planned(self) -> None:
+    async def test_enabled_service_keys_excludes_product_and_includes_workflow(self) -> None:
         keys = reg.enabled_service_keys()
 
         assert "platform" in keys
+        assert "workflow" in keys
         assert "pur" not in keys
-        assert "workflow" not in keys
 
 
 class TestEventDomains(UnitCase):
