@@ -1,6 +1,6 @@
 # 契约类型包（frontend/packages/api_types）
 
-> `@bms/api_types`：由后端 OpenAPI 契约生成的前端类型（9 个服务各一份）。
+> `@bms/api_types`：由后端 OpenAPI 契约生成的前端类型（10 个服务各一份）。
 
 ## 定位
 
@@ -31,7 +31,8 @@ frontend/packages/api_types/
 │   ├── notification.ts# 通知
 │   ├── search.ts      # 检索
 │   ├── ai.ts          # AI
-│   └── report.ts      # 报表打印
+│   ├── report.ts      # 报表打印
+│   └── workflow.ts    # 工作流
 ├── scripts/           # generate.mjs（契约快照 → 类型）
 └── tests/             # 生成物一致性用例
 ```

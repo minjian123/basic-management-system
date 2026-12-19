@@ -1,10 +1,10 @@
 # BMS 后端（backend）
 
-> FastAPI 后端工作区（uv workspace）：共享基座库 `bms_core` + 9 个服务工程；阶段一 ~ 阶段六已收口，当前阶段七（RBAC 基础模块）在途。
+> FastAPI 后端工作区（uv workspace）：共享基座库 `bms_core` + 10 个服务工程；阶段一 ~ 阶段六已收口，当前阶段七（RBAC 基础模块）在途。
 
 ## 项目简介
 
-BMS 平台后端服务：Python 3.14 + FastAPI + hypercorn + Pydantic v2 + SQLAlchemy 2.0（异步）+ Alembic，**一服务一工程一库**（`services/` 下 9 个服务，共享基座库 `libs/bms_core`）。
+BMS 平台后端服务：Python 3.14 + FastAPI + hypercorn + Pydantic v2 + SQLAlchemy 2.0（异步）+ Alembic，**一服务一工程一库**（`services/` 下 10 个服务，共享基座库 `libs/bms_core`）。
 
 - **已交付**：monorepo 分层目录、L0 根基类与集合体系、模块基类（仓储 / 服务 / 请求响应 / ORM）、core 横切基座（配置 / 异常 / 安全 / 日志 / 序列化 / 锁 / 雪花 ID）、数据访问底座（引擎 / 会话 / 读写路由 / 租户 / 工作单元 / 迁移链）、配置管理 / 日志体系 / 健康检查（`/healthz` `/readyz`）、认证与会话、验证码与账号治理、数据脱敏、动态菜单与权限元数据。
 - **在途**：阶段七 RBAC 基础模块（角色管理 / 权限计算 / 用户完整域 / 租户治理）。
@@ -133,7 +133,7 @@ backend/
 │   │   ├── models/   # ORM 基类 BaseModel + 共享模型子包（platform / identity / tenant，跨服务共用表）
 │   │   └── <能力域>/ # 横切能力域（cache / lock / health / storage / tracing / … 契约与实现）
 │   └── tests/        # 基座库测试（不依赖具体服务应用）
-└── services/         # 9 个服务工程（一服务一工程一库）
+└── services/         # 10 个服务工程（一服务一工程一库）
     ├── platform/     # 平台地基 / 配置服务（服务目录 / 插件 / 字典 / 图标 / 菜单权限元数据 / 查询方案 + demo 样板）
     ├── identity/     # 认证与身份服务（会话 / 验证码）
     ├── tenant/       # 租户与配置服务

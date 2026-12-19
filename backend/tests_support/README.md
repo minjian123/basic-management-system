@@ -7,10 +7,10 @@
 
 1. **三段式运行**：一轮测试固定为「统一初始化 → 统一启动 → 并发用例」：
    - 统一初始化：初始化通道按生产库拓扑准备测试库（单一平台库 `bms_test_platform` + 每租户一库 `bms_test_tenant_{tenant}` + 归档库 `bms_test_archive`），播种、写版本戳；pytest 进程永不删库。
-   - 统一启动：独立测试宿主一服务一进程启动 9 个真实后端服务（platform → tenant → 其余并发拉起后统一等 `/readyz`），并托管外部对端替身 HTTP 端口（msg 发布 / OTLP 导出）；运行清单写 `.cache/test/system_host/runtime.json`（schema v2 含 `external_peers`）。
+   - 统一启动：独立测试宿主一服务一进程启动 10 个真实后端服务（platform → tenant → 其余并发拉起后统一等 `/readyz`），并托管外部对端替身 HTTP 端口（msg 发布 / OTLP 导出）；运行清单写 `.cache/test/system_host/runtime.json`（schema v2 含 `external_peers`）。
    - 并发用例：xdist worker 只做客户端，经运行清单取真实 HTTP 基址、连共享测试库 / 共享真实 Redis；不在 worker 内装配服务应用。
    - 宿主生命周期：推送预检 / 提交前预检 / CI `backend-test`（`run_selected`）/ 服务子流水线（`service-test` 模板）统一经 `engkit.toml [test_system]` 由 `engkit system-host start|status|stop|flush-coverage` 托管，测试段只启停一次、每轮覆盖率门禁前刷盘、`finally` 必停；本地单文件 / 单节点 pytest 无外部宿主时由基座插件自动起停本会话临时宿主，已有外部宿主只校验清单并复用。
-2. **服务独立进程**：9 个服务是独立 OS 进程，各自持有配置、连接池、常驻任务与客户端缓存；服务间经真实 HTTP + 服务 JWT，不走进程内直调。
+2. **服务独立进程**：10 个服务是独立 OS 进程，各自持有配置、连接池、常驻任务与客户端缓存；服务间经真实 HTTP + 服务 JWT，不走进程内直调。
 3. **共享库与共享真实 Redis**：单一平台库、每租户一库、全 worker 共用；真实 Redis 使用独立测试逻辑库 + 运行级键前缀（所有键构造器统一取运行时前缀），宿主只清理本次 run 前缀键。
 4. **服务端状态跨用例共享**：进程内缓存 / 权限快照 / 字典缓存 / 连接池 / 常驻任务按生产语义跨用例共享；不得逐例清空全局缓存、注册表、拓扑或重造应用/重载配置；数据隔离靠唯一命名空间与相对增量断言。
 5. **覆盖率按模块行 + 分支 100%**：pytest 分片与服务进程分片（`.coverage.svc<pid>`）合并后统一判定；不能靠 `pragma` / `omit` 或装配副作用绕过。
@@ -49,7 +49,7 @@
 |---|---|---|
 | `UnitCase` / `ServiceUnitCase` | 无库、不装配系统 | 纯函数、常量、局部对象 / 局部组件分支 |
 | `DbCase` 及服务 `*DbCase` | 库会话（平台 / 租户 / 归档库按 `db_kind` 与 `db_tenant_code` 定位） | 纯库仓储、数据访问、结构受控通道用例；不启动服务宿主 |
-| `ApiCase` 及服务 `*Case` / `*SessionCase` | 真实 HTTP 客户端 + 可选库会话 + 身份 + 参数 | 系统档接口 / 会话 / 编排用例（经运行清单访问 9 服务） |
+| `ApiCase` 及服务 `*Case` / `*SessionCase` | 真实 HTTP 客户端 + 可选库会话 + 身份 + 参数 | 系统档接口 / 会话 / 编排用例（经运行清单访问 10 服务） |
 | `FlowCase` | 多服务真实 HTTP 编排 | 跨服务链路、事件 / 通知协同 |
 | `LocalComponentAppMixin` | 局部应用壳（按需访问 `self.app`） | 局部组件 / 白盒分支用例；仅访问 `self.app` 时才惰性装入假 Redis 与局部库环境，系统档 HTTP / 纯库用例不触发 |
 
