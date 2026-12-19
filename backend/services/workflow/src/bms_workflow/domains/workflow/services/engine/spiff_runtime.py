@@ -1,0 +1,410 @@
+"""SpiffWorkflow 同步适配内核：解析定义、启动与推进工作流、枚举就绪用户任务。
+
+安全与扩展边界（01_02 详细设计 §7.1 / 决策 8）：
+- 条件表达式求值走**受控 AST 子集**（仅常量 / 变量 / 算术 / 比较 / 逻辑与括号，无属性、调用、
+  下标、导入与任意内建），避免 02_03 安全表达式引擎交付前开放任意 Python 求值；
+- 脚本任务执行默认**安全拒绝**（`SafeWorkflowScriptEnvironment.execute` 抛错），服务任务解析为
+  拒绝型任务规格（`DeniedServiceTask`）抛错，不静默跳过；02_03 / 03_06 分别接入真实能力；
+- `SpiffRuntime` 接受可注入脚本引擎与解析器工厂，作为上述后续接入的扩展接缝；
+- 本模块全部方法为**同步纯计算**，由执行器放入专用线程池运行，不触碰数据库会话。
+"""
+
+# pyright: reportMissingTypeStubs=false, reportUnknownMemberType=false, reportUnknownArgumentType=false, reportUnknownVariableType=false
+
+from __future__ import annotations
+
+import ast
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, cast
+from uuid import UUID
+
+from SpiffWorkflow.bpmn import BpmnWorkflow
+from SpiffWorkflow.bpmn.parser.BpmnParser import BpmnParser
+from SpiffWorkflow.bpmn.parser.TaskParser import TaskParser
+from SpiffWorkflow.bpmn.parser.util import full_tag
+from SpiffWorkflow.bpmn.script_engine.python_engine import PythonScriptEngine
+from SpiffWorkflow.bpmn.specs.defaults import ServiceTask as SpiffServiceTask
+from SpiffWorkflow.util.task import TaskState
+
+from bms_core.core.concurrent import (
+    ConcurrentStableDict,
+    ConcurrentStableFrozenSet,
+    ConcurrentStableList,
+    ConcurrentStableSet,
+)
+from bms_core.core.objects import BaseValueObject
+from bms_core.core.roots import BaseFrameworkObject
+from bms_core.workflow.errors import WorkflowTaskActionError
+
+__all__ = [
+    "DeniedServiceTask",
+    "ParsedDefinition",
+    "ReadyUserTask",
+    "SafeWorkflowScriptEnvironment",
+    "SpiffRuntime",
+]
+
+_ALLOWED_CONDITION_NODES: ConcurrentStableFrozenSet[type[ast.AST]] = ConcurrentStableFrozenSet(
+    {
+        ast.Expression,
+        ast.Name,
+        ast.Load,
+        ast.Constant,
+        ast.BinOp,
+        ast.UnaryOp,
+        ast.BoolOp,
+        ast.Compare,
+        ast.Add,
+        ast.Sub,
+        ast.Mult,
+        ast.Div,
+        ast.FloorDiv,
+        ast.Mod,
+        ast.USub,
+        ast.UAdd,
+        ast.And,
+        ast.Or,
+        ast.Not,
+        ast.Eq,
+        ast.NotEq,
+        ast.Lt,
+        ast.LtE,
+        ast.Gt,
+        ast.GtE,
+        ast.Is,
+        ast.IsNot,
+        ast.In,
+        ast.NotIn,
+    }
+)
+"""受控条件表达式允许的 AST 节点（无调用 / 属性 / 下标 / 导入 / 推导式）。"""
+
+
+class SafeWorkflowScriptEnvironment(BaseFrameworkObject):
+    """SpiffWorkflow 脚本环境：条件表达式受控求值，脚本与外部服务调用默认拒绝。"""
+
+    def evaluate(self, expression: str, context: object, external_context: object = None) -> object:
+        """受控求值条件表达式。
+
+        Args:
+            expression: BPMN 条件表达式文本。
+            context: 任务数据映射（SpiffWorkflow 传入的内置 dict）。
+            external_context: 外部上下文映射（数据对象等，可选）。
+
+        Returns:
+            object: 求值结果。
+
+        Raises:
+            ValueError: 表达式语法不在允许子集内或求值失败。
+        """
+        try:
+            tree = ast.parse(expression, mode="eval")
+        except SyntaxError as exc:
+            raise ValueError(f"条件表达式语法非法：{exc.msg}") from exc
+        self._validate_ast(tree)
+        payload: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        for source in (external_context, context):
+            if isinstance(source, Mapping):
+                for key, value in cast("Mapping[str, object]", source).items():
+                    payload.set(str(key), value)
+        try:
+            return eval(
+                compile(tree, "<workflow-condition>", "eval"),
+                {"__builtins__": {}},
+                {key: value for key, value in payload.items()},
+            )
+        except Exception as exc:
+            raise ValueError(f"条件表达式求值失败：{exc}") from exc
+
+    def execute(self, script: str, context: object, external_context: object = None) -> bool:
+        """拒绝执行脚本任务（真实受控安全表达式引擎由 02_03 接入）。
+
+        Args:
+            script: 脚本正文（拒绝前不使用）。
+            context: 任务数据。
+            external_context: 外部上下文。
+
+        Raises:
+            ValueError: 01_02 默认安全拒绝脚本任务。
+        """
+        del script, context, external_context
+        raise ValueError("脚本任务受控安全表达式引擎未接入（02_03），当前默认拒绝执行脚本任务")
+
+    def call_service(self, context: object, **kwargs: object) -> object:
+        """拒绝服务任务调用（真实处理器白名单由 03_06 接入）。
+
+        Args:
+            context: 任务数据。
+            **kwargs: 服务调用参数。
+
+        Raises:
+            ValueError: 01_02 默认安全拒绝服务任务调用。
+        """
+        del context, kwargs
+        raise ValueError("服务任务处理器白名单未接入（03_06），当前默认拒绝执行服务任务")
+
+    @staticmethod
+    def _validate_ast(tree: ast.AST) -> None:
+        """校验 AST 节点是否全部在允许子集内。
+
+        Args:
+            tree: 已解析 AST。
+
+        Raises:
+            ValueError: 出现不允许的节点（如调用 / 属性 / 导入）。
+        """
+        for node in ast.walk(tree):
+            if type(node) not in _ALLOWED_CONDITION_NODES:
+                raise ValueError(f"条件表达式包含不允许的语法：{type(node).__name__}")
+
+
+class DeniedServiceTask(SpiffServiceTask):
+    """01_02 默认服务任务：拒绝执行（真实白名单处理器由 03_06 接入解析类）。"""
+
+    def _run_hook(self, task: Any) -> None:
+        """抛出拒绝异常（SpiffWorkflow 标记任务 ERROR 并上抛）。
+
+        Args:
+            task: 引擎任务对象（不使用）。
+
+        Raises:
+            RuntimeError: 服务任务处理器白名单尚未接入。
+        """
+        del task
+        raise RuntimeError("服务任务处理器白名单未接入（03_06），当前默认拒绝执行服务任务")
+
+
+def _provider_parser_classes() -> ConcurrentStableDict[str, Any]:
+    """构造带安全服务任务拒绝规格的解析器类表。
+
+    Returns:
+        ConcurrentStableDict[str, Any]: BPMN 标签 → (节点解析类, 规格类) 映射。
+    """
+    classes: ConcurrentStableDict[str, Any] = ConcurrentStableDict(BpmnParser.PARSER_CLASSES)
+    classes.set(full_tag("serviceTask"), (TaskParser, DeniedServiceTask))
+    return classes
+
+
+def _default_parser() -> BpmnParser:
+    """创建默认安全解析器（serviceTask 替换为拒绝型规格）。
+
+    Returns:
+        BpmnParser: 解析器实例。
+    """
+    parser = BpmnParser()
+    cast("Any", parser).PARSER_CLASSES = _provider_parser_classes()
+    return parser
+
+
+@dataclass(frozen=True)
+class ParsedDefinition(BaseValueObject):
+    """解析后的流程定义元信息。"""
+
+    process_id: str
+    """入口流程标识（BPMN `process/@id`）。"""
+
+    name: str
+    """流程名称（BPMN `process/@name`，缺失回落 `process_id`）。"""
+
+
+@dataclass(frozen=True)
+class ReadyUserTask(BaseValueObject):
+    """就绪用户任务（引擎任务标识与节点快照）。"""
+
+    spiff_task_id: str
+    """SpiffWorkflow 任务 UUID 字符串（快照任务索引的值）。"""
+
+    node_id: str
+    """BPMN 节点标识（`task_spec.name`）。"""
+
+    node_name: str
+    """BPMN 节点名称（缺失回落节点标识）。"""
+
+
+def _select_entry_process_id(parser: BpmnParser) -> str:
+    """选择入口流程：优先第一个未被 callActivity 引用的可执行流程。
+
+    Args:
+        parser: 已加载 BPMN 的解析器。
+
+    Returns:
+        str: 入口流程标识。
+
+    Raises:
+        ValueError: 定义中无可执行流程。
+    """
+    executable = parser.get_process_ids()
+    if not executable:
+        raise ValueError("BPMN 定义中缺少可执行流程")
+    called: ConcurrentStableSet[str] = ConcurrentStableSet()
+    for process_parser in parser.process_parsers.values():
+        for called_id in process_parser.called_element_ids():
+            called.add(str(called_id))
+    for process_id in executable:
+        if process_id not in called:
+            return str(process_id)
+    return str(executable[0])
+
+
+def _definition_name(spec: Any, process_id: str) -> str:
+    """取流程名称（BPMN 流程 `name`，缺失回落流程标识）。
+
+    Args:
+        spec: BpmnProcessSpec 对象。
+        process_id: 入口流程标识。
+
+    Returns:
+        str: 非空流程名称。
+    """
+    description = getattr(spec, "description", None)
+    if isinstance(description, str) and description.strip():
+        return description.strip()
+    return process_id
+
+
+def _node_name(task_spec: Any) -> str:
+    """取用户任务节点展示名（优先 BPMN `name`，再任务描述，最后节点标识）。
+
+    Args:
+        task_spec: SpiffWorkflow 任务规格。
+
+    Returns:
+        str: 非空节点名称。
+    """
+    for attribute in ("bpmn_name", "description"):
+        value = getattr(task_spec, attribute, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return str(task_spec.name)
+
+
+class SpiffRuntime(BaseFrameworkObject):
+    """SpiffWorkflow 同步适配内核（解析 / 创建 / 推进 / 就绪任务枚举）。"""
+
+    def __init__(
+        self,
+        *,
+        script_engine: PythonScriptEngine | None = None,
+        parser_factory: Callable[[], BpmnParser] | None = None,
+    ) -> None:
+        """初始化运行时。
+
+        Args:
+            script_engine: 受控脚本引擎（缺省使用拒绝型环境 + 条件 AST 子集）。
+            parser_factory: 解析器工厂（缺省使用安全服务任务拒绝的 BpmnParser）。
+        """
+        self._script_engine: PythonScriptEngine = (
+            script_engine
+            if script_engine is not None
+            else PythonScriptEngine(environment=SafeWorkflowScriptEnvironment())
+        )
+        self._parser_factory: Callable[[], BpmnParser] = (
+            parser_factory if parser_factory is not None else _default_parser
+        )
+
+    def parse_definition(self, bpmn_xml: str) -> ParsedDefinition:
+        """解析 BPMN 定义并提取入口流程与名称。
+
+        Args:
+            bpmn_xml: BPMN 2.0 XML 文本。
+
+        Returns:
+            ParsedDefinition: 入口流程标识与名称。
+        """
+        parser = self._parser_factory()
+        parser.add_bpmn_str(bpmn_xml)
+        process_id = _select_entry_process_id(parser)
+        spec = parser.get_spec(process_id)
+        return ParsedDefinition(process_id=process_id, name=_definition_name(spec, process_id))
+
+    def create_workflow(self, bpmn_xml: str) -> BpmnWorkflow:
+        """按 BPMN 定义创建工作流并执行到首个等待点。
+
+        Args:
+            bpmn_xml: BPMN 2.0 XML 文本。
+
+        Returns:
+            BpmnWorkflow: 已运行自动引擎步的工作流。
+        """
+        parser = self._parser_factory()
+        parser.add_bpmn_str(bpmn_xml)
+        process_id = _select_entry_process_id(parser)
+        spec = parser.get_spec(process_id)
+        subprocess_specs = parser.get_subprocess_specs(process_id, require_call_activity_specs=False)
+        workflow = BpmnWorkflow(spec, subprocess_specs=subprocess_specs, script_engine=self._script_engine)
+        workflow.do_engine_steps()
+        return workflow
+
+    def ready_user_tasks(self, workflow: BpmnWorkflow) -> ConcurrentStableList[ReadyUserTask]:
+        """枚举当前就绪人工任务。
+
+        Args:
+            workflow: 已推进的工作流。
+
+        Returns:
+            ConcurrentStableList[ReadyUserTask]: 就绪用户任务清单（遍历序）。
+        """
+        ready: ConcurrentStableList[ReadyUserTask] = ConcurrentStableList()
+        for task in workflow.get_tasks(state=TaskState.READY):
+            if not getattr(task.task_spec, "manual", False):
+                continue
+            ready.add(
+                ReadyUserTask(
+                    spiff_task_id=str(task.id),
+                    node_id=str(task.task_spec.name),
+                    node_name=_node_name(task.task_spec),
+                )
+            )
+        return ready
+
+    def complete_user_task(
+        self,
+        workflow: BpmnWorkflow,
+        spiff_task_id: str,
+        variables: ConcurrentStableDict[str, object] | None = None,
+    ) -> None:
+        """完成指定用户任务并推进引擎步。
+
+        Args:
+            workflow: 工作流对象。
+            spiff_task_id: SpiffWorkflow 任务 UUID 字符串。
+            variables: 动作携带变量（可选；合并到任务数据与流程数据）。
+
+        Raises:
+            WorkflowTaskActionError: 引擎任务非就绪状态（60004 语义）。
+        """
+        task = workflow.get_task_from_id(UUID(spiff_task_id))
+        if task.state != TaskState.READY:
+            raise WorkflowTaskActionError("审批任务在当前引擎状态不可推进", data=_task_error_data(spiff_task_id))
+        if variables is not None:
+            task.data.update(variables)
+            workflow.data.update(variables)
+        task.run()
+        workflow.do_engine_steps()
+
+    @staticmethod
+    def is_completed(workflow: BpmnWorkflow) -> bool:
+        """判断工作流是否已完成。
+
+        Args:
+            workflow: 工作流对象。
+
+        Returns:
+            bool: 已完成 True。
+        """
+        return workflow.is_completed()
+
+
+def _task_error_data(spiff_task_id: str) -> ConcurrentStableDict[str, object]:
+    """构造任务异常随附数据。
+
+    Args:
+        spiff_task_id: SpiffWorkflow 任务标识。
+
+    Returns:
+        ConcurrentStableDict[str, object]: 标识映射。
+    """
+    data = ConcurrentStableDict[str, object]()
+    data.set("spiff_task_id", spiff_task_id)
+    return data

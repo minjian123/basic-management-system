@@ -1,0 +1,189 @@
+"""真实工作流引擎插件提供者（`BaseWorkflowEngine` × `spiff`）与工厂登记。
+
+- `SpiffWorkflowEngine`：能力域契约实现，三方法委托 `WorkflowEngineService`，`setup` / `aclose`
+  管理专用线程池生命周期；
+- `SpiffWorkflowEngineFactory`：从 `[workflow_engine].options` 构造选项、运行时、快照编解码器、
+  专用线程池与编排服务（会话开启器读取应用 `engine_registry`，指标取 `app.state.metrics`）；
+- `register_spiff_workflow_engine`：在服务 `configure_plugins` 钩子（注册表构建之前）登记工厂，
+  同键重登记替换旧应用工厂（多应用同进程 / 注册表复位后重新绑定当前应用）。
+"""
+
+from __future__ import annotations
+
+from contextlib import AbstractAsyncContextManager
+from typing import Any, cast
+
+from fastapi import FastAPI
+
+from bms_core.core.config import Settings
+from bms_core.core.factory import BasePluginFactory
+from bms_core.core.logging import get_logger
+from bms_core.core.plugin import register_plugin
+from bms_core.db.registry import EngineRegistry
+from bms_core.db.session import DbSession, SessionFactory, session_scope
+from bms_core.metrics.base import BaseMetrics
+from bms_core.workflow.base import (
+    BaseWorkflowEngine,
+    ProcessDefinition,
+    ProcessInstance,
+    WorkflowAction,
+)
+from bms_workflow.domains.workflow.services.engine.engine_service import (
+    SessionOpener,
+    WorkflowEngineService,
+)
+from bms_workflow.domains.workflow.services.engine.executor import AsyncThreadRunner
+from bms_workflow.domains.workflow.services.engine.options import WorkflowEngineOptions
+from bms_workflow.domains.workflow.services.engine.snapshot import SnapshotCodec
+from bms_workflow.domains.workflow.services.engine.spiff_runtime import SpiffRuntime
+
+__all__ = [
+    "SPIFF_PROVIDER_NAME",
+    "SpiffWorkflowEngine",
+    "SpiffWorkflowEngineFactory",
+    "register_spiff_workflow_engine",
+]
+
+SPIFF_PROVIDER_NAME = "spiff"
+"""真实工作流引擎插件实现名（`[workflow_engine].provider`）。"""
+
+_LOGGER = get_logger("bms.workflow.engine")
+
+
+def _session_opener(app: FastAPI) -> SessionOpener:
+    """构造租户库会话开启器（每次调用按当前租户上下文打开新会话）。
+
+    Args:
+        app: 应用实例（运行期读取 `engine_registry` 与 `session_factory`）。
+
+    Returns:
+        SessionOpener: 会话开启器（异步上下文管理器）。
+    """
+
+    def open_session() -> AbstractAsyncContextManager[DbSession]:
+        registry = cast("EngineRegistry", app.state.engine_registry)
+        factory = cast("SessionFactory | None", getattr(app.state, "session_factory", None))
+        return session_scope(registry, factory=factory)
+
+    return open_session
+
+
+class SpiffWorkflowEngine(BaseWorkflowEngine):
+    """SpiffWorkflow 真实引擎提供者（同步引擎经专用线程池 + 超时运行）。"""
+
+    plugin_name: str = SPIFF_PROVIDER_NAME
+
+    def __init__(self, *, service: WorkflowEngineService, runner: AsyncThreadRunner) -> None:
+        """初始化提供者。
+
+        Args:
+            service: 工作流引擎编排服务。
+            runner: 专用线程池执行器（生命周期随提供者 `setup` / `aclose`）。
+        """
+        self._service = service
+        self._runner = runner
+
+    async def setup(self) -> None:
+        """创建专用线程池（插件装配期调用，幂等）。"""
+        await self._runner.setup()
+
+    async def aclose(self) -> None:
+        """关闭专用线程池（资源回收期调用，幂等）。"""
+        await self._runner.aclose()
+
+    async def deploy(self, definition: ProcessDefinition) -> None:
+        """部署流程定义（落 `wf_process`，不发事件）。
+
+        Args:
+            definition: 流程定义契约。
+        """
+        await self._service.deploy(definition)
+
+    async def start(
+        self,
+        definition_key: str,
+        *,
+        business_type: str,
+        business_id: str,
+    ) -> ProcessInstance:
+        """启动流程实例。
+
+        Args:
+            definition_key: 流程标识。
+            business_type: 业务类型。
+            business_id: 业务单据标识。
+
+        Returns:
+            ProcessInstance: 新实例契约投影。
+        """
+        return await self._service.start(definition_key, business_type=business_type, business_id=business_id)
+
+    async def complete_task(
+        self,
+        task_id: str,
+        *,
+        action: WorkflowAction,
+        variables: Any = None,
+    ) -> ProcessInstance:
+        """完成审批任务并推进流程。
+
+        Args:
+            task_id: 任务主键字符串。
+            action: 审批动作。
+            variables: 动作携带变量（可选）。
+
+        Returns:
+            ProcessInstance: 推进后的实例契约投影。
+        """
+        return await self._service.complete_task(task_id, action=action, variables=variables)
+
+
+class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):
+    """真实工作流引擎插件工厂（`workflow_engine` × `spiff`）。"""
+
+    plugin_key: str = "workflow_engine"
+    plugin_name: str = SPIFF_PROVIDER_NAME
+
+    def __init__(self, settings: Settings, app: FastAPI) -> None:
+        """初始化工厂。
+
+        Args:
+            settings: 应用配置（读 `[workflow_engine].options`）。
+            app: 应用实例（会话开启器与指标读取）。
+        """
+        self._settings = settings
+        self._app = app
+
+    def create(self, options: None = None) -> SpiffWorkflowEngine:
+        """构造提供者实例。
+
+        Args:
+            options: 未使用（零参口径）。
+
+        Returns:
+            SpiffWorkflowEngine: 真实引擎提供者。
+        """
+        del options
+        engine_options = WorkflowEngineOptions.from_selection(self._settings.workflow_engine.options)
+        runner = AsyncThreadRunner(max_workers=engine_options.max_workers)
+        metrics = cast("BaseMetrics | None", getattr(self._app.state, "metrics", None))
+        service = WorkflowEngineService(
+            sessions=_session_opener(self._app),
+            runtime=SpiffRuntime(),
+            codec=SnapshotCodec(),
+            runner=runner,
+            timeout_seconds=engine_options.timeout_seconds,
+            metrics=metrics,
+        )
+        return SpiffWorkflowEngine(service=service, runner=runner)
+
+
+def register_spiff_workflow_engine(settings: Settings, app: FastAPI) -> None:
+    """登记真实引擎提供者工厂到默认插件注册表（须在注册表构建前调用）。
+
+    Args:
+        settings: 应用配置。
+        app: 应用实例。
+    """
+    register_plugin("workflow_engine", SPIFF_PROVIDER_NAME, SpiffWorkflowEngineFactory(settings, app))
+    _LOGGER.info("workflow_engine_registered", provider=SPIFF_PROVIDER_NAME, service=settings.app.service)

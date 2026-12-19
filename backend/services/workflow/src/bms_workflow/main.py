@@ -1,6 +1,6 @@
 """工作流服务入口：应用工厂 `ApplicationFactory`（共享基座 + 服务身份 / 路由）。"""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, FastAPI
 
 from bms_core.application import BaseServiceApplicationFactory
 from bms_core.audit.tables import register_audited_tables
@@ -8,6 +8,10 @@ from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import Settings
 from bms_workflow import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __version__
 from bms_workflow.api.router import api_router
+from bms_workflow.domains.workflow.services.engine.factory import (
+    SPIFF_PROVIDER_NAME,
+    register_spiff_workflow_engine,
+)
 
 AUDITED_TABLES_WORKFLOW: ConcurrentStableList[str] = ConcurrentStableList(("wf_process",))
 """本服务库纳入字段级审计的关键表（06_02 / 05_02 接续；定义变更须可追溯）。"""
@@ -32,6 +36,20 @@ class ApplicationFactory(BaseServiceApplicationFactory):
             settings: 应用配置（可变）。
         """
         register_audited_tables(AUDITED_TABLES_WORKFLOW)
+        if not settings.workflow_engine.provider:
+            settings.workflow_engine.provider = SPIFF_PROVIDER_NAME
+
+    def configure_plugins(self, app: FastAPI, settings: Settings) -> None:
+        """登记真实工作流引擎插件工厂（须在插件注册表构建之前）。
+
+        仅当配置选定 `spiff` 时登记（显式 `null` 回退占位实现不登记）；登记失败使服务拒启。
+
+        Args:
+            app: 应用实例（会话开启器与指标读取）。
+            settings: 应用配置。
+        """
+        if settings.workflow_engine.provider == SPIFF_PROVIDER_NAME:
+            register_spiff_workflow_engine(settings, app)
 
     def service_routers(self) -> ConcurrentStableList[APIRouter]:
         """业务路由（探针路由由基座统一挂载）。

@@ -6,6 +6,8 @@ requires-python = ">=3.14"
 dependencies = [
     "bms-core",
     "fastapi>=0.115",
+    # 工作流引擎适配真实实现（01_02）：BPMN 2.0 解析与执行，LGPL-3.0（见仓库根 NOTICE.md）
+    "SpiffWorkflow==3.2.0",
 ]
 
 [build-system]

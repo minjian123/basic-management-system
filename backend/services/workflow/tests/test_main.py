@@ -1,9 +1,10 @@
-"""工作流服务应用工厂与装配探针（Kiwi 3560）：服务声明、聚合路由、探针、鉴权与引擎占位解析。"""
+"""工作流服务应用工厂与装配探针（Kiwi 3560）：服务声明、聚合路由、探针、鉴权与引擎默认切换。"""
 
 from __future__ import annotations
 
 import pytest
 
+from bms_core.core.config import Settings
 from bms_core.workflow.base import BaseWorkflowEngine
 from bms_core.workflow.null import NullWorkflowEngine
 from bms_workflow import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __version__
@@ -36,9 +37,21 @@ class TestFactoryDeclaration(ServiceUnitCase):
         assert list(routers) == [api_router]
         assert not list(ApplicationFactory().startup_hooks())
 
+    def test_prepare_settings_defaults_provider_to_spiff_and_keeps_null(self) -> None:
+        """缺省 provider 置 spiff（真实实现），显式 null 保留占位实现配置。"""
+        factory = ApplicationFactory()
+        default_settings = Settings.model_validate({})
+        explicit_null = Settings.model_validate({"workflow_engine": {"provider": "null"}})
+
+        factory.prepare_settings(default_settings)
+        factory.prepare_settings(explicit_null)
+
+        assert default_settings.workflow_engine.provider == "spiff"
+        assert explicit_null.workflow_engine.provider == "null"
+
 
 class TestAssembledApp(WorkflowCase):
-    """装配态应用：根路由、探针、鉴权与 `[workflow_engine]` 占位解析。"""
+    """装配态 HTTP 应用：根路由、探针、鉴权与局部组件壳回退解析。"""
 
     async def test_root_returns_service_info(self) -> None:
         """根路由回服务中文名与版本（装配自同一份包声明）。"""
@@ -68,8 +81,8 @@ class TestAssembledApp(WorkflowCase):
 
         assert response.status_code == 401
 
-    async def test_workflow_engine_defaults_to_null(self) -> None:
-        """`[workflow_engine].provider` 为空时装配解析到 NullWorkflowEngine 占位实现。"""
+    async def test_local_component_shell_uses_null_fallback(self) -> None:
+        """局部组件壳不执行服务工厂 prepare_settings：空 provider 仍按契约回落占位实现。"""
         settings = self.app.state.settings
         engine = self.app.state.workflow_engine
 
