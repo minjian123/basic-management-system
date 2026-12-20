@@ -25,12 +25,14 @@ from bms_core.idempotency.base import IdempotencyStore
 from bms_core.lock.base import BaseDistributedLock
 from bms_core.metrics.base import BaseMetrics
 from bms_core.outbox.base import BaseOutboxStore
+from bms_core.servicecall.base import BaseServiceClient
 from bms_core.workflow.base import (
     BaseWorkflowEngine,
     ProcessDefinition,
     ProcessInstance,
     WorkflowAction,
 )
+from bms_workflow.domains.workflow.services.assignee.clients import AssigneeCapabilityGateway
 from bms_workflow.domains.workflow.services.engine.engine_service import (
     SessionOpener,
     WorkflowEngineService,
@@ -156,6 +158,25 @@ class SpiffWorkflowEngine(BaseWorkflowEngine):
         """
         return await self._service.complete_task(task_id, action=action, variables=variables)
 
+    async def transfer_task(
+        self,
+        task_id: str,
+        *,
+        target_user_id: int,
+        comment: str | None = None,
+    ) -> ProcessInstance:
+        """转办待办任务（旧任务取消、同节点新建目标任务并留痕）。
+
+        Args:
+            task_id: 原任务主键字符串。
+            target_user_id: 目标审批人用户标识。
+            comment: 转办意见（可选）。
+
+        Returns:
+            ProcessInstance: 实例契约投影（不推进引擎）。
+        """
+        return await self._service.transfer_task(task_id, target_user_id=target_user_id, comment=comment)
+
 
 class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):
     """真实工作流引擎插件工厂（`workflow_engine` × `spiff`）。"""
@@ -210,12 +231,25 @@ class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):
                 expected_version=BaseDistributedLock.contract_version,
             ),
         )
+        service_client = cast(
+            "BaseServiceClient",
+            resolve_plugin(
+                "service_client",
+                self._settings.service_client.provider,
+                expected_version=BaseServiceClient.contract_version,
+            ),
+        )
+        from bms_workflow.domains.workflow.services.assignee.resolver import WorkflowAssigneeResolver
+
+        gateway = AssigneeCapabilityGateway(client=service_client)
         service = WorkflowEngineService(
             sessions=_session_opener(self._app),
             runtime=SpiffRuntime(),
             codec=SnapshotCodec(),
             runner=runner,
             timeout_seconds=engine_options.timeout_seconds,
+            assignee_resolver=WorkflowAssigneeResolver(gateway=gateway),
+            capability_gateway=gateway,
             metrics=metrics,
             outbox=outbox,
             idempotency=idempotency,

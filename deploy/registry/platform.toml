@@ -397,7 +397,7 @@ kind = "read"
 path = "/api/v1/platform/internal/users/query"
 frontend_prefix = "platform"
 contract_version = "0.3.0"
-default_consumers = ["mdm"]
+default_consumers = ["mdm", "workflow"]
 
 [[collaborations]]
 name = "platform.permission_meta.invalidate"

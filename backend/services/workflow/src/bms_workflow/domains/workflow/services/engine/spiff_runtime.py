@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, cast
 from uuid import UUID
 
@@ -165,9 +165,14 @@ class ParsedDefinition(BaseValueObject):
     """流程名称（BPMN `process/@name`，缺失回落 `process_id`）。"""
 
 
+def _empty_ready_variables() -> ConcurrentStableDict[str, object]:
+    """构造就绪任务变量上下文默认值。"""
+    return ConcurrentStableDict[str, object]()
+
+
 @dataclass(frozen=True)
 class ReadyUserTask(BaseValueObject):
-    """就绪用户任务（引擎任务标识与节点快照）。"""
+    """就绪用户任务（引擎任务标识 / 节点快照 / 任务变量上下文）。"""
 
     spiff_task_id: str
     """SpiffWorkflow 任务 UUID 字符串（快照任务索引的值）。"""
@@ -177,6 +182,9 @@ class ReadyUserTask(BaseValueObject):
 
     node_name: str
     """BPMN 节点名称（缺失回落节点标识）。"""
+
+    variables: ConcurrentStableDict[str, object] = field(default_factory=_empty_ready_variables)
+    """任务变量上下文（流程数据与任务自身数据合并副本；供表单字段人员取值）。"""
 
 
 def _select_entry_process_id(parser: BpmnParser) -> str:
@@ -326,14 +334,21 @@ class SpiffRuntime(BaseFrameworkObject):
             ConcurrentStableList[ReadyUserTask]: 就绪用户任务清单（遍历序）。
         """
         ready: ConcurrentStableList[ReadyUserTask] = ConcurrentStableList()
+        root = cast("Any", workflow)
         for task in workflow.get_tasks(state=TaskState.READY):
             if not getattr(task.task_spec, "manual", False):
                 continue
+            variables: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+            for source in (getattr(root, "data", None), getattr(task, "data", None)):
+                if isinstance(source, Mapping):
+                    for key, value in cast("Mapping[str, object]", source).items():
+                        variables.set(str(key), value)
             ready.add(
                 ReadyUserTask(
                     spiff_task_id=str(task.id),
                     node_id=str(task.task_spec.name),
                     node_name=_node_name(task.task_spec),
+                    variables=variables,
                 )
             )
         return ready

@@ -54,6 +54,7 @@ from bms_workflow.domains.workflow.services.engine.options import (
     WorkflowEngineOptions,
 )
 from bms_workflow.domains.workflow.services.engine.spiff_runtime import (
+    ReadyUserTask,
     SafeWorkflowScriptEnvironment,
     SpiffRuntime,
 )
@@ -120,6 +121,17 @@ class _StubService(BaseFrameworkObject):
         self.calls.add("complete_task")
         self.variables = variables
         return ProcessInstance(process_id="1", status="finished")
+
+    async def transfer_task(
+        self,
+        task_id: str,
+        *,
+        target_user_id: int,
+        comment: str | None = None,
+    ) -> ProcessInstance:
+        del task_id, target_user_id, comment
+        self.calls.add("transfer_task")
+        return ProcessInstance(process_id="1", status="running")
 
 
 class TestOptions(ServiceUnitCase):
@@ -201,17 +213,19 @@ class TestAssigneeResolver(ServiceUnitCase):
 
         assert dict(context.variables) == {}
         assert assignee.name == ""
+        ready = ReadyUserTask(spiff_task_id="uuid", node_id="n1", node_name="节点")
+        assert dict(ready.variables) == {}
 
     async def test_current_user_resolver(self) -> None:
         """有当前用户返回单审批人；无上下文返回空清单。"""
         resolver = CurrentUserAssigneeResolver()
         context = AssignmentContext(node_id="n1", node_name="节点")
 
-        assert resolver.resolve(context).to_list() == []
+        assert (await resolver.resolve(context)).to_list() == []
 
         token = set_current_user_id(12345)
         try:
-            resolved = resolver.resolve(context)
+            resolved = await resolver.resolve(context)
         finally:
             reset_current_user_id(token)
         assert resolved.to_list() == [TaskAssignee(user_id=12345)]
@@ -411,7 +425,9 @@ class TestProviderAndFactory(ServiceUnitCase):
         variables: ConcurrentStableDict[str, object] = ConcurrentStableDict({"k": 1})
         finished = await provider.complete_task("t1", action=WorkflowAction.APPROVE, variables=variables)
         assert finished.status == "finished"
-        assert stub.calls.to_list() == ["deploy", "start", "complete_task"]
+        transferred = await provider.transfer_task("t1", target_user_id=22, comment="请处理")
+        assert transferred.status == "running"
+        assert stub.calls.to_list() == ["deploy", "start", "complete_task", "transfer_task"]
         assert stub.variables is variables
         await provider.aclose()
         assert runner.executor is None
@@ -442,6 +458,7 @@ class TestProviderAndFactory(ServiceUnitCase):
             ("outbox_store", settings.outbox_store.provider),
             ("idempotency", settings.idempotency.provider),
             ("distributed_lock", settings.distributed_lock.provider),
+            ("service_client", settings.service_client.provider),
         ]
 
         bad_settings = Settings.model_validate({"workflow_engine": {"options": {"timeout_seconds": -1}}})

@@ -357,7 +357,7 @@ class _FixedResolver(BaseFrameworkObject):
     def __init__(self, assignees: ConcurrentStableList[TaskAssignee]) -> None:
         self.assignees = assignees
 
-    def resolve(self, context: AssignmentContext) -> ConcurrentStableList[TaskAssignee]:
+    async def resolve(self, context: AssignmentContext) -> ConcurrentStableList[TaskAssignee]:
         del context
         return ConcurrentStableList(self.assignees)
 

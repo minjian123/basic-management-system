@@ -54,7 +54,7 @@ _HEAD = (
     'xmlns:bms="http://bms.local/schema/bpmn" '
     'id="D1" targetNamespace="http://bms.local/bpmn">'
 )
-_TASK_ATTRS = ' bms:assigneeSource="subject-chain" bms:assigneeValue="dept-manager" bms:multiRule="any"'
+_TASK_ATTRS = ' bms:assigneeSource="user" bms:assigneeValue="1001" bms:multiRule="any"'
 _VARIABLES = ' bms:variables=\'{"amount":"number","vip":"boolean"}\''
 
 

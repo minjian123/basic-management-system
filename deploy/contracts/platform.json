@@ -12428,6 +12428,19 @@
             "title": "Page",
             "type": "integer"
           },
+          "role_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "按角色直接分配用户过滤（sys_user_role.role_id）",
+            "title": "Role Id"
+          },
           "size": {
             "default": 20,
             "description": "每页条数（上限 200）",

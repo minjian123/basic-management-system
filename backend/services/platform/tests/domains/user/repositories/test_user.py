@@ -138,6 +138,26 @@ class TestUserFiltering(PlatformTenantDbCase):
 
         assert [row.id for row in rows] == [high.id, low.id]
 
+    async def test_role_filter_applies_to_list_count_and_export(self) -> None:
+        """角色直接分配过滤在列表 / 统计 / 导出三处同口径。"""
+        role = await self.create_role(suffix="filter-role")
+        other_role = await self.create_role(suffix="filter-role-other")
+        member = await self.create_user(suffix="filter-role-member")
+        outsider = await self.create_user(suffix="filter-role-outsider")
+        await self.create_user_role(role_id=int(role.id), user_id=int(member.id))
+        await self.create_user_role(role_id=int(other_role.id), user_id=int(outsider.id))
+        repository = UserRepository(self.session)
+        query = BasePageQuery(page=1, size=10)
+
+        await repository.flush()
+        listed = await repository.list_filtered(query, role_id=int(role.id))
+        count = await repository.count_filtered(role_id=int(role.id))
+        exported = await repository.list_export_chunk(role_id=int(role.id))
+
+        assert [int(row.id) for row in listed] == [int(member.id)]
+        assert count == 1
+        assert [int(row.id) for row in exported] == [int(member.id)]
+
     async def test_export_chunk_uses_offset_and_stable_id_order(self) -> None:
         """导出分批按偏移取数，忽略白名单外排序字段并按主键升序稳定。"""
         users = [await self.create_user(suffix=f"chunk-{index}") for index in range(3)]

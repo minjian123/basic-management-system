@@ -13932,6 +13932,11 @@ export interface components {
              */
             page: number;
             /**
+             * Role Id
+             * @description 按角色直接分配用户过滤（sys_user_role.role_id）
+             */
+            role_id?: number | null;
+            /**
              * Size
              * @description 每页条数（上限 200）
              * @default 20

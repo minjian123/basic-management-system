@@ -40,6 +40,9 @@ class InternalUserQueryRequest(BaseSchema):
     ids: Annotated[ConcurrentStableList[int], CONTRACT_COLLECTION] = Field(
         default_factory=CONTRACT_STABLE_LIST, description="限定集合（空 = 不限定；非空时只在该集合内筛选）"
     )
+    role_id: SnowflakeIdStr | None = Field(
+        default=None, gt=0, description="按角色直接分配用户过滤（sys_user_role.role_id）"
+    )
     page: int = Field(default=1, ge=1, description="页码（从 1 起）")
     size: int = Field(default=20, ge=1, le=200, description="每页条数（上限 200）")
 

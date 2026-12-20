@@ -128,6 +128,30 @@ class TestInternalUserQueryService(PlatformTenantDbCase):
         assert [row.id for row in rows] == [disabled.id]
         assert total == 1
 
+    async def test_query_role_filter_combines_with_status_and_ids(self) -> None:
+        """角色直接分配过滤（`sys_user_role`），可与状态 / 限定集合组合。"""
+        role = await self.create_role(suffix="internal-role")
+        alice = await self.create_user(suffix="internal-role-a")
+        bob = await self.create_user(suffix="internal-role-b", status="disabled")
+        carol = await self.create_user(suffix="internal-role-c")
+        await self.create_user_role(role_id=int(role.id), user_id=int(alice.id))
+        await self.create_user_role(role_id=int(role.id), user_id=int(bob.id))
+        service = InternalUserQueryService(UserRepository(self.session))
+
+        rows, total = await service.query(role_id=int(role.id))
+        assert {int(row.id) for row in rows} == {int(alice.id), int(bob.id)}
+        assert total == 2
+
+        enabled_rows, enabled_total = await service.query(role_id=int(role.id), status="enabled")
+        assert [int(row.id) for row in enabled_rows] == [int(alice.id)]
+        assert enabled_total == 1
+
+        ids_rows, ids_total = await service.query(
+            role_id=int(role.id), ids=ConcurrentStableList((int(bob.id), int(carol.id)))
+        )
+        assert [int(row.id) for row in ids_rows] == [int(bob.id)]
+        assert ids_total == 1
+
 
 class TestUserProfileService(PlatformTenantDbCase):
     """按主键取用户概要。"""

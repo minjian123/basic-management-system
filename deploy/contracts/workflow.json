@@ -1857,6 +1857,35 @@
         "title": "ProcessTemplateRecord",
         "type": "object"
       },
+      "TaskTransferRequest": {
+        "additionalProperties": false,
+        "description": "转办待办请求（当前登录用户须为原任务审批人）。",
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "转办意见（可选，不翻译用户输入）",
+            "title": "Comment"
+          },
+          "target_user_id": {
+            "description": "目标审批人用户标识（正整数雪花 ID 字符串）",
+            "title": "Target User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "target_user_id"
+        ],
+        "title": "TaskTransferRequest",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -4469,6 +4498,112 @@
         "summary": "Offline Process Definition",
         "tags": [
           "wf-process"
+        ]
+      }
+    },
+    "/api/v1/wf/tasks/{task_id}/transfer": {
+      "post": {
+        "description": "转办待办任务（旧任务取消、同节点新建目标任务并写转办记录）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    task_id: 原任务主键。\n    req: 转办请求（目标审批人 / 意见）。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 实例摘要。\n\nRaises:\n    WorkflowTaskNotFoundError: 转办后实例摘要读取不到（数据不一致，60003）。",
+        "operationId": "transfer_task_api_v1_wf_tasks__task_id__transfer_post",
+        "parameters": [
+          {
+            "description": "审批任务主键（雪花 ID，正整数）",
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "description": "审批任务主键（雪花 ID，正整数）",
+              "minimum": 1,
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskTransferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessInstanceSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Transfer Task",
+        "tags": [
+          "wf-task"
         ]
       }
     },

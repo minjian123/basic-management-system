@@ -4,10 +4,12 @@ from fastapi import APIRouter, FastAPI
 
 from bms_core.application import BaseServiceApplicationFactory
 from bms_core.audit.tables import register_audited_tables
+from bms_core.collaboration.usage import CapabilityUsage
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import Settings
 from bms_workflow import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __version__
 from bms_workflow.api.router import api_router
+from bms_workflow.capabilities import WORKFLOW_CAPABILITY_USAGES
 from bms_workflow.domains.workflow.services.definition.validator import DefinitionValidationResource
 from bms_workflow.domains.workflow.services.engine.factory import (
     SPIFF_PROVIDER_NAME,
@@ -51,6 +53,14 @@ class ApplicationFactory(BaseServiceApplicationFactory):
         """
         if settings.workflow_engine.provider == SPIFF_PROVIDER_NAME:
             register_spiff_workflow_engine(settings, app)
+
+    def capability_usages(self) -> ConcurrentStableList[CapabilityUsage]:
+        """跨产品能力使用声明：组织审批人解析与平台用户只读查询（均不降级）。
+
+        Returns:
+            ConcurrentStableList[CapabilityUsage]: 能力使用声明（插入序）。
+        """
+        return ConcurrentStableList(WORKFLOW_CAPABILITY_USAGES)
 
     def configure_service(self, app: FastAPI, settings: Settings) -> None:
         """注入流程定义校验器资源（停机统一回收线程池）。

@@ -625,6 +625,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wf/tasks/{task_id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transfer Task
+         * @description 转办待办任务（旧任务取消、同节点新建目标任务并写转办记录）。
+         *
+         *     Args:
+         *         engine: 应用装配的工作流引擎。
+         *         uow: 请求级工作单元。
+         *         task_id: 原任务主键。
+         *         req: 转办请求（目标审批人 / 意见）。
+         *
+         *     Returns:
+         *         ApiResponse[ProcessInstanceSummary]: 实例摘要。
+         *
+         *     Raises:
+         *         WorkflowTaskNotFoundError: 转办后实例摘要读取不到（数据不一致，60003）。
+         */
+        post: operations["transfer_task_api_v1_wf_tasks__task_id__transfer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -1790,6 +1822,22 @@ export interface components {
              * @description 更新时间（UTC）
              */
             updated_at: string;
+        };
+        /**
+         * TaskTransferRequest
+         * @description 转办待办请求（当前登录用户须为原任务审批人）。
+         */
+        TaskTransferRequest: {
+            /**
+             * Comment
+             * @description 转办意见（可选，不翻译用户输入）
+             */
+            comment?: string | null;
+            /**
+             * Target User Id
+             * @description 目标审批人用户标识（正整数雪花 ID 字符串）
+             */
+            target_user_id: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -3526,6 +3574,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_ProcessDefinitionListItem_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    transfer_task_api_v1_wf_tasks__task_id__transfer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 审批任务主键（雪花 ID，正整数） */
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskTransferRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ProcessInstanceSummary_"];
                 };
             };
             /** @description 未认证 */

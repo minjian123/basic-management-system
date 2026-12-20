@@ -44,10 +44,14 @@ class TestUserContract(PlatformUnitCase):
         assert not request.ids
         assert request.page == 1
         assert request.size == 20
+        assert request.role_id is None
         with pytest.raises(ValidationError):
             InternalUserQueryRequest(page=0)
         with pytest.raises(ValidationError):
             InternalUserQueryRequest(size=201)
+        with pytest.raises(ValidationError):
+            InternalUserQueryRequest(role_id=0)
+        assert InternalUserQueryRequest(role_id=9).role_id == 9
         assert list(InternalUserQueryRequest(ids=ConcurrentStableList((1, 2))).ids) == [1, 2]
 
     async def test_admin_create_username_and_contact_patterns(self) -> None:

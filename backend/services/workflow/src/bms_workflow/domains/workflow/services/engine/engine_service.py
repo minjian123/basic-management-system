@@ -61,11 +61,27 @@ from bms_workflow.domains.workflow.repositories.instance import (
     WfInstanceRepository,
 )
 from bms_workflow.domains.workflow.repositories.process import WfProcessRepository
+from bms_workflow.domains.workflow.repositories.record import WfRecordRepository
 from bms_workflow.domains.workflow.repositories.task import WfTaskRepository
+from bms_workflow.domains.workflow.services.assignee.clients import (
+    AssigneeCapabilityGateway,
+    PlatformUser,
+)
+from bms_workflow.domains.workflow.services.assignee.config import (
+    NodeConfig,
+    extract_node_configs,
+    node_config_from_mapping,
+    node_config_to_mapping,
+)
+from bms_workflow.domains.workflow.services.assignee.errors import (
+    ASSIGNEE_REASON_MISSING,
+    AssigneeResolutionError,
+)
 from bms_workflow.domains.workflow.services.engine.assignee import (
     AssigneeResolver,
     AssignmentContext,
     CurrentUserAssigneeResolver,
+    TaskAssignee,
 )
 from bms_workflow.domains.workflow.services.engine.executor import AsyncThreadRunner
 from bms_workflow.domains.workflow.services.engine.snapshot import (
@@ -155,6 +171,9 @@ class PreparedWorkflow(BaseValueObject):
     previous_task_index: ConcurrentStableDict[str, str]
     """推进前任务索引（用于复用仍待处理的既有任务）。"""
 
+    node_configs: ConcurrentStableDict[str, ConcurrentStableDict[str, object]]
+    """运行态节点配置（快照 schema v2 `node_configs` 原文映射）。"""
+
 
 @dataclass(frozen=True)
 class SyncedTasks(BaseValueObject):
@@ -216,6 +235,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         runner: AsyncThreadRunner,
         timeout_seconds: float,
         assignee_resolver: AssigneeResolver | None = None,
+        capability_gateway: AssigneeCapabilityGateway | None = None,
         metrics: BaseMetrics | None = None,
         clock: Callable[[], datetime] = utc_now,
         outbox: BaseOutboxStore | None = None,
@@ -231,6 +251,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             runner: 专用线程池执行器。
             timeout_seconds: 单次引擎操作超时（秒）。
             assignee_resolver: 审批人解析器（缺省当前用户占位实现）。
+            capability_gateway: 跨服务能力客户端（转办目标校验用；可空）。
             metrics: 指标出口（可选；None 不记录）。
             clock: UTC 时钟（测试可注入固定时间）。
             outbox: 事务性发件箱（可选；None 不写事件，兼容直调测试）。
@@ -245,6 +266,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         self._assignee_resolver: AssigneeResolver = (
             assignee_resolver if assignee_resolver is not None else CurrentUserAssigneeResolver()
         )
+        self._capability_gateway = capability_gateway
         self._metrics = metrics
         self._clock = clock
         self._outbox = outbox
@@ -514,11 +536,12 @@ class WorkflowEngineService(BaseFrameworkObject):
         try:
             prepared = await self._run_prepare_start(bpmn_xml, start_context)
         except Exception as exc:
-            reason = (
-                _reason_of(exc)
-                if isinstance(exc, WorkflowEngineError)
-                else classify_expression_error(exc) or "engine_error"
-            )
+            if isinstance(exc, AssigneeResolutionError):
+                reason = exc.reason
+            elif isinstance(exc, WorkflowEngineError):
+                reason = _reason_of(exc)
+            else:
+                reason = classify_expression_error(exc) or "engine_error"
             result = "timeout" if reason == "timeout" else "error"
             await self._observe(operation="start", result=result, started=started)
             _LOGGER.warning(
@@ -531,6 +554,25 @@ class WorkflowEngineService(BaseFrameworkObject):
             raise WorkflowInstanceStartError(
                 "流程实例启动失败",
                 data=_error_data(reason=reason, definition_key=definition_key),
+            ) from exc
+        try:
+            resolved_assignees = await self._resolve_ready_assignees(
+                ready_tasks=prepared.ready_tasks,
+                node_configs=prepared.node_configs,
+                initiator_id=resolved_initiator,
+            )
+        except AssigneeResolutionError as exc:
+            await self._observe(operation="start", result="error", started=started)
+            _LOGGER.warning(
+                "workflow_engine_start_failed",
+                definition_key=definition_key,
+                business_type=business_type,
+                business_id=business_id,
+                reason=exc.reason,
+            )
+            raise WorkflowInstanceStartError(
+                "流程实例启动失败",
+                data=_error_data(reason=exc.reason, definition_key=definition_key),
             ) from exc
         now = self._clock()
         status = "finished" if prepared.completed else "running"
@@ -598,6 +640,8 @@ class WorkflowEngineService(BaseFrameworkObject):
                             current_task_id=None,
                             initiator_id=resolved_initiator,
                             now=now,
+                            node_configs=prepared.node_configs,
+                            resolved_assignees=resolved_assignees,
                         )
                         final_snapshot = ConcurrentStableDict(prepared.snapshot)
                         final_snapshot.set("task_index", synced.task_index)
@@ -866,6 +910,12 @@ class WorkflowEngineService(BaseFrameworkObject):
                 instance.engine_snapshot,
             )
             task_node_instance_id = int(task.node_instance_id)
+            current_node_row = await WfInstanceNodeRepository(session).get(task_node_instance_id)
+            node_sign_type = str(current_node_row.sign_type) if current_node_row is not None else "any"
+            partial_countersign = False
+            if action == WorkflowAction.APPROVE and node_sign_type == "all":
+                node_pending = await WfTaskRepository(session).list_pending_for_node(task_node_instance_id)
+                partial_countersign = any(int(item.id) != task_id_int for item in node_pending)
         if action == WorkflowAction.COMMENT:
             await self._observe(operation="complete_task", result="ok", started=started)
             _LOGGER.info(
@@ -953,6 +1003,18 @@ class WorkflowEngineService(BaseFrameworkObject):
                 "不支持的审批动作",
                 data=_error_data(reason="action_invalid", task_id=str(task_id_int), action=str(action)),
             )
+        if partial_countersign:
+            return await self._complete_partial_countersign(
+                task_id=task_id_int,
+                instance_id=instance_id,
+                instance_version=instance_version,
+                instance_status=instance_status,
+                definition_key=definition_key,
+                business_type=business_type,
+                business_id=business_id,
+                current_node_id=current_node_id,
+                started=started,
+            )
         try:
             prepared = await self._run_advance(
                 snapshot_version,
@@ -978,6 +1040,33 @@ class WorkflowEngineService(BaseFrameworkObject):
             await self._observe(operation="complete_task", result="error", started=started, reason=reason)
             await self._mark_abnormal(instance_id, instance_version, reason, error)
             raise error from exc
+        try:
+            async with self._sessions() as session:
+                pending_now = await WfTaskRepository(session).list_pending_for_instance(instance_id)
+            pending_ids: ConcurrentStableSet[str] = ConcurrentStableSet()
+            for item in pending_now:
+                pending_ids.add(str(int(item.id)))
+            reverse_index: ConcurrentStableDict[str, str] = ConcurrentStableDict()
+            for task_id_str, spiff_uuid in prepared.previous_task_index.items():
+                if task_id_str in pending_ids and task_id_str != str(task_id_int):
+                    reverse_index.set(spiff_uuid, task_id_str)
+            new_ready = ConcurrentStableList(
+                ready for ready in prepared.ready_tasks if ready.spiff_task_id not in reverse_index
+            )
+            resolved_assignees = await self._resolve_ready_assignees(
+                ready_tasks=new_ready,
+                node_configs=prepared.node_configs,
+                initiator_id=initiator_id,
+            )
+        except AssigneeResolutionError as exc:
+            reason = exc.reason
+            resolution_error = WorkflowEngineError(
+                "用户任务无法解析审批人",
+                data=_error_data(reason=reason, instance_id=str(instance_id), task_id=str(task_id_int)),
+            )
+            await self._observe(operation="complete_task", result="error", started=started, reason=reason)
+            await self._mark_abnormal(instance_id, instance_version, reason, resolution_error)
+            raise resolution_error from exc
         now = self._clock()
         try:
             async with self._sessions() as session, session.begin():
@@ -996,6 +1085,8 @@ class WorkflowEngineService(BaseFrameworkObject):
                     current_task_id=task_id_int,
                     initiator_id=initiator_id,
                     now=now,
+                    node_configs=prepared.node_configs,
+                    resolved_assignees=resolved_assignees,
                 )
                 node_by_id: ConcurrentStableDict[int, WfInstanceNode] = ConcurrentStableDict()
                 for node in existing_nodes:
@@ -1075,6 +1166,333 @@ class WorkflowEngineService(BaseFrameworkObject):
             status=status,
         )
 
+    async def _complete_partial_countersign(
+        self,
+        *,
+        task_id: int,
+        instance_id: int,
+        instance_version: int,
+        instance_status: str,
+        definition_key: str,
+        business_type: str,
+        business_id: str,
+        current_node_id: str,
+        started: float,
+    ) -> ProcessInstance:
+        """会签部分完成：当前任务置已办、节点累加已签数，不推进引擎、不改实例当前节点。"""
+        now = self._clock()
+        try:
+            async with self._sessions() as session, session.begin():
+                task_repo = WfTaskRepository(session)
+                node_repo = WfInstanceNodeRepository(session)
+                task = await task_repo.get(task_id)
+                if task is None or task.status != "pending":
+                    raise WorkflowTaskActionError(
+                        "任务状态不允许会签部分完成",
+                        data=_error_data(reason="state_not_allowed", task_id=str(task_id)),
+                    )
+                node = await node_repo.get(int(task.node_instance_id))
+                if node is None or node.status != "active":
+                    raise WorkflowTaskActionError(
+                        "节点状态不允许会签部分完成",
+                        data=_error_data(reason="state_not_allowed", task_id=str(task_id)),
+                    )
+                await task_repo.update(task_id, status="done", completed_at=now)
+                await node_repo.update(int(node.id), signed_done=int(node.signed_done) + 1)
+                updated = await WfInstanceRepository(session).cas_update(
+                    instance_id,
+                    instance_version,
+                    _values(
+                        status=instance_status,
+                        current_node_id=current_node_id,
+                    ),
+                )
+                if not updated:
+                    raise WorkflowTaskActionError(
+                        "流程实例已被并发更新，会签部分完成已回滚",
+                        data=_error_data(
+                            reason="concurrent_conflict",
+                            task_id=str(task_id),
+                            instance_id=str(instance_id),
+                        ),
+                    )
+        except WorkflowTaskActionError:
+            raise
+        await self._observe(operation="complete_task", result="ok", started=started)
+        _LOGGER.info(
+            "workflow_engine_complete",
+            instance_id=instance_id,
+            task_id=str(task_id),
+            action="approve",
+            result="partially_approved",
+        )
+        return ProcessInstance(
+            process_id=str(instance_id),
+            definition_key=definition_key,
+            business_type=business_type,
+            business_id=business_id,
+            current_node=current_node_id,
+            status=instance_status,
+        )
+
+    async def transfer_task(
+        self,
+        task_id: str,
+        *,
+        target_user_id: int,
+        comment: str | None = None,
+    ) -> ProcessInstance:
+        """转办待办任务：校验归属与目标用户，旧任务取消、同节点新建目标任务并写转办记录。
+
+        Args:
+            task_id: `wf_task.id` 十进制字符串。
+            target_user_id: 目标审批人用户标识。
+            comment: 转办意见（可选）。
+
+        Returns:
+            ProcessInstance: 实例投影（不推进引擎、不改变实例状态与快照）。
+
+        Raises:
+            WorkflowTaskNotFoundError: 任务不存在或当前用户非该任务审批人（60003）。
+            WorkflowTaskActionError: 状态不允许 / 目标非法 / 目标已在该节点有待办 / 并发冲突（60004）。
+            WorkflowEngineError: 平台用户只读出口不可达或响应非法（60009）。
+        """
+        started = time.perf_counter()
+        task_id_int = self._parse_task_id(task_id)
+        operator = get_current_user_id()
+        if operator is None:
+            raise WorkflowTaskNotFoundError(
+                "缺少当前审批人上下文",
+                data=_error_data(reason="task_not_found", task_id=str(task_id_int)),
+            )
+        if target_user_id <= 0:
+            raise WorkflowTaskActionError(
+                "转办目标用户标识非法",
+                data=_error_data(reason="transfer_target_invalid", task_id=str(task_id_int)),
+            )
+        async with self._sessions() as session:
+            task = await WfTaskRepository(session).get(task_id_int)
+            if task is None:
+                raise WorkflowTaskNotFoundError(
+                    "审批任务不存在",
+                    data=_error_data(reason="task_not_found", task_id=str(task_id_int)),
+                )
+            if int(task.assignee_id) != operator:
+                raise WorkflowTaskNotFoundError(
+                    "当前用户不是该任务审批人",
+                    data=_error_data(reason="task_not_owner", task_id=str(task_id_int)),
+                )
+            instance = await WfInstanceRepository(session).get(int(task.instance_id))
+            if instance is None:
+                raise WorkflowTaskNotFoundError(
+                    "审批任务关联的流程实例不存在",
+                    data=_error_data(reason="task_not_found", task_id=str(task_id_int)),
+                )
+            instance_id = int(instance.id)
+            if task.status != "pending" or instance.status != "running":
+                raise WorkflowTaskActionError(
+                    "任务或实例当前状态不允许转办",
+                    data=_error_data(
+                        reason="state_not_allowed",
+                        task_id=str(task_id_int),
+                        instance_id=str(instance_id),
+                    ),
+                )
+            original_assignee_id = int(task.assignee_id)
+            if target_user_id == original_assignee_id:
+                raise WorkflowTaskActionError(
+                    "转办目标用户不能与原审批人相同",
+                    data=_error_data(
+                        reason="transfer_target_invalid",
+                        task_id=str(task_id_int),
+                        target_user_id=str(target_user_id),
+                    ),
+                )
+            task_node_instance_id = int(task.node_instance_id)
+            node_pending = await WfTaskRepository(session).list_pending_for_node(task_node_instance_id)
+            for pending in node_pending:
+                if int(pending.id) != task_id_int and int(pending.assignee_id) == target_user_id:
+                    raise WorkflowTaskActionError(
+                        "目标用户在该节点已有待处理任务",
+                        data=_error_data(
+                            reason="transfer_target_already_assigned",
+                            task_id=str(task_id_int),
+                            target_user_id=str(target_user_id),
+                        ),
+                    )
+            instance_status = str(instance.status)
+            definition_key = str(instance.definition_key)
+            business_type = str(instance.business_type)
+            business_id = str(instance.business_id)
+            current_node_id = str(instance.current_node_id)
+            task_node_id = str(task.node_id)
+            task_node_name = str(task.node_name)
+            original_assignee_name = str(task.assignee_name)
+            deadline = task.deadline
+        gateway = self._capability_gateway
+        if gateway is None:
+            raise WorkflowEngineError(
+                "审批人来源不可用",
+                data=_error_data(
+                    reason="assignee_source_unavailable",
+                    instance_id=str(instance_id),
+                    task_id=str(task_id_int),
+                ),
+            )
+        try:
+            page = await gateway.query_users(
+                ids=ConcurrentStableList((target_user_id,)),
+                status="enabled",
+                page=1,
+                size=1,
+            )
+        except AssigneeResolutionError as exc:
+            raise WorkflowEngineError(
+                "审批人来源不可用",
+                data=_error_data(
+                    reason="assignee_source_unavailable",
+                    instance_id=str(instance_id),
+                    task_id=str(task_id_int),
+                ),
+            ) from exc
+        target_user: PlatformUser | None = None
+        for user in page.users:
+            if user.user_id == target_user_id and user.status == "enabled":
+                target_user = user
+                break
+        if target_user is None:
+            raise WorkflowTaskActionError(
+                "转办目标用户不存在或未启用",
+                data=_error_data(
+                    reason="transfer_target_invalid",
+                    task_id=str(task_id_int),
+                    target_user_id=str(target_user_id),
+                ),
+            )
+        target_name = target_user.name
+        new_task_id = 0
+        try:
+            async with self._sessions() as session, session.begin():
+                task_repo = WfTaskRepository(session)
+                instance_repo = WfInstanceRepository(session)
+                node_repo = WfInstanceNodeRepository(session)
+                current_task = await task_repo.get(task_id_int)
+                if current_task is None or current_task.status != "pending":
+                    raise WorkflowTaskActionError(
+                        "任务当前状态不允许转办",
+                        data=_error_data(reason="state_not_allowed", task_id=str(task_id_int)),
+                    )
+                current_instance = await instance_repo.get(instance_id)
+                if current_instance is None or current_instance.status != "running":
+                    raise WorkflowTaskActionError(
+                        "实例当前状态不允许转办",
+                        data=_error_data(
+                            reason="state_not_allowed",
+                            task_id=str(task_id_int),
+                            instance_id=str(instance_id),
+                        ),
+                    )
+                node = await node_repo.get(task_node_instance_id)
+                if node is None or node.status != "active":
+                    raise WorkflowTaskActionError(
+                        "节点当前状态不允许转办",
+                        data=_error_data(reason="state_not_allowed", task_id=str(task_id_int)),
+                    )
+                latest_pending = await task_repo.list_pending_for_node(task_node_instance_id)
+                for pending in latest_pending:
+                    if int(pending.id) != task_id_int and int(pending.assignee_id) == target_user_id:
+                        raise WorkflowTaskActionError(
+                            "目标用户在该节点已有待处理任务",
+                            data=_error_data(
+                                reason="transfer_target_already_assigned",
+                                task_id=str(task_id_int),
+                                target_user_id=str(target_user_id),
+                            ),
+                        )
+                await task_repo.update(task_id_int, status="canceled")
+                new_task = await task_repo.create(
+                    instance_id=instance_id,
+                    node_instance_id=task_node_instance_id,
+                    node_id=task_node_id,
+                    node_name=task_node_name,
+                    assignee_id=target_user_id,
+                    assignee_name=target_name[:128],
+                    status="pending",
+                    deadline=deadline,
+                    completed_at=None,
+                )
+                new_task_id = int(new_task.id)
+                await node_repo.update(
+                    int(node.id),
+                    assignees=_replace_node_assignee(
+                        node.assignees,
+                        original_id=original_assignee_id,
+                        target_id=target_user_id,
+                        target_name=target_name[:128],
+                    ),
+                )
+                await WfRecordRepository(session).record_transfer(
+                    instance_id=instance_id,
+                    task_id=task_id_int,
+                    node_instance_id=task_node_instance_id,
+                    node_id=task_node_id,
+                    node_name=task_node_name,
+                    assignee_id=operator,
+                    assignee_name=original_assignee_name[:128],
+                    comment=comment,
+                    transfer_to_id=target_user_id,
+                    transfer_to_name=target_name[:128],
+                    target_task_id=new_task_id,
+                    idempotency_key=f"transfer-{uuid4().hex}",
+                )
+        except WorkflowTaskActionError:
+            raise
+        await self._observe(operation="transfer_task", result="ok", started=started)
+        _LOGGER.info(
+            "workflow_engine_transfer",
+            instance_id=instance_id,
+            task_id=str(task_id_int),
+            target_user_id=str(target_user_id),
+            target_task_id=str(new_task_id),
+        )
+        return ProcessInstance(
+            process_id=str(instance_id),
+            definition_key=definition_key,
+            business_type=business_type,
+            business_id=business_id,
+            current_node=current_node_id,
+            status=instance_status,
+        )
+
+    async def _resolve_ready_assignees(
+        self,
+        *,
+        ready_tasks: ConcurrentStableList[ReadyUserTask],
+        node_configs: ConcurrentStableDict[str, ConcurrentStableDict[str, object]],
+        initiator_id: int | None,
+    ) -> ConcurrentStableDict[str, ConcurrentStableList[TaskAssignee]]:
+        """在写事务外解析全部待新建就绪任务的审批人清单。"""
+        resolved: ConcurrentStableDict[str, ConcurrentStableList[TaskAssignee]] = ConcurrentStableDict()
+        for ready in ready_tasks:
+            raw_config = node_configs.get(ready.node_id)
+            config = node_config_from_mapping(raw_config) if raw_config is not None else NodeConfig()
+            context = AssignmentContext(
+                node_id=ready.node_id,
+                node_name=ready.node_name,
+                variables=ready.variables,
+                initiator_id=initiator_id,
+                config=config,
+            )
+            assignees = await self._assignee_resolver.resolve(context)
+            normalized = _normalize_assignees(assignees)
+            if not normalized:
+                raise AssigneeResolutionError(
+                    ASSIGNEE_REASON_MISSING,
+                    f"用户任务无法解析审批人：{ready.node_id}",
+                )
+            resolved.set(ready.spiff_task_id, normalized)
+        return resolved
+
     async def _run_parse(self, bpmn_xml: str) -> Any:
         """在线程池解析 BPMN 定义。
 
@@ -1121,6 +1539,10 @@ class WorkflowEngineService(BaseFrameworkObject):
         Returns:
             PreparedWorkflow: 初版快照与就绪任务。
         """
+        extracted_configs = extract_node_configs(bpmn_xml)
+        node_configs: ConcurrentStableDict[str, ConcurrentStableDict[str, object]] = ConcurrentStableDict()
+        for node_id, config in extracted_configs.items():
+            node_configs.set(node_id, node_config_to_mapping(config))
         workflow = self._runtime.create_workflow(bpmn_xml, context=context)
         ready_tasks = self._runtime.ready_user_tasks(workflow)
         completed = self._runtime.is_completed(workflow)
@@ -1130,12 +1552,13 @@ class WorkflowEngineService(BaseFrameworkObject):
             workflow,
             ConcurrentStableDict({"current_node_id": current_node_id, "current_node_name": current_node_name}),
         )
-        snapshot = self._codec.encode(workflow, ConcurrentStableDict())
+        snapshot = self._codec.encode(workflow, ConcurrentStableDict(), node_configs)
         return PreparedWorkflow(
             snapshot=snapshot,
             ready_tasks=ready_tasks,
             completed=completed,
             previous_task_index=ConcurrentStableDict(),
+            node_configs=node_configs,
         )
 
     async def _run_advance(
@@ -1205,12 +1628,13 @@ class WorkflowEngineService(BaseFrameworkObject):
         context.set("current_node_id", current_node_id)
         context.set("current_node_name", current_node_name)
         self._runtime.apply_context(decoded.workflow, context)
-        snapshot = self._codec.encode(decoded.workflow, ConcurrentStableDict())
+        snapshot = self._codec.encode(decoded.workflow, ConcurrentStableDict(), decoded.node_configs)
         return PreparedWorkflow(
             snapshot=snapshot,
             ready_tasks=ready_tasks,
             completed=completed,
             previous_task_index=decoded.task_index,
+            node_configs=decoded.node_configs,
         )
 
     async def _sync_ready_tasks(
@@ -1225,6 +1649,8 @@ class WorkflowEngineService(BaseFrameworkObject):
         current_task_id: int | None,
         initiator_id: int | None,
         now: datetime,
+        node_configs: ConcurrentStableDict[str, ConcurrentStableDict[str, object]],
+        resolved_assignees: ConcurrentStableDict[str, ConcurrentStableList[TaskAssignee]],
     ) -> SyncedTasks:
         """把引擎就绪用户任务与既有任务 / 节点对齐（复用、取消、新建）。
 
@@ -1238,6 +1664,8 @@ class WorkflowEngineService(BaseFrameworkObject):
             current_task_id: 本次动作对应的任务主键（启动为 None）。
             initiator_id: 发起人用户标识（服务身份启动无当前用户上下文时占位审批人回落）。
             now: 当前 UTC 时间。
+            node_configs: 运行态节点配置（快照 `node_configs` 原文映射）。
+            resolved_assignees: 写事务外已解析的审批人（`spiff_task_id → 审批人清单`）。
 
         Returns:
             SyncedTasks: 新任务索引与当前节点快照。
@@ -1281,10 +1709,11 @@ class WorkflowEngineService(BaseFrameworkObject):
                     current_node_id = str(matched_node.node_id)
                     current_node_name = str(matched_node.node_name)
                 continue
-            assignees = self._assignee_resolver.resolve(
-                AssignmentContext(node_id=ready.node_id, node_name=ready.node_name, initiator_id=initiator_id)
-            )
-            if not assignees:
+            raw_config = node_configs.get(ready.node_id)
+            config = node_config_from_mapping(raw_config) if raw_config is not None else NodeConfig()
+            assignees = resolved_assignees.get(ready.spiff_task_id)
+            normalized_assignees = _normalize_assignees(assignees) if assignees is not None else ConcurrentStableList()
+            if not normalized_assignees:
                 raise WorkflowEngineError(
                     "用户任务无法解析审批人",
                     data=_error_data(
@@ -1298,10 +1727,10 @@ class WorkflowEngineService(BaseFrameworkObject):
             max_sequence += 1
             node_name = ready.node_name[:128]
             assignee_payload = ConcurrentStableList[object]()
-            for assignee in assignees:
+            for assignee in normalized_assignees:
                 item = ConcurrentStableDict[str, object]()
                 item.set("user_id", assignee.user_id)
-                item.set("name", assignee.name)
+                item.set("name", assignee.name[:128])
                 assignee_payload.add(item)
             node = await node_repo.create(
                 instance_id=instance_id,
@@ -1311,15 +1740,15 @@ class WorkflowEngineService(BaseFrameworkObject):
                 occurrence=next_occurrence,
                 sequence_no=max_sequence,
                 status="active",
-                sign_type="any",
-                signed_total=len(assignees),
+                sign_type=config.multi_rule,
+                signed_total=len(normalized_assignees),
                 signed_done=0,
                 assignees=assignee_payload,
                 rejected_target_node_id=None,
                 entered_at=now,
                 completed_at=None,
             )
-            for assignee in assignees:
+            for assignee in normalized_assignees:
                 task = await task_repo.create(
                     instance_id=instance_id,
                     node_instance_id=int(node.id),
@@ -1463,6 +1892,65 @@ class WorkflowEngineService(BaseFrameworkObject):
                 "流程变量包含不可序列化值",
                 data=_error_data(reason="invalid_variables"),
             ) from exc
+
+
+def _normalize_assignees(assignees: ConcurrentStableList[TaskAssignee]) -> ConcurrentStableList[TaskAssignee]:
+    """审批人清单去重并按用户主键升序排列（同名用户去重保留首个）。
+
+    Args:
+        assignees: 原始审批人清单。
+
+    Returns:
+        ConcurrentStableList[TaskAssignee]: 去重升序清单。
+    """
+    by_id: ConcurrentStableDict[int, TaskAssignee] = ConcurrentStableDict()
+    for assignee in assignees:
+        if assignee.user_id not in by_id:
+            by_id.set(assignee.user_id, assignee)
+    return ConcurrentStableList(assignee for _user_id, assignee in sorted(by_id.items()))
+
+
+def _replace_node_assignee(
+    raw_assignees: object,
+    *,
+    original_id: int,
+    target_id: int,
+    target_name: str,
+) -> ConcurrentStableList[object]:
+    """更新节点审批人快照：移除原审批人、加入目标审批人并按用户主键升序去重。
+
+    Args:
+        raw_assignees: 节点行 `assignees` 原始快照列表。
+        original_id: 原审批人用户标识。
+        target_id: 目标审批人用户标识。
+        target_name: 目标审批人展示名（已截断）。
+
+    Returns:
+        ConcurrentStableList[object]: 更新后的审批人快照列表。
+    """
+    entries: ConcurrentStableDict[int, ConcurrentStableDict[str, object]] = ConcurrentStableDict()
+    if isinstance(raw_assignees, list | tuple | ConcurrentStableList):
+        for item in cast("list[object] | tuple[object, ...] | ConcurrentStableList[object]", raw_assignees):
+            if not isinstance(item, Mapping):
+                continue
+            row = cast("Mapping[str, object]", item)
+            raw_uid = row.get("user_id")
+            try:
+                user_id = int(str(raw_uid))
+            except ValueError:
+                continue
+            if user_id <= 0 or user_id == original_id:
+                continue
+            name = row.get("name")
+            entry: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+            entry.set("user_id", user_id)
+            entry.set("name", name if isinstance(name, str) else "")
+            entries.set(user_id, entry)
+    target_entry: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+    target_entry.set("user_id", target_id)
+    target_entry.set("name", target_name)
+    entries.set(target_id, target_entry)
+    return ConcurrentStableList(entry for _user_id, entry in sorted(entries.items()))
 
 
 def _values(**fields: object) -> ConcurrentStableDict[str, object]:

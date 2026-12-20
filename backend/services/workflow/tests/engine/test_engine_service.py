@@ -53,7 +53,7 @@ from bms_workflow.domains.workflow.services.engine.engine_service import (
     _reason_of,
 )
 from bms_workflow.domains.workflow.services.engine.executor import AsyncThreadRunner
-from bms_workflow.domains.workflow.services.engine.snapshot import SnapshotCodec
+from bms_workflow.domains.workflow.services.engine.snapshot import SNAPSHOT_SCHEMA_VERSION, SnapshotCodec
 from bms_workflow.domains.workflow.services.engine.spiff_runtime import SpiffRuntime
 from tests_support.service_cases import WorkflowDbCase
 from tests_support.shared_access import shared_session, shared_tenant_url
@@ -190,7 +190,7 @@ class _FixedResolver(BaseFrameworkObject):
     def __init__(self, assignees: ConcurrentStableList[TaskAssignee]) -> None:
         self.assignees = assignees
 
-    def resolve(self, context: AssignmentContext) -> ConcurrentStableList[TaskAssignee]:
+    async def resolve(self, context: AssignmentContext) -> ConcurrentStableList[TaskAssignee]:
         del context
         return ConcurrentStableList(self.assignees)
 
@@ -510,7 +510,7 @@ class TestStartAndApprove(_EngineCase):
             row = await WfInstanceRepository(session).get(instance_id)
             assert row is not None
             assert row.definition_key == self._key("seq")
-            assert row.status == "running" and row.snapshot_version == 1
+            assert row.status == "running" and row.snapshot_version == SNAPSHOT_SCHEMA_VERSION
             assert row.abnormal_reason is None and row.ended_at is None
             assert row.initiator_id == self.user_id()
             assert row.idempotency_key.startswith("start-")
@@ -530,7 +530,7 @@ class TestStartAndApprove(_EngineCase):
             first_task_id = int(first_task.id)
             assert first_task.node_instance_id == int(node.id)
             assert first_task.assignee_id == self.user_id() and first_task.status == "pending"
-            assert row.engine_snapshot.get("schema_version") == 1
+            assert row.engine_snapshot.get("schema_version") == SNAPSHOT_SCHEMA_VERSION
             index = cast("ConcurrentStableDict[str, str]", row.engine_snapshot.get("task_index"))
             assert str(first_task_id) in index
             assert _decoded_ready_count(row) == 1
@@ -820,7 +820,7 @@ class TestSnapshotAndEngineFailures(_EngineCase):
         elif change == "corrupt":
             await self._mutate_instance(instance_id, engine_snapshot="not-a-dict")
         elif change == "incompatible":
-            await self._mutate_instance(instance_id, snapshot_version=2)
+            await self._mutate_instance(instance_id, snapshot_version=SNAPSHOT_SCHEMA_VERSION + 1)
         elif change == "index":
             broken = ConcurrentStableDict(before)
             broken.set("task_index", ConcurrentStableDict())

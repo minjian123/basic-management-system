@@ -110,6 +110,7 @@ class InternalUserQueryService(BaseFrameworkObject):
         keyword: str | None = None,
         status: str | None = None,
         ids: ConcurrentStableList[int] | None = None,
+        role_id: int | None = None,
         page: int = 1,
         size: int = 20,
     ) -> tuple[ConcurrentStableList[SysUser], int]:
@@ -119,6 +120,7 @@ class InternalUserQueryService(BaseFrameworkObject):
             keyword: 关键字（账号 / 姓名，大小写不敏感）；None 不过滤。
             status: 状态（enabled / disabled）；None 不过滤。
             ids: 限定集合（非空时只在该集合内筛选；空 / None 不限定）。
+            role_id: 角色主键（非空时仅保留该角色直接分配的用户）。
             page: 页码（从 1 起）。
             size: 每页条数。
 
@@ -127,8 +129,8 @@ class InternalUserQueryService(BaseFrameworkObject):
         """
         scoped_ids = ids if ids else None
         query = BasePageQuery(page=page, size=size)
-        rows = await self._users.list_filtered(query, keyword=keyword, status=status, ids=scoped_ids)
-        total = await self._users.count_filtered(keyword=keyword, status=status, ids=scoped_ids)
+        rows = await self._users.list_filtered(query, keyword=keyword, status=status, ids=scoped_ids, role_id=role_id)
+        total = await self._users.count_filtered(keyword=keyword, status=status, ids=scoped_ids, role_id=role_id)
         return rows, total
 
 

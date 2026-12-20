@@ -14,6 +14,23 @@ class WfTaskRepository(BaseDbRepository[WfTask]):
 
     model = WfTask
 
+    async def list_pending_for_node(self, node_instance_id: int) -> ConcurrentStableList[WfTask]:
+        """取节点实例全部待处理任务（按主键升序）。
+
+        Args:
+            node_instance_id: 节点实例主键。
+
+        Returns:
+            ConcurrentStableList[WfTask]: 待处理任务清单。
+        """
+        statement = (
+            self._select()
+            .where(WfTask.node_instance_id == node_instance_id, WfTask.status == "pending")
+            .order_by(WfTask.id.asc())
+        )
+        rows = (await self._session.execute(statement)).scalars().all()
+        return ConcurrentStableList(rows)
+
     async def list_pending_for_instance(self, instance_id: int) -> ConcurrentStableList[WfTask]:
         """取实例全部待处理任务（按主键升序）。
 

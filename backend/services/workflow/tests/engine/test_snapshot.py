@@ -98,22 +98,85 @@ class TestEncodeDecode(ServiceUnitCase):
     async def test_nonempty_migrations_injected(self) -> None:
         """注入迁移器表后可解码旧结构版本快照。"""
         _codec, snapshot, _task_id = _valid()
+        legacy = _copy(snapshot)
+        legacy.set("schema_version", 0)
         migrations: ConcurrentStableDict[int, SnapshotMigration] = ConcurrentStableDict()
         calls: ConcurrentStableList[int] = ConcurrentStableList()
 
         def migrate(old: ConcurrentStableDict[str, object]) -> ConcurrentStableDict[str, object]:
             calls.add(1)
             migrated = _copy(old)
-            migrated.set("schema_version", 1)
+            migrated.set("schema_version", 2)
             return migrated
 
         migrations.set(0, migrate)
         codec = SnapshotCodec(migrations=migrations)
 
-        decoded = codec.decode(0, snapshot)
+        decoded = codec.decode(0, legacy)
 
         assert dict(decoded.task_index) == {"101": _task_id}
         assert calls.to_list() == [1]
+
+    async def test_v1_snapshot_migrates_with_empty_node_configs(self) -> None:
+        """列 v1 与快照内 v1 一致时内置迁移补空 node_configs 并升级为 v2。"""
+        codec, snapshot, _task_id = _valid()
+        legacy = _copy(snapshot)
+        legacy.set("schema_version", 1)
+        legacy.delete("node_configs")
+
+        decoded = codec.decode(1, legacy)
+
+        assert dict(decoded.task_index) == {"101": _task_id}
+        assert dict(decoded.node_configs) == {}
+
+    async def test_v1_snapshot_keeps_existing_node_configs(self) -> None:
+        """旧快照已带 node_configs 时迁移保留原值并升级版本。"""
+        codec, snapshot, _task_id = _valid()
+        legacy = _copy(snapshot)
+        legacy.set("schema_version", 1)
+        existing: ConcurrentStableDict[str, ConcurrentStableDict[str, object]] = ConcurrentStableDict()
+        config: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        config.set("assignee_source", "user")
+        existing.set("apply", config)
+        legacy.set("node_configs", existing)
+
+        decoded = codec.decode(1, legacy)
+
+        assert dict(decoded.node_configs["apply"]) == {"assignee_source": "user"}
+
+    async def test_column_and_inner_version_mismatch_is_incompatible(self) -> None:
+        """列版本与快照内 schema_version 不一致归 incompatible。"""
+        codec, snapshot, _ = _valid()
+        with pytest.raises(WorkflowEngineError) as caught:
+            codec.decode(1, snapshot)
+        assert _reason(caught.value) == SNAPSHOT_REASON_INCOMPATIBLE
+
+    async def test_node_configs_roundtrip(self) -> None:
+        """节点配置随快照编码 / 解码往返（节点 ID → 配置标量映射）。"""
+        runtime = SpiffRuntime()
+        workflow = runtime.create_workflow(_BPMN)
+        codec = SnapshotCodec()
+        configs: ConcurrentStableDict[str, ConcurrentStableDict[str, object]] = ConcurrentStableDict()
+        item: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        item.set("assignee_source", "user")
+        item.set("assignee_value", "1001")
+        item.set("multi_rule", "all")
+        item.set("timeout_value", "2")
+        item.set("timeout_unit", "hour")
+        item.set("notify", False)
+        configs.set("apply", item)
+
+        snapshot = codec.encode(workflow, ConcurrentStableDict(), configs)
+        decoded = codec.decode(SNAPSHOT_SCHEMA_VERSION, snapshot)
+
+        assert dict(decoded.node_configs["apply"]) == {
+            "assignee_source": "user",
+            "assignee_value": "1001",
+            "multi_rule": "all",
+            "timeout_value": "2",
+            "timeout_unit": "hour",
+            "notify": False,
+        }
 
 
 class TestMissingAndCorrupt(ServiceUnitCase):
@@ -127,7 +190,7 @@ class TestMissingAndCorrupt(ServiceUnitCase):
 
         for raw in (None, ConcurrentStableDict(), without_workflow):
             with pytest.raises(WorkflowEngineError) as caught:
-                codec.decode(1, raw)
+                codec.decode(SNAPSHOT_SCHEMA_VERSION, raw)
             assert caught.value.code == 60009
             assert _reason(caught.value) == SNAPSHOT_REASON_MISSING
 
@@ -136,7 +199,7 @@ class TestMissingAndCorrupt(ServiceUnitCase):
         codec, _, _ = _valid()
 
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(1, "not-a-mapping")
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, "not-a-mapping")
 
         assert caught.value.code == 60009
         assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT
@@ -162,27 +225,33 @@ class TestMissingAndCorrupt(ServiceUnitCase):
     async def test_missing_migration_is_incompatible(self) -> None:
         """旧版本无迁移器归 incompatible。"""
         codec, snapshot, _ = _valid()
+        legacy = _copy(snapshot)
+        legacy.set("schema_version", 0)
 
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(0, snapshot)
+            codec.decode(0, legacy)
 
         assert _reason(caught.value) == SNAPSHOT_REASON_INCOMPATIBLE
 
     async def test_migration_wrong_type_is_corrupt(self) -> None:
         """迁移器返回非映射归 corrupt。"""
         _codec, snapshot, _ = _valid()
+        legacy = _copy(snapshot)
+        legacy.set("schema_version", 0)
         migrations: ConcurrentStableDict[int, SnapshotMigration] = ConcurrentStableDict()
         migrations.set(0, cast("SnapshotMigration", lambda _old: ConcurrentStableList()))
         codec = SnapshotCodec(migrations=migrations)
 
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(0, snapshot)
+            codec.decode(0, legacy)
 
         assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT
 
     async def test_migration_not_advancing_is_incompatible(self) -> None:
         """迁移器未推进 schema_version 归 incompatible（防死循环）。"""
         _codec, snapshot, _ = _valid()
+        legacy = _copy(snapshot)
+        legacy.set("schema_version", 0)
         migrations: ConcurrentStableDict[int, SnapshotMigration] = ConcurrentStableDict()
 
         def stuck(old: ConcurrentStableDict[str, object]) -> ConcurrentStableDict[str, object]:
@@ -194,18 +263,18 @@ class TestMissingAndCorrupt(ServiceUnitCase):
         codec = SnapshotCodec(migrations=migrations)
 
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(0, snapshot)
+            codec.decode(0, legacy)
 
         assert _reason(caught.value) == SNAPSHOT_REASON_INCOMPATIBLE
 
     async def test_required_field_missing_is_corrupt(self) -> None:
         """必填信封字段缺失归 corrupt。"""
         codec, snapshot, _ = _valid()
-        for field in ("schema_version", "spiff_version", "serializer_version", "task_index"):
+        for field in ("schema_version", "spiff_version", "serializer_version", "task_index", "node_configs"):
             broken = _copy(snapshot)
             broken.delete(field)
             with pytest.raises(WorkflowEngineError) as caught:
-                codec.decode(1, broken)
+                codec.decode(SNAPSHOT_SCHEMA_VERSION, broken)
             assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT, field
 
     async def test_schema_version_invalid_type_and_value(self) -> None:
@@ -214,13 +283,13 @@ class TestMissingAndCorrupt(ServiceUnitCase):
         bad_type = _copy(snapshot)
         bad_type.set("schema_version", True)
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(1, bad_type)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, bad_type)
         assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT
 
         bad_value = _copy(snapshot)
-        bad_value.set("schema_version", 2)
+        bad_value.set("schema_version", SNAPSHOT_SCHEMA_VERSION + 1)
         with pytest.raises(WorkflowEngineError) as caught_value:
-            codec.decode(1, bad_value)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, bad_value)
         assert _reason(caught_value.value) == SNAPSHOT_REASON_INCOMPATIBLE
 
     async def test_spiff_version_type_and_value(self) -> None:
@@ -229,13 +298,13 @@ class TestMissingAndCorrupt(ServiceUnitCase):
         bad_type = _copy(snapshot)
         bad_type.set("spiff_version", 320)
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(1, bad_type)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, bad_type)
         assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT
 
         bad_value = _copy(snapshot)
         bad_value.set("spiff_version", "3.1.0")
         with pytest.raises(WorkflowEngineError) as caught_value:
-            codec.decode(1, bad_value)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, bad_value)
         assert _reason(caught_value.value) == SNAPSHOT_REASON_INCOMPATIBLE
 
     async def test_serializer_version_type_and_value(self) -> None:
@@ -244,13 +313,13 @@ class TestMissingAndCorrupt(ServiceUnitCase):
         bad_type = _copy(snapshot)
         bad_type.set("serializer_version", 15)
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(1, bad_type)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, bad_type)
         assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT
 
         bad_value = _copy(snapshot)
         bad_value.set("serializer_version", "9.9")
         with pytest.raises(WorkflowEngineError) as caught_value:
-            codec.decode(1, bad_value)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, bad_value)
         assert _reason(caught_value.value) == SNAPSHOT_REASON_INCOMPATIBLE
 
     async def test_workflow_type_invalid_is_corrupt(self) -> None:
@@ -260,7 +329,7 @@ class TestMissingAndCorrupt(ServiceUnitCase):
         broken.set("workflow", "not-a-dict")
 
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(1, broken)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, broken)
 
         assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT
 
@@ -274,7 +343,7 @@ class TestMissingAndCorrupt(ServiceUnitCase):
         broken.set("workflow", wrong_workflow)
 
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(1, broken)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, broken)
 
         assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT
 
@@ -288,7 +357,7 @@ class TestMissingAndCorrupt(ServiceUnitCase):
         broken.set("workflow", bad_workflow)
 
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(1, broken)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, broken)
 
         assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT
 
@@ -301,9 +370,53 @@ class TestMissingAndCorrupt(ServiceUnitCase):
         )
 
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(1, snapshot)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, snapshot)
 
         assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT
+
+
+class TestNodeConfigs(ServiceUnitCase):
+    """节点配置结构校验分支。"""
+
+    async def test_node_configs_wrong_type_is_corrupt(self) -> None:
+        """node_configs 非映射归 corrupt。"""
+        codec, snapshot, _ = _valid()
+        broken = _copy(snapshot)
+        broken.set("node_configs", "bad")
+        with pytest.raises(WorkflowEngineError) as caught:
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, broken)
+        assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT
+
+    async def test_node_configs_entry_and_value_invalid_is_corrupt(self) -> None:
+        """节点配置条目非映射 / 键非字符串 / 值类型非法归 corrupt。"""
+        codec, snapshot, _ = _valid()
+        bad_entry = _copy(snapshot)
+        bad_configs: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        bad_configs.set("apply", "bad")
+        bad_entry.set("node_configs", bad_configs)
+        with pytest.raises(WorkflowEngineError) as caught_entry:
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, bad_entry)
+        assert _reason(caught_entry.value) == SNAPSHOT_REASON_CORRUPT
+
+        bad_key = _copy(snapshot)
+        bad_key_configs: ConcurrentStableDict[Any, Any] = ConcurrentStableDict()
+        item: ConcurrentStableDict[Any, Any] = ConcurrentStableDict()
+        item.set(1, "value")
+        bad_key_configs.set("apply", item)
+        bad_key.set("node_configs", bad_key_configs)
+        with pytest.raises(WorkflowEngineError) as caught_key:
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, bad_key)
+        assert _reason(caught_key.value) == SNAPSHOT_REASON_CORRUPT
+
+        bad_value = _copy(snapshot)
+        bad_value_configs: ConcurrentStableDict[str, Any] = ConcurrentStableDict()
+        item_value: ConcurrentStableDict[str, Any] = ConcurrentStableDict()
+        item_value.set("notify", 1)
+        bad_value_configs.set("apply", item_value)
+        bad_value.set("node_configs", bad_value_configs)
+        with pytest.raises(WorkflowEngineError) as caught_value:
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, bad_value)
+        assert _reason(caught_value.value) == SNAPSHOT_REASON_CORRUPT
 
 
 class TestTaskIndex(ServiceUnitCase):
@@ -316,7 +429,7 @@ class TestTaskIndex(ServiceUnitCase):
         broken.set("task_index", "bad")
 
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(1, broken)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, broken)
 
         assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT
 
@@ -329,7 +442,7 @@ class TestTaskIndex(ServiceUnitCase):
         broken.set("task_index", bad_index)
 
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(1, broken)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, broken)
 
         assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT
 
@@ -342,7 +455,7 @@ class TestTaskIndex(ServiceUnitCase):
         broken.set("task_index", bad_index)
 
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(1, broken)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, broken)
 
         assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT
 
@@ -355,6 +468,6 @@ class TestTaskIndex(ServiceUnitCase):
         broken.set("task_index", bad_index)
 
         with pytest.raises(WorkflowEngineError) as caught:
-            codec.decode(1, broken)
+            codec.decode(SNAPSHOT_SCHEMA_VERSION, broken)
 
         assert _reason(caught.value) == SNAPSHOT_REASON_CORRUPT

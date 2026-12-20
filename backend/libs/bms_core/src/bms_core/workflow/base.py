@@ -217,6 +217,25 @@ class BaseWorkflowEngine(BasePluggable, ABC):
             ProcessInstance: 推进后的实例。
         """
 
+    @abstractmethod
+    async def transfer_task(
+        self,
+        task_id: str,
+        *,
+        target_user_id: int,
+        comment: str | None = None,
+    ) -> ProcessInstance:
+        """转办待办任务（旧任务取消、同节点新建目标任务并留痕）。
+
+        Args:
+            task_id: 任务 id。
+            target_user_id: 目标审批人用户标识。
+            comment: 转办意见（可选）。
+
+        Returns:
+            ProcessInstance: 实例投影（不推进引擎）。
+        """
+
 
 def get_workflow_engine(request: Request) -> BaseWorkflowEngine:
     """取应用级工作流引擎（依赖注入提供者）。

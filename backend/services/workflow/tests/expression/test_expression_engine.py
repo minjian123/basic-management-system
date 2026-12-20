@@ -41,7 +41,7 @@ from bms_workflow.domains.workflow.services.engine.gateway_specs import (
     GatewayRoutingError,
     InclusiveGateway,
 )
-from bms_workflow.domains.workflow.services.engine.snapshot import SnapshotCodec
+from bms_workflow.domains.workflow.services.engine.snapshot import SNAPSHOT_SCHEMA_VERSION, SnapshotCodec
 from bms_workflow.domains.workflow.services.engine.spiff_runtime import (
     SafeWorkflowScriptEnvironment,
     SpiffRuntime,
@@ -884,7 +884,7 @@ class TestGatewayAndRuntime(ServiceUnitCase):
         spec = wf.spec.task_specs["g"]
         assert isinstance(spec, ExclusiveGateway)
         snapshot = codec.encode(wf, ConcurrentStableDict())
-        decoded = codec.decode(1, snapshot)
+        decoded = codec.decode(SNAPSHOT_SCHEMA_VERSION, snapshot)
         assert isinstance(decoded.workflow.spec.task_specs["g"], ExclusiveGateway)
         assert runtime.is_completed(decoded.workflow) is True
         fallback = runtime.create_workflow(exclusive_ok, context=ConcurrentStableDict({"amount": 1}))
@@ -965,7 +965,7 @@ class _FixedResolver(BaseFrameworkObject):
     def __init__(self, assignees: ConcurrentStableList[TaskAssignee]) -> None:
         self._assignees = assignees
 
-    def resolve(self, context: AssignmentContext) -> ConcurrentStableList[TaskAssignee]:
+    async def resolve(self, context: AssignmentContext) -> ConcurrentStableList[TaskAssignee]:
         del context
         return ConcurrentStableList(self._assignees)
 

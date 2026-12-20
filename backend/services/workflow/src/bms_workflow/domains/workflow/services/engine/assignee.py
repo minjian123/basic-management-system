@@ -15,6 +15,7 @@ from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.context import get_current_user_id
 from bms_core.core.objects import BaseValueObject
 from bms_core.core.roots import BaseFrameworkObject
+from bms_workflow.domains.workflow.services.assignee.config import NodeConfig
 
 __all__ = [
     "AssigneeResolver",
@@ -56,11 +57,14 @@ class AssignmentContext(BaseValueObject):
     initiator_id: int | None = None
     """发起人用户标识（服务身份启动无当前用户上下文时供默认占位解析回落）。"""
 
+    config: NodeConfig | None = None
+    """节点配置（五类来源解析用；缺省 None 等价空配置走兼容占位）。"""
+
 
 class AssigneeResolver(Protocol):
-    """审批人解析协议（03_02 替换为五类来源实现）。"""
+    """审批人解析协议（异步：五类来源经跨服务能力解析；兼容占位实现亦为异步）。"""
 
-    def resolve(self, context: AssignmentContext) -> ConcurrentStableList[TaskAssignee]:
+    async def resolve(self, context: AssignmentContext) -> ConcurrentStableList[TaskAssignee]:
         """解析节点审批人清单。
 
         Args:
@@ -73,13 +77,13 @@ class AssigneeResolver(Protocol):
 
 
 class CurrentUserAssigneeResolver(BaseFrameworkObject):
-    """默认审批人解析：取当前用户上下文（无用户上下文返回空清单由服务层报错）。"""
+    """默认兼容占位解析：取当前用户上下文（无用户上下文返回空清单由服务层报错）。"""
 
-    def resolve(self, context: AssignmentContext) -> ConcurrentStableList[TaskAssignee]:
+    async def resolve(self, context: AssignmentContext) -> ConcurrentStableList[TaskAssignee]:
         """解析当前用户为唯一审批人。
 
         Args:
-            context: 解析上下文（默认实现忽略）。
+            context: 解析上下文（占位实现忽略节点配置）。
 
         Returns:
             ConcurrentStableList[TaskAssignee]: 当前用户清单或空清单。

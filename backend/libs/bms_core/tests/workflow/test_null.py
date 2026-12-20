@@ -88,6 +88,19 @@ class TestCompleteTask(UnitCase):
         assert instance.status == "finished"
 
 
+class TestTransferTask(UnitCase):
+    """转办：固定返回运行中占位实例（不连引擎）。"""
+
+    async def test_transfer_task_returns_running_placeholder(self) -> None:
+        """转办返回占位实例（忽略任务 id / 目标 / 意见）。"""
+        engine = NullWorkflowEngine()
+
+        instance = await engine.transfer_task("task-1", target_user_id=1002, comment="请代办")
+
+        assert instance.process_id == NULL_INSTANCE_ID
+        assert instance.status == "running"
+
+
 class TestPlaceholderShape(UnitCase):
     """占位实现形状：登记为 null 能力且可被装配识别。"""
 

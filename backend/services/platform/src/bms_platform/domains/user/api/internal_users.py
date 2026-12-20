@@ -186,6 +186,7 @@ async def query_users(req: InternalUserQueryRequest, uow: UowDep) -> ApiResponse
         keyword=req.keyword,
         status=req.status,
         ids=req.ids,
+        role_id=req.role_id,
         page=req.page,
         size=req.size,
     )

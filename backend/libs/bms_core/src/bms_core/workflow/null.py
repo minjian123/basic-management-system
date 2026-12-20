@@ -78,3 +78,23 @@ class NullWorkflowEngine(BaseWorkflowEngine, BaseNullObject):
             ProcessInstance: 占位实例（`process_id` 为 `NULL_INSTANCE_ID`、`status="finished"`）。
         """
         return ProcessInstance(process_id=NULL_INSTANCE_ID, status="finished")
+
+    async def transfer_task(
+        self,
+        task_id: str,
+        *,
+        target_user_id: int,
+        comment: str | None = None,
+    ) -> ProcessInstance:
+        """固定返回占位实例（不连引擎）。
+
+        Args:
+            task_id: 任务 id（占位忽略）。
+            target_user_id: 目标审批人用户标识（占位忽略）。
+            comment: 转办意见（占位忽略）。
+
+        Returns:
+            ProcessInstance: 占位实例（`process_id` 为 `NULL_INSTANCE_ID`、`status="running"`）。
+        """
+        del task_id, target_user_id, comment
+        return ProcessInstance(process_id=NULL_INSTANCE_ID, status="running")
