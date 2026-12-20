@@ -58,7 +58,11 @@ from bms_workflow.domains.workflow.services.engine.snapshot import (
     SNAPSHOT_SCHEMA_VERSION,
     SnapshotCodec,
 )
-from bms_workflow.domains.workflow.services.engine.spiff_runtime import ReadyUserTask, SpiffRuntime
+from bms_workflow.domains.workflow.services.engine.spiff_runtime import (
+    ReadyUserTask,
+    SpiffRuntime,
+    classify_expression_error,
+)
 
 __all__ = [
     "METRIC_WORKFLOW_ENGINE_EXECUTE_SECONDS",
@@ -324,10 +328,21 @@ class WorkflowEngineService(BaseFrameworkObject):
             process_row_id = int(process.id)
             definition_version = int(process.definition_version)
             bpmn_xml = str(process.bpmn_xml)
+        start_context: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        start_context.set("business_type", business_type)
+        start_context.set("business_id", business_id)
+        start_context.set("initiator_id", str(initiator_id))
+        start_context.set("initiator_name", "")
+        start_context.set("definition_key", definition_key)
+        start_context.set("definition_version", definition_version)
         try:
-            prepared = await self._run_prepare_start(bpmn_xml)
+            prepared = await self._run_prepare_start(bpmn_xml, start_context)
         except Exception as exc:
-            reason = _reason_of(exc) if isinstance(exc, WorkflowEngineError) else "engine_error"
+            reason = (
+                _reason_of(exc)
+                if isinstance(exc, WorkflowEngineError)
+                else classify_expression_error(exc) or "engine_error"
+            )
             result = "timeout" if reason == "timeout" else "error"
             await self._observe(operation="start", result=result, started=started)
             _LOGGER.warning(
@@ -588,12 +603,13 @@ class WorkflowEngineService(BaseFrameworkObject):
             await self._mark_abnormal(instance_id, instance_version, reason, exc)
             raise
         except Exception as exc:
+            reason = classify_expression_error(exc) or "engine_error"
             error = WorkflowEngineError(
                 "工作流引擎执行异常",
-                data=_error_data(reason="engine_error", instance_id=str(instance_id), task_id=str(task_id_int)),
+                data=_error_data(reason=reason, instance_id=str(instance_id), task_id=str(task_id_int)),
             )
-            await self._observe(operation="complete_task", result="error", started=started, reason="engine_error")
-            await self._mark_abnormal(instance_id, instance_version, "engine_error", error)
+            await self._observe(operation="complete_task", result="error", started=started, reason=reason)
+            await self._mark_abnormal(instance_id, instance_version, reason, error)
             raise error from exc
         now = self._clock()
         try:
@@ -685,27 +701,40 @@ class WorkflowEngineService(BaseFrameworkObject):
             lambda: self._runtime.parse_definition(bpmn_xml), timeout_seconds=self._timeout_seconds
         )
 
-    async def _run_prepare_start(self, bpmn_xml: str) -> PreparedWorkflow:
+    async def _run_prepare_start(
+        self,
+        bpmn_xml: str,
+        context: ConcurrentStableDict[str, object] | None = None,
+    ) -> PreparedWorkflow:
         """在线程池创建工作流并编码初版快照。
 
         Args:
             bpmn_xml: BPMN XML。
+            context: 初始上下文（内置上下文等，可选）。
 
         Returns:
             PreparedWorkflow: 初版快照与就绪任务。
         """
-        return await self._runner.run(lambda: self._prepare_start(bpmn_xml), timeout_seconds=self._timeout_seconds)
+        return await self._runner.run(
+            lambda: self._prepare_start(bpmn_xml, context),
+            timeout_seconds=self._timeout_seconds,
+        )
 
-    def _prepare_start(self, bpmn_xml: str) -> PreparedWorkflow:
+    def _prepare_start(
+        self,
+        bpmn_xml: str,
+        context: ConcurrentStableDict[str, object] | None = None,
+    ) -> PreparedWorkflow:
         """创建并推进工作流（同步纯计算）。
 
         Args:
             bpmn_xml: BPMN XML。
+            context: 初始上下文（内置上下文等，可选）。
 
         Returns:
             PreparedWorkflow: 初版快照与就绪任务。
         """
-        workflow = self._runtime.create_workflow(bpmn_xml)
+        workflow = self._runtime.create_workflow(bpmn_xml, context=context)
         snapshot = self._codec.encode(workflow, ConcurrentStableDict())
         return PreparedWorkflow(
             snapshot=snapshot,

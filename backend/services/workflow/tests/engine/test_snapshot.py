@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -295,8 +296,8 @@ class TestMissingAndCorrupt(ServiceUnitCase):
         """反序列化结果非 BpmnWorkflow 归 corrupt（保护性分支）。"""
         codec, snapshot, _ = _valid()
         self.monkeypatch.setattr(
-            "bms_workflow.domains.workflow.services.engine.snapshot.BpmnWorkflowSerializer.deserialize_json",
-            lambda _self, _payload: object(),
+            "bms_workflow.domains.workflow.services.engine.snapshot.build_workflow_serializer",
+            lambda: SimpleNamespace(deserialize_json=lambda _payload: object()),
         )
 
         with pytest.raises(WorkflowEngineError) as caught:

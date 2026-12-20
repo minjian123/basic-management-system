@@ -28,7 +28,7 @@ from typing import TypeGuard, cast
 from uuid import UUID
 
 from SpiffWorkflow.bpmn import BpmnWorkflow
-from SpiffWorkflow.bpmn.serializer.workflow import BpmnWorkflowSerializer
+from SpiffWorkflow.bpmn.script_engine.python_engine import PythonScriptEngine
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenSet
 from bms_core.core.objects import BaseValueObject
@@ -36,6 +36,8 @@ from bms_core.core.roots import BaseFrameworkObject
 from bms_core.core.serialization import normalize_collections
 from bms_core.models.base import to_stable_value
 from bms_core.workflow.errors import WorkflowEngineError
+from bms_workflow.domains.workflow.services.engine.gateway_specs import build_workflow_serializer
+from bms_workflow.domains.workflow.services.engine.spiff_runtime import SafeWorkflowScriptEnvironment
 
 __all__ = [
     "SERIALIZER_VERSION",
@@ -161,7 +163,7 @@ class SnapshotCodec(BaseFrameworkObject):
         Returns:
             SnapshotData: 快照映射（可直接写 `wf_instance.engine_snapshot`）。
         """
-        serializer = BpmnWorkflowSerializer()
+        serializer = build_workflow_serializer()
         serialized = serializer.serialize_json(workflow)
         workflow_payload = cast("ConcurrentStableDict[str, object]", to_stable_value(json.loads(serialized)))
         snapshot = ConcurrentStableDict[str, object]()
@@ -270,11 +272,12 @@ class SnapshotCodec(BaseFrameworkObject):
             raise _snapshot_error(SNAPSHOT_REASON_CORRUPT, "工作流快照序列化版本字段不一致")
         payload_json = json.dumps(normalize_collections(workflow_payload), ensure_ascii=False)
         try:
-            restored = BpmnWorkflowSerializer().deserialize_json(payload_json)
+            restored = build_workflow_serializer().deserialize_json(payload_json)
         except Exception as exc:
             raise _snapshot_error(SNAPSHOT_REASON_CORRUPT, f"工作流快照反序列化失败：{exc}") from exc
         if not isinstance(restored, BpmnWorkflow):
             raise _snapshot_error(SNAPSHOT_REASON_CORRUPT, "工作流快照反序列化结果类型非法")
+        restored.script_engine = PythonScriptEngine(environment=SafeWorkflowScriptEnvironment())
         return restored
 
     def _decode_task_index(

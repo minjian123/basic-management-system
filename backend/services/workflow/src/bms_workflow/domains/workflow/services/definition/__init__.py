@@ -11,10 +11,6 @@ from bms_workflow.domains.workflow.services.definition.bpmn_validator import (
     BpmnValidationIssue,
     BpmnValidationReport,
 )
-from bms_workflow.domains.workflow.services.definition.script_guard import (
-    ControlledScriptExpressionChecker,
-    ScriptExpressionChecker,
-)
 from bms_workflow.domains.workflow.services.definition.service import ProcessDefinitionService
 from bms_workflow.domains.workflow.services.definition.service_tasks import (
     EmptyServiceTaskHandlerCatalog,
@@ -26,6 +22,7 @@ from bms_workflow.domains.workflow.services.definition.validator import (
     DefinitionValidator,
     get_definition_validator,
 )
+from bms_workflow.domains.workflow.services.expression.engine import SafeExpressionEngine
 
 __all__ = [
     "BMS_NAMESPACE",
@@ -36,12 +33,11 @@ __all__ = [
     "BpmnDefinitionValidator",
     "BpmnValidationIssue",
     "BpmnValidationReport",
-    "ControlledScriptExpressionChecker",
     "DefinitionValidationResource",
     "DefinitionValidator",
     "EmptyServiceTaskHandlerCatalog",
     "ProcessDefinitionService",
-    "ScriptExpressionChecker",
+    "SafeExpressionEngine",
     "ServiceTaskHandlerCatalog",
     "get_definition_validator",
 ]

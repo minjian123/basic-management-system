@@ -287,6 +287,7 @@ DATASTORE_ELEMENTS: ConcurrentStableFrozenSet[str] = ConcurrentStableFrozenSet({
 
 BMS_ATTRIBUTES_BY_ELEMENT: ConcurrentStableFrozenDict[str, ConcurrentStableFrozenSet[str]] = ConcurrentStableFrozenDict(
     {
+        "process": ConcurrentStableFrozenSet({"variables"}),
         "userTask": ConcurrentStableFrozenSet(
             {
                 "assigneeSource",

@@ -216,6 +216,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wf/expressions/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get Expression Context
+         * @description 输出可用变量提示、白名单函数与限制上限。
+         *
+         *     Args:
+         *         service: 表达式校验服务。
+         *         req: 上下文目录请求。
+         *
+         *     Returns:
+         *         ApiResponse[ExpressionContextResponse]: 上下文目录。
+         */
+        post: operations["get_expression_context_api_v1_wf_expressions_context_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wf/expressions/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate Expression
+         * @description 校验条件 / 数值表达式或脚本正文并返回问题定位。
+         *
+         *     Args:
+         *         service: 表达式校验服务。
+         *         req: 校验请求。
+         *
+         *     Returns:
+         *         ApiResponse[ExpressionValidateResponse]: 校验结果。
+         */
+        post: operations["validate_expression_api_v1_wf_expressions_validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wf/processes": {
         parameters: {
             query?: never;
@@ -520,6 +574,34 @@ export interface components {
              */
             message: string;
         };
+        /** ApiResponse[ExpressionContextResponse] */
+        ApiResponse_ExpressionContextResponse_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["ExpressionContextResponse"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[ExpressionValidateResponse] */
+        ApiResponse_ExpressionValidateResponse_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["ExpressionValidateResponse"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
         /** ApiResponse[NoneType] */
         ApiResponse_NoneType_: {
             /**
@@ -644,6 +726,237 @@ export interface components {
             state: string;
             /** Xid */
             xid: string;
+        };
+        /**
+         * ExpressionContextRequest
+         * @description 表达式上下文目录请求（变量提示 / 白名单函数 / 上限）。
+         */
+        ExpressionContextRequest: {
+            /**
+             * Bpmn Xml
+             * @description 当前草稿 BPMN XML（提供时优先于 definition_key）
+             */
+            bpmn_xml?: string | null;
+            /**
+             * Definition Key
+             * @description 流程标识（无 bpmn_xml 时读取已保存定义）
+             */
+            definition_key?: string | null;
+            /**
+             * Definition Version
+             * @description 流程版本号（仅 definition_key 来源生效）
+             */
+            definition_version?: number | null;
+        };
+        /**
+         * ExpressionContextResponse
+         * @description 表达式上下文目录响应。
+         */
+        ExpressionContextResponse: {
+            /**
+             * Functions
+             * @description 白名单函数目录
+             */
+            functions: components["schemas"]["ExpressionFunctionView"][];
+            /** @description 表达式引擎上限 */
+            limits: components["schemas"]["ExpressionLimitsView"];
+            /**
+             * Variables
+             * @description 可用变量提示（内置上下文 → 声明变量 → 表单字段）
+             */
+            variables: components["schemas"]["ExpressionVariableView"][];
+        };
+        /**
+         * ExpressionFunctionView
+         * @description 白名单函数目录条目。
+         */
+        ExpressionFunctionView: {
+            /**
+             * Description
+             * @description 中文说明
+             */
+            description: string;
+            /**
+             * Name
+             * @description 函数名
+             */
+            name: string;
+            /**
+             * Return Type
+             * @description 返回类型
+             */
+            return_type: string;
+            /**
+             * Signature
+             * @description 可读签名
+             */
+            signature: string;
+        };
+        /**
+         * ExpressionIssueView
+         * @description 表达式问题明细（含定位与可选变量 / 函数名）。
+         */
+        ExpressionIssueView: {
+            /**
+             * Code
+             * @description 稳定问题码（EXPRESSION_*）
+             */
+            code: string;
+            /**
+             * Column
+             * @description 1 起字符列号
+             */
+            column?: number | null;
+            /**
+             * Length
+             * @description 问题片段长度（字符）
+             */
+            length?: number | null;
+            /**
+             * Line
+             * @description 1 起行号
+             */
+            line?: number | null;
+            /**
+             * Message
+             * @description 中文可读错误文案
+             */
+            message: string;
+            /**
+             * Offset
+             * @description 0 起字符偏移
+             */
+            offset?: number | null;
+            /**
+             * Variable
+             * @description 相关变量 / 函数名（适用时）
+             */
+            variable?: string | null;
+        };
+        /**
+         * ExpressionLimitsView
+         * @description 表达式引擎上限摘要（与后端常量同源）。
+         */
+        ExpressionLimitsView: {
+            /**
+             * Max Ast Nodes
+             * @description 语法树节点数上限
+             */
+            max_ast_nodes: number;
+            /**
+             * Max Evaluation Steps
+             * @description 单次求值步数上限
+             */
+            max_evaluation_steps: number;
+            /**
+             * Max Evaluation Timeout Seconds
+             * @description 单次求值耗时上限（秒）
+             */
+            max_evaluation_timeout_seconds: number;
+            /**
+             * Max Expression Length
+             * @description 条件 / 数值表达式长度上限
+             */
+            max_expression_length: number;
+            /**
+             * Max Nesting Depth
+             * @description 嵌套深度上限
+             */
+            max_nesting_depth: number;
+            /**
+             * Max Script Length
+             * @description 脚本正文长度上限
+             */
+            max_script_length: number;
+            /**
+             * Max Script Statements
+             * @description 脚本语句数上限
+             */
+            max_script_statements: number;
+            /**
+             * Max Variables Json Length
+             * @description bms:variables 属性长度上限
+             */
+            max_variables_json_length: number;
+        };
+        /**
+         * ExpressionValidateRequest
+         * @description 条件 / 数值表达式或脚本正文校验请求。
+         */
+        ExpressionValidateRequest: {
+            /**
+             * Bpmn Xml
+             * @description 当前草稿 BPMN XML（提供时优先于 definition_key，用于未保存草稿同源校验）
+             */
+            bpmn_xml?: string | null;
+            /**
+             * Definition Key
+             * @description 流程标识（无 bpmn_xml 时读取已保存定义提取变量 schema）
+             */
+            definition_key?: string | null;
+            /**
+             * Definition Version
+             * @description 流程版本号（仅 definition_key 来源生效）
+             */
+            definition_version?: number | null;
+            /**
+             * Expression
+             * @description 待校验表达式或脚本正文
+             */
+            expression: string;
+            /**
+             * Kind
+             * @description 校验类型：condition（条件）/ numeric（数值）/ script（脚本）
+             * @enum {string}
+             */
+            kind: "condition" | "numeric" | "script";
+        };
+        /**
+         * ExpressionValidateResponse
+         * @description 表达式校验结果。
+         */
+        ExpressionValidateResponse: {
+            /**
+             * Errors
+             * @description 问题明细列表（最多 20 条，按位置稳定排序）
+             */
+            errors: components["schemas"]["ExpressionIssueView"][];
+            /**
+             * Kind
+             * @description 回显请求的校验类型
+             */
+            kind: string;
+            /**
+             * Valid
+             * @description 是否合规（无问题时为 true）
+             */
+            valid: boolean;
+        };
+        /**
+         * ExpressionVariableView
+         * @description 可用变量提示。
+         */
+        ExpressionVariableView: {
+            /**
+             * Name
+             * @description 变量或字段路径（如 business_type / amount / order.dept / form["a-b"]）
+             */
+            name: string;
+            /**
+             * Readonly
+             * @description 是否只读
+             */
+            readonly: boolean;
+            /**
+             * Source
+             * @description 来源（context / declared / form）
+             */
+            source: string;
+            /**
+             * Type
+             * @description 类型名（string / number / boolean / list / object / any）
+             */
+            type: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1325,6 +1638,162 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_BranchStateView_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    get_expression_context_api_v1_wf_expressions_context_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpressionContextRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ExpressionContextResponse_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    validate_expression_api_v1_wf_expressions_validate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpressionValidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ExpressionValidateResponse_"];
                 };
             };
             /** @description 未认证 */

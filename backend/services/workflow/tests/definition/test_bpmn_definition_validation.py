@@ -21,6 +21,7 @@ from SpiffWorkflow.util.task import TaskState
 
 from bms_core.core.concurrent import (
     ConcurrentStableDict,
+    ConcurrentStableFrozenList,
     ConcurrentStableFrozenSet,
     ConcurrentStableList,
 )
@@ -31,10 +32,6 @@ from bms_workflow.domains.workflow.services.definition.bpmn_validator import (
     BpmnValidationIssue,
     BpmnValidationReport,
 )
-from bms_workflow.domains.workflow.services.definition.script_guard import (
-    ControlledScriptExpressionChecker,
-    ScriptExpressionChecker,
-)
 from bms_workflow.domains.workflow.services.definition.service_tasks import (
     ServiceTaskHandlerCatalog,
 )
@@ -43,6 +40,13 @@ from bms_workflow.domains.workflow.services.definition.validator import (
 )
 from bms_workflow.domains.workflow.services.engine.executor import AsyncThreadRunner
 from bms_workflow.domains.workflow.services.engine.spiff_runtime import SpiffRuntime
+from bms_workflow.domains.workflow.services.expression import (
+    ExpressionIssue,
+    SafeExpressionEngine,
+    VariableSchema,
+    build_variable_schema,
+    parse_variables_attribute,
+)
 from tests_support.service_cases import ServiceUnitCase, WorkflowCase
 
 pytestmark = pytest.mark.kiwi_id(3571)
@@ -58,6 +62,11 @@ _NS = (
     'xmlns:bms="http://bms.local/schema/bpmn"'
 )
 _BMS_TASK_ATTRS = ' bms:assigneeSource="subject-chain" bms:assigneeValue="dept-manager" bms:multiRule="any"'
+_DEFAULT_VARIABLES_JSON = (
+    '{"amount":"number","vip":"boolean","a":"boolean","b":"boolean","x":"number",'
+    '"count":"number","approved":"boolean","late":"boolean","expr":"number",'
+    '"total":"number","items":{"type":"list","item":"number"}}'
+)
 
 
 def _defs(processes: str, *, extra: str = "", di: str = "", root_attrs: str = 'id="D1"') -> str:
@@ -65,10 +74,19 @@ def _defs(processes: str, *, extra: str = "", di: str = "", root_attrs: str = 'i
     return f'<bpmn:definitions {_NS} {root_attrs} targetNamespace="http://bms.local/bpmn">{extra}{processes}{di}</bpmn:definitions>'
 
 
-def _process(pid: str, body: str, *, name: str = "测试流程", executable: str | None = "true", attrs: str = "") -> str:
-    """包装 process。"""
+def _process(
+    pid: str,
+    body: str,
+    *,
+    name: str = "测试流程",
+    executable: str | None = "true",
+    attrs: str = "",
+    variables: str | None = _DEFAULT_VARIABLES_JSON,
+) -> str:
+    """包装 process（默认带 bms:variables 声明，供条件 / 脚本样例引用）。"""
     executable_attr = "" if executable is None else f' isExecutable="{executable}"'
-    return f'<bpmn:process id="{pid}" name="{name}"{executable_attr}{attrs}>{body}</bpmn:process>'
+    variables_attr = "" if variables is None else f" bms:variables='{variables}'"
+    return f'<bpmn:process id="{pid}" name="{name}"{executable_attr}{variables_attr}{attrs}>{body}</bpmn:process>'
 
 
 def _flow(
@@ -118,15 +136,12 @@ class _StaticCatalog(BaseFrameworkObject):
         return self._keys
 
 
-class _StaticScriptChecker(BaseFrameworkObject):
-    """固定返回违规说明的脚本校验替身。"""
+class _FailingExpressionEngine(SafeExpressionEngine):
+    """固定返回注入违规的表达式引擎替身（验证校验器可注入扩展点）。"""
 
-    def __init__(self, violations: ConcurrentStableList[str]) -> None:
-        self._violations = violations
-
-    def validate(self, script: str) -> ConcurrentStableList[str]:
-        del script
-        return self._violations
+    def validate_script(self, script: str, schema: VariableSchema) -> Any:
+        del script, schema
+        return ConcurrentStableFrozenList((ExpressionIssue(code="EXPRESSION_UNSAFE", message="注入违规"),))
 
 
 class _RaisingStructureValidator(BaseFrameworkObject):
@@ -151,14 +166,14 @@ class _RaisingRuntime(BaseFrameworkObject):
 def _validator(
     *,
     handlers: ConcurrentStableFrozenSet[str] | None = None,
-    script_checker: ScriptExpressionChecker | None = None,
+    expression_engine: SafeExpressionEngine | None = None,
 ) -> BpmnDefinitionValidator:
-    """构造校验器（可选固定处理器目录 / 脚本校验替身）。"""
+    """构造校验器（可选固定处理器目录 / 表达式引擎替身）。"""
     if handlers is None:
-        return BpmnDefinitionValidator(script_checker=script_checker)
+        return BpmnDefinitionValidator(expression_engine=expression_engine)
     catalog = _StaticCatalog(handlers)
     return BpmnDefinitionValidator(
-        script_checker=script_checker,
+        expression_engine=expression_engine,
         handler_catalog=cast("ServiceTaskHandlerCatalog", catalog),
     )
 
@@ -725,21 +740,20 @@ class TestBpmnSupportMatrix(ServiceUnitCase):
                 workflow(unsupported_xml)
 
     async def test_script_guard_direct_and_port_injection(self) -> None:
-        """受控脚本最小校验器正反例与可注入端口替换。"""
-        checker = ControlledScriptExpressionChecker()
-        assert checker.validate("total = amount + 1").to_list() == []
-        assert checker.validate("amount > 1").to_list() == []
-        assert checker.validate("import os").to_list() != []
-        assert checker.validate("amount.value = 1").to_list() != []
-        assert checker.validate("open('x')").to_list() != []
-        assert checker.validate("a = b = 1").to_list() != []
-        assert checker.validate("x =").to_list() != []
-        injected = _validator(
-            script_checker=cast(
-                "ScriptExpressionChecker",
-                _StaticScriptChecker(ConcurrentStableList(("注入违规",))),
-            )
+        """统一表达式引擎脚本正反例与可注入引擎替换。"""
+        engine = SafeExpressionEngine()
+        schema = build_variable_schema(
+            parse_variables_attribute(_DEFAULT_VARIABLES_JSON),
+            ConcurrentStableList(),
         )
+        assert engine.validate_script("total = amount + 1", schema).to_list() == []
+        assert engine.validate_condition("amount > 1", schema).to_list() == []
+        assert engine.validate_script("import os", schema).to_list() != []
+        assert engine.validate_script("amount.value = 1", schema).to_list() != []
+        assert engine.validate_script("open('x')", schema).to_list() != []
+        assert engine.validate_script("a = b = 1", schema).to_list() != []
+        assert engine.validate_script("x =", schema).to_list() != []
+        injected = _validator(expression_engine=_FailingExpressionEngine())
         xml = _defs(
             _process(
                 "p_inj",

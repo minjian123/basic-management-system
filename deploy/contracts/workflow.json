@@ -109,6 +109,60 @@
         "title": "ApiResponse[BranchStateView]",
         "type": "object"
       },
+      "ApiResponse_ExpressionContextResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpressionContextResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ExpressionContextResponse]",
+        "type": "object"
+      },
+      "ApiResponse_ExpressionValidateResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpressionValidateResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ExpressionValidateResponse]",
+        "type": "object"
+      },
       "ApiResponse_NoneType_": {
         "additionalProperties": false,
         "properties": {
@@ -337,6 +391,392 @@
           "state"
         ],
         "title": "BranchStateView",
+        "type": "object"
+      },
+      "ExpressionContextRequest": {
+        "additionalProperties": false,
+        "description": "表达式上下文目录请求（变量提示 / 白名单函数 / 上限）。",
+        "properties": {
+          "bpmn_xml": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "当前草稿 BPMN XML（提供时优先于 definition_key）",
+            "title": "Bpmn Xml"
+          },
+          "definition_key": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "流程标识（无 bpmn_xml 时读取已保存定义）",
+            "title": "Definition Key"
+          },
+          "definition_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "流程版本号（仅 definition_key 来源生效）",
+            "title": "Definition Version"
+          }
+        },
+        "title": "ExpressionContextRequest",
+        "type": "object"
+      },
+      "ExpressionContextResponse": {
+        "additionalProperties": false,
+        "description": "表达式上下文目录响应。",
+        "properties": {
+          "functions": {
+            "description": "白名单函数目录",
+            "items": {
+              "$ref": "#/components/schemas/ExpressionFunctionView"
+            },
+            "title": "Functions",
+            "type": "array"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ExpressionLimitsView",
+            "description": "表达式引擎上限"
+          },
+          "variables": {
+            "description": "可用变量提示（内置上下文 → 声明变量 → 表单字段）",
+            "items": {
+              "$ref": "#/components/schemas/ExpressionVariableView"
+            },
+            "title": "Variables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "variables",
+          "functions",
+          "limits"
+        ],
+        "title": "ExpressionContextResponse",
+        "type": "object"
+      },
+      "ExpressionFunctionView": {
+        "additionalProperties": false,
+        "description": "白名单函数目录条目。",
+        "properties": {
+          "description": {
+            "description": "中文说明",
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "description": "函数名",
+            "title": "Name",
+            "type": "string"
+          },
+          "return_type": {
+            "description": "返回类型",
+            "title": "Return Type",
+            "type": "string"
+          },
+          "signature": {
+            "description": "可读签名",
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "signature",
+          "return_type",
+          "description"
+        ],
+        "title": "ExpressionFunctionView",
+        "type": "object"
+      },
+      "ExpressionIssueView": {
+        "additionalProperties": false,
+        "description": "表达式问题明细（含定位与可选变量 / 函数名）。",
+        "properties": {
+          "code": {
+            "description": "稳定问题码（EXPRESSION_*）",
+            "title": "Code",
+            "type": "string"
+          },
+          "column": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 起字符列号",
+            "title": "Column"
+          },
+          "length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "问题片段长度（字符）",
+            "title": "Length"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 起行号",
+            "title": "Line"
+          },
+          "message": {
+            "description": "中文可读错误文案",
+            "title": "Message",
+            "type": "string"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 起字符偏移",
+            "title": "Offset"
+          },
+          "variable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "相关变量 / 函数名（适用时）",
+            "title": "Variable"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ExpressionIssueView",
+        "type": "object"
+      },
+      "ExpressionLimitsView": {
+        "additionalProperties": false,
+        "description": "表达式引擎上限摘要（与后端常量同源）。",
+        "properties": {
+          "max_ast_nodes": {
+            "description": "语法树节点数上限",
+            "title": "Max Ast Nodes",
+            "type": "integer"
+          },
+          "max_evaluation_steps": {
+            "description": "单次求值步数上限",
+            "title": "Max Evaluation Steps",
+            "type": "integer"
+          },
+          "max_evaluation_timeout_seconds": {
+            "description": "单次求值耗时上限（秒）",
+            "title": "Max Evaluation Timeout Seconds",
+            "type": "number"
+          },
+          "max_expression_length": {
+            "description": "条件 / 数值表达式长度上限",
+            "title": "Max Expression Length",
+            "type": "integer"
+          },
+          "max_nesting_depth": {
+            "description": "嵌套深度上限",
+            "title": "Max Nesting Depth",
+            "type": "integer"
+          },
+          "max_script_length": {
+            "description": "脚本正文长度上限",
+            "title": "Max Script Length",
+            "type": "integer"
+          },
+          "max_script_statements": {
+            "description": "脚本语句数上限",
+            "title": "Max Script Statements",
+            "type": "integer"
+          },
+          "max_variables_json_length": {
+            "description": "bms:variables 属性长度上限",
+            "title": "Max Variables Json Length",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_expression_length",
+          "max_script_length",
+          "max_script_statements",
+          "max_ast_nodes",
+          "max_nesting_depth",
+          "max_evaluation_steps",
+          "max_evaluation_timeout_seconds",
+          "max_variables_json_length"
+        ],
+        "title": "ExpressionLimitsView",
+        "type": "object"
+      },
+      "ExpressionValidateRequest": {
+        "additionalProperties": false,
+        "description": "条件 / 数值表达式或脚本正文校验请求。",
+        "properties": {
+          "bpmn_xml": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "当前草稿 BPMN XML（提供时优先于 definition_key，用于未保存草稿同源校验）",
+            "title": "Bpmn Xml"
+          },
+          "definition_key": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "流程标识（无 bpmn_xml 时读取已保存定义提取变量 schema）",
+            "title": "Definition Key"
+          },
+          "definition_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "流程版本号（仅 definition_key 来源生效）",
+            "title": "Definition Version"
+          },
+          "expression": {
+            "description": "待校验表达式或脚本正文",
+            "maxLength": 8000,
+            "title": "Expression",
+            "type": "string"
+          },
+          "kind": {
+            "description": "校验类型：condition（条件）/ numeric（数值）/ script（脚本）",
+            "enum": [
+              "condition",
+              "numeric",
+              "script"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expression",
+          "kind"
+        ],
+        "title": "ExpressionValidateRequest",
+        "type": "object"
+      },
+      "ExpressionValidateResponse": {
+        "additionalProperties": false,
+        "description": "表达式校验结果。",
+        "properties": {
+          "errors": {
+            "description": "问题明细列表（最多 20 条，按位置稳定排序）",
+            "items": {
+              "$ref": "#/components/schemas/ExpressionIssueView"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "kind": {
+            "description": "回显请求的校验类型",
+            "title": "Kind",
+            "type": "string"
+          },
+          "valid": {
+            "description": "是否合规（无问题时为 true）",
+            "title": "Valid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "valid",
+          "kind",
+          "errors"
+        ],
+        "title": "ExpressionValidateResponse",
+        "type": "object"
+      },
+      "ExpressionVariableView": {
+        "additionalProperties": false,
+        "description": "可用变量提示。",
+        "properties": {
+          "name": {
+            "description": "变量或字段路径（如 business_type / amount / order.dept / form[\"a-b\"]）",
+            "title": "Name",
+            "type": "string"
+          },
+          "readonly": {
+            "description": "是否只读",
+            "title": "Readonly",
+            "type": "boolean"
+          },
+          "source": {
+            "description": "来源（context / declared / form）",
+            "title": "Source",
+            "type": "string"
+          },
+          "type": {
+            "description": "类型名（string / number / boolean / list / object / any）",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "source",
+          "readonly"
+        ],
+        "title": "ExpressionVariableView",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1405,6 +1845,190 @@
         "summary": "Rollback Branch",
         "tags": [
           "txn"
+        ]
+      }
+    },
+    "/api/v1/wf/expressions/context": {
+      "post": {
+        "description": "输出可用变量提示、白名单函数与限制上限。\n\nArgs:\n    service: 表达式校验服务。\n    req: 上下文目录请求。\n\nReturns:\n    ApiResponse[ExpressionContextResponse]: 上下文目录。",
+        "operationId": "get_expression_context_api_v1_wf_expressions_context_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpressionContextRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExpressionContextResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Get Expression Context",
+        "tags": [
+          "wf-expression"
+        ]
+      }
+    },
+    "/api/v1/wf/expressions/validate": {
+      "post": {
+        "description": "校验条件 / 数值表达式或脚本正文并返回问题定位。\n\nArgs:\n    service: 表达式校验服务。\n    req: 校验请求。\n\nReturns:\n    ApiResponse[ExpressionValidateResponse]: 校验结果。",
+        "operationId": "validate_expression_api_v1_wf_expressions_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpressionValidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExpressionValidateResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Validate Expression",
+        "tags": [
+          "wf-expression"
         ]
       }
     },

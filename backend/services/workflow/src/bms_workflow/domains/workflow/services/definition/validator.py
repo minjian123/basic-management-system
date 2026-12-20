@@ -32,11 +32,11 @@ from bms_workflow.domains.workflow.services.definition.bpmn_validator import (
     BpmnValidationIssue,
     BpmnValidationReport,
 )
-from bms_workflow.domains.workflow.services.definition.script_guard import ScriptExpressionChecker
 from bms_workflow.domains.workflow.services.definition.service_tasks import ServiceTaskHandlerCatalog
 from bms_workflow.domains.workflow.services.engine.executor import AsyncThreadRunner
 from bms_workflow.domains.workflow.services.engine.options import WorkflowEngineOptions
 from bms_workflow.domains.workflow.services.engine.spiff_runtime import ParsedDefinition, SpiffRuntime
+from bms_workflow.domains.workflow.services.expression.engine import SafeExpressionEngine
 
 __all__ = [
     "MAX_BPMN_XML_BYTES",
@@ -127,7 +127,7 @@ class DefinitionValidator(BaseFrameworkObject):
         runner: AsyncThreadRunner,
         timeout_seconds: float,
         structure_validator: BpmnDefinitionValidator | None = None,
-        script_checker: ScriptExpressionChecker | None = None,
+        expression_engine: SafeExpressionEngine | None = None,
         handler_catalog: ServiceTaskHandlerCatalog | None = None,
     ) -> None:
         """初始化校验器。
@@ -137,14 +137,14 @@ class DefinitionValidator(BaseFrameworkObject):
             runner: 专用线程池执行器。
             timeout_seconds: 单次解析超时（秒）。
             structure_validator: 结构校验器（缺省按端口构造）。
-            script_checker: 脚本表达式校验端口（透传结构校验器）。
+            expression_engine: 统一安全表达式引擎（透传结构校验器）。
             handler_catalog: 服务任务处理器目录端口（透传结构校验器）。
         """
         self._runtime = runtime
         self._runner = runner
         self._timeout_seconds = timeout_seconds
         self._structure_validator = structure_validator or BpmnDefinitionValidator(
-            script_checker=script_checker,
+            expression_engine=expression_engine,
             handler_catalog=handler_catalog,
         )
 

@@ -13,7 +13,6 @@
 
 from __future__ import annotations
 
-import ast
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
@@ -21,6 +20,7 @@ from uuid import UUID
 
 from SpiffWorkflow.bpmn import BpmnWorkflow
 from SpiffWorkflow.bpmn.parser.BpmnParser import BpmnParser
+from SpiffWorkflow.bpmn.parser.task_parsers import ConditionalGatewayParser
 from SpiffWorkflow.bpmn.parser.TaskParser import TaskParser
 from SpiffWorkflow.bpmn.parser.util import full_tag
 from SpiffWorkflow.bpmn.script_engine.python_engine import PythonScriptEngine
@@ -29,13 +29,20 @@ from SpiffWorkflow.util.task import TaskState
 
 from bms_core.core.concurrent import (
     ConcurrentStableDict,
-    ConcurrentStableFrozenSet,
     ConcurrentStableList,
     ConcurrentStableSet,
 )
 from bms_core.core.objects import BaseValueObject
 from bms_core.core.roots import BaseFrameworkObject
 from bms_core.workflow.errors import WorkflowTaskActionError
+from bms_workflow.domains.workflow.services.engine.gateway_specs import (
+    ExclusiveGateway,
+    GatewayRoutingError,
+    InclusiveGateway,
+)
+from bms_workflow.domains.workflow.services.expression.engine import SafeExpressionEngine
+from bms_workflow.domains.workflow.services.expression.issues import ExpressionError
+from bms_workflow.domains.workflow.services.expression.limits import EXPRESSION_TIMEOUT
 
 __all__ = [
     "DeniedServiceTask",
@@ -43,46 +50,20 @@ __all__ = [
     "ReadyUserTask",
     "SafeWorkflowScriptEnvironment",
     "SpiffRuntime",
+    "classify_expression_error",
 ]
-
-_ALLOWED_CONDITION_NODES: ConcurrentStableFrozenSet[type[ast.AST]] = ConcurrentStableFrozenSet(
-    {
-        ast.Expression,
-        ast.Name,
-        ast.Load,
-        ast.Constant,
-        ast.BinOp,
-        ast.UnaryOp,
-        ast.BoolOp,
-        ast.Compare,
-        ast.Add,
-        ast.Sub,
-        ast.Mult,
-        ast.Div,
-        ast.FloorDiv,
-        ast.Mod,
-        ast.USub,
-        ast.UAdd,
-        ast.And,
-        ast.Or,
-        ast.Not,
-        ast.Eq,
-        ast.NotEq,
-        ast.Lt,
-        ast.LtE,
-        ast.Gt,
-        ast.GtE,
-        ast.Is,
-        ast.IsNot,
-        ast.In,
-        ast.NotIn,
-    }
-)
-"""受控条件表达式允许的 AST 节点（无调用 / 属性 / 下标 / 导入 / 推导式）。"""
 
 
 class SafeWorkflowScriptEnvironment(BaseFrameworkObject):
-    """SpiffWorkflow 脚本环境：条件表达式受控求值，脚本与外部服务调用默认拒绝。"""
+    """SpiffWorkflow 脚本环境：条件表达式与脚本任务统一走安全表达式引擎，服务调用保持拒绝。"""
+
+    def __init__(self, engine: SafeExpressionEngine | None = None) -> None:
+        """初始化脚本环境。
+
+        Args:
+            engine: 统一安全表达式引擎（缺省新建）。
+        """
+        self._engine = engine if engine is not None else SafeExpressionEngine()
 
     def evaluate(self, expression: str, context: object, external_context: object = None) -> object:
         """受控求值条件表达式。
@@ -96,40 +77,27 @@ class SafeWorkflowScriptEnvironment(BaseFrameworkObject):
             object: 求值结果。
 
         Raises:
-            ValueError: 表达式语法不在允许子集内或求值失败。
+            ValueError: 表达式语法不在允许子集、类型不符或求值失败。
         """
-        try:
-            tree = ast.parse(expression, mode="eval")
-        except SyntaxError as exc:
-            raise ValueError(f"条件表达式语法非法：{exc.msg}") from exc
-        self._validate_ast(tree)
         payload: ConcurrentStableDict[str, object] = ConcurrentStableDict()
         for source in (external_context, context):
             if isinstance(source, Mapping):
                 for key, value in cast("Mapping[str, object]", source).items():
                     payload.set(str(key), value)
-        try:
-            return eval(
-                compile(tree, "<workflow-condition>", "eval"),
-                {"__builtins__": {}},
-                {key: value for key, value in payload.items()},
-            )
-        except Exception as exc:
-            raise ValueError(f"条件表达式求值失败：{exc}") from exc
+        return self._engine.evaluate(expression, payload)
 
     def execute(self, script: str, context: object, external_context: object = None) -> bool:
-        """拒绝执行脚本任务（真实受控安全表达式引擎由 02_03 接入）。
+        """受控执行脚本任务正文（统一引擎，不允许绕过为任意 Python）。
 
         Args:
-            script: 脚本正文（拒绝前不使用）。
-            context: 任务数据。
-            external_context: 外部上下文。
+            script: 脚本正文。
+            context: 任务数据（可写映射）。
+            external_context: 外部上下文（只读参考）。
 
-        Raises:
-            ValueError: 01_02 默认安全拒绝脚本任务。
+        Returns:
+            bool: 固定返回 True。
         """
-        del script, context, external_context
-        raise ValueError("脚本任务受控安全表达式引擎未接入（02_03），当前默认拒绝执行脚本任务")
+        return self._engine.execute_script(script, context, external_context)
 
     def call_service(self, context: object, **kwargs: object) -> object:
         """拒绝服务任务调用（真实处理器白名单由 03_06 接入）。
@@ -143,20 +111,6 @@ class SafeWorkflowScriptEnvironment(BaseFrameworkObject):
         """
         del context, kwargs
         raise ValueError("服务任务处理器白名单未接入（03_06），当前默认拒绝执行服务任务")
-
-    @staticmethod
-    def _validate_ast(tree: ast.AST) -> None:
-        """校验 AST 节点是否全部在允许子集内。
-
-        Args:
-            tree: 已解析 AST。
-
-        Raises:
-            ValueError: 出现不允许的节点（如调用 / 属性 / 导入）。
-        """
-        for node in ast.walk(tree):
-            if type(node) not in _ALLOWED_CONDITION_NODES:
-                raise ValueError(f"条件表达式包含不允许的语法：{type(node).__name__}")
 
 
 class DeniedServiceTask(SpiffServiceTask):
@@ -176,13 +130,15 @@ class DeniedServiceTask(SpiffServiceTask):
 
 
 def _provider_parser_classes() -> ConcurrentStableDict[str, Any]:
-    """构造带安全服务任务拒绝规格的解析器类表。
+    """构造带安全服务任务拒绝规格与严格网关规格的解析器类表。
 
     Returns:
         ConcurrentStableDict[str, Any]: BPMN 标签 → (节点解析类, 规格类) 映射。
     """
     classes: ConcurrentStableDict[str, Any] = ConcurrentStableDict(BpmnParser.PARSER_CLASSES)
     classes.set(full_tag("serviceTask"), (TaskParser, DeniedServiceTask))
+    classes.set(full_tag("exclusiveGateway"), (ConditionalGatewayParser, ExclusiveGateway))
+    classes.set(full_tag("inclusiveGateway"), (ConditionalGatewayParser, InclusiveGateway))
     return classes
 
 
@@ -318,11 +274,12 @@ class SpiffRuntime(BaseFrameworkObject):
         spec = parser.get_spec(process_id)
         return ParsedDefinition(process_id=process_id, name=_definition_name(spec, process_id))
 
-    def create_workflow(self, bpmn_xml: str) -> BpmnWorkflow:
+    def create_workflow(self, bpmn_xml: str, *, context: object = None) -> BpmnWorkflow:
         """按 BPMN 定义创建工作流并执行到首个等待点。
 
         Args:
             bpmn_xml: BPMN 2.0 XML 文本。
+            context: 初始上下文（内置上下文 / 启动变量等；在执行引擎步前写入流程数据）。
 
         Returns:
             BpmnWorkflow: 已运行自动引擎步的工作流。
@@ -333,6 +290,12 @@ class SpiffRuntime(BaseFrameworkObject):
         spec = parser.get_spec(process_id)
         subprocess_specs = parser.get_subprocess_specs(process_id, require_call_activity_specs=False)
         workflow = BpmnWorkflow(spec, subprocess_specs=subprocess_specs, script_engine=self._script_engine)
+        if isinstance(context, Mapping):
+            data = cast("Any", workflow.data)
+            tree_data = cast("Any", workflow.task_tree.data)
+            for key, value in cast("Mapping[str, object]", context).items():
+                data[str(key)] = value
+                tree_data[str(key)] = value
         workflow.do_engine_steps()
         return workflow
 
@@ -394,6 +357,31 @@ class SpiffRuntime(BaseFrameworkObject):
             bool: 已完成 True。
         """
         return workflow.is_completed()
+
+
+def classify_expression_error(exc: BaseException) -> str | None:
+    """沿异常链识别表达式 / 网关路由错误并返回引擎原因分类。
+
+    Args:
+        exc: 捕获到的异常。
+
+    Returns:
+        str | None: `expression_timeout` / `expression_error` / `gateway_no_match` /
+        `gateway_multi_match`；非表达式类异常返回 None。
+    """
+    seen: ConcurrentStableSet[int] = ConcurrentStableSet()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, ExpressionError):
+            if current.code == EXPRESSION_TIMEOUT:
+                return "expression_timeout"
+            return "expression_error"
+        if isinstance(current, GatewayRoutingError):
+            return current.reason
+        cause = current.__cause__
+        current = cause if cause is not None else current.__context__
+    return None
 
 
 def _task_error_data(spiff_task_id: str) -> ConcurrentStableDict[str, object]:

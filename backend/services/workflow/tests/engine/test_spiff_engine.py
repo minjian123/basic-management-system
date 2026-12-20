@@ -231,12 +231,14 @@ class TestSafeEnvironment(ServiceUnitCase):
             environment.evaluate("missing > 1", context)
 
     async def test_execute_and_service_call_denied(self) -> None:
-        """脚本任务与服务调用默认安全拒绝。"""
+        """受控脚本执行接入统一引擎；危险脚本与服务调用仍拒绝。"""
         environment = SafeWorkflowScriptEnvironment()
         context: ConcurrentStableDict[str, object] = ConcurrentStableDict()
-
-        with pytest.raises(ValueError, match="受控安全表达式"):
-            environment.execute("x = 1", context)
+        assert environment.execute("x = 1", context) is True
+        assert context.get("x") == 1
+        with pytest.raises(ValueError, match="不允许的语法"):
+            bad_context: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+            environment.execute("import os", bad_context)
         with pytest.raises(ValueError, match="处理器白名单"):
             environment.call_service(context)
 
@@ -316,7 +318,7 @@ class TestSpiffRuntime(ServiceUnitCase):
             runtime.parse_definition(xml)
 
     async def test_service_and_script_tasks_denied(self) -> None:
-        """服务任务解析为拒绝规格；脚本任务执行由安全环境拒绝。"""
+        """服务任务默认拒绝；脚本任务经统一引擎受控执行且危险脚本被拒。"""
         runtime = SpiffRuntime()
         service_xml = (
             '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" '
@@ -339,8 +341,11 @@ class TestSpiffRuntime(ServiceUnitCase):
             '<bpmn:sequenceFlow id="a" sourceRef="s" targetRef="js"/>'
             '<bpmn:sequenceFlow id="b" sourceRef="js" targetRef="e"/></bpmn:process></bpmn:definitions>'
         )
-        with pytest.raises(SpiffWorkflowException, match="受控安全表达式"):
-            runtime.create_workflow(script_xml)
+        workflow = runtime.create_workflow(script_xml)
+        assert runtime.is_completed(workflow) is True
+        bad_script_xml = script_xml.replace("x = 1", "import os")
+        with pytest.raises(SpiffWorkflowException, match="不允许的语法"):
+            runtime.create_workflow(bad_script_xml)
 
     async def test_runtime_injection_and_node_name_fallback(self) -> None:
         """注入脚本引擎 / 解析器工厂可用；节点名回落分支与就绪过滤分支覆盖。"""

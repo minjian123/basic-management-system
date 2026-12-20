@@ -45,14 +45,13 @@ from bms_workflow.domains.workflow.services.definition.bpmn_schema import (
     XSI_NAMESPACE,
     is_dmn_namespace,
 )
-from bms_workflow.domains.workflow.services.definition.script_guard import (
-    ControlledScriptExpressionChecker,
-    ScriptExpressionChecker,
-)
 from bms_workflow.domains.workflow.services.definition.service_tasks import (
     EmptyServiceTaskHandlerCatalog,
     ServiceTaskHandlerCatalog,
 )
+from bms_workflow.domains.workflow.services.expression.engine import SafeExpressionEngine
+from bms_workflow.domains.workflow.services.expression.schema import TYPE_ANY, TYPE_LIST, VariableSchema
+from bms_workflow.domains.workflow.services.expression.xml_schema import extract_process_schema
 
 __all__ = [
     "BpmnDefinitionValidator",
@@ -251,12 +250,12 @@ class _ValidationPass(BaseFrameworkObject):
         *,
         root: ET.Element,
         collector: _IssueCollector,
-        script_checker: ScriptExpressionChecker,
+        expression_engine: SafeExpressionEngine,
         handler_catalog: ServiceTaskHandlerCatalog,
     ) -> None:
         self._root = root
         self._collector = collector
-        self._script_checker = script_checker
+        self._expression_engine = expression_engine
         self._handler_catalog = handler_catalog
         self._seen_ids: ConcurrentStableSet[str] = ConcurrentStableSet()
         self._declarations: ConcurrentStableDict[str, ConcurrentStableDict[str, str]] = ConcurrentStableDict()
@@ -300,6 +299,34 @@ class _ValidationPass(BaseFrameworkObject):
             element_id=resolved_id,
             element_type=resolved_type,
             property=property,
+        )
+
+    def _add_expression_issue(
+        self,
+        issues: Any,
+        *,
+        element_id: str | None,
+        element_type: str,
+        property_name: str,
+    ) -> None:
+        """把首个表达式问题映射为一条 BPMN 校验错误明细。
+
+        Args:
+            issues: 引擎返回的问题列表。
+            element_id: 元素标识。
+            element_type: 元素类型。
+            property_name: 表达式所在属性名。
+        """
+        issue_list = issues.to_list()
+        if len(issue_list) == 0:
+            return
+        first = issue_list[0]
+        self._add(
+            first.code,
+            first.message,
+            element_id=element_id,
+            element_type=element_type,
+            property=property_name,
         )
 
     def _check_tree(self, element: ET.Element) -> None:
@@ -508,7 +535,19 @@ class _ValidationPass(BaseFrameworkObject):
                 element=self._root,
             )
         for process in processes:
-            self._validate_scope(process, executable=self._is_executable_process(process))
+            schema_result = extract_process_schema(process)
+            if schema_result.declaration_error is not None:
+                self._add(
+                    "INVALID_ATTRIBUTE_VALUE",
+                    schema_result.declaration_error,
+                    element=process,
+                    property="bms:variables",
+                )
+            self._validate_scope(
+                process,
+                executable=self._is_executable_process(process),
+                schema=schema_result.schema,
+            )
         self._validate_call_cycles(processes)
 
     @staticmethod
@@ -526,12 +565,19 @@ class _ValidationPass(BaseFrameworkObject):
             return True
         return raw.strip().lower() == "true"
 
-    def _validate_scope(self, scope_element: ET.Element, *, executable: bool) -> None:
+    def _validate_scope(
+        self,
+        scope_element: ET.Element,
+        *,
+        executable: bool,
+        schema: VariableSchema,
+    ) -> None:
         """校验单个流程 / 子流程作用域（节点属性、事件、循环、图连通与嵌套作用域）。
 
         Args:
             scope_element: process / subProcess / transaction / adHocSubProcess 元素。
             executable: 是否按可执行流程校验起止事件与连通性。
+            schema: 所属流程的变量 schema（子流程继承）。
         """
         scope_local = _split_tag(scope_element.tag)[1]
         scope_id = _optional_id(scope_element)
@@ -602,16 +648,17 @@ class _ValidationPass(BaseFrameworkObject):
             start_count=start_count,
             end_count=end_count,
             first_start=first_start,
+            schema=schema,
         )
         self._validate_data_object_references(data_object_references, data_object_ids)
         self._validate_lanes(scope_element, node_types)
         for node_id, node_element in node_elements.items():
             node_local = node_types[node_id]
-            self._validate_node(node_element, node_local, node_id, node_types)
+            self._validate_node(node_element, node_local, node_id, node_types, schema)
             if node_local in ("subProcess", "transaction", _ADHOC_ELEMENT):
-                self._validate_scope(node_element, executable=True)
+                self._validate_scope(node_element, executable=True, schema=schema)
         for event_subprocess in event_subprocesses:
-            self._validate_scope(event_subprocess, executable=True)
+            self._validate_scope(event_subprocess, executable=True, schema=schema)
         self._validate_flows(
             scope_element,
             scope_local=scope_local,
@@ -620,6 +667,7 @@ class _ValidationPass(BaseFrameworkObject):
             node_types=node_types,
             node_elements=node_elements,
             flows=flows,
+            schema=schema,
         )
 
     def _validate_scope_specific_rules(
@@ -631,6 +679,7 @@ class _ValidationPass(BaseFrameworkObject):
         start_count: int,
         end_count: int,
         first_start: ET.Element | None,
+        schema: VariableSchema,
     ) -> None:
         """校验子流程 / 事务 / ad hoc 子流程的结构约束。
 
@@ -641,6 +690,7 @@ class _ValidationPass(BaseFrameworkObject):
             start_count: 直接开始事件数。
             end_count: 直接结束事件数。
             first_start: 首个开始事件（可空）。
+            schema: 所属流程变量 schema。
         """
         if scope_local in _SUB_SCOPE_RULE_ELEMENTS:
             if start_count != 1:
@@ -714,6 +764,13 @@ class _ValidationPass(BaseFrameworkObject):
                         element_id=scope_id,
                         element_type=scope_local,
                         property="completionCondition",
+                    )
+                else:
+                    self._add_expression_issue(
+                        self._expression_engine.validate_condition(completion_text, schema),
+                        element_id=scope_id,
+                        element_type=scope_local,
+                        property_name="completionCondition",
                     )
             cancel_raw = scope_element.attrib.get("cancelRemainingInstances")
             if cancel_raw is not None:
@@ -827,6 +884,7 @@ class _ValidationPass(BaseFrameworkObject):
         local: str,
         node_id: str,
         node_types: ConcurrentStableDict[str, str],
+        schema: VariableSchema,
     ) -> None:
         """校验单个流节点（属性、事件、服务 / 脚本、调用活动、边界与循环）。
 
@@ -835,21 +893,22 @@ class _ValidationPass(BaseFrameworkObject):
             local: 节点类型。
             node_id: 节点标识。
             node_types: 当前作用域节点类型映射。
+            schema: 所属流程变量 schema。
         """
         if local == "userTask":
             self._validate_user_task(element, node_id, local)
         elif local == "serviceTask":
             self._validate_service_task(element, node_id, local)
         elif local == "scriptTask":
-            self._validate_script_task(element, node_id, local)
+            self._validate_script_task(element, node_id, local, schema)
         elif local == "boundaryEvent":
             attached_type = self._validate_boundary(element, node_id, local, node_types)
-            self._validate_events(element, local, node_id, attached_type=attached_type)
+            self._validate_events(element, local, node_id, attached_type=attached_type, schema=schema)
         elif local in EVENT_DEFINITION_BY_ELEMENT or local in ("sendTask", "receiveTask"):
-            self._validate_events(element, local, node_id, attached_type=None)
+            self._validate_events(element, local, node_id, attached_type=None, schema=schema)
         elif local == _CALL_ACTIVITY_ELEMENT:
             self._validate_call_activity_ref(element, node_id, local)
-        self._validate_loops(element, local, node_id)
+        self._validate_loops(element, local, node_id, schema)
 
     def _validate_user_task(self, element: ET.Element, node_id: str, local: str) -> None:
         """校验用户任务必填与可选平台属性（决策 4）。
@@ -1228,13 +1287,20 @@ class _ValidationPass(BaseFrameworkObject):
                         property="bms:inputMapping",
                     )
 
-    def _validate_script_task(self, element: ET.Element, node_id: str, local: str) -> None:
-        """校验脚本任务受控安全表达式（决策 6）。
+    def _validate_script_task(
+        self,
+        element: ET.Element,
+        node_id: str,
+        local: str,
+        schema: VariableSchema,
+    ) -> None:
+        """校验脚本任务受控安全表达式（统一表达式引擎）。
 
         Args:
             element: scriptTask 元素。
             node_id: 节点标识。
             local: 元素类型。
+            schema: 所属流程变量 schema。
         """
         script_format = element.attrib.get("scriptFormat")
         if script_format is not None and script_format.strip() != SCRIPT_FORMAT_CONTROLLED:
@@ -1274,11 +1340,12 @@ class _ValidationPass(BaseFrameworkObject):
                 property="script",
             )
             return
-        violations = self._script_checker.validate(text)
+        violations = self._expression_engine.validate_script(text, schema)
         if len(violations) > 0:
+            first = violations.to_list()[0]
             self._add(
                 "SCRIPT_UNSAFE",
-                f"脚本任务受控安全表达式校验失败：{violations.to_list()[0]}",
+                f"脚本任务受控安全表达式校验失败：{first.message}",
                 element_id=node_id,
                 element_type=local,
                 property="script",
@@ -1342,6 +1409,7 @@ class _ValidationPass(BaseFrameworkObject):
         node_id: str,
         *,
         attached_type: str | None,
+        schema: VariableSchema,
     ) -> None:
         """校验事件定义白名单、配置完整性与引用完整性。
 
@@ -1350,9 +1418,10 @@ class _ValidationPass(BaseFrameworkObject):
             local: 元素类型。
             node_id: 节点标识。
             attached_type: 边界事件挂载节点类型（仅边界事件使用）。
+            schema: 所属流程变量 schema。
         """
         if local in ("sendTask", "receiveTask"):
-            self._validate_message_task(element, local, node_id)
+            self._validate_message_task(element, local, node_id, schema)
             return
         allowed_definitions = EVENT_DEFINITION_BY_ELEMENT[local]
         definition_children = 0
@@ -1383,7 +1452,7 @@ class _ValidationPass(BaseFrameworkObject):
                         element_type=local,
                         property="cancelEventDefinition",
                     )
-                self._validate_event_definition(child, definition_local, node_id, local)
+                self._validate_event_definition(child, definition_local, node_id, local, schema)
         if local in _EVENT_CANCELLABLE_LOCALS and definition_children == 0:
             self._add(
                 "EVENT_CONFIG_INVALID",
@@ -1392,13 +1461,20 @@ class _ValidationPass(BaseFrameworkObject):
                 element_type=local,
             )
 
-    def _validate_message_task(self, element: ET.Element, local: str, node_id: str) -> None:
+    def _validate_message_task(
+        self,
+        element: ET.Element,
+        local: str,
+        node_id: str,
+        schema: VariableSchema,
+    ) -> None:
         """校验 sendTask / receiveTask 的消息引用或事件定义。
 
         Args:
             element: sendTask / receiveTask 元素。
             local: 元素类型。
             node_id: 节点标识。
+            schema: 所属流程变量 schema。
         """
         message_ref = _optional_attr(element, "messageRef")
         if message_ref is not None:
@@ -1415,7 +1491,7 @@ class _ValidationPass(BaseFrameworkObject):
                     element_type=local,
                 )
             else:
-                self._validate_event_definition(child, definition_local, node_id, local)
+                self._validate_event_definition(child, definition_local, node_id, local, schema)
 
     def _validate_declaration_ref(
         self,
@@ -1449,6 +1525,7 @@ class _ValidationPass(BaseFrameworkObject):
         definition_local: str,
         event_id: str,
         event_local: str,
+        schema: VariableSchema,
     ) -> None:
         """校验单个受支持事件定义的引用 / 定时 / 条件配置。
 
@@ -1457,6 +1534,7 @@ class _ValidationPass(BaseFrameworkObject):
             definition_local: 事件定义元素类型。
             event_id: 所属事件节点标识。
             event_local: 所属事件节点类型。
+            schema: 所属流程变量 schema。
         """
         if definition_local in EVENT_DEFINITION_REF_ATTRS:
             ref_attr = EVENT_DEFINITION_REF_ATTRS[definition_local]
@@ -1511,6 +1589,13 @@ class _ValidationPass(BaseFrameworkObject):
                     element_id=event_id,
                     element_type=event_local,
                     property="condition",
+                )
+            else:
+                self._add_expression_issue(
+                    self._expression_engine.validate_condition(condition_children[0].text, schema),
+                    element_id=event_id,
+                    element_type=event_local,
+                    property_name="condition",
                 )
 
     def _validate_call_activity_ref(self, element: ET.Element, node_id: str, local: str) -> None:
@@ -1581,13 +1666,14 @@ class _ValidationPass(BaseFrameworkObject):
                         property="calledElement",
                     )
 
-    def _validate_loops(self, element: ET.Element, local: str, node_id: str) -> None:
+    def _validate_loops(self, element: ET.Element, local: str, node_id: str, schema: VariableSchema) -> None:
         """校验标准循环 / 多实例特征配置完整性。
 
         Args:
             element: 流节点元素。
             local: 节点类型。
             node_id: 节点标识。
+            schema: 所属流程变量 schema。
         """
         loop_children = [
             child
@@ -1609,17 +1695,18 @@ class _ValidationPass(BaseFrameworkObject):
         loop_element = loop_children[0]
         loop_local = _split_tag(loop_element.tag)[1]
         if loop_local == "standardLoopCharacteristics":
-            self._validate_standard_loop(loop_element, node_id, local)
+            self._validate_standard_loop(loop_element, node_id, local, schema)
         else:
-            self._validate_multi_instance_loop(loop_element, node_id, local)
+            self._validate_multi_instance_loop(loop_element, node_id, local, schema)
 
-    def _validate_standard_loop(self, loop: ET.Element, node_id: str, local: str) -> None:
+    def _validate_standard_loop(self, loop: ET.Element, node_id: str, local: str, schema: VariableSchema) -> None:
         """校验标准循环 loopMaximum / loopCondition / testBefore。
 
         Args:
             loop: standardLoopCharacteristics 元素。
             node_id: 节点标识。
             local: 节点类型。
+            schema: 所属流程变量 schema。
         """
         has_maximum = False
         loop_max_raw = loop.attrib.get("loopMaximum")
@@ -1643,6 +1730,13 @@ class _ValidationPass(BaseFrameworkObject):
                 )
             else:
                 has_maximum = True
+                if _INTEGER_RE.fullmatch(max_text) is None:
+                    self._add_expression_issue(
+                        self._expression_engine.validate_numeric(max_text, schema),
+                        element_id=node_id,
+                        element_type=local,
+                        property_name="loopMaximum",
+                    )
         loop_conditions = [child for child in loop if _is_bpmn_element(child, "loopCondition")]
         has_condition = False
         if len(loop_conditions) > 1:
@@ -1666,6 +1760,12 @@ class _ValidationPass(BaseFrameworkObject):
                 )
             else:
                 has_condition = True
+                self._add_expression_issue(
+                    self._expression_engine.validate_condition(condition_text, schema),
+                    element_id=node_id,
+                    element_type=local,
+                    property_name="loopCondition",
+                )
         test_before = loop.attrib.get("testBefore")
         if test_before is not None:
             self._validate_bool_attr(test_before, "testBefore", node_id, local)
@@ -1678,13 +1778,14 @@ class _ValidationPass(BaseFrameworkObject):
                 property="standardLoopCharacteristics",
             )
 
-    def _validate_multi_instance_loop(self, loop: ET.Element, node_id: str, local: str) -> None:
+    def _validate_multi_instance_loop(self, loop: ET.Element, node_id: str, local: str, schema: VariableSchema) -> None:
         """校验多实例 loopCardinality / loopDataInputRef / completionCondition。
 
         Args:
             loop: multiInstanceLoopCharacteristics 元素。
             node_id: 节点标识。
             local: 节点类型。
+            schema: 所属流程变量 schema。
         """
         sequential = loop.attrib.get("isSequential")
         if sequential is not None:
@@ -1719,6 +1820,13 @@ class _ValidationPass(BaseFrameworkObject):
                         element_type=local,
                         property="loopCardinality",
                     )
+                elif _INTEGER_RE.fullmatch(stripped) is None:
+                    self._add_expression_issue(
+                        self._expression_engine.validate_numeric(cardinality_text, schema),
+                        element_id=node_id,
+                        element_type=local,
+                        property_name="loopCardinality",
+                    )
         else:
             data_input_text = data_inputs[0].text
             if data_input_text is None or not data_input_text.strip():
@@ -1729,6 +1837,24 @@ class _ValidationPass(BaseFrameworkObject):
                     element_type=local,
                     property="loopDataInputRef",
                 )
+            else:
+                referenced = schema.resolve(data_input_text.strip())
+                if referenced is None:
+                    self._add(
+                        "EXPRESSION_UNKNOWN_VARIABLE",
+                        f"表达式引用了未声明的变量：{data_input_text.strip()}",
+                        element_id=node_id,
+                        element_type=local,
+                        property="loopDataInputRef",
+                    )
+                elif referenced.kind not in (TYPE_LIST, TYPE_ANY):
+                    self._add(
+                        "EXPRESSION_TYPE_MISMATCH",
+                        f"循环数据输入引用类型须为 list，实际为 {referenced.kind}",
+                        element_id=node_id,
+                        element_type=local,
+                        property="loopDataInputRef",
+                    )
         completion_conditions = [child for child in loop if _is_bpmn_element(child, "completionCondition")]
         if len(completion_conditions) > 1:
             self._add(
@@ -1748,6 +1874,13 @@ class _ValidationPass(BaseFrameworkObject):
                     element_type=local,
                     property="completionCondition",
                 )
+            else:
+                self._add_expression_issue(
+                    self._expression_engine.validate_condition(completion_text, schema),
+                    element_id=node_id,
+                    element_type=local,
+                    property_name="completionCondition",
+                )
 
     def _validate_flows(
         self,
@@ -1759,6 +1892,7 @@ class _ValidationPass(BaseFrameworkObject):
         node_types: ConcurrentStableDict[str, str],
         node_elements: ConcurrentStableDict[str, ET.Element],
         flows: ConcurrentStableList[ET.Element],
+        schema: VariableSchema,
     ) -> None:
         """校验顺序流引用、条件 / 默认流、连通性与事件网关出线。
 
@@ -1770,6 +1904,7 @@ class _ValidationPass(BaseFrameworkObject):
             node_types: 节点类型映射。
             node_elements: 节点元素映射。
             flows: 顺序流元素列表。
+            schema: 所属流程变量 schema。
         """
         del scope_element
         if scope_local == _ADHOC_ELEMENT:
@@ -1864,6 +1999,13 @@ class _ValidationPass(BaseFrameworkObject):
                             element_id=flow_id,
                             element_type="sequenceFlow",
                             property="conditionExpression",
+                        )
+                    else:
+                        self._add_expression_issue(
+                            self._expression_engine.validate_condition(condition_text, schema),
+                            element_id=flow_id,
+                            element_type="sequenceFlow",
+                            property_name="conditionExpression",
                         )
         self._validate_gateway_conditions(node_types, node_elements, flows, flow_by_id)
         self._validate_event_based_gateways(node_types, flows)
@@ -2185,16 +2327,16 @@ class BpmnDefinitionValidator(BaseFrameworkObject):
     def __init__(
         self,
         *,
-        script_checker: ScriptExpressionChecker | None = None,
+        expression_engine: SafeExpressionEngine | None = None,
         handler_catalog: ServiceTaskHandlerCatalog | None = None,
     ) -> None:
         """初始化校验器。
 
         Args:
-            script_checker: 脚本表达式校验端口（缺省 02_02 最小受控实现）。
+            expression_engine: 统一安全表达式引擎（缺省新建）。
             handler_catalog: 服务任务处理器目录端口（缺省空实现）。
         """
-        self._script_checker: ScriptExpressionChecker = script_checker or ControlledScriptExpressionChecker()
+        self._expression_engine: SafeExpressionEngine = expression_engine or SafeExpressionEngine()
         self._handler_catalog: ServiceTaskHandlerCatalog = handler_catalog or EmptyServiceTaskHandlerCatalog()
 
     def validate(self, bpmn_xml: str) -> BpmnValidationReport:
@@ -2231,7 +2373,7 @@ class BpmnDefinitionValidator(BaseFrameworkObject):
         _ValidationPass(
             root=root,
             collector=collector,
-            script_checker=self._script_checker,
+            expression_engine=self._expression_engine,
             handler_catalog=self._handler_catalog,
         ).run()
         return collector.report()
