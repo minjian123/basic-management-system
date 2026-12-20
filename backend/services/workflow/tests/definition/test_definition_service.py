@@ -68,8 +68,10 @@ pytestmark = pytest.mark.kiwi_id(3569)
 
 _BPMN_HEAD = (
     '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" '
+    'xmlns:bms="http://bms.local/schema/bpmn" '
     'id="D1" targetNamespace="http://bms.local/bpmn">'
 )
+_BMS_USER_TASK_ATTRS = ' bms:assigneeSource="subject-chain" bms:assigneeValue="dept-manager" bms:multiRule="any"'
 _BPMN_TAIL = "</bpmn:definitions>"
 
 
@@ -78,8 +80,8 @@ def _seq_xml(name: str = "请假审批") -> str:
     return (
         _BPMN_HEAD + f'<bpmn:process id="p_seq" name="{name}" isExecutable="true">'
         '<bpmn:startEvent id="start"/>'
-        '<bpmn:userTask id="first" name="第一步"/>'
-        '<bpmn:userTask id="second" name="第二步"/>'
+        f'<bpmn:userTask id="first" name="第一步"{_BMS_USER_TASK_ATTRS}/>'
+        f'<bpmn:userTask id="second" name="第二步"{_BMS_USER_TASK_ATTRS}/>'
         '<bpmn:endEvent id="end"/>'
         '<bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="first"/>'
         '<bpmn:sequenceFlow id="f2" sourceRef="first" targetRef="second"/>'
@@ -93,7 +95,7 @@ def _other_xml(name: str = "报销审批") -> str:
     return (
         _BPMN_HEAD + f'<bpmn:process id="p_other" name="{name}" isExecutable="true">'
         '<bpmn:startEvent id="start"/>'
-        '<bpmn:userTask id="only" name="财务审批"/>'
+        f'<bpmn:userTask id="only" name="财务审批"{_BMS_USER_TASK_ATTRS}/>'
         '<bpmn:endEvent id="end"/>'
         '<bpmn:sequenceFlow id="g1" sourceRef="start" targetRef="only"/>'
         '<bpmn:sequenceFlow id="g2" sourceRef="only" targetRef="end"/>'
