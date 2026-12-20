@@ -1,29 +1,33 @@
-"""审批任务接口（03_02）：转办端点 `POST /api/v1/wf/tasks/{task_id}/transfer`。
+"""审批任务接口（03_02 / 03_03）：任务审批动作与转办端点。
 
-- 鉴权：登录态 + `wf:approve`；操作人取当前登录用户，由服务层校验任务归属与状态；
-- 请求体 `TaskTransferRequest`（目标用户 + 转办意见）；响应 `ProcessInstanceSummary`；
-- 业务失败统一 HTTP 200 + 工作流段业务码（60003 / 60004 / 60009）；幂等头强制归 03_04。
+- `POST /api/v1/wf/tasks/{task_id}/approve`：登录态 + `wf:approve`，`action=approve/reject/comment`，
+  驳回用 `reject_mode`（`previous` / `node` / `terminate`）与 `target_node_id` 表达三种去向；
+- `POST /api/v1/wf/tasks/{task_id}/transfer`：转办待办（03_02 交付；03_03 增可选幂等头与操作人透传）；
+- 可选 `Idempotency-Key` 请求头（提供时落 `wf_record.idempotency_key` 并拦截重复 60005；强制归 03_04）；
+- 响应统一 `ProcessInstanceSummary`；业务失败 HTTP 200 + 工作流段业务码。
 """
 
 from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, Path
+from fastapi import Depends, Header, Path
 
 from bms_core.api.base import BaseRouter, require_auth
 from bms_core.api.deps import get_uow, get_workflow_engine
 from bms_core.core.concurrent import ConcurrentStableDict
 from bms_core.core.serialization import normalize_collections
 from bms_core.db.unit_of_work import DbUnitOfWork
+from bms_core.idempotency.base import IDEMPOTENCY_HEADER
 from bms_core.permission.base import require_permission
 from bms_core.schemas.common import ApiResponse
-from bms_core.workflow.base import BaseWorkflowEngine
+from bms_core.workflow.base import BaseWorkflowEngine, WorkflowAction
 from bms_core.workflow.errors import WorkflowTaskNotFoundError
+from bms_workflow.domains.workflow.api.action_support import attachment_payload, require_operator
 from bms_workflow.domains.workflow.models.instance import WfInstance
 from bms_workflow.domains.workflow.repositories.instance import WfInstanceRepository
 from bms_workflow.domains.workflow.schemas.instance import ProcessInstanceSummary
-from bms_workflow.domains.workflow.schemas.task import TaskTransferRequest
+from bms_workflow.domains.workflow.schemas.task import TaskApproveRequest, TaskTransferRequest
 
 __all__ = ["router"]
 
@@ -39,6 +43,15 @@ _REQUIRE_APPROVE = Depends(require_permission("wf:approve"))
 UowDep = Annotated[DbUnitOfWork, Depends(get_uow)]
 EngineDep = Annotated[BaseWorkflowEngine, Depends(get_workflow_engine)]
 TaskIdPath = Annotated[int, Path(ge=1, description="审批任务主键（雪花 ID，正整数）")]
+OptionalIdempotencyKeyHeader = Annotated[
+    str | None,
+    Header(
+        alias=IDEMPOTENCY_HEADER,
+        min_length=1,
+        max_length=128,
+        description="写接口幂等键（可选；03_04 起强制必填）",
+    ),
+]
 
 
 def _error_data(reason: str, **extra: object) -> object:
@@ -83,12 +96,72 @@ def _to_summary(row: WfInstance) -> ProcessInstanceSummary:
     )
 
 
+async def _read_summary(uow: DbUnitOfWork, instance_id: int) -> ProcessInstanceSummary:
+    """读取动作完成后的实例摘要。
+
+    Args:
+        uow: 请求级工作单元。
+        instance_id: 实例主键。
+
+    Returns:
+        ProcessInstanceSummary: 实例摘要。
+
+    Raises:
+        WorkflowTaskNotFoundError: 读取不到实例行（数据不一致，60003）。
+    """
+    async with uow.begin():
+        row = await WfInstanceRepository(uow.session).get(instance_id)
+    if row is None:
+        raise WorkflowTaskNotFoundError(
+            "流程实例不存在",
+            data=_error_data("instance_not_found", instance_id=str(instance_id)),
+        )
+    return _to_summary(row)
+
+
+@router.post("/tasks/{task_id}/approve", dependencies=[_REQUIRE_APPROVE])
+async def approve_task(
+    engine: EngineDep,
+    uow: UowDep,
+    task_id: TaskIdPath,
+    req: TaskApproveRequest,
+    idempotency_key: OptionalIdempotencyKeyHeader = None,
+) -> ApiResponse[ProcessInstanceSummary]:
+    """任务审批动作（同意 / 驳回 / 评论；驳回支持三种去向）。
+
+    Args:
+        engine: 应用装配的工作流引擎。
+        uow: 请求级工作单元。
+        task_id: 任务主键。
+        req: 审批动作请求。
+        idempotency_key: 可选写接口幂等键。
+
+    Returns:
+        ApiResponse[ProcessInstanceSummary]: 操作后的实例摘要。
+    """
+    operator = require_operator("task_not_found")
+    performed = await engine.complete_task(
+        str(task_id),
+        action=WorkflowAction(req.action),
+        variables=req.variables,
+        comment=req.comment,
+        attachments=attachment_payload(req.attachments),
+        reject_mode=req.reject_mode,
+        target_node_id=req.target_node_id,
+        operator_id=operator,
+        idempotency_key=idempotency_key,
+    )
+    summary = await _read_summary(uow, int(performed.process_id))
+    return ApiResponse.ok(summary)
+
+
 @router.post("/tasks/{task_id}/transfer", dependencies=[_REQUIRE_APPROVE])
 async def transfer_task(
     engine: EngineDep,
     uow: UowDep,
     task_id: TaskIdPath,
     req: TaskTransferRequest,
+    idempotency_key: OptionalIdempotencyKeyHeader = None,
 ) -> ApiResponse[ProcessInstanceSummary]:
     """转办待办任务（旧任务取消、同节点新建目标任务并写转办记录）。
 
@@ -97,24 +170,18 @@ async def transfer_task(
         uow: 请求级工作单元。
         task_id: 原任务主键。
         req: 转办请求（目标审批人 / 意见）。
+        idempotency_key: 可选写接口幂等键。
 
     Returns:
         ApiResponse[ProcessInstanceSummary]: 实例摘要。
-
-    Raises:
-        WorkflowTaskNotFoundError: 转办后实例摘要读取不到（数据不一致，60003）。
     """
+    operator = require_operator("task_not_found")
     transferred = await engine.transfer_task(
         str(task_id),
         target_user_id=int(req.target_user_id),
         comment=req.comment,
+        operator_id=operator,
+        idempotency_key=idempotency_key,
     )
-    instance_id = int(transferred.process_id)
-    async with uow.begin():
-        row = await WfInstanceRepository(uow.session).get(instance_id)
-    if row is None:
-        raise WorkflowTaskNotFoundError(
-            "流程实例不存在",
-            data=_error_data("instance_not_found", instance_id=str(instance_id)),
-        )
-    return ApiResponse.ok(_to_summary(row))
+    summary = await _read_summary(uow, int(transferred.process_id))
+    return ApiResponse.ok(summary)

@@ -634,7 +634,9 @@ class TestStartIdempotencyAndDuplicate(_InstanceCase):
         restarted = await service.start(key, business_type="test_bill", business_id=biz)
         assert int(restarted.process_id) != instance_id
         second_task = (await self._pending_tasks(int(restarted.process_id)))[0]
-        rejected = await service.complete_task(str(int(second_task.id)), action=WorkflowAction.REJECT, variables=None)
+        rejected = await service.complete_task(
+            str(int(second_task.id)), action=WorkflowAction.REJECT, variables=None, comment="终止流程"
+        )
         assert rejected.status == "rejected"
         third = await service.start(key, business_type="test_bill", business_id=biz)
         assert int(third.process_id) not in (instance_id, int(restarted.process_id))
@@ -676,8 +678,18 @@ class TestStartEventsAndStateMachine(_InstanceCase):
         task = (await self._pending_tasks(instance_id))[0]
         await service.complete_task(str(int(task.id)), action=WorkflowAction.APPROVE, variables=None)
         events = await self._events(str(instance_id))
-        assert [event.event_type for event in events] == ["wf.instance.started", "wf.instance.finished"]
-        assert dict(events[1].payload) == {"instance_id": str(instance_id), "result": "finished"}
+        assert [event.event_type for event in events] == [
+            "wf.instance.started",
+            "wf.task.completed",
+            "wf.instance.finished",
+        ]
+        assert dict(events[1].payload) == {
+            "instance_id": str(instance_id),
+            "task_id": str(int(task.id)),
+            "approver": str(self.user_id()),
+            "action": "approve",
+        }
+        assert dict(events[2].payload) == {"instance_id": str(instance_id), "result": "finished"}
 
         empty_key = await self._deploy(service, "eventsempty", _empty_xml())
         empty = await service.start(empty_key, business_type="test_bill", business_id=self._biz("eventsempty"))
@@ -727,7 +739,9 @@ class TestStartEventsAndStateMachine(_InstanceCase):
 
         self.monkeypatch.setattr(engine_service_module, "is_valid_workflow_transition", deny_transition)
         with pytest.raises(WorkflowTaskActionError) as reject_error:
-            await service.complete_task(str(int(reject_task.id)), action=WorkflowAction.REJECT, variables=None)
+            await service.complete_task(
+                str(int(reject_task.id)), action=WorkflowAction.REJECT, variables=None, comment="终止流程"
+            )
         assert reject_error.value.code == 60004
         with pytest.raises(WorkflowTaskActionError) as approve_error:
             await service.complete_task(str(int(approve_task.id)), action=WorkflowAction.APPROVE, variables=None)

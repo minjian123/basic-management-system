@@ -116,11 +116,30 @@ class _StubService(BaseFrameworkObject):
         *,
         action: WorkflowAction,
         variables: ConcurrentStableDict[str, object] | None = None,
+        comment: str | None = None,
+        attachments: object = None,
+        reject_mode: str | None = None,
+        target_node_id: str | None = None,
+        operator_id: int | None = None,
+        idempotency_key: str | None = None,
     ) -> ProcessInstance:
-        del task_id, action
+        del task_id, action, comment, attachments, reject_mode, target_node_id, operator_id, idempotency_key
         self.calls.add("complete_task")
         self.variables = variables
         return ProcessInstance(process_id="1", status="finished")
+
+    async def withdraw_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        attachments: object = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        del instance_id, operator_id, comment, attachments, idempotency_key
+        self.calls.add("withdraw_instance")
+        return ProcessInstance(process_id="1", status="rejected")
 
     async def transfer_task(
         self,
@@ -128,8 +147,10 @@ class _StubService(BaseFrameworkObject):
         *,
         target_user_id: int,
         comment: str | None = None,
+        operator_id: int | None = None,
+        idempotency_key: str | None = None,
     ) -> ProcessInstance:
-        del task_id, target_user_id, comment
+        del task_id, target_user_id, comment, operator_id, idempotency_key
         self.calls.add("transfer_task")
         return ProcessInstance(process_id="1", status="running")
 
@@ -425,9 +446,17 @@ class TestProviderAndFactory(ServiceUnitCase):
         variables: ConcurrentStableDict[str, object] = ConcurrentStableDict({"k": 1})
         finished = await provider.complete_task("t1", action=WorkflowAction.APPROVE, variables=variables)
         assert finished.status == "finished"
+        withdrawn = await provider.withdraw_instance("1", operator_id=1001, comment="撤回")
+        assert withdrawn.status == "rejected"
         transferred = await provider.transfer_task("t1", target_user_id=22, comment="请处理")
         assert transferred.status == "running"
-        assert stub.calls.to_list() == ["deploy", "start", "complete_task", "transfer_task"]
+        assert stub.calls.to_list() == [
+            "deploy",
+            "start",
+            "complete_task",
+            "withdraw_instance",
+            "transfer_task",
+        ]
         assert stub.variables is variables
         await provider.aclose()
         assert runner.executor is None

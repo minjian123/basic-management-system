@@ -63,6 +63,18 @@ from bms_workflow.domains.workflow.repositories.instance import (
 from bms_workflow.domains.workflow.repositories.process import WfProcessRepository
 from bms_workflow.domains.workflow.repositories.record import WfRecordRepository
 from bms_workflow.domains.workflow.repositories.task import WfTaskRepository
+from bms_workflow.domains.workflow.schemas.task import (
+    APPROVE_ACTION_APPROVE,
+    APPROVE_ACTION_COMMENT,
+    APPROVE_ACTION_REJECT,
+    REJECT_MODE_NODE,
+    REJECT_MODE_TERMINATE,
+)
+from bms_workflow.domains.workflow.services.action.rules import (
+    validate_action_parameters,
+    validate_attachments,
+    validate_comment,
+)
 from bms_workflow.domains.workflow.services.assignee.clients import (
     AssigneeCapabilityGateway,
     PlatformUser,
@@ -96,6 +108,7 @@ from bms_workflow.domains.workflow.services.engine.spiff_runtime import (
 )
 from bms_workflow.domains.workflow.services.expression.schema import validate_variable_values
 from bms_workflow.domains.workflow.services.expression.xml_schema import extract_schema_from_xml
+from bms_workflow.domains.workflow.services.sequence.graph import parse_sequence_graph
 
 __all__ = [
     "METRIC_WORKFLOW_ENGINE_EXECUTE_SECONDS",
@@ -135,6 +148,12 @@ FINISHED_EVENT = "wf.instance.finished"
 
 FINISHED_RESULT = "finished"
 """实例完成事件 `result` 取值。"""
+
+TASK_COMPLETED_EVENT = "wf.task.completed"
+"""审批任务完成事件类型（现有契约 v1.0.0）。"""
+
+REJECTED_EVENT = "wf.instance.rejected"
+"""流程被驳回事件类型（现有契约 v1.0.0）。"""
 
 
 @asynccontextmanager
@@ -839,33 +858,204 @@ class WorkflowEngineService(BaseFrameworkObject):
             ),
         )
 
+    async def _ensure_idempotency_available(self, idempotency_key: str | None) -> None:
+        """可选幂等键前置查重：同键已有未删记录统一映射 60005 重复提交。
+
+        Args:
+            idempotency_key: 请求头幂等键（None 跳过）。
+
+        Raises:
+            WorkflowDuplicateSubmissionError: 同幂等键记录已存在（60005 `duplicate_submission`）。
+        """
+        if idempotency_key is None:
+            return
+        async with self._sessions() as session:
+            existing = await WfRecordRepository(session).get_by_idempotency_key(idempotency_key)
+        if existing is not None:
+            raise WorkflowDuplicateSubmissionError(
+                "审批重复提交被拦截",
+                data=_error_data(reason="duplicate_submission"),
+            )
+
+    async def _write_record(
+        self,
+        session: DbSession,
+        *,
+        instance_id: int,
+        action: str,
+        task_id: int | None,
+        node_instance_id: int | None,
+        node_id: str | None,
+        node_name: str | None,
+        assignee_id: int,
+        assignee_name: str,
+        comment: str | None,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]],
+        target_node_id: str | None,
+        variables: ConcurrentStableDict[str, object],
+        idempotency_key: str | None,
+    ) -> None:
+        """在业务写事务内写入一条审批动作记录（唯一约束冲突映射 60005）。
+
+        Args:
+            session: 业务写事务会话。
+            instance_id: 流程实例主键。
+            action: 动作（`approve` / `reject` / `withdraw` / `comment`）。
+            task_id: 关联任务主键（实例级为空）。
+            node_instance_id: 节点实例主键（实例级为空）。
+            node_id: BPMN 节点标识。
+            node_name: 节点名称快照。
+            assignee_id: 动作执行人用户标识。
+            assignee_name: 动作执行人展示名快照。
+            comment: 审批意见 / 评论原文。
+            attachments: 归一后的附件对象数组。
+            target_node_id: 驳回退回目标节点 ID。
+            variables: 动作携带变量。
+            idempotency_key: 请求头幂等键（None 时内部生成唯一键）。
+
+        Raises:
+            WorkflowDuplicateSubmissionError: 记录幂等键唯一约束冲突（60005）。
+        """
+        key = idempotency_key if idempotency_key is not None else f"{action}-{uuid4().hex}"
+        try:
+            await WfRecordRepository(session).record_action(
+                instance_id=instance_id,
+                task_id=task_id,
+                node_instance_id=node_instance_id,
+                node_id=node_id,
+                node_name=node_name,
+                assignee_id=assignee_id,
+                assignee_name=assignee_name,
+                action=action,
+                comment=comment,
+                attachments=attachments,
+                target_node_id=target_node_id,
+                variables=variables,
+                idempotency_key=key,
+            )
+        except IntegrityError as exc:
+            raise WorkflowDuplicateSubmissionError(
+                "审批重复提交被拦截",
+                data=_error_data(reason="duplicate_submission"),
+            ) from exc
+
+    async def _enqueue_task_completed(
+        self,
+        session: DbSession,
+        *,
+        instance_id: int,
+        task_id: int,
+        approver_id: int,
+        action: str,
+    ) -> None:
+        """在业务事务内写 `wf.task.completed` 事件（现有契约 v1.0.0）。
+
+        Args:
+            session: 业务写事务会话。
+            instance_id: 流程实例主键。
+            task_id: 审批任务主键。
+            approver_id: 审批人用户标识。
+            action: 动作（`approve` / `reject`）。
+        """
+        fields: dict[str, object] = {  # bare-collections:allow（内部事件负载构造，调用即规整为并发集合）
+            "instance_id": str(instance_id),
+            "task_id": str(task_id),
+            "approver": str(approver_id),
+            "action": action,
+        }
+        await self._enqueue_instance_event(
+            session,
+            TASK_COMPLETED_EVENT,
+            aggregate_key=str(instance_id),
+            fields=fields,
+        )
+
+    async def _enqueue_instance_rejected(
+        self,
+        session: DbSession,
+        *,
+        instance_id: int,
+        node_id: str,
+        comment: str,
+    ) -> None:
+        """在业务事务内写 `wf.instance.rejected` 事件（现有契约 v1.0.0）。
+
+        Args:
+            session: 业务写事务会话。
+            instance_id: 流程实例主键。
+            node_id: 被驳回节点标识。
+            comment: 驳回意见原文。
+        """
+        fields: dict[str, object] = {  # bare-collections:allow（内部事件负载构造，调用即规整为并发集合）
+            "instance_id": str(instance_id),
+            "node_id": node_id,
+            "comment": comment,
+        }
+        await self._enqueue_instance_event(
+            session,
+            REJECTED_EVENT,
+            aggregate_key=str(instance_id),
+            fields=fields,
+        )
+
     async def complete_task(
         self,
         task_id: str,
         *,
         action: WorkflowAction,
         variables: ConcurrentStableDict[str, object] | None = None,
+        comment: str | None = None,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]] | None = None,
+        reject_mode: str | None = None,
+        target_node_id: str | None = None,
+        operator_id: int | None = None,
+        idempotency_key: str | None = None,
     ) -> ProcessInstance:
-        """完成待办任务并推进 / 终止 / 返回实例。
+        """完成待办任务（同意 / 驳回 / 评论 / 撤回兼容；转办走转办端点）。
 
         Args:
             task_id: `wf_task.id` 十进制字符串。
             action: 审批动作（五类）。
             variables: 动作携带变量（可选）。
+            comment: 审批意见 / 评论原文（驳回与评论必填）。
+            attachments: 审批附件对象列表（可选，最多 20 个）。
+            reject_mode: 驳回去向（`previous` / `node` / `terminate`，缺省上一节点）。
+            target_node_id: 驳回退回目标节点 ID（`reject_mode=node` 必填）。
+            operator_id: 操作人用户标识（传入时校验任务归属）。
+            idempotency_key: 写接口幂等键（可选；落 `wf_record` 并拦截重复）。
 
         Returns:
-            ProcessInstance: 推进后的实例投影。
+            ProcessInstance: 操作后的实例投影。
 
         Raises:
-            WorkflowTaskNotFoundError: 任务或关联实例不存在（60003）。
-            WorkflowTaskActionError: 状态 / 动作不允许或并发冲突（60004）。
-            WorkflowEngineError: 引擎 / 快照 / 超时异常（60009，实例置 abnormal）。
+            ParamError: 参数校验失败（10001）。
+            WorkflowTaskNotFoundError: 任务或实例不存在 / 非当前审批人（60003）。
+            WorkflowTaskActionError: 状态 / 动作 / 驳回目标不允许或并发冲突（60004）。
+            WorkflowDuplicateSubmissionError: 幂等键重复提交（60005）。
+            WorkflowEngineError: 引擎 / 快照 / 超时 / 审批人解析异常（60009，实例置 abnormal）。
         """
         started = time.perf_counter()
         task_id_int = self._parse_task_id(task_id)
         self._validate_variables(variables)
+        action_text = str(getattr(action, "value", action))
+        params = validate_action_parameters(
+            action_text,
+            comment=comment,
+            reject_mode=reject_mode,
+            target_node_id=target_node_id,
+        )
+        normalized_attachments = validate_attachments(attachments)
+        normalized_variables = _stable_variables(variables)
+        await self._ensure_idempotency_available(idempotency_key)
+        if action == WorkflowAction.TRANSFER:
+            raise WorkflowTaskActionError(
+                "转办动作请使用转办端点",
+                data=_error_data(reason="action_not_supported", task_id=str(task_id_int), action=action_text),
+            )
         async with self._sessions() as session:
-            task = await WfTaskRepository(session).get(task_id_int)
+            task_repo = WfTaskRepository(session)
+            node_repo = WfInstanceNodeRepository(session)
+            task = await task_repo.get(task_id_int)
             if task is None:
                 raise WorkflowTaskNotFoundError(
                     "审批任务不存在",
@@ -877,6 +1067,11 @@ class WorkflowEngineService(BaseFrameworkObject):
                     "审批任务关联的流程实例不存在",
                     data=_error_data(reason="instance_not_found", task_id=str(task_id_int)),
                 )
+            if operator_id is not None and int(task.assignee_id) != operator_id:
+                raise WorkflowTaskNotFoundError(
+                    "当前用户不是该任务审批人",
+                    data=_error_data(reason="task_not_owner", task_id=str(task_id_int)),
+                )
             if task.status != "pending" or instance.status != "running":
                 raise WorkflowTaskActionError(
                     "任务或实例当前状态不允许该动作",
@@ -886,117 +1081,157 @@ class WorkflowEngineService(BaseFrameworkObject):
                         instance_id=str(int(instance.id)),
                     ),
                 )
-            (
-                instance_id,
-                instance_version,
-                instance_status,
-                definition_key,
-                business_type,
-                business_id,
-                initiator_id,
-                current_node_id,
-                snapshot_version,
-                raw_snapshot,
-            ) = (
-                int(instance.id),
-                int(instance.version),
-                str(instance.status),
-                str(instance.definition_key),
-                str(instance.business_type),
-                str(instance.business_id),
-                int(instance.initiator_id),
-                str(instance.current_node_id),
-                int(instance.snapshot_version),
-                instance.engine_snapshot,
-            )
             task_node_instance_id = int(task.node_instance_id)
-            current_node_row = await WfInstanceNodeRepository(session).get(task_node_instance_id)
-            node_sign_type = str(current_node_row.sign_type) if current_node_row is not None else "any"
+            node = await node_repo.get(task_node_instance_id)
+            if node is None or node.status != "active":
+                raise WorkflowTaskActionError(
+                    "任务所在节点当前状态不允许该动作",
+                    data=_error_data(reason="state_not_allowed", task_id=str(task_id_int)),
+                )
+            instance_id = int(instance.id)
+            instance_version = int(instance.version)
+            instance_status = str(instance.status)
+            definition_key = str(instance.definition_key)
+            business_type = str(instance.business_type)
+            business_id = str(instance.business_id)
+            initiator_id = int(instance.initiator_id)
+            current_node_id = str(instance.current_node_id)
+            snapshot_version = int(instance.snapshot_version)
+            raw_snapshot = instance.engine_snapshot
+            node_sign_type = str(node.sign_type)
+            task_node_id = str(task.node_id)
+            task_node_name = str(task.node_name)
+            task_assignee_id = int(task.assignee_id)
+            task_assignee_name = str(task.assignee_name)
             partial_countersign = False
             if action == WorkflowAction.APPROVE and node_sign_type == "all":
-                node_pending = await WfTaskRepository(session).list_pending_for_node(task_node_instance_id)
+                node_pending = await task_repo.list_pending_for_node(task_node_instance_id)
                 partial_countersign = any(int(item.id) != task_id_int for item in node_pending)
-        if action == WorkflowAction.COMMENT:
-            await self._observe(operation="complete_task", result="ok", started=started)
-            _LOGGER.info(
-                "workflow_engine_complete",
-                instance_id=instance_id,
-                task_id=str(task_id_int),
-                action=action.value,
-                result="commented",
-            )
-            return ProcessInstance(
-                process_id=str(instance_id),
-                definition_key=definition_key,
-                business_type=business_type,
-                business_id=business_id,
-                current_node=current_node_id,
-                status=instance_status,
-            )
-        if action == WorkflowAction.TRANSFER:
-            raise WorkflowTaskActionError(
-                "转办动作暂未接入（归 03 域）",
-                data=_error_data(reason="action_not_supported", task_id=str(task_id_int), action=action.value),
-            )
-        if action in (WorkflowAction.REJECT, WorkflowAction.WITHDRAW):
-            if not is_valid_workflow_transition(instance_status, "rejected"):
-                raise WorkflowTaskActionError(
-                    "流程实例状态迁移不允许",
-                    data=_error_data(
-                        reason="state_not_allowed",
-                        task_id=str(task_id_int),
-                        instance_id=str(instance_id),
-                    ),
-                )
-            now = self._clock()
-            rejected = action == WorkflowAction.REJECT
-            async with self._sessions() as session, session.begin():
-                instance_repo = WfInstanceRepository(session)
-                task_repo = WfTaskRepository(session)
-                node_repo = WfInstanceNodeRepository(session)
-                pending_tasks = await task_repo.list_pending_for_instance(instance_id)
-                existing_nodes = await node_repo.list_for_instance(instance_id)
-                for pending in pending_tasks:
-                    await task_repo.update(int(pending.id), status="canceled")
-                for node in existing_nodes:
-                    if node.status != "active":
-                        continue
-                    if rejected and int(node.id) == task_node_instance_id:
-                        await node_repo.update(int(node.id), status="rejected", completed_at=now)
-                    else:
-                        await node_repo.update(int(node.id), status="skipped", completed_at=now)
-                updated = await instance_repo.cas_update(
-                    instance_id,
-                    instance_version,
-                    _values(
-                        status="rejected",
-                        ended_at=now,
-                    ),
-                )
-                if not updated:
-                    raise WorkflowTaskActionError(
-                        "流程实例已被并发更新，终止动作已回滚",
-                        data=_error_data(
-                            reason="concurrent_conflict",
-                            task_id=str(task_id_int),
-                            instance_id=str(instance_id),
-                        ),
+            reject_target: str | None = None
+            reject_target_name = ""
+            if action == WorkflowAction.REJECT and params.reject_mode != REJECT_MODE_TERMINATE:
+                process = await WfProcessRepository(session).get(int(instance.process_id))
+                if process is None:
+                    raise WorkflowDefinitionNotFoundError(
+                        "流程定义的固定版本不存在",
+                        data=_error_data(reason="definition_not_found", instance_id=str(instance_id)),
                     )
-            await self._observe(operation="complete_task", result="ok", started=started)
-            _LOGGER.info(
-                "workflow_engine_complete",
+                graph = parse_sequence_graph(str(process.bpmn_xml))
+                rows = await node_repo.list_for_instance(instance_id)
+                walked_names: ConcurrentStableDict[str, str] = ConcurrentStableDict()
+                for row in rows:
+                    row_node_id = str(row.node_id)
+                    if str(row.status) == "done" and row_node_id in graph.human_ids:
+                        walked_names.set(row_node_id, str(row.node_name)[:128])
+                walked = ConcurrentStableSet(walked_names)
+                if params.reject_mode == REJECT_MODE_NODE:
+                    candidate = params.target_node_id or ""
+                    if candidate == task_node_id or candidate not in walked:
+                        raise WorkflowTaskActionError(
+                            "驳回目标节点不在可退回范围",
+                            data=_error_data(
+                                reason="reject_target_invalid",
+                                task_id=str(task_id_int),
+                                target_node_id=candidate,
+                            ),
+                        )
+                    reject_target = candidate
+                else:
+                    previous = graph.resolve_previous_human_node(task_node_id, walked)
+                    if previous is None:
+                        previous = _fallback_previous_node(
+                            rows,
+                            current_node_id=task_node_id,
+                            current_node_instance_id=task_node_instance_id,
+                            walked=walked,
+                        )
+                    reject_target = previous
+                if reject_target is not None:
+                    reject_target_name = cast("str", walked_names.get(reject_target))
+        if action == WorkflowAction.COMMENT:
+            return await self._complete_comment(
+                task_id=task_id_int,
                 instance_id=instance_id,
-                task_id=str(task_id_int),
-                action=action.value,
-                result="rejected",
-            )
-            return ProcessInstance(
-                process_id=str(instance_id),
+                task_node_instance_id=task_node_instance_id,
+                task_node_id=task_node_id,
+                task_node_name=task_node_name,
+                task_assignee_id=task_assignee_id,
+                task_assignee_name=task_assignee_name,
                 definition_key=definition_key,
                 business_type=business_type,
                 business_id=business_id,
-                current_node=current_node_id,
-                status="rejected",
+                current_node_id=current_node_id,
+                instance_status=instance_status,
+                comment=params.comment,
+                attachments=normalized_attachments,
+                variables=normalized_variables,
+                idempotency_key=idempotency_key,
+                started=started,
+            )
+        if action == WorkflowAction.REJECT:
+            if reject_target is None:
+                return await self._complete_reject_terminate(
+                    task_id=task_id_int,
+                    instance_id=instance_id,
+                    instance_version=instance_version,
+                    instance_status=instance_status,
+                    definition_key=definition_key,
+                    business_type=business_type,
+                    business_id=business_id,
+                    current_node_id=current_node_id,
+                    task_node_instance_id=task_node_instance_id,
+                    task_node_id=task_node_id,
+                    task_node_name=task_node_name,
+                    task_assignee_id=task_assignee_id,
+                    task_assignee_name=task_assignee_name,
+                    comment=cast("str", params.comment),
+                    attachments=normalized_attachments,
+                    variables=normalized_variables,
+                    idempotency_key=idempotency_key,
+                    started=started,
+                )
+            return await self._complete_reject_to_node(
+                task_id=task_id_int,
+                instance_id=instance_id,
+                instance_version=instance_version,
+                definition_key=definition_key,
+                business_type=business_type,
+                business_id=business_id,
+                initiator_id=initiator_id,
+                task_node_instance_id=task_node_instance_id,
+                task_node_id=task_node_id,
+                task_node_name=task_node_name,
+                task_assignee_id=task_assignee_id,
+                task_assignee_name=task_assignee_name,
+                snapshot_version=snapshot_version,
+                raw_snapshot=raw_snapshot,
+                target=reject_target,
+                target_node_name=reject_target_name,
+                comment=cast("str", params.comment),
+                attachments=normalized_attachments,
+                variables=normalized_variables,
+                idempotency_key=idempotency_key,
+                started=started,
+            )
+        if action == WorkflowAction.WITHDRAW:
+            return await self._complete_withdraw_by_task(
+                task_id=task_id_int,
+                instance_id=instance_id,
+                instance_version=instance_version,
+                instance_status=instance_status,
+                definition_key=definition_key,
+                business_type=business_type,
+                business_id=business_id,
+                task_node_instance_id=task_node_instance_id,
+                task_node_id=task_node_id,
+                task_node_name=task_node_name,
+                task_assignee_id=task_assignee_id,
+                task_assignee_name=task_assignee_name,
+                comment=params.comment,
+                attachments=normalized_attachments,
+                variables=normalized_variables,
+                idempotency_key=idempotency_key,
+                started=started,
             )
         if action != WorkflowAction.APPROVE:
             raise WorkflowTaskActionError(
@@ -1013,6 +1248,15 @@ class WorkflowEngineService(BaseFrameworkObject):
                 business_type=business_type,
                 business_id=business_id,
                 current_node_id=current_node_id,
+                task_node_instance_id=task_node_instance_id,
+                task_node_id=task_node_id,
+                task_node_name=task_node_name,
+                task_assignee_id=task_assignee_id,
+                task_assignee_name=task_assignee_name,
+                comment=params.comment,
+                attachments=normalized_attachments,
+                variables=normalized_variables,
+                idempotency_key=idempotency_key,
                 started=started,
             )
         try:
@@ -1068,6 +1312,8 @@ class WorkflowEngineService(BaseFrameworkObject):
             await self._mark_abnormal(instance_id, instance_version, reason, resolution_error)
             raise resolution_error from exc
         now = self._clock()
+        final_node_id = ""
+        final_status = "running"
         try:
             async with self._sessions() as session, session.begin():
                 instance_repo = WfInstanceRepository(session)
@@ -1089,8 +1335,8 @@ class WorkflowEngineService(BaseFrameworkObject):
                     resolved_assignees=resolved_assignees,
                 )
                 node_by_id: ConcurrentStableDict[int, WfInstanceNode] = ConcurrentStableDict()
-                for node in existing_nodes:
-                    node_by_id.set(int(node.id), node)
+                for node_row in existing_nodes:
+                    node_by_id.set(int(node_row.id), node_row)
                 current_node = cast("WfInstanceNode", node_by_id.get(task_node_instance_id))
                 await task_repo.update(task_id_int, status="done", completed_at=now)
                 await node_repo.update(
@@ -1109,16 +1355,17 @@ class WorkflowEngineService(BaseFrameworkObject):
                             instance_id=str(instance_id),
                         ),
                     )
-                current_node_id = "" if prepared.completed else synced.current_node_id
-                current_node_name = "" if prepared.completed else synced.current_node_name
+                final_node_id = "" if prepared.completed else synced.current_node_id
+                final_node_name = "" if prepared.completed else synced.current_node_name
+                final_status = status
                 prepared.snapshot.set("task_index", synced.task_index)
                 updated = await instance_repo.cas_update(
                     instance_id,
                     instance_version,
                     _values(
                         status=status,
-                        current_node_id=current_node_id,
-                        current_node_name=current_node_name,
+                        current_node_id=final_node_id,
+                        current_node_name=final_node_name,
                         engine_snapshot=prepared.snapshot,
                         snapshot_version=SNAPSHOT_SCHEMA_VERSION,
                         ended_at=now if status == "finished" else None,
@@ -1134,6 +1381,29 @@ class WorkflowEngineService(BaseFrameworkObject):
                             instance_id=str(instance_id),
                         ),
                     )
+                await self._write_record(
+                    session,
+                    instance_id=instance_id,
+                    action=APPROVE_ACTION_APPROVE,
+                    task_id=task_id_int,
+                    node_instance_id=task_node_instance_id,
+                    node_id=task_node_id,
+                    node_name=task_node_name,
+                    assignee_id=task_assignee_id,
+                    assignee_name=task_assignee_name,
+                    comment=params.comment,
+                    attachments=normalized_attachments,
+                    target_node_id=None,
+                    variables=normalized_variables,
+                    idempotency_key=idempotency_key,
+                )
+                await self._enqueue_task_completed(
+                    session,
+                    instance_id=instance_id,
+                    task_id=task_id_int,
+                    approver_id=task_assignee_id,
+                    action=APPROVE_ACTION_APPROVE,
+                )
                 if status == "finished":
                     await self._enqueue_instance_event(
                         session,
@@ -1144,6 +1414,8 @@ class WorkflowEngineService(BaseFrameworkObject):
                             "result": FINISHED_RESULT,
                         },
                     )
+        except WorkflowTaskActionError:
+            raise
         except WorkflowEngineError as exc:
             reason = _reason_of(exc)
             await self._observe(operation="complete_task", result="error", started=started, reason=reason)
@@ -1155,7 +1427,63 @@ class WorkflowEngineService(BaseFrameworkObject):
             instance_id=instance_id,
             task_id=str(task_id_int),
             action=action.value,
-            result=status,
+            result=final_status,
+        )
+        return ProcessInstance(
+            process_id=str(instance_id),
+            definition_key=definition_key,
+            business_type=business_type,
+            business_id=business_id,
+            current_node=final_node_id,
+            status=final_status,
+        )
+
+    async def _complete_comment(
+        self,
+        *,
+        task_id: int,
+        instance_id: int,
+        task_node_instance_id: int,
+        task_node_id: str,
+        task_node_name: str,
+        task_assignee_id: int,
+        task_assignee_name: str,
+        definition_key: str,
+        business_type: str,
+        business_id: str,
+        current_node_id: str,
+        instance_status: str,
+        comment: str | None,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]],
+        variables: ConcurrentStableDict[str, object],
+        idempotency_key: str | None,
+        started: float,
+    ) -> ProcessInstance:
+        """评论动作：仅写审批记录，不推进引擎、不改任务 / 节点 / 实例状态。"""
+        async with self._sessions() as session, session.begin():
+            await self._write_record(
+                session,
+                instance_id=instance_id,
+                action=APPROVE_ACTION_COMMENT,
+                task_id=task_id,
+                node_instance_id=task_node_instance_id,
+                node_id=task_node_id,
+                node_name=task_node_name,
+                assignee_id=task_assignee_id,
+                assignee_name=task_assignee_name,
+                comment=comment,
+                attachments=attachments,
+                target_node_id=None,
+                variables=variables,
+                idempotency_key=idempotency_key,
+            )
+        await self._observe(operation="complete_task", result="ok", started=started)
+        _LOGGER.info(
+            "workflow_engine_complete",
+            instance_id=instance_id,
+            task_id=str(task_id),
+            action=APPROVE_ACTION_COMMENT,
+            result="commented",
         )
         return ProcessInstance(
             process_id=str(instance_id),
@@ -1163,7 +1491,422 @@ class WorkflowEngineService(BaseFrameworkObject):
             business_type=business_type,
             business_id=business_id,
             current_node=current_node_id,
-            status=status,
+            status=instance_status,
+        )
+
+    async def _complete_withdraw_by_task(
+        self,
+        *,
+        task_id: int,
+        instance_id: int,
+        instance_version: int,
+        instance_status: str,
+        definition_key: str,
+        business_type: str,
+        business_id: str,
+        task_node_instance_id: int,
+        task_node_id: str,
+        task_node_name: str,
+        task_assignee_id: int,
+        task_assignee_name: str,
+        comment: str | None,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]],
+        variables: ConcurrentStableDict[str, object],
+        idempotency_key: str | None,
+        started: float,
+    ) -> ProcessInstance:
+        """任务级兼容撤回：终止实例、取消待办、节点跳过并写 withdraw 记录（不推进、不写事件）。"""
+        if not is_valid_workflow_transition(instance_status, "rejected"):
+            raise WorkflowTaskActionError(
+                "流程实例状态迁移不允许",
+                data=_error_data(reason="state_not_allowed", task_id=str(task_id), instance_id=str(instance_id)),
+            )
+        now = self._clock()
+        async with self._sessions() as session, session.begin():
+            instance_repo = WfInstanceRepository(session)
+            task_repo = WfTaskRepository(session)
+            node_repo = WfInstanceNodeRepository(session)
+            pending_tasks = await task_repo.list_pending_for_instance(instance_id)
+            for pending in pending_tasks:
+                await task_repo.update(int(pending.id), status="canceled")
+            existing_nodes = await node_repo.list_for_instance(instance_id)
+            for node in existing_nodes:
+                if node.status != "active":
+                    continue
+                await node_repo.update(int(node.id), status="skipped", completed_at=now)
+            updated = await instance_repo.cas_update(
+                instance_id,
+                instance_version,
+                _values(status="rejected", ended_at=now, current_node_id="", current_node_name=""),
+            )
+            if not updated:
+                raise WorkflowTaskActionError(
+                    "流程实例已被并发更新，撤回已回滚",
+                    data=_error_data(reason="concurrent_conflict", task_id=str(task_id), instance_id=str(instance_id)),
+                )
+            await self._write_record(
+                session,
+                instance_id=instance_id,
+                action="withdraw",
+                task_id=task_id,
+                node_instance_id=task_node_instance_id,
+                node_id=task_node_id,
+                node_name=task_node_name,
+                assignee_id=task_assignee_id,
+                assignee_name=task_assignee_name,
+                comment=comment,
+                attachments=attachments,
+                target_node_id=None,
+                variables=variables,
+                idempotency_key=idempotency_key,
+            )
+        await self._observe(operation="complete_task", result="ok", started=started)
+        _LOGGER.info(
+            "workflow_engine_complete",
+            instance_id=instance_id,
+            task_id=str(task_id),
+            action="withdraw",
+            result="rejected",
+        )
+        return ProcessInstance(
+            process_id=str(instance_id),
+            definition_key=definition_key,
+            business_type=business_type,
+            business_id=business_id,
+            current_node="",
+            status="rejected",
+        )
+
+    async def _complete_reject_terminate(
+        self,
+        *,
+        task_id: int,
+        instance_id: int,
+        instance_version: int,
+        instance_status: str,
+        definition_key: str,
+        business_type: str,
+        business_id: str,
+        current_node_id: str,
+        task_node_instance_id: int,
+        task_node_id: str,
+        task_node_name: str,
+        task_assignee_id: int,
+        task_assignee_name: str,
+        comment: str,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]],
+        variables: ConcurrentStableDict[str, object],
+        idempotency_key: str | None,
+        started: float,
+    ) -> ProcessInstance:
+        """驳回终止：当前任务已办、其余待办取消、当前节点 rejected、其余 active 节点 skipped、实例 rejected。"""
+        if not is_valid_workflow_transition(instance_status, "rejected"):
+            raise WorkflowTaskActionError(
+                "流程实例状态迁移不允许",
+                data=_error_data(reason="state_not_allowed", task_id=str(task_id), instance_id=str(instance_id)),
+            )
+        now = self._clock()
+        async with self._sessions() as session, session.begin():
+            instance_repo = WfInstanceRepository(session)
+            task_repo = WfTaskRepository(session)
+            node_repo = WfInstanceNodeRepository(session)
+            pending_tasks = await task_repo.list_pending_for_instance(instance_id)
+            for pending in pending_tasks:
+                if int(pending.id) == task_id:
+                    await task_repo.update(task_id, status="done", completed_at=now)
+                else:
+                    await task_repo.update(int(pending.id), status="canceled")
+            existing_nodes = await node_repo.list_for_instance(instance_id)
+            for node in existing_nodes:
+                if node.status != "active":
+                    continue
+                if int(node.id) == task_node_instance_id:
+                    await node_repo.update(int(node.id), status="rejected", completed_at=now)
+                else:
+                    await node_repo.update(int(node.id), status="skipped", completed_at=now)
+            updated = await instance_repo.cas_update(
+                instance_id,
+                instance_version,
+                _values(status="rejected", ended_at=now),
+            )
+            if not updated:
+                raise WorkflowTaskActionError(
+                    "流程实例已被并发更新，驳回终止已回滚",
+                    data=_error_data(reason="concurrent_conflict", task_id=str(task_id), instance_id=str(instance_id)),
+                )
+            await self._write_record(
+                session,
+                instance_id=instance_id,
+                action=APPROVE_ACTION_REJECT,
+                task_id=task_id,
+                node_instance_id=task_node_instance_id,
+                node_id=task_node_id,
+                node_name=task_node_name,
+                assignee_id=task_assignee_id,
+                assignee_name=task_assignee_name,
+                comment=comment,
+                attachments=attachments,
+                target_node_id=None,
+                variables=variables,
+                idempotency_key=idempotency_key,
+            )
+            await self._enqueue_task_completed(
+                session,
+                instance_id=instance_id,
+                task_id=task_id,
+                approver_id=task_assignee_id,
+                action=APPROVE_ACTION_REJECT,
+            )
+            await self._enqueue_instance_rejected(
+                session,
+                instance_id=instance_id,
+                node_id=task_node_id,
+                comment=comment,
+            )
+        await self._observe(operation="complete_task", result="ok", started=started)
+        _LOGGER.info(
+            "workflow_engine_complete",
+            instance_id=instance_id,
+            task_id=str(task_id),
+            action=APPROVE_ACTION_REJECT,
+            result="rejected",
+        )
+        return ProcessInstance(
+            process_id=str(instance_id),
+            definition_key=definition_key,
+            business_type=business_type,
+            business_id=business_id,
+            current_node=current_node_id,
+            status="rejected",
+        )
+
+    async def _complete_reject_to_node(
+        self,
+        *,
+        task_id: int,
+        instance_id: int,
+        instance_version: int,
+        definition_key: str,
+        business_type: str,
+        business_id: str,
+        initiator_id: int,
+        task_node_instance_id: int,
+        task_node_id: str,
+        task_node_name: str,
+        task_assignee_id: int,
+        task_assignee_name: str,
+        snapshot_version: int,
+        raw_snapshot: ConcurrentStableDict[str, object],
+        target: str,
+        target_node_name: str,
+        comment: str,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]],
+        variables: ConcurrentStableDict[str, object],
+        idempotency_key: str | None,
+        started: float,
+    ) -> ProcessInstance:
+        """驳回退回节点：引擎级重置到目标节点并重新物化待办，实例保持 running。"""
+        try:
+            prepared = await self._run_reject_reset(
+                snapshot_version,
+                raw_snapshot,
+                target,
+                target_node_name,
+                variables,
+                instance_id=instance_id,
+            )
+        except WorkflowTaskActionError:
+            raise
+        except WorkflowEngineError as exc:
+            reason = _reason_of(exc)
+            result = "timeout" if reason == "timeout" else "error"
+            await self._observe(operation="complete_task", result=result, started=started, reason=reason)
+            await self._mark_abnormal(instance_id, instance_version, reason, exc)
+            raise
+        except Exception as exc:
+            reason = classify_expression_error(exc) or "engine_error"
+            error = WorkflowEngineError(
+                "工作流引擎执行异常",
+                data=_error_data(reason=reason, instance_id=str(instance_id), task_id=str(task_id)),
+            )
+            await self._observe(operation="complete_task", result="error", started=started, reason=reason)
+            await self._mark_abnormal(instance_id, instance_version, reason, error)
+            raise error from exc
+        target_ready = ConcurrentStableList(ready for ready in prepared.ready_tasks if ready.node_id == target)
+        try:
+            resolved_assignees = await self._resolve_ready_assignees(
+                ready_tasks=target_ready,
+                node_configs=prepared.node_configs,
+                initiator_id=initiator_id,
+            )
+        except AssigneeResolutionError as exc:
+            reason = exc.reason
+            resolution_error = WorkflowEngineError(
+                "用户任务无法解析审批人",
+                data=_error_data(reason=reason, instance_id=str(instance_id), task_id=str(task_id)),
+            )
+            await self._observe(operation="complete_task", result="error", started=started, reason=reason)
+            await self._mark_abnormal(instance_id, instance_version, reason, resolution_error)
+            raise resolution_error from exc
+        now = self._clock()
+        try:
+            async with self._sessions() as session, session.begin():
+                instance_repo = WfInstanceRepository(session)
+                task_repo = WfTaskRepository(session)
+                node_repo = WfInstanceNodeRepository(session)
+                pending_tasks = await task_repo.list_pending_for_instance(instance_id)
+                existing_nodes = await node_repo.list_for_instance(instance_id)
+                for pending in pending_tasks:
+                    if int(pending.id) == task_id:
+                        await task_repo.update(task_id, status="done", completed_at=now)
+                    else:
+                        await task_repo.update(int(pending.id), status="canceled")
+                for node in existing_nodes:
+                    if node.status != "active":
+                        continue
+                    if int(node.id) == task_node_instance_id:
+                        await node_repo.update(
+                            int(node.id),
+                            status="rejected",
+                            rejected_target_node_id=target,
+                            completed_at=now,
+                        )
+                    else:
+                        await node_repo.update(int(node.id), status="skipped", completed_at=now)
+                synced = await self._sync_ready_tasks(
+                    session=session,
+                    instance_id=instance_id,
+                    ready_tasks=target_ready,
+                    existing_nodes=existing_nodes,
+                    pending_tasks=ConcurrentStableList(),
+                    previous_task_index=ConcurrentStableDict(),
+                    current_task_id=None,
+                    initiator_id=initiator_id,
+                    now=now,
+                    node_configs=prepared.node_configs,
+                    resolved_assignees=resolved_assignees,
+                )
+                prepared.snapshot.set("task_index", synced.task_index)
+                updated = await instance_repo.cas_update(
+                    instance_id,
+                    instance_version,
+                    _values(
+                        status="running",
+                        current_node_id=target,
+                        current_node_name=target_node_name,
+                        engine_snapshot=prepared.snapshot,
+                        snapshot_version=SNAPSHOT_SCHEMA_VERSION,
+                        ended_at=None,
+                        abnormal_reason=None,
+                    ),
+                )
+                if not updated:
+                    raise WorkflowTaskActionError(
+                        "流程实例已被并发更新，驳回退回已回滚",
+                        data=_error_data(
+                            reason="concurrent_conflict",
+                            task_id=str(task_id),
+                            instance_id=str(instance_id),
+                        ),
+                    )
+                await self._write_record(
+                    session,
+                    instance_id=instance_id,
+                    action=APPROVE_ACTION_REJECT,
+                    task_id=task_id,
+                    node_instance_id=task_node_instance_id,
+                    node_id=task_node_id,
+                    node_name=task_node_name,
+                    assignee_id=task_assignee_id,
+                    assignee_name=task_assignee_name,
+                    comment=comment,
+                    attachments=attachments,
+                    target_node_id=target,
+                    variables=variables,
+                    idempotency_key=idempotency_key,
+                )
+                await self._enqueue_task_completed(
+                    session,
+                    instance_id=instance_id,
+                    task_id=task_id,
+                    approver_id=task_assignee_id,
+                    action=APPROVE_ACTION_REJECT,
+                )
+        except WorkflowTaskActionError:
+            raise
+        except WorkflowEngineError as exc:
+            reason = _reason_of(exc)
+            await self._observe(operation="complete_task", result="error", started=started, reason=reason)
+            await self._mark_abnormal(instance_id, instance_version, reason, exc)
+            raise
+        await self._observe(operation="complete_task", result="ok", started=started)
+        _LOGGER.info(
+            "workflow_engine_complete",
+            instance_id=instance_id,
+            task_id=str(task_id),
+            action=APPROVE_ACTION_REJECT,
+            result="returned",
+            target_node_id=target,
+        )
+        return ProcessInstance(
+            process_id=str(instance_id),
+            definition_key=definition_key,
+            business_type=business_type,
+            business_id=business_id,
+            current_node=target,
+            status="running",
+        )
+
+    async def _run_reject_reset(
+        self,
+        snapshot_version: int,
+        raw_snapshot: ConcurrentStableDict[str, object],
+        target_node_id: str,
+        target_node_name: str,
+        variables: ConcurrentStableDict[str, object],
+        *,
+        instance_id: int,
+    ) -> PreparedWorkflow:
+        """在线程池解码快照并回退到目标节点。"""
+        return await self._runner.run(
+            lambda: self._reset_to_node(
+                snapshot_version,
+                raw_snapshot,
+                target_node_id,
+                target_node_name,
+                variables,
+                instance_id=instance_id,
+            ),
+            timeout_seconds=self._timeout_seconds,
+        )
+
+    def _reset_to_node(
+        self,
+        snapshot_version: int,
+        raw_snapshot: ConcurrentStableDict[str, object],
+        target_node_id: str,
+        target_node_name: str,
+        variables: ConcurrentStableDict[str, object],
+        *,
+        instance_id: int,
+    ) -> PreparedWorkflow:
+        """解码快照、引擎回退到目标节点并编码新快照（同步纯计算）。"""
+        decoded = self._codec.decode(snapshot_version, raw_snapshot)
+        self._runtime.reset_to_user_task(decoded.workflow, target_node_id, variables)
+        ready_tasks = self._runtime.ready_user_tasks(decoded.workflow)
+        completed = self._runtime.is_completed(decoded.workflow)
+        context = ConcurrentStableDict[str, object]()
+        context.set("instance_id", str(instance_id))
+        context.set("current_node_id", target_node_id)
+        context.set("current_node_name", target_node_name[:128])
+        self._runtime.apply_context(decoded.workflow, context)
+        snapshot = self._codec.encode(decoded.workflow, ConcurrentStableDict(), decoded.node_configs)
+        return PreparedWorkflow(
+            snapshot=snapshot,
+            ready_tasks=ready_tasks,
+            completed=completed,
+            previous_task_index=ConcurrentStableDict(),
+            node_configs=decoded.node_configs,
         )
 
     async def _complete_partial_countersign(
@@ -1177,6 +1920,15 @@ class WorkflowEngineService(BaseFrameworkObject):
         business_type: str,
         business_id: str,
         current_node_id: str,
+        task_node_instance_id: int,
+        task_node_id: str,
+        task_node_name: str,
+        task_assignee_id: int,
+        task_assignee_name: str,
+        comment: str | None,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]],
+        variables: ConcurrentStableDict[str, object],
+        idempotency_key: str | None,
         started: float,
     ) -> ProcessInstance:
         """会签部分完成：当前任务置已办、节点累加已签数，不推进引擎、不改实例当前节点。"""
@@ -1216,6 +1968,29 @@ class WorkflowEngineService(BaseFrameworkObject):
                             instance_id=str(instance_id),
                         ),
                     )
+                await self._write_record(
+                    session,
+                    instance_id=instance_id,
+                    action=APPROVE_ACTION_APPROVE,
+                    task_id=task_id,
+                    node_instance_id=task_node_instance_id,
+                    node_id=task_node_id,
+                    node_name=task_node_name,
+                    assignee_id=task_assignee_id,
+                    assignee_name=task_assignee_name,
+                    comment=comment,
+                    attachments=attachments,
+                    target_node_id=None,
+                    variables=variables,
+                    idempotency_key=idempotency_key,
+                )
+                await self._enqueue_task_completed(
+                    session,
+                    instance_id=instance_id,
+                    task_id=task_id,
+                    approver_id=task_assignee_id,
+                    action=APPROVE_ACTION_APPROVE,
+                )
         except WorkflowTaskActionError:
             raise
         await self._observe(operation="complete_task", result="ok", started=started)
@@ -1223,7 +1998,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             "workflow_engine_complete",
             instance_id=instance_id,
             task_id=str(task_id),
-            action="approve",
+            action=APPROVE_ACTION_APPROVE,
             result="partially_approved",
         )
         return ProcessInstance(
@@ -1235,12 +2010,142 @@ class WorkflowEngineService(BaseFrameworkObject):
             status=instance_status,
         )
 
+    async def withdraw_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]] | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """撤回流程实例（仅发起人且实例 running；取消待办、节点跳过、写 withdraw 记录）。
+
+        Args:
+            instance_id: 实例主键字符串。
+            operator_id: 操作人用户标识（须为发起人）。
+            comment: 撤回意见（可选原文）。
+            attachments: 附件对象列表（可选）。
+            idempotency_key: 写接口幂等键（可选）。
+
+        Returns:
+            ProcessInstance: 撤回后的实例投影（`status="rejected"`）。
+
+        Raises:
+            ParamError: 参数校验失败（10001）。
+            WorkflowDefinitionNotFoundError: 实例不存在（60001）。
+            WorkflowTaskNotFoundError: 非发起人 / 操作人缺失（60003）。
+            WorkflowTaskActionError: 实例非运行中 / 并发冲突（60004）。
+            WorkflowDuplicateSubmissionError: 幂等键重复提交（60005）。
+        """
+        started = time.perf_counter()
+        try:
+            instance_id_int = int(instance_id)
+        except ValueError as exc:
+            raise WorkflowDefinitionNotFoundError(
+                "流程实例不存在",
+                data=_error_data(reason="instance_not_found", instance_id=instance_id),
+            ) from exc
+        if instance_id_int <= 0:
+            raise WorkflowDefinitionNotFoundError(
+                "流程实例不存在",
+                data=_error_data(reason="instance_not_found", instance_id=instance_id),
+            )
+        comment_text = validate_comment(comment, required=False)
+        normalized_attachments = validate_attachments(attachments)
+        await self._ensure_idempotency_available(idempotency_key)
+        async with self._sessions() as session:
+            instance = await WfInstanceRepository(session).get(instance_id_int)
+            if instance is None:
+                raise WorkflowDefinitionNotFoundError(
+                    "流程实例不存在",
+                    data=_error_data(reason="instance_not_found", instance_id=str(instance_id_int)),
+                )
+            if operator_id is None or int(instance.initiator_id) != operator_id:
+                raise WorkflowTaskNotFoundError(
+                    "仅流程发起人可撤回实例",
+                    data=_error_data(reason="not_initiator", instance_id=str(instance_id_int)),
+                )
+            if str(instance.status) != "running":
+                raise WorkflowTaskActionError(
+                    "流程实例当前状态不允许撤回",
+                    data=_error_data(reason="state_not_allowed", instance_id=str(instance_id_int)),
+                )
+            instance_version = int(instance.version)
+            definition_key = str(instance.definition_key)
+            business_type = str(instance.business_type)
+            business_id = str(instance.business_id)
+            initiator_name = str(instance.initiator_name)[:128]
+            previous_node_id = str(instance.current_node_id)
+            previous_node_name = str(instance.current_node_name)
+        if not is_valid_workflow_transition("running", "rejected"):
+            raise WorkflowTaskActionError(
+                "流程实例状态迁移不允许",
+                data=_error_data(reason="state_not_allowed", instance_id=str(instance_id_int)),
+            )
+        now = self._clock()
+        async with self._sessions() as session, session.begin():
+            instance_repo = WfInstanceRepository(session)
+            task_repo = WfTaskRepository(session)
+            node_repo = WfInstanceNodeRepository(session)
+            pending_tasks = await task_repo.list_pending_for_instance(instance_id_int)
+            for pending in pending_tasks:
+                await task_repo.update(int(pending.id), status="canceled")
+            existing_nodes = await node_repo.list_for_instance(instance_id_int)
+            for node in existing_nodes:
+                if node.status != "active":
+                    continue
+                await node_repo.update(int(node.id), status="skipped", completed_at=now)
+            updated = await instance_repo.cas_update(
+                instance_id_int,
+                instance_version,
+                _values(status="rejected", ended_at=now, current_node_id="", current_node_name=""),
+            )
+            if not updated:
+                raise WorkflowTaskActionError(
+                    "流程实例已被并发更新，撤回已回滚",
+                    data=_error_data(reason="concurrent_conflict", instance_id=str(instance_id_int)),
+                )
+            await self._write_record(
+                session,
+                instance_id=instance_id_int,
+                action="withdraw",
+                task_id=None,
+                node_instance_id=None,
+                node_id=previous_node_id if previous_node_id else None,
+                node_name=previous_node_name if previous_node_name else None,
+                assignee_id=operator_id,
+                assignee_name=initiator_name,
+                comment=comment_text,
+                attachments=normalized_attachments,
+                target_node_id=None,
+                variables=ConcurrentStableDict(),
+                idempotency_key=idempotency_key,
+            )
+        await self._observe(operation="withdraw_instance", result="ok", started=started)
+        _LOGGER.info(
+            "workflow_engine_complete",
+            instance_id=instance_id_int,
+            action="withdraw",
+            result="rejected",
+        )
+        return ProcessInstance(
+            process_id=str(instance_id_int),
+            definition_key=definition_key,
+            business_type=business_type,
+            business_id=business_id,
+            current_node="",
+            status="rejected",
+        )
+
     async def transfer_task(
         self,
         task_id: str,
         *,
         target_user_id: int,
         comment: str | None = None,
+        operator_id: int | None = None,
+        idempotency_key: str | None = None,
     ) -> ProcessInstance:
         """转办待办任务：校验归属与目标用户，旧任务取消、同节点新建目标任务并写转办记录。
 
@@ -1248,6 +2153,8 @@ class WorkflowEngineService(BaseFrameworkObject):
             task_id: `wf_task.id` 十进制字符串。
             target_user_id: 目标审批人用户标识。
             comment: 转办意见（可选）。
+            operator_id: 操作人用户标识（缺省回落当前用户上下文）。
+            idempotency_key: 写接口幂等键（可选）。
 
         Returns:
             ProcessInstance: 实例投影（不推进引擎、不改变实例状态与快照）。
@@ -1256,10 +2163,11 @@ class WorkflowEngineService(BaseFrameworkObject):
             WorkflowTaskNotFoundError: 任务不存在或当前用户非该任务审批人（60003）。
             WorkflowTaskActionError: 状态不允许 / 目标非法 / 目标已在该节点有待办 / 并发冲突（60004）。
             WorkflowEngineError: 平台用户只读出口不可达或响应非法（60009）。
+            WorkflowDuplicateSubmissionError: 幂等键重复提交（60005）。
         """
         started = time.perf_counter()
         task_id_int = self._parse_task_id(task_id)
-        operator = get_current_user_id()
+        operator = operator_id if operator_id is not None else get_current_user_id()
         if operator is None:
             raise WorkflowTaskNotFoundError(
                 "缺少当前审批人上下文",
@@ -1270,6 +2178,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                 "转办目标用户标识非法",
                 data=_error_data(reason="transfer_target_invalid", task_id=str(task_id_int)),
             )
+        await self._ensure_idempotency_available(idempotency_key)
         async with self._sessions() as session:
             task = await WfTaskRepository(session).get(task_id_int)
             if task is None:
@@ -1431,20 +2340,27 @@ class WorkflowEngineService(BaseFrameworkObject):
                         target_name=target_name[:128],
                     ),
                 )
-                await WfRecordRepository(session).record_transfer(
-                    instance_id=instance_id,
-                    task_id=task_id_int,
-                    node_instance_id=task_node_instance_id,
-                    node_id=task_node_id,
-                    node_name=task_node_name,
-                    assignee_id=operator,
-                    assignee_name=original_assignee_name[:128],
-                    comment=comment,
-                    transfer_to_id=target_user_id,
-                    transfer_to_name=target_name[:128],
-                    target_task_id=new_task_id,
-                    idempotency_key=f"transfer-{uuid4().hex}",
-                )
+                record_key = idempotency_key if idempotency_key is not None else f"transfer-{uuid4().hex}"
+                try:
+                    await WfRecordRepository(session).record_transfer(
+                        instance_id=instance_id,
+                        task_id=task_id_int,
+                        node_instance_id=task_node_instance_id,
+                        node_id=task_node_id,
+                        node_name=task_node_name,
+                        assignee_id=operator,
+                        assignee_name=original_assignee_name[:128],
+                        comment=comment,
+                        transfer_to_id=target_user_id,
+                        transfer_to_name=target_name[:128],
+                        target_task_id=new_task_id,
+                        idempotency_key=record_key,
+                    )
+                except IntegrityError as exc:
+                    raise WorkflowDuplicateSubmissionError(
+                        "审批重复提交被拦截",
+                        data=_error_data(reason="duplicate_submission"),
+                    ) from exc
         except WorkflowTaskActionError:
             raise
         await self._observe(operation="transfer_task", result="ok", started=started)
@@ -1892,6 +2808,57 @@ class WorkflowEngineService(BaseFrameworkObject):
                 "流程变量包含不可序列化值",
                 data=_error_data(reason="invalid_variables"),
             ) from exc
+
+
+def _stable_variables(
+    variables: ConcurrentStableDict[str, object] | None,
+) -> ConcurrentStableDict[str, object]:
+    """把动作携带变量规整为内置容器映射（None 返回空映射）。
+
+    Args:
+        variables: 原始变量映射（可空）。
+
+    Returns:
+        ConcurrentStableDict[str, object]: 规整后的变量映射。
+    """
+    if variables is None:
+        return ConcurrentStableDict()
+    return cast("ConcurrentStableDict[str, object]", normalize_collections(variables))
+
+
+def _fallback_previous_node(
+    rows: ConcurrentStableList[WfInstanceNode],
+    *,
+    current_node_id: str,
+    current_node_instance_id: int,
+    walked: ConcurrentStableSet[str],
+) -> str | None:
+    """实例节点序列兜底解析上一人工节点（链图中当前行之前最近一个已完成节点）。
+
+    Args:
+        rows: 实例节点行（按进入顺序升序）。
+        current_node_id: 当前任务节点标识（排除自身）。
+        current_node_instance_id: 当前节点实例主键。
+        walked: 已走过（`done`）人工节点标识集合。
+
+    Returns:
+        str | None: 上一人工节点标识；无命中返回 None。
+    """
+    current_seq = max(
+        (int(row.sequence_no) for row in rows if int(row.id) == current_node_instance_id),
+        default=0,
+    )
+    candidate: str | None = None
+    for row in rows:
+        node_id = str(row.node_id)
+        if (
+            int(row.sequence_no) < current_seq
+            and str(row.status) == "done"
+            and node_id in walked
+            and node_id != current_node_id
+        ):
+            candidate = node_id
+    return candidate
 
 
 def _normalize_assignees(assignees: ConcurrentStableList[TaskAssignee]) -> ConcurrentStableList[TaskAssignee]:

@@ -413,12 +413,14 @@ class TestTaskApiUnit(ServiceUnitCase):
     """转办路由权限码绑定、拒绝响应与缺失实例分支。"""
 
     async def test_route_permission_codes(self) -> None:
-        """转办路由只绑定一条路径并携带 `wf:approve` 权限码。"""
+        """任务路由绑定审批与转办两条路径且携带 `wf:approve` 权限码。"""
         routes = [route for route in task_api.router.routes if isinstance(route, APIRoute)]
         assert [(route.path, sorted(route.methods or ())) for route in routes] == [
-            ("/wf/tasks/{task_id}/transfer", ["POST"])
+            ("/wf/tasks/{task_id}/approve", ["POST"]),
+            ("/wf/tasks/{task_id}/transfer", ["POST"]),
         ]
         assert _route_permission_codes(routes[0]) == ConcurrentStableSet({"wf:approve"})
+        assert _route_permission_codes(routes[1]) == ConcurrentStableSet({"wf:approve"})
 
     async def test_denied_permission_raises_30001(self) -> None:
         """权限拒绝时抛业务异常 30001 / 403。"""
@@ -451,21 +453,33 @@ class TestTaskApiUnit(ServiceUnitCase):
 
         class _Engine:
             async def transfer_task(
-                self, task_id: str, *, target_user_id: int, comment: str | None = None
+                self,
+                task_id: str,
+                *,
+                target_user_id: int,
+                comment: str | None = None,
+                operator_id: int | None = None,
+                idempotency_key: str | None = None,
             ) -> ProcessInstance:
-                del task_id, target_user_id, comment
+                del task_id, target_user_id, comment, operator_id, idempotency_key
                 return ProcessInstance(process_id="1", status="running")
 
         async def missing_get(_repo: object, _instance_id: int) -> object:
             return None
 
         self.monkeypatch.setattr(WfInstanceRepository, "get", missing_get)
-        with pytest.raises(WorkflowTaskNotFoundError) as caught:
-            await task_api.transfer_task(
-                engine=cast("Any", _Engine()),
-                uow=cast("Any", _FakeUow()),
-                task_id=1,
-                req=TaskTransferRequest(target_user_id=2, comment="x"),
-            )
+        from bms_core.core.context import reset_current_user_id, set_current_user_id
+
+        token = set_current_user_id(self.user_id())
+        try:
+            with pytest.raises(WorkflowTaskNotFoundError) as caught:
+                await task_api.transfer_task(
+                    engine=cast("Any", _Engine()),
+                    uow=cast("Any", _FakeUow()),
+                    task_id=1,
+                    req=TaskTransferRequest(target_user_id=2, comment="x"),
+                )
+        finally:
+            reset_current_user_id(token)
         assert caught.value.code == 60003
         assert cast("dict[str, object]", caught.value.data).get("reason") == "instance_not_found"

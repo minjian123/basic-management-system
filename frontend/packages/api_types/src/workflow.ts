@@ -308,7 +308,7 @@ export interface paths {
         };
         /**
          * Get Process Instance
-         * @description 取流程实例最小详情（摘要 + 固定版本定义 XML + 异常原因）。
+         * @description 取流程实例详情（摘要 + 固定版本 XML + 异常原因 + 人工节点序列 + 可操作标记）。
          *
          *     Args:
          *         uow: 请求级工作单元。
@@ -323,6 +323,70 @@ export interface paths {
         get: operations["get_process_instance_api_v1_wf_instances__instance_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wf/instances/{instance_id}/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Instance Records
+         * @description 实例审批记录分页查询（按推进顺序，支持排序白名单）。
+         *
+         *     Args:
+         *         uow: 请求级工作单元。
+         *         instance_id: 实例主键。
+         *         page: 分页与排序参数。
+         *
+         *     Returns:
+         *         ApiResponse[BasePageResponse[WorkflowRecordItem]]: 审批记录分页。
+         *
+         *     Raises:
+         *         WorkflowDefinitionNotFoundError: 实例不存在（60001）。
+         */
+        get: operations["list_instance_records_api_v1_wf_instances__instance_id__records_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wf/instances/{instance_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw Process Instance
+         * @description 撤回流程实例（仅发起人且实例运行中；写 withdraw 记录并置 rejected）。
+         *
+         *     Args:
+         *         engine: 应用装配的工作流引擎。
+         *         uow: 请求级工作单元。
+         *         instance_id: 实例主键。
+         *         req: 撤回请求（意见 / 附件）。
+         *         idempotency_key: 可选写接口幂等键。
+         *
+         *     Returns:
+         *         ApiResponse[ProcessInstanceSummary]: 撤回后的实例摘要。
+         *
+         *     Raises:
+         *         WorkflowDefinitionNotFoundError: 撤回后读取不到实例行（数据不一致，60001）。
+         */
+        post: operations["withdraw_process_instance_api_v1_wf_instances__instance_id__withdraw_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -625,6 +689,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wf/tasks/{task_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Task
+         * @description 任务审批动作（同意 / 驳回 / 评论；驳回支持三种去向）。
+         *
+         *     Args:
+         *         engine: 应用装配的工作流引擎。
+         *         uow: 请求级工作单元。
+         *         task_id: 任务主键。
+         *         req: 审批动作请求。
+         *         idempotency_key: 可选写接口幂等键。
+         *
+         *     Returns:
+         *         ApiResponse[ProcessInstanceSummary]: 操作后的实例摘要。
+         */
+        post: operations["approve_task_api_v1_wf_tasks__task_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wf/tasks/{task_id}/transfer": {
         parameters: {
             query?: never;
@@ -643,12 +737,10 @@ export interface paths {
          *         uow: 请求级工作单元。
          *         task_id: 原任务主键。
          *         req: 转办请求（目标审批人 / 意见）。
+         *         idempotency_key: 可选写接口幂等键。
          *
          *     Returns:
          *         ApiResponse[ProcessInstanceSummary]: 实例摘要。
-         *
-         *     Raises:
-         *         WorkflowTaskNotFoundError: 转办后实例摘要读取不到（数据不一致，60003）。
          */
         post: operations["transfer_task_api_v1_wf_tasks__task_id__transfer_post"];
         delete?: never;
@@ -761,6 +853,20 @@ export interface components {
              */
             code: number;
             data?: components["schemas"]["BasePageResponse_ProcessTemplateRecord_"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[BasePageResponse[WorkflowRecordItem]] */
+        ApiResponse_BasePageResponse_WorkflowRecordItem__: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["BasePageResponse_WorkflowRecordItem_"] | null;
             /**
              * Message
              * @default ok
@@ -937,6 +1043,32 @@ export interface components {
              */
             message: string;
         };
+        /**
+         * ApprovalAttachment
+         * @description 审批附件对象（文件标识与展示信息，不存文件内容）。
+         */
+        ApprovalAttachment: {
+            /**
+             * File Id
+             * @description 文件标识（文件服务返回）
+             */
+            file_id: string;
+            /**
+             * Name
+             * @description 附件文件名（展示）
+             */
+            name: string;
+            /**
+             * Size
+             * @description 文件大小（字节，可选）
+             */
+            size?: number | null;
+            /**
+             * Url
+             * @description 预览地址（可选）
+             */
+            url?: string | null;
+        };
         /** BasePageResponse[ProcessDefinitionListItem] */
         BasePageResponse_ProcessDefinitionListItem_: {
             /** List */
@@ -952,6 +1084,17 @@ export interface components {
         BasePageResponse_ProcessTemplateRecord_: {
             /** List */
             list: components["schemas"]["ProcessTemplateRecord"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+        };
+        /** BasePageResponse[WorkflowRecordItem] */
+        BasePageResponse_WorkflowRecordItem_: {
+            /** List */
+            list: components["schemas"]["WorkflowRecordItem"][];
             /** Page */
             page: number;
             /** Size */
@@ -1252,6 +1395,84 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         /**
+         * InstanceAssignee
+         * @description 节点审批人（标识 + 名称快照）。
+         */
+        InstanceAssignee: {
+            /**
+             * Name
+             * @description 审批人展示名
+             * @default
+             */
+            name: string;
+            /**
+             * User Id
+             * @description 审批人用户标识（雪花 ID 字符串）
+             */
+            user_id: string;
+        };
+        /**
+         * InstanceNodeItem
+         * @description 结构化节点序列条目（仅人工审批节点，按流程推进顺序展示）。
+         */
+        InstanceNodeItem: {
+            /**
+             * Assignees
+             * @description 审批人清单（未进入节点为空列表）
+             */
+            assignees: components["schemas"]["InstanceAssignee"][];
+            /**
+             * Name
+             * @description 节点名称
+             * @default
+             */
+            name: string;
+            /**
+             * Node Id
+             * @description BPMN 节点标识（同一节点多次进入合并为一条）
+             */
+            node_id: string;
+            /**
+             * Node Type
+             * @description 节点类型（userTask / manualTask）
+             * @default userTask
+             */
+            node_type: string;
+            /**
+             * Rejected Target
+             * @description 被驳回节点指向的退回目标节点 ID
+             */
+            rejected_target?: string | null;
+            /**
+             * Signed
+             * @description 是否会签节点
+             * @default false
+             */
+            signed: boolean;
+            /**
+             * Signed Done
+             * @description 已签人数（会签聚合）
+             * @default 0
+             */
+            signed_done: number;
+            /**
+             * Signed Total
+             * @description 应签人数（会签聚合）
+             * @default 0
+             */
+            signed_total: number;
+            /**
+             * Status
+             * @description 节点状态（done / active / pending / rejected / skipped）
+             */
+            status: string;
+            /**
+             * Time
+             * @description 处理时间 / 进入时间（UTC；未进入为空）
+             */
+            time?: string | null;
+        };
+        /**
          * ProcessDefinitionDetail
          * @description 流程定义版本详情（含 BPMN XML，只读）。
          */
@@ -1400,7 +1621,7 @@ export interface components {
         };
         /**
          * ProcessInstanceDetail
-         * @description 流程实例详情（含固定版本定义 XML 与异常原因）。
+         * @description 流程实例详情（固定版本定义 XML、异常原因、人工节点序列与当前用户可操作标记）。
          */
         ProcessInstanceDetail: {
             /**
@@ -1408,6 +1629,12 @@ export interface components {
              * @description 异常原因（status=abnormal 时记录）
              */
             abnormal_reason?: string | null;
+            /**
+             * Approvable
+             * @description 当前登录用户可审批（存在该实例待办且实例运行中）
+             * @default false
+             */
+            approvable: boolean;
             /**
              * Bpmn Xml
              * @description 固定版本 BPMN 2.0 定义 XML（含 DI 布局信息）
@@ -1467,6 +1694,11 @@ export interface components {
              */
             initiator_name: string;
             /**
+             * Nodes
+             * @description 人工审批节点序列（含未走节点与驳回目标）
+             */
+            nodes: components["schemas"]["InstanceNodeItem"][];
+            /**
              * Started At
              * Format: date-time
              * @description 启动时间（UTC）
@@ -1477,6 +1709,12 @@ export interface components {
              * @description 实例状态（running / finished / rejected / abnormal）
              */
             status: string;
+            /**
+             * Withdrawable
+             * @description 当前登录用户可撤回（发起人且实例运行中）
+             * @default false
+             */
+            withdrawable: boolean;
         };
         /**
          * ProcessInstanceInternalStartRequest
@@ -1618,6 +1856,22 @@ export interface components {
              * @description 实例状态（running / finished / rejected / abnormal）
              */
             status: string;
+        };
+        /**
+         * ProcessInstanceWithdrawRequest
+         * @description 实例撤回请求（仅发起人且实例运行中可撤回；不推进引擎、不接收变量）。
+         */
+        ProcessInstanceWithdrawRequest: {
+            /**
+             * Attachments
+             * @description 附件对象数组（可选，最多 20 个）
+             */
+            attachments?: components["schemas"]["ApprovalAttachment"][] | null;
+            /**
+             * Comment
+             * @description 撤回意见（可选；不翻译用户输入）
+             */
+            comment?: string | null;
         };
         /**
          * ProcessTemplateImportRequest
@@ -1824,6 +2078,44 @@ export interface components {
             updated_at: string;
         };
         /**
+         * TaskApproveRequest
+         * @description 任务审批动作请求（同意 / 驳回 / 评论；归属与状态校验在服务层）。
+         */
+        TaskApproveRequest: {
+            /**
+             * Action
+             * @description 动作（approve 同意 / reject 驳回 / comment 评论）
+             */
+            action: string;
+            /**
+             * Attachments
+             * @description 审批附件对象数组（可选，最多 20 个）
+             */
+            attachments?: components["schemas"]["ApprovalAttachment"][] | null;
+            /**
+             * Comment
+             * @description 审批意见 / 评论原文（驳回与评论必填非空；不翻译、不改写、不裁剪）
+             */
+            comment?: string | null;
+            /**
+             * Reject Mode
+             * @description 驳回去向（previous 上一节点 / node 指定节点 / terminate 终止实例；仅 action=reject 可用）
+             */
+            reject_mode?: string | null;
+            /**
+             * Target Node Id
+             * @description 驳回退回目标节点 ID（仅 reject_mode=node 必填）
+             */
+            target_node_id?: string | null;
+            /**
+             * Variables
+             * @description 动作携带流程变量（可选 JSON 对象；同意 / 驳回转入引擎，评论只落记录）
+             */
+            variables?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
          * TaskTransferRequest
          * @description 转办待办请求（当前登录用户须为原任务审批人）。
          */
@@ -1851,6 +2143,96 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * WorkflowRecordItem
+         * @description 审批记录条目（实例全链路轨迹，`action` 覆盖五类动作）。
+         */
+        WorkflowRecordItem: {
+            /**
+             * Action
+             * @description 动作（approve / reject / withdraw / transfer / comment）
+             */
+            action: string;
+            /**
+             * Assignee Id
+             * @description 动作执行人用户 ID
+             */
+            assignee_id: string;
+            /**
+             * Assignee Name
+             * @description 动作执行人展示名（快照）
+             * @default
+             */
+            assignee_name: string;
+            /**
+             * Attachments
+             * @description 审批附件对象数组（缺省空列表）
+             */
+            attachments: components["schemas"]["ApprovalAttachment"][];
+            /**
+             * Comment
+             * @description 审批意见 / 评论原文（不翻译、不裁剪）
+             */
+            comment?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             * @description 记录创建时间（UTC）
+             */
+            created_at: string;
+            /**
+             * Id
+             * @description 记录主键（雪花 ID，字符串输出）
+             */
+            id: string;
+            /**
+             * Instance Id
+             * @description 所属流程实例
+             */
+            instance_id: string;
+            /**
+             * Node Id
+             * @description BPMN 节点标识（可空，归一为空串）
+             * @default
+             */
+            node_id: string;
+            /**
+             * Node Instance Id
+             * @description 关联节点实例（实例级动作为空）
+             */
+            node_instance_id?: string | null;
+            /**
+             * Node Name
+             * @description 节点名称（快照）
+             * @default
+             */
+            node_name: string;
+            /**
+             * Target Node Id
+             * @description 驳回退回目标节点 ID（终止驳回为空）
+             */
+            target_node_id?: string | null;
+            /**
+             * Target Task Id
+             * @description 转办新建目标任务 ID
+             */
+            target_task_id?: string | null;
+            /**
+             * Task Id
+             * @description 关联审批任务（实例级动作为空）
+             */
+            task_id?: string | null;
+            /**
+             * Transfer To Id
+             * @description 转办目标审批人用户 ID
+             */
+            transfer_to_id?: string | null;
+            /**
+             * Transfer To Name
+             * @description 转办目标审批人展示名
+             */
+            transfer_to_name?: string | null;
         };
     };
     responses: never;
@@ -2681,6 +3063,176 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_ProcessInstanceDetail_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    list_instance_records_api_v1_wf_instances__instance_id__records_get: {
+        parameters: {
+            query?: {
+                /** @description 页码（从 1 起） */
+                page?: number;
+                /** @description 每页条数（默认 20，上限 200） */
+                size?: number;
+                /** @description 排序字段，逗号分隔多值（如 status,created_at） */
+                order_by?: string | null;
+                /** @description 排序方向数组，与 order_by 位置一一对应 */
+                order?: string[] | null;
+            };
+            header?: never;
+            path: {
+                /** @description 流程实例主键（雪花 ID，正整数） */
+                instance_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BasePageResponse_WorkflowRecordItem__"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    withdraw_process_instance_api_v1_wf_instances__instance_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 写接口幂等键（可选；03_04 起强制必填） */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                /** @description 流程实例主键（雪花 ID，正整数） */
+                instance_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProcessInstanceWithdrawRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ProcessInstanceSummary_"];
                 };
             };
             /** @description 未认证 */
@@ -3632,10 +4184,97 @@ export interface operations {
             };
         };
     };
+    approve_task_api_v1_wf_tasks__task_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 写接口幂等键（可选；03_04 起强制必填） */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                /** @description 审批任务主键（雪花 ID，正整数） */
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ProcessInstanceSummary_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
     transfer_task_api_v1_wf_tasks__task_id__transfer_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 写接口幂等键（可选；03_04 起强制必填） */
+                "Idempotency-Key"?: string | null;
+            };
             path: {
                 /** @description 审批任务主键（雪花 ID，正整数） */
                 task_id: number;

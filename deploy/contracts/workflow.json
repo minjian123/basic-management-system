@@ -82,6 +82,33 @@
         "title": "ApiResponse[BasePageResponse[ProcessTemplateRecord]]",
         "type": "object"
       },
+      "ApiResponse_BasePageResponse_WorkflowRecordItem__": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BasePageResponse_WorkflowRecordItem_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BasePageResponse[WorkflowRecordItem]]",
+        "type": "object"
+      },
       "ApiResponse_BranchRecoverView_": {
         "additionalProperties": false,
         "properties": {
@@ -404,6 +431,58 @@
         "title": "ApiResponse[list[ProcessDefinitionListItem]]",
         "type": "object"
       },
+      "ApprovalAttachment": {
+        "additionalProperties": false,
+        "description": "审批附件对象（文件标识与展示信息，不存文件内容）。",
+        "properties": {
+          "file_id": {
+            "description": "文件标识（文件服务返回）",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "File Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "附件文件名（展示）",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "文件大小（字节，可选）",
+            "title": "Size"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "预览地址（可选）",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "file_id",
+          "name"
+        ],
+        "title": "ApprovalAttachment",
+        "type": "object"
+      },
       "BasePageResponse_ProcessDefinitionListItem_": {
         "additionalProperties": false,
         "properties": {
@@ -466,6 +545,38 @@
           "size"
         ],
         "title": "BasePageResponse[ProcessTemplateRecord]",
+        "type": "object"
+      },
+      "BasePageResponse_WorkflowRecordItem_": {
+        "additionalProperties": false,
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowRecordItem"
+            },
+            "title": "List",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size"
+        ],
+        "title": "BasePageResponse[WorkflowRecordItem]",
         "type": "object"
       },
       "BranchExecuteRequest": {
@@ -959,6 +1070,116 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "InstanceAssignee": {
+        "additionalProperties": false,
+        "description": "节点审批人（标识 + 名称快照）。",
+        "properties": {
+          "name": {
+            "default": "",
+            "description": "审批人展示名",
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "description": "审批人用户标识（雪花 ID 字符串）",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "InstanceAssignee",
+        "type": "object"
+      },
+      "InstanceNodeItem": {
+        "additionalProperties": false,
+        "description": "结构化节点序列条目（仅人工审批节点，按流程推进顺序展示）。",
+        "properties": {
+          "assignees": {
+            "description": "审批人清单（未进入节点为空列表）",
+            "items": {
+              "$ref": "#/components/schemas/InstanceAssignee"
+            },
+            "title": "Assignees",
+            "type": "array"
+          },
+          "name": {
+            "default": "",
+            "description": "节点名称",
+            "title": "Name",
+            "type": "string"
+          },
+          "node_id": {
+            "description": "BPMN 节点标识（同一节点多次进入合并为一条）",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "node_type": {
+            "default": "userTask",
+            "description": "节点类型（userTask / manualTask）",
+            "title": "Node Type",
+            "type": "string"
+          },
+          "rejected_target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "被驳回节点指向的退回目标节点 ID",
+            "title": "Rejected Target"
+          },
+          "signed": {
+            "default": false,
+            "description": "是否会签节点",
+            "title": "Signed",
+            "type": "boolean"
+          },
+          "signed_done": {
+            "default": 0,
+            "description": "已签人数（会签聚合）",
+            "minimum": 0.0,
+            "title": "Signed Done",
+            "type": "integer"
+          },
+          "signed_total": {
+            "default": 0,
+            "description": "应签人数（会签聚合）",
+            "minimum": 0.0,
+            "title": "Signed Total",
+            "type": "integer"
+          },
+          "status": {
+            "description": "节点状态（done / active / pending / rejected / skipped）",
+            "title": "Status",
+            "type": "string"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "处理时间 / 进入时间（UTC；未进入为空）",
+            "title": "Time"
+          }
+        },
+        "required": [
+          "node_id",
+          "status",
+          "assignees"
+        ],
+        "title": "InstanceNodeItem",
+        "type": "object"
+      },
       "ProcessDefinitionDetail": {
         "additionalProperties": false,
         "description": "流程定义版本详情（含 BPMN XML，只读）。",
@@ -1203,7 +1424,7 @@
       },
       "ProcessInstanceDetail": {
         "additionalProperties": false,
-        "description": "流程实例详情（含固定版本定义 XML 与异常原因）。",
+        "description": "流程实例详情（固定版本定义 XML、异常原因、人工节点序列与当前用户可操作标记）。",
         "properties": {
           "abnormal_reason": {
             "anyOf": [
@@ -1216,6 +1437,12 @@
             ],
             "description": "异常原因（status=abnormal 时记录）",
             "title": "Abnormal Reason"
+          },
+          "approvable": {
+            "default": false,
+            "description": "当前登录用户可审批（存在该实例待办且实例运行中）",
+            "title": "Approvable",
+            "type": "boolean"
           },
           "bpmn_xml": {
             "description": "固定版本 BPMN 2.0 定义 XML（含 DI 布局信息）",
@@ -1284,6 +1511,14 @@
             "title": "Initiator Name",
             "type": "string"
           },
+          "nodes": {
+            "description": "人工审批节点序列（含未走节点与驳回目标）",
+            "items": {
+              "$ref": "#/components/schemas/InstanceNodeItem"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
           "started_at": {
             "description": "启动时间（UTC）",
             "format": "date-time",
@@ -1294,6 +1529,12 @@
             "description": "实例状态（running / finished / rejected / abnormal）",
             "title": "Status",
             "type": "string"
+          },
+          "withdrawable": {
+            "default": false,
+            "description": "当前登录用户可撤回（发起人且实例运行中）",
+            "title": "Withdrawable",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1305,7 +1546,8 @@
           "initiator_id",
           "status",
           "started_at",
-          "bpmn_xml"
+          "bpmn_xml",
+          "nodes"
         ],
         "title": "ProcessInstanceDetail",
         "type": "object"
@@ -1525,6 +1767,42 @@
           "started_at"
         ],
         "title": "ProcessInstanceSummary",
+        "type": "object"
+      },
+      "ProcessInstanceWithdrawRequest": {
+        "additionalProperties": false,
+        "description": "实例撤回请求（仅发起人且实例运行中可撤回；不推进引擎、不接收变量）。",
+        "properties": {
+          "attachments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ApprovalAttachment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "附件对象数组（可选，最多 20 个）",
+            "title": "Attachments"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "撤回意见（可选；不翻译用户输入）",
+            "title": "Comment"
+          }
+        },
+        "title": "ProcessInstanceWithdrawRequest",
         "type": "object"
       },
       "ProcessTemplateImportRequest": {
@@ -1857,6 +2135,90 @@
         "title": "ProcessTemplateRecord",
         "type": "object"
       },
+      "TaskApproveRequest": {
+        "additionalProperties": false,
+        "description": "任务审批动作请求（同意 / 驳回 / 评论；归属与状态校验在服务层）。",
+        "properties": {
+          "action": {
+            "description": "动作（approve 同意 / reject 驳回 / comment 评论）",
+            "pattern": "^(approve|reject|comment)$",
+            "title": "Action",
+            "type": "string"
+          },
+          "attachments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ApprovalAttachment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "审批附件对象数组（可选，最多 20 个）",
+            "title": "Attachments"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "审批意见 / 评论原文（驳回与评论必填非空；不翻译、不改写、不裁剪）",
+            "title": "Comment"
+          },
+          "reject_mode": {
+            "anyOf": [
+              {
+                "pattern": "^(previous|node|terminate)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "驳回去向（previous 上一节点 / node 指定节点 / terminate 终止实例；仅 action=reject 可用）",
+            "title": "Reject Mode"
+          },
+          "target_node_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "驳回退回目标节点 ID（仅 reject_mode=node 必填）",
+            "title": "Target Node Id"
+          },
+          "variables": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "动作携带流程变量（可选 JSON 对象；同意 / 驳回转入引擎，评论只落记录）",
+            "title": "Variables"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "TaskApproveRequest",
+        "type": "object"
+      },
       "TaskTransferRequest": {
         "additionalProperties": false,
         "description": "转办待办请求（当前登录用户须为原任务审批人）。",
@@ -1924,6 +2286,158 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WorkflowRecordItem": {
+        "additionalProperties": false,
+        "description": "审批记录条目（实例全链路轨迹，`action` 覆盖五类动作）。",
+        "properties": {
+          "action": {
+            "description": "动作（approve / reject / withdraw / transfer / comment）",
+            "title": "Action",
+            "type": "string"
+          },
+          "assignee_id": {
+            "description": "动作执行人用户 ID",
+            "title": "Assignee Id",
+            "type": "string"
+          },
+          "assignee_name": {
+            "default": "",
+            "description": "动作执行人展示名（快照）",
+            "title": "Assignee Name",
+            "type": "string"
+          },
+          "attachments": {
+            "description": "审批附件对象数组（缺省空列表）",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalAttachment"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "审批意见 / 评论原文（不翻译、不裁剪）",
+            "title": "Comment"
+          },
+          "created_at": {
+            "description": "记录创建时间（UTC）",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "description": "记录主键（雪花 ID，字符串输出）",
+            "title": "Id",
+            "type": "string"
+          },
+          "instance_id": {
+            "description": "所属流程实例",
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "node_id": {
+            "default": "",
+            "description": "BPMN 节点标识（可空，归一为空串）",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "node_instance_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "关联节点实例（实例级动作为空）",
+            "title": "Node Instance Id"
+          },
+          "node_name": {
+            "default": "",
+            "description": "节点名称（快照）",
+            "title": "Node Name",
+            "type": "string"
+          },
+          "target_node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "驳回退回目标节点 ID（终止驳回为空）",
+            "title": "Target Node Id"
+          },
+          "target_task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "转办新建目标任务 ID",
+            "title": "Target Task Id"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "关联审批任务（实例级动作为空）",
+            "title": "Task Id"
+          },
+          "transfer_to_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "转办目标审批人用户 ID",
+            "title": "Transfer To Id"
+          },
+          "transfer_to_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "转办目标审批人展示名",
+            "title": "Transfer To Name"
+          }
+        },
+        "required": [
+          "id",
+          "instance_id",
+          "assignee_id",
+          "action",
+          "attachments",
+          "created_at"
+        ],
+        "title": "WorkflowRecordItem",
         "type": "object"
       }
     }
@@ -2993,7 +3507,7 @@
     },
     "/api/v1/wf/instances/{instance_id}": {
       "get": {
-        "description": "取流程实例最小详情（摘要 + 固定版本定义 XML + 异常原因）。\n\nArgs:\n    uow: 请求级工作单元。\n    instance_id: 实例主键。\n\nReturns:\n    ApiResponse[ProcessInstanceDetail]: 实例详情。\n\nRaises:\n    WorkflowDefinitionNotFoundError: 实例或固定版本定义行不存在（60001）。",
+        "description": "取流程实例详情（摘要 + 固定版本 XML + 异常原因 + 人工节点序列 + 可操作标记）。\n\nArgs:\n    uow: 请求级工作单元。\n    instance_id: 实例主键。\n\nReturns:\n    ApiResponse[ProcessInstanceDetail]: 实例详情。\n\nRaises:\n    WorkflowDefinitionNotFoundError: 实例或固定版本定义行不存在（60001）。",
         "operationId": "get_process_instance_api_v1_wf_instances__instance_id__get",
         "parameters": [
           {
@@ -3082,6 +3596,294 @@
           }
         },
         "summary": "Get Process Instance",
+        "tags": [
+          "wf-instance"
+        ]
+      }
+    },
+    "/api/v1/wf/instances/{instance_id}/records": {
+      "get": {
+        "description": "实例审批记录分页查询（按推进顺序，支持排序白名单）。\n\nArgs:\n    uow: 请求级工作单元。\n    instance_id: 实例主键。\n    page: 分页与排序参数。\n\nReturns:\n    ApiResponse[BasePageResponse[WorkflowRecordItem]]: 审批记录分页。\n\nRaises:\n    WorkflowDefinitionNotFoundError: 实例不存在（60001）。",
+        "operationId": "list_instance_records_api_v1_wf_instances__instance_id__records_get",
+        "parameters": [
+          {
+            "description": "流程实例主键（雪花 ID，正整数）",
+            "in": "path",
+            "name": "instance_id",
+            "required": true,
+            "schema": {
+              "description": "流程实例主键（雪花 ID，正整数）",
+              "minimum": 1,
+              "title": "Instance Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "页码（从 1 起）",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码（从 1 起）",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数（默认 20，上限 200）",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "每页条数（默认 20，上限 200）",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "排序字段，逗号分隔多值（如 status,created_at）",
+            "in": "query",
+            "name": "order_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序字段，逗号分隔多值（如 status,created_at）",
+              "title": "Order By"
+            }
+          },
+          {
+            "description": "排序方向数组，与 order_by 位置一一对应",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序方向数组，与 order_by 位置一一对应",
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BasePageResponse_WorkflowRecordItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List Instance Records",
+        "tags": [
+          "wf-instance"
+        ]
+      }
+    },
+    "/api/v1/wf/instances/{instance_id}/withdraw": {
+      "post": {
+        "description": "撤回流程实例（仅发起人且实例运行中；写 withdraw 记录并置 rejected）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    instance_id: 实例主键。\n    req: 撤回请求（意见 / 附件）。\n    idempotency_key: 可选写接口幂等键。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 撤回后的实例摘要。\n\nRaises:\n    WorkflowDefinitionNotFoundError: 撤回后读取不到实例行（数据不一致，60001）。",
+        "operationId": "withdraw_process_instance_api_v1_wf_instances__instance_id__withdraw_post",
+        "parameters": [
+          {
+            "description": "流程实例主键（雪花 ID，正整数）",
+            "in": "path",
+            "name": "instance_id",
+            "required": true,
+            "schema": {
+              "description": "流程实例主键（雪花 ID，正整数）",
+              "minimum": 1,
+              "title": "Instance Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "写接口幂等键（可选；03_04 起强制必填）",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "写接口幂等键（可选；03_04 起强制必填）",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessInstanceWithdrawRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessInstanceSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Withdraw Process Instance",
         "tags": [
           "wf-instance"
         ]
@@ -4501,9 +5303,135 @@
         ]
       }
     },
+    "/api/v1/wf/tasks/{task_id}/approve": {
+      "post": {
+        "description": "任务审批动作（同意 / 驳回 / 评论；驳回支持三种去向）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    task_id: 任务主键。\n    req: 审批动作请求。\n    idempotency_key: 可选写接口幂等键。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 操作后的实例摘要。",
+        "operationId": "approve_task_api_v1_wf_tasks__task_id__approve_post",
+        "parameters": [
+          {
+            "description": "审批任务主键（雪花 ID，正整数）",
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "description": "审批任务主键（雪花 ID，正整数）",
+              "minimum": 1,
+              "title": "Task Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "写接口幂等键（可选；03_04 起强制必填）",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "写接口幂等键（可选；03_04 起强制必填）",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessInstanceSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Approve Task",
+        "tags": [
+          "wf-task"
+        ]
+      }
+    },
     "/api/v1/wf/tasks/{task_id}/transfer": {
       "post": {
-        "description": "转办待办任务（旧任务取消、同节点新建目标任务并写转办记录）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    task_id: 原任务主键。\n    req: 转办请求（目标审批人 / 意见）。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 实例摘要。\n\nRaises:\n    WorkflowTaskNotFoundError: 转办后实例摘要读取不到（数据不一致，60003）。",
+        "description": "转办待办任务（旧任务取消、同节点新建目标任务并写转办记录）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    task_id: 原任务主键。\n    req: 转办请求（目标审批人 / 意见）。\n    idempotency_key: 可选写接口幂等键。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 实例摘要。",
         "operationId": "transfer_task_api_v1_wf_tasks__task_id__transfer_post",
         "parameters": [
           {
@@ -4516,6 +5444,26 @@
               "minimum": 1,
               "title": "Task Id",
               "type": "integer"
+            }
+          },
+          {
+            "description": "写接口幂等键（可选；03_04 起强制必填）",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "写接口幂等键（可选；03_04 起强制必填）",
+              "title": "Idempotency-Key"
             }
           }
         ],

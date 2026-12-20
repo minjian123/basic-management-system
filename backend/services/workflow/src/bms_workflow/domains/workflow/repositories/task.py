@@ -47,3 +47,24 @@ class WfTaskRepository(BaseDbRepository[WfTask]):
         )
         rows = (await self._session.execute(statement)).scalars().all()
         return ConcurrentStableList(rows)
+
+    async def exists_pending_for_assignee(self, instance_id: int, assignee_id: int) -> bool:
+        """指定审批人在实例下是否存在待处理任务（详情 `approvable` 判定）。
+
+        Args:
+            instance_id: 实例主键。
+            assignee_id: 审批人用户标识。
+
+        Returns:
+            bool: 存在 pending 任务返回 True。
+        """
+        statement = (
+            self._select()
+            .where(
+                WfTask.instance_id == instance_id,
+                WfTask.assignee_id == assignee_id,
+                WfTask.status == "pending",
+            )
+            .limit(1)
+        )
+        return (await self._session.execute(statement)).scalars().first() is not None

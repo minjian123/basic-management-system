@@ -1,0 +1,75 @@
+"""审批动作接口公共辅助（03_03）：操作人上下文、附件入参归一与异常数据构造。"""
+
+from __future__ import annotations
+
+from typing import cast
+
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.core.context import get_current_user_id
+from bms_core.core.serialization import normalize_collections
+from bms_core.workflow.errors import WorkflowTaskNotFoundError
+from bms_workflow.domains.workflow.schemas.record import ApprovalAttachment
+
+__all__ = [
+    "attachment_payload",
+    "error_payload",
+    "require_operator",
+]
+
+
+def error_payload(reason: str, **extra: object) -> object:
+    """构造业务异常随附数据（规整为 JSON 内置容器）。
+
+    Args:
+        reason: 原因分类。
+        **extra: 标识字段。
+
+    Returns:
+        object: 内置容器映射。
+    """
+    data = ConcurrentStableDict[str, object]()
+    data.set("reason", reason)
+    for key, value in extra.items():
+        data.set(key, value)
+    return normalize_collections(data)
+
+
+def require_operator(reason: str) -> int:
+    """取当前登录用户标识（缺失按 60003 拒绝）。
+
+    Args:
+        reason: 缺失原因分类（写入异常 `data.reason`）。
+
+    Returns:
+        int: 当前用户标识。
+
+    Raises:
+        WorkflowTaskNotFoundError: 缺少当前用户上下文（60003）。
+    """
+    operator = get_current_user_id()
+    if operator is None:
+        raise WorkflowTaskNotFoundError("缺少当前用户上下文", data=error_payload(reason))
+    return operator
+
+
+def attachment_payload(
+    items: ConcurrentStableList[ApprovalAttachment] | None,
+) -> ConcurrentStableList[ConcurrentStableDict[str, object]] | None:
+    """把请求契约附件模型转为引擎契约的映射列表（None 透传）。
+
+    Args:
+        items: 请求附件模型列表（可空）。
+
+    Returns:
+        ConcurrentStableList[ConcurrentStableDict[str, object]] | None: 附件映射列表（可空）。
+    """
+    if items is None:
+        return None
+    payload: ConcurrentStableList[ConcurrentStableDict[str, object]] = ConcurrentStableList()
+    for item in items:
+        entry = ConcurrentStableDict[str, object]()
+        dumped = cast("dict[str, object]", item.model_dump())
+        for key, value in dumped.items():
+            entry.set(key, value)
+        payload.add(entry)
+    return payload

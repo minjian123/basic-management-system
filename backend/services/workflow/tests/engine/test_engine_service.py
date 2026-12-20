@@ -657,7 +657,7 @@ class TestActions(_EngineCase):
             assert before is not None
             before_version = int(before.version)
 
-        commented = await service.complete_task(str(task_id), action=WorkflowAction.COMMENT)
+        commented = await service.complete_task(str(task_id), action=WorkflowAction.COMMENT, comment="补充说明")
         assert commented.status == "running" and commented.current_node == "only"
         async with _open_session() as session:
             after = await WfInstanceRepository(session).get(instance_id)
@@ -717,7 +717,7 @@ class TestActions(_EngineCase):
             before = await WfInstanceRepository(session).get(reject_id)
             assert before is not None
             before_snapshot = ConcurrentStableDict(before.engine_snapshot)
-        rejected = await service.complete_task(str(reject_task_id), action=WorkflowAction.REJECT)
+        rejected = await service.complete_task(str(reject_task_id), action=WorkflowAction.REJECT, comment="驳回终止")
         assert rejected.status == "rejected"
         async with _open_session() as session:
             row = await WfInstanceRepository(session).get(reject_id)
@@ -725,11 +725,11 @@ class TestActions(_EngineCase):
             assert row.status == "rejected" and row.ended_at is not None
             assert row.engine_snapshot == before_snapshot
             task = await WfTaskRepository(session).get(reject_task_id)
-            assert task is not None and task.status == "canceled"
+            assert task is not None and task.status == "done"
             nodes = await WfInstanceNodeRepository(session).list_for_instance(reject_id)
             assert [(node.status, node.completed_at is not None) for node in nodes] == [("rejected", True)]
         with pytest.raises(WorkflowTaskActionError) as rejected_again:
-            await service.complete_task(str(reject_task_id), action=WorkflowAction.COMMENT)
+            await service.complete_task(str(reject_task_id), action=WorkflowAction.COMMENT, comment="再次评论")
         assert rejected_again.value.code == 60004
 
         withdraw_instance = await self._start_running(service, suffix="withdraw")
@@ -742,7 +742,9 @@ class TestActions(_EngineCase):
             before_withdraw = await WfInstanceRepository(session).get(withdraw_id)
             assert before_withdraw is not None
             withdraw_snapshot = ConcurrentStableDict(before_withdraw.engine_snapshot)
-        withdrawn = await service.complete_task(str(second_task_id), action=WorkflowAction.WITHDRAW)
+        withdrawn = await service.complete_task(
+            str(second_task_id), action=WorkflowAction.WITHDRAW, comment="发起人撤回"
+        )
         assert withdrawn.status == "rejected"
         async with _open_session() as session:
             row = await WfInstanceRepository(session).get(withdraw_id)
@@ -780,7 +782,7 @@ class TestActions(_EngineCase):
             await service.complete_task(str(approve_task_id), action=WorkflowAction.APPROVE)
         assert approve_error.value.code == 60004
         with pytest.raises(WorkflowTaskActionError) as reject_error:
-            await service.complete_task(str(reject_task_id), action=WorkflowAction.REJECT)
+            await service.complete_task(str(reject_task_id), action=WorkflowAction.REJECT, comment="驳回终止")
         assert reject_error.value.code == 60004
 
         async with _open_session() as session:

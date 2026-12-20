@@ -1,11 +1,13 @@
-"""流程实例接口（03_01）：管理端 / 内部服务身份启动与最小实例详情。
+"""流程实例接口（03_01 / 03_03）：启动、详情节点序列、撤回与审批记录查询。
 
 - 管理端启动 `POST /api/v1/wf/instances`：登录态 + `wf:approve`；`Idempotency-Key` 请求头必填，
   发起人取当前登录用户；
 - 内部启动 `POST /api/v1/wf/internal/instances`：纯服务身份 JWT（拒绝用户令牌 / 网关代发票据 /
   空主体），发起人由请求体 `initiator_id` 指定；
-- 实例详情 `GET /api/v1/wf/instances/{instance_id}`：登录态 + `wf:query`，返回摘要 + 固定版本
-  `bpmn_xml`（含 DI）+ `abnormal_reason`；节点序列由 03_03 增量扩展、审批记录由 04_01 增加；
+- 实例详情 `GET /api/v1/wf/instances/{instance_id}`：登录态 + `wf:query`，摘要 + 固定版本
+  `bpmn_xml`（含 DI）+ `abnormal_reason` + 人工节点序列 `nodes` + `withdrawable` / `approvable`；
+- 实例撤回 `POST /api/v1/wf/instances/{instance_id}/withdraw`：登录态 + `wf:approve`，仅发起人；
+- 审批记录 `GET /api/v1/wf/instances/{instance_id}/records`：登录态 + `wf:query`，分页 / 排序；
 - 统一响应 `ApiResponse`；业务失败 HTTP 200 + 工作流段业务码。
 """
 
@@ -18,29 +20,45 @@ from fastapi import Depends, Header, Path
 from bms_core.api.base import (
     DEFAULT_GATEWAY_SERVICE_IDENTITY,
     BaseRouter,
+    page_query,
     require_auth,
     require_service,
 )
 from bms_core.api.deps import get_uow, get_workflow_engine
-from bms_core.core.concurrent import ConcurrentStableDict
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.core.context import get_current_user_id
 from bms_core.core.exceptions import PermissionError as BizPermissionError
 from bms_core.core.serialization import normalize_collections
+from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import DbUnitOfWork
 from bms_core.idempotency.base import IDEMPOTENCY_HEADER
 from bms_core.oauth.verify import VerifiedToken
 from bms_core.permission.base import require_permission
 from bms_core.schemas.common import ApiResponse
+from bms_core.schemas.pagination import BasePageQuery, BasePageResponse
 from bms_core.workflow.base import BaseWorkflowEngine, ProcessInstance
 from bms_core.workflow.errors import WorkflowDefinitionNotFoundError
+from bms_workflow.domains.workflow.api.action_support import attachment_payload, require_operator
 from bms_workflow.domains.workflow.models.instance import WfInstance
-from bms_workflow.domains.workflow.repositories.instance import WfInstanceRepository
+from bms_workflow.domains.workflow.models.record import WfRecord
+from bms_workflow.domains.workflow.repositories.instance import (
+    WfInstanceNodeRepository,
+    WfInstanceRepository,
+)
 from bms_workflow.domains.workflow.repositories.process import WfProcessRepository
+from bms_workflow.domains.workflow.repositories.record import WfRecordRepository
+from bms_workflow.domains.workflow.repositories.task import WfTaskRepository
 from bms_workflow.domains.workflow.schemas.instance import (
+    InstanceNodeItem,
     ProcessInstanceDetail,
     ProcessInstanceInternalStartRequest,
     ProcessInstanceStartRequest,
     ProcessInstanceSummary,
+    ProcessInstanceWithdrawRequest,
 )
+from bms_workflow.domains.workflow.schemas.record import ApprovalAttachment, WorkflowRecordItem
+from bms_workflow.domains.workflow.services.sequence.graph import parse_sequence_graph
+from bms_workflow.domains.workflow.services.sequence.nodes import build_instance_nodes
 
 __all__ = ["internal_router", "router"]
 
@@ -62,10 +80,20 @@ _REQUIRE_QUERY = Depends(require_permission("wf:query"))
 
 UowDep = Annotated[DbUnitOfWork, Depends(get_uow)]
 EngineDep = Annotated[BaseWorkflowEngine, Depends(get_workflow_engine)]
+PageDep = Annotated[BasePageQuery, Depends(page_query)]
 InstanceIdPath = Annotated[int, Path(ge=1, description="流程实例主键（雪花 ID，正整数）")]
 IdempotencyKeyHeader = Annotated[
     str,
     Header(alias=IDEMPOTENCY_HEADER, min_length=1, max_length=128, description="启动幂等键（必填）"),
+]
+OptionalIdempotencyKeyHeader = Annotated[
+    str | None,
+    Header(
+        alias=IDEMPOTENCY_HEADER,
+        min_length=1,
+        max_length=128,
+        description="写接口幂等键（可选；03_04 起强制必填）",
+    ),
 ]
 
 
@@ -127,12 +155,22 @@ def _to_summary(row: WfInstance) -> ProcessInstanceSummary:
     )
 
 
-def _to_detail(row: WfInstance, bpmn_xml: str) -> ProcessInstanceDetail:
-    """ORM 实例行 + 固定版本 XML → 实例详情契约。
+def _to_detail(
+    row: WfInstance,
+    bpmn_xml: str,
+    *,
+    nodes: ConcurrentStableList[InstanceNodeItem],
+    withdrawable: bool,
+    approvable: bool,
+) -> ProcessInstanceDetail:
+    """ORM 实例行 + 固定版本 XML + 节点序列 → 实例详情契约。
 
     Args:
         row: 实例行。
         bpmn_xml: 固定版本定义 XML（含 DI）。
+        nodes: 人工审批节点序列。
+        withdrawable: 当前用户可撤回。
+        approvable: 当前用户可审批。
 
     Returns:
         ProcessInstanceDetail: 实例详情。
@@ -142,6 +180,70 @@ def _to_detail(row: WfInstance, bpmn_xml: str) -> ProcessInstanceDetail:
         **summary.model_dump(),
         bpmn_xml=bpmn_xml,
         abnormal_reason=row.abnormal_reason,
+        nodes=nodes,
+        withdrawable=withdrawable,
+        approvable=approvable,
+    )
+
+
+def _is_withdrawable(instance: WfInstance, user_id: int | None) -> bool:
+    """判定当前用户可否撤回实例（发起人且实例运行中）。
+
+    Args:
+        instance: 实例行。
+        user_id: 当前用户标识（可空）。
+
+    Returns:
+        bool: 可撤回返回 True。
+    """
+    return str(instance.status) == "running" and user_id is not None and int(instance.initiator_id) == user_id
+
+
+async def _is_approvable(session: DbSession, instance: WfInstance, user_id: int | None) -> bool:
+    """判定当前用户可否审批实例（存在该实例待办且实例运行中）。
+
+    Args:
+        session: 请求级会话。
+        instance: 实例行。
+        user_id: 当前用户标识（可空）。
+
+    Returns:
+        bool: 可审批返回 True。
+    """
+    if str(instance.status) != "running" or user_id is None:
+        return False
+    return await WfTaskRepository(session).exists_pending_for_assignee(int(instance.id), user_id)
+
+
+def _record_to_item(row: WfRecord) -> WorkflowRecordItem:
+    """ORM 审批记录行 → 记录查询契约条目。
+
+    Args:
+        row: 审批记录行。
+
+    Returns:
+        WorkflowRecordItem: 记录条目（雪花 ID 字符串输出、附件对象数组）。
+    """
+    attachments: ConcurrentStableList[ApprovalAttachment] = ConcurrentStableList()
+    for raw in row.attachments:
+        attachments.add(ApprovalAttachment.model_validate(normalize_collections(raw)))
+    return WorkflowRecordItem(
+        id=int(row.id),
+        instance_id=int(row.instance_id),
+        task_id=int(row.task_id) if row.task_id is not None else None,
+        node_instance_id=int(row.node_instance_id) if row.node_instance_id is not None else None,
+        node_id=str(row.node_id) if row.node_id is not None else "",
+        node_name=str(row.node_name) if row.node_name is not None else "",
+        assignee_id=int(row.assignee_id),
+        assignee_name=str(row.assignee_name),
+        action=str(row.action),
+        comment=row.comment,
+        attachments=attachments,
+        target_node_id=row.target_node_id,
+        transfer_to_id=int(row.transfer_to_id) if row.transfer_to_id is not None else None,
+        transfer_to_name=row.transfer_to_name,
+        target_task_id=int(row.target_task_id) if row.target_task_id is not None else None,
+        created_at=row.created_at,
     )
 
 
@@ -249,7 +351,7 @@ async def get_process_instance(
     uow: UowDep,
     instance_id: InstanceIdPath,
 ) -> ApiResponse[ProcessInstanceDetail]:
-    """取流程实例最小详情（摘要 + 固定版本定义 XML + 异常原因）。
+    """取流程实例详情（摘要 + 固定版本 XML + 异常原因 + 人工节点序列 + 可操作标记）。
 
     Args:
         uow: 请求级工作单元。
@@ -279,4 +381,88 @@ async def get_process_instance(
                     definition_version=int(instance.definition_version),
                 ),
             )
-        return ApiResponse.ok(_to_detail(instance, str(process.bpmn_xml)))
+        rows = await WfInstanceNodeRepository(uow.session).list_for_instance(instance_id)
+        graph = parse_sequence_graph(str(process.bpmn_xml))
+        nodes = build_instance_nodes(graph, rows, instance.engine_snapshot)
+        current_user = get_current_user_id()
+        detail = _to_detail(
+            instance,
+            str(process.bpmn_xml),
+            nodes=nodes,
+            withdrawable=_is_withdrawable(instance, current_user),
+            approvable=await _is_approvable(uow.session, instance, current_user),
+        )
+        return ApiResponse.ok(detail)
+
+
+@router.post("/instances/{instance_id}/withdraw", dependencies=[_REQUIRE_APPROVE])
+async def withdraw_process_instance(
+    engine: EngineDep,
+    uow: UowDep,
+    instance_id: InstanceIdPath,
+    req: ProcessInstanceWithdrawRequest,
+    idempotency_key: OptionalIdempotencyKeyHeader = None,
+) -> ApiResponse[ProcessInstanceSummary]:
+    """撤回流程实例（仅发起人且实例运行中；写 withdraw 记录并置 rejected）。
+
+    Args:
+        engine: 应用装配的工作流引擎。
+        uow: 请求级工作单元。
+        instance_id: 实例主键。
+        req: 撤回请求（意见 / 附件）。
+        idempotency_key: 可选写接口幂等键。
+
+    Returns:
+        ApiResponse[ProcessInstanceSummary]: 撤回后的实例摘要。
+
+    Raises:
+        WorkflowDefinitionNotFoundError: 撤回后读取不到实例行（数据不一致，60001）。
+    """
+    operator = require_operator("not_initiator")
+    withdrawn = await engine.withdraw_instance(
+        str(instance_id),
+        operator_id=operator,
+        comment=req.comment,
+        attachments=attachment_payload(req.attachments),
+        idempotency_key=idempotency_key,
+    )
+    instance_id_int = int(withdrawn.process_id)
+    async with uow.begin():
+        row = await WfInstanceRepository(uow.session).get(instance_id_int)
+    if row is None:
+        raise WorkflowDefinitionNotFoundError(
+            "流程实例不存在",
+            data=_error_data("instance_not_found", instance_id=str(instance_id_int)),
+        )
+    return ApiResponse.ok(_to_summary(row))
+
+
+@router.get("/instances/{instance_id}/records", dependencies=[_REQUIRE_QUERY])
+async def list_instance_records(
+    uow: UowDep,
+    instance_id: InstanceIdPath,
+    page: PageDep,
+) -> ApiResponse[BasePageResponse[WorkflowRecordItem]]:
+    """实例审批记录分页查询（按推进顺序，支持排序白名单）。
+
+    Args:
+        uow: 请求级工作单元。
+        instance_id: 实例主键。
+        page: 分页与排序参数。
+
+    Returns:
+        ApiResponse[BasePageResponse[WorkflowRecordItem]]: 审批记录分页。
+
+    Raises:
+        WorkflowDefinitionNotFoundError: 实例不存在（60001）。
+    """
+    async with uow.begin():
+        instance = await WfInstanceRepository(uow.session).get(instance_id)
+        if instance is None:
+            raise WorkflowDefinitionNotFoundError(
+                "流程实例不存在",
+                data=_error_data("instance_not_found", instance_id=str(instance_id)),
+            )
+        rows, total = await WfRecordRepository(uow.session).page_for_instance(page, instance_id)
+        items = ConcurrentStableList(_record_to_item(row) for row in rows)
+    return ApiResponse.ok(BasePageResponse[WorkflowRecordItem](list=items, total=total, page=page.page, size=page.size))

@@ -145,18 +145,69 @@ class SpiffWorkflowEngine(BaseWorkflowEngine):
         *,
         action: WorkflowAction,
         variables: Any = None,
+        comment: str | None = None,
+        attachments: Any = None,
+        reject_mode: str | None = None,
+        target_node_id: str | None = None,
+        operator_id: int | None = None,
+        idempotency_key: str | None = None,
     ) -> ProcessInstance:
-        """完成审批任务并推进流程。
+        """完成审批任务（同意 / 驳回 / 评论 / 撤回兼容）。
 
         Args:
             task_id: 任务主键字符串。
             action: 审批动作。
             variables: 动作携带变量（可选）。
+            comment: 审批意见 / 评论原文（可选）。
+            attachments: 审批附件对象列表（可选）。
+            reject_mode: 驳回去向（可选，缺省上一节点）。
+            target_node_id: 驳回目标节点 ID（可选）。
+            operator_id: 操作人用户标识（可选）。
+            idempotency_key: 写接口幂等键（可选）。
 
         Returns:
-            ProcessInstance: 推进后的实例契约投影。
+            ProcessInstance: 操作后的实例契约投影。
         """
-        return await self._service.complete_task(task_id, action=action, variables=variables)
+        return await self._service.complete_task(
+            task_id,
+            action=action,
+            variables=variables,
+            comment=comment,
+            attachments=attachments,
+            reject_mode=reject_mode,
+            target_node_id=target_node_id,
+            operator_id=operator_id,
+            idempotency_key=idempotency_key,
+        )
+
+    async def withdraw_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        attachments: Any = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """撤回流程实例（仅发起人且实例运行中）。
+
+        Args:
+            instance_id: 实例主键字符串。
+            operator_id: 操作人用户标识（可选）。
+            comment: 撤回意见（可选）。
+            attachments: 附件对象列表（可选）。
+            idempotency_key: 写接口幂等键（可选）。
+
+        Returns:
+            ProcessInstance: 撤回后的实例契约投影。
+        """
+        return await self._service.withdraw_instance(
+            instance_id,
+            operator_id=operator_id,
+            comment=comment,
+            attachments=attachments,
+            idempotency_key=idempotency_key,
+        )
 
     async def transfer_task(
         self,
@@ -164,6 +215,8 @@ class SpiffWorkflowEngine(BaseWorkflowEngine):
         *,
         target_user_id: int,
         comment: str | None = None,
+        operator_id: int | None = None,
+        idempotency_key: str | None = None,
     ) -> ProcessInstance:
         """转办待办任务（旧任务取消、同节点新建目标任务并留痕）。
 
@@ -171,11 +224,19 @@ class SpiffWorkflowEngine(BaseWorkflowEngine):
             task_id: 原任务主键字符串。
             target_user_id: 目标审批人用户标识。
             comment: 转办意见（可选）。
+            operator_id: 操作人用户标识（可选）。
+            idempotency_key: 写接口幂等键（可选）。
 
         Returns:
             ProcessInstance: 实例契约投影（不推进引擎）。
         """
-        return await self._service.transfer_task(task_id, target_user_id=target_user_id, comment=comment)
+        return await self._service.transfer_task(
+            task_id,
+            target_user_id=target_user_id,
+            comment=comment,
+            operator_id=operator_id,
+            idempotency_key=idempotency_key,
+        )
 
 
 class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):

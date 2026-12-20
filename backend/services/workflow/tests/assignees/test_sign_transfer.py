@@ -429,6 +429,15 @@ class TestStartAndAdvanceResolution(_Case):
                 business_type=business_type,
                 business_id=business_id,
                 current_node_id=current_node_id,
+                task_node_instance_id=node_id,
+                task_node_id="sign",
+                task_node_name="审批节点",
+                task_assignee_id=1001,
+                task_assignee_name="甲",
+                comment=None,
+                attachments=ConcurrentStableList(),
+                variables=ConcurrentStableDict(),
+                idempotency_key=None,
                 started=0.0,
             )
 
@@ -542,14 +551,14 @@ class TestCountersignOrSign(_Case):
             node = (await WfInstanceNodeRepository(session).list_for_instance(instance_id))[0]
             first_id, second_id = int(tasks[0].id), int(tasks[1].id)
 
-        rejected = await service.complete_task(str(first_id), action=WorkflowAction.REJECT)
+        rejected = await service.complete_task(str(first_id), action=WorkflowAction.REJECT, comment="驳回终止")
         assert rejected.status == "rejected"
         async with _open_session() as session:
             node_after = await WfInstanceNodeRepository(session).get(int(node.id))
             assert node_after is not None and node_after.status == "rejected"
             first_task = await WfTaskRepository(session).get(first_id)
             second_task = await WfTaskRepository(session).get(second_id)
-            assert first_task is not None and first_task.status == "canceled"
+            assert first_task is not None and first_task.status == "done"
             assert second_task is not None and second_task.status == "canceled"
 
     async def test_multi_instance_independent_resolution(self) -> None:
@@ -930,7 +939,7 @@ class TestHelpers(_Case):
                 .scalars()
                 .all()
             )
-            assert [event.event_type for event in events] == ["wf.instance.started"]
+            assert [event.event_type for event in events] == ["wf.instance.started", "wf.task.completed"]
             tasks_after = await WfTaskRepository(session).list_pending_for_instance(instance_id)
             assert len(tasks_after) == 1
             second_id = int(tasks_after[0].id)
@@ -942,7 +951,11 @@ class TestHelpers(_Case):
                 .scalars()
                 .all()
             )
-            assert {event.event_type for event in events} == {"wf.instance.started", "wf.instance.finished"}
+            assert {event.event_type for event in events} == {
+                "wf.instance.started",
+                "wf.task.completed",
+                "wf.instance.finished",
+            }
 
     async def test_sync_ready_tasks_missing_resolved_assignees_raises_missing(self) -> None:
         """同步就绪任务时未带预解析审批人：按 assignee_missing 抛 60009。"""

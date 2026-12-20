@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, cast
 from uuid import UUID
@@ -376,6 +377,40 @@ class SpiffRuntime(BaseFrameworkObject):
             task.data.update(variables)
             workflow.data.update(variables)
         task.run()
+        workflow.do_engine_steps()
+
+    def reset_to_user_task(
+        self,
+        workflow: BpmnWorkflow,
+        target_node_id: str,
+        variables: ConcurrentStableDict[str, object] | None = None,
+    ) -> None:
+        """把工作流回退到目标人工节点（重置其已完成引擎任务树并重新就绪）。
+
+        Args:
+            workflow: 工作流对象。
+            target_node_id: 退回到的目标 BPMN 节点标识。
+            variables: 动作携带变量（可选；合并入流程数据副本以保留已累计变量）。
+
+        Raises:
+            WorkflowTaskActionError: 目标节点在本实例引擎状态中无可复位任务（60004）。
+        """
+        completed: ConcurrentStableList[Any] = ConcurrentStableList()
+        for task in workflow.get_tasks():
+            if task.task_spec.name == target_node_id and task.state == TaskState.COMPLETED:
+                completed.add(task)
+        if not completed:
+            data = ConcurrentStableDict[str, object]()
+            data.set("reason", "reject_target_invalid")
+            data.set("target_node_id", target_node_id)
+            raise WorkflowTaskActionError("驳回目标节点在引擎状态中无可复位任务", data=normalize_collections(data))
+        target_task = completed[-1]
+        data = deepcopy(dict(cast("Mapping[str, object]", workflow.data)))
+        if variables is not None:
+            data.update(variables)
+        workflow.reset_from_task_id(target_task.id, data=data)
+        if variables is not None:
+            workflow.data.update(variables)
         workflow.do_engine_steps()
 
     @staticmethod

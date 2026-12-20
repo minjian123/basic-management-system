@@ -137,7 +137,11 @@ class TestInstanceApi(WorkflowCase):
         assert detail_data["id"] == data["id"]
         assert detail_data["bpmn_xml"] == _seq_xml("接口流程")
         assert detail_data["abnormal_reason"] is None
-        assert "nodes" not in detail_data
+        assert [item["node_id"] for item in detail_data["nodes"]] == ["first", "second"]
+        assert detail_data["nodes"][0]["status"] == "active"
+        assert detail_data["nodes"][1]["status"] == "pending"
+        assert isinstance(detail_data["withdrawable"], bool)
+        assert isinstance(detail_data["approvable"], bool)
 
         # 发布 v2 后既有实例详情仍返回 v1 XML（含业务字段不变）
         v2_ok = await self.http.post(_PROCESSES, json={"definition_key": key, "bpmn_xml": _single_xml("接口二版")})
@@ -413,6 +417,8 @@ class TestInstancePermissionWiring(ServiceUnitCase):
         expected = {
             ("POST", "/wf/instances"): "wf:approve",
             ("GET", "/wf/instances/{instance_id}"): "wf:query",
+            ("POST", "/wf/instances/{instance_id}/withdraw"): "wf:approve",
+            ("GET", "/wf/instances/{instance_id}/records"): "wf:query",
         }
         actual: ConcurrentStableDict[tuple[str, str], str] = ConcurrentStableDict()
         for route in instance_router.routes:
