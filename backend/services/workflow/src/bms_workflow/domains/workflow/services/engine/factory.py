@@ -18,10 +18,13 @@ from fastapi import FastAPI
 from bms_core.core.config import Settings
 from bms_core.core.factory import BasePluginFactory
 from bms_core.core.logging import get_logger
-from bms_core.core.plugin import register_plugin
+from bms_core.core.plugin import register_plugin, resolve_plugin
 from bms_core.db.registry import EngineRegistry
 from bms_core.db.session import DbSession, SessionFactory, session_scope
+from bms_core.idempotency.base import IdempotencyStore
+from bms_core.lock.base import BaseDistributedLock
 from bms_core.metrics.base import BaseMetrics
+from bms_core.outbox.base import BaseOutboxStore
 from bms_core.workflow.base import (
     BaseWorkflowEngine,
     ProcessDefinition,
@@ -105,6 +108,10 @@ class SpiffWorkflowEngine(BaseWorkflowEngine):
         *,
         business_type: str,
         business_id: str,
+        variables: Any = None,
+        idempotency_key: str | None = None,
+        initiator_id: int | None = None,
+        initiator_name: str | None = None,
     ) -> ProcessInstance:
         """启动流程实例。
 
@@ -112,11 +119,23 @@ class SpiffWorkflowEngine(BaseWorkflowEngine):
             definition_key: 流程标识。
             business_type: 业务类型。
             business_id: 业务单据标识。
+            variables: 启动流程变量（可选）。
+            idempotency_key: 启动幂等键（可选）。
+            initiator_id: 发起人用户标识（可选）。
+            initiator_name: 发起人展示名（可选）。
 
         Returns:
             ProcessInstance: 新实例契约投影。
         """
-        return await self._service.start(definition_key, business_type=business_type, business_id=business_id)
+        return await self._service.start(
+            definition_key,
+            business_type=business_type,
+            business_id=business_id,
+            variables=variables,
+            idempotency_key=idempotency_key,
+            initiator_id=initiator_id,
+            initiator_name=initiator_name,
+        )
 
     async def complete_task(
         self,
@@ -167,6 +186,30 @@ class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):
         engine_options = WorkflowEngineOptions.from_selection(self._settings.workflow_engine.options)
         runner = AsyncThreadRunner(max_workers=engine_options.max_workers)
         metrics = cast("BaseMetrics | None", getattr(self._app.state, "metrics", None))
+        outbox = cast(
+            "BaseOutboxStore",
+            resolve_plugin(
+                "outbox_store",
+                self._settings.outbox_store.provider,
+                expected_version=BaseOutboxStore.contract_version,
+            ),
+        )
+        idempotency = cast(
+            "IdempotencyStore",
+            resolve_plugin(
+                "idempotency",
+                self._settings.idempotency.provider,
+                expected_version=IdempotencyStore.contract_version,
+            ),
+        )
+        lock = cast(
+            "BaseDistributedLock",
+            resolve_plugin(
+                "distributed_lock",
+                self._settings.distributed_lock.provider,
+                expected_version=BaseDistributedLock.contract_version,
+            ),
+        )
         service = WorkflowEngineService(
             sessions=_session_opener(self._app),
             runtime=SpiffRuntime(),
@@ -174,6 +217,9 @@ class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):
             runner=runner,
             timeout_seconds=engine_options.timeout_seconds,
             metrics=metrics,
+            outbox=outbox,
+            idempotency=idempotency,
+            lock=lock,
         )
         return SpiffWorkflowEngine(service=service, runner=runner)
 

@@ -13,33 +13,48 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncGenerator, Callable, Mapping
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
+from uuid import uuid4
+
+from sqlalchemy.exc import IntegrityError
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
-from bms_core.core.context import get_current_user_id
+from bms_core.core.context import get_current_tenant, get_current_trace_id, get_current_user_id
 from bms_core.core.exceptions import ConcurrentConflictError
+from bms_core.core.id import id_generator
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseValueObject
 from bms_core.core.roots import BaseFrameworkObject
 from bms_core.core.serialization import normalize_collections
 from bms_core.db.session import DbSession
+from bms_core.db.tenant import current_tenant_id_str
+from bms_core.events.base import EventEnvelope
+from bms_core.idempotency.base import IdempotencyStore, build_idempotency_key
+from bms_core.lock.base import BaseDistributedLock, build_lock_key
 from bms_core.metrics.base import BaseMetrics
 from bms_core.models.base import utc_now
-from bms_core.workflow.base import ProcessDefinition, ProcessInstance, WorkflowAction
+from bms_core.outbox.base import BaseOutboxStore
+from bms_core.workflow.base import (
+    ProcessDefinition,
+    ProcessInstance,
+    WorkflowAction,
+    is_valid_workflow_transition,
+)
 from bms_core.workflow.errors import (
     WORKFLOW_ENGINE_ERROR,
     WorkflowDefinitionInvalidError,
     WorkflowDefinitionNotFoundError,
+    WorkflowDuplicateSubmissionError,
     WorkflowEngineError,
     WorkflowInstanceStartError,
     WorkflowTaskActionError,
     WorkflowTaskNotFoundError,
 )
-from bms_workflow.domains.workflow.models.instance import WfInstanceNode
+from bms_workflow.domains.workflow.models.instance import WfInstance, WfInstanceNode
 from bms_workflow.domains.workflow.models.task import WfTask
 from bms_workflow.domains.workflow.repositories.instance import (
     WfInstanceNodeRepository,
@@ -63,6 +78,8 @@ from bms_workflow.domains.workflow.services.engine.spiff_runtime import (
     SpiffRuntime,
     classify_expression_error,
 )
+from bms_workflow.domains.workflow.services.expression.schema import validate_variable_values
+from bms_workflow.domains.workflow.services.expression.xml_schema import extract_schema_from_xml
 
 __all__ = [
     "METRIC_WORKFLOW_ENGINE_EXECUTE_SECONDS",
@@ -87,6 +104,39 @@ METRIC_WORKFLOW_SNAPSHOT_ERROR_TOTAL = "bms_workflow_snapshot_error_total"
 """工作流快照错误计数（标签 reason）。"""
 
 _LOGGER = get_logger("bms.workflow.engine")
+
+START_LOCK_TTL = 30
+"""启动写事务分布式锁租约（秒）。"""
+
+START_LOCK_WAIT = 3.0
+"""启动写事务分布式锁等待（秒）。"""
+
+START_EVENT = "wf.instance.started"
+"""实例启动事件类型（现有契约 v1.0.0）。"""
+
+FINISHED_EVENT = "wf.instance.finished"
+"""实例完成事件类型（现有契约 v1.0.0）。"""
+
+FINISHED_RESULT = "finished"
+"""实例完成事件 `result` 取值。"""
+
+
+@asynccontextmanager
+async def _maybe_lock(lock: BaseDistributedLock | None, lock_key: str) -> AsyncGenerator[None]:
+    """按需持有分布式锁（锁未注入时为空操作，兼容直调测试）。
+
+    Args:
+        lock: 分布式锁（可空）。
+        lock_key: 锁资源键。
+
+    Yields:
+        None: 持锁作用域。
+    """
+    if lock is None:
+        yield
+        return
+    async with lock.hold(lock_key, ttl=START_LOCK_TTL, wait=START_LOCK_WAIT):
+        yield
 
 
 @dataclass(frozen=True)
@@ -130,29 +180,28 @@ def _reason_of(error: WorkflowEngineError) -> str:
         str: 原因分类（timeout / missing / corrupt / incompatible / engine_error 等）。
     """
     raw_data = error.data
-    if isinstance(raw_data, ConcurrentStableDict):
-        data = cast("ConcurrentStableDict[str, object]", raw_data)
-        raw = data.get("reason")
+    if isinstance(raw_data, Mapping):
+        raw = cast("Mapping[str, object]", raw_data).get("reason")
         if isinstance(raw, str):
             return raw
     return "engine_error"
 
 
-def _error_data(*, reason: str, **extra: object) -> ConcurrentStableDict[str, object]:
-    """构造异常随附数据（原因 + 标识）。
+def _error_data(*, reason: str, **extra: object) -> Any:
+    """构造异常随附数据（原因 + 标识；规整为 JSON 内置容器）。
 
     Args:
         reason: 原因分类。
         **extra: 额外标识字段。
 
     Returns:
-        ConcurrentStableDict[str, object]: 数据映射。
+        Any: 数据映射（内置 dict，可被统一异常响应直接序列化）。
     """
     data = ConcurrentStableDict[str, object]()
     data.set("reason", reason)
     for key, value in extra.items():
         data.set(key, value)
-    return data
+    return normalize_collections(data)
 
 
 class WorkflowEngineService(BaseFrameworkObject):
@@ -169,6 +218,9 @@ class WorkflowEngineService(BaseFrameworkObject):
         assignee_resolver: AssigneeResolver | None = None,
         metrics: BaseMetrics | None = None,
         clock: Callable[[], datetime] = utc_now,
+        outbox: BaseOutboxStore | None = None,
+        idempotency: IdempotencyStore | None = None,
+        lock: BaseDistributedLock | None = None,
     ) -> None:
         """初始化编排服务。
 
@@ -181,6 +233,9 @@ class WorkflowEngineService(BaseFrameworkObject):
             assignee_resolver: 审批人解析器（缺省当前用户占位实现）。
             metrics: 指标出口（可选；None 不记录）。
             clock: UTC 时钟（测试可注入固定时间）。
+            outbox: 事务性发件箱（可选；None 不写事件，兼容直调测试）。
+            idempotency: 平台幂等存储（可选；None 跳过 Redis 前置去重）。
+            lock: 分布式锁（可选；None 不加锁）。
         """
         self._sessions = sessions
         self._runtime = runtime
@@ -192,6 +247,9 @@ class WorkflowEngineService(BaseFrameworkObject):
         )
         self._metrics = metrics
         self._clock = clock
+        self._outbox = outbox
+        self._idempotency = idempotency
+        self._lock = lock
 
     async def deploy(self, definition: ProcessDefinition) -> None:
         """部署流程定义：解析校验后幂等写 `wf_process`（不发事件）。
@@ -291,33 +349,121 @@ class WorkflowEngineService(BaseFrameworkObject):
         *,
         business_type: str,
         business_id: str,
+        variables: ConcurrentStableDict[str, object] | None = None,
+        idempotency_key: str | None = None,
+        initiator_id: int | None = None,
+        initiator_name: str | None = None,
     ) -> ProcessInstance:
-        """启动流程实例（最小闭环四表物化 + 初版快照）。
+        """启动流程实例（最新已发布版本固定 + 变量校验 + 幂等 + 事务事件）。
 
         Args:
             definition_key: 流程标识。
             business_type: 业务类型。
             business_id: 业务单据标识。
+            variables: 启动流程变量（可选；按入口 `bms:variables` schema 校验）。
+            idempotency_key: 启动幂等键（可选；缺省自动生成 `start-<uuid>`）。
+            initiator_id: 发起人用户标识（可选；缺省取当前用户上下文）。
+            initiator_name: 发起人展示名（可选）。
 
         Returns:
-            ProcessInstance: 新实例契约投影。
+            ProcessInstance: 新实例契约投影（重复幂等键返回首次结果投影）。
 
         Raises:
             WorkflowInstanceStartError: 启动失败（60002）。
             WorkflowDefinitionNotFoundError: 定义不存在或未发布（60001）。
+            WorkflowDuplicateSubmissionError: 同幂等键处理中或键冲突（60005）。
         """
         started = time.perf_counter()
+        idem_redis_key: str | None = None
+        if idempotency_key is not None and self._idempotency is not None:
+            idem_redis_key = build_idempotency_key(key=idempotency_key, tenant=get_current_tenant())
+            if not await self._idempotency.begin(idem_redis_key):
+                cached = await self._idempotency.load(idem_redis_key)
+                if cached is None:
+                    raise WorkflowDuplicateSubmissionError(
+                        "启动请求正在处理中，请勿重复提交",
+                        data=_error_data(reason="duplicate_submission", definition_key=definition_key),
+                    )
+                return self._instance_from_cached(cached)
+        try:
+            instance = await self._start_instance(
+                definition_key,
+                business_type=business_type,
+                business_id=business_id,
+                variables=variables,
+                idempotency_key=idempotency_key,
+                initiator_id=initiator_id,
+                initiator_name=initiator_name,
+                started=started,
+            )
+        except BaseException:
+            if idem_redis_key is not None and self._idempotency is not None:
+                try:
+                    await self._idempotency.release(idem_redis_key)
+                except Exception:
+                    _LOGGER.warning("workflow_engine_idempotency_release_failed", reason="redis_error")
+            raise
+        if idem_redis_key is not None and self._idempotency is not None:
+            payload = ConcurrentStableDict[str, object]()
+            payload.set("process_id", instance.process_id)
+            payload.set("definition_key", instance.definition_key)
+            payload.set("business_type", instance.business_type)
+            payload.set("business_id", instance.business_id)
+            payload.set("current_node", instance.current_node)
+            payload.set("status", instance.status)
+            await self._idempotency.save(idem_redis_key, cast("dict[str, object]", normalize_collections(payload)))
+        return instance
+
+    async def _start_instance(
+        self,
+        definition_key: str,
+        *,
+        business_type: str,
+        business_id: str,
+        variables: ConcurrentStableDict[str, object] | None,
+        idempotency_key: str | None,
+        initiator_id: int | None,
+        initiator_name: str | None,
+        started: float,
+    ) -> ProcessInstance:
+        """启动实例主体（校验、引擎准备、写事务与事件）。
+
+        Args:
+            definition_key: 流程标识。
+            business_type: 业务类型。
+            business_id: 业务单据标识。
+            variables: 启动流程变量（可空）。
+            idempotency_key: 原始启动幂等键（可空，缺省自动生成）。
+            initiator_id: 发起人用户标识（可空，缺省当前用户）。
+            initiator_name: 发起人展示名（可空）。
+            started: 操作开始时刻（`time.perf_counter()`）。
+
+        Returns:
+            ProcessInstance: 新实例契约投影（或幂等复核得到的既有实例投影）。
+
+        Raises:
+            WorkflowInstanceStartError: 启动失败（60002）。
+            WorkflowDefinitionNotFoundError: 定义不存在或未发布（60001）。
+            WorkflowDuplicateSubmissionError: 幂等键冲突（60005）。
+        """
         if not definition_key or not business_type or not business_id:
             raise WorkflowInstanceStartError(
                 "启动流程实例的参数不完整",
                 data=_error_data(reason="invalid_param", definition_key=definition_key),
             )
-        initiator_id = get_current_user_id()
-        if initiator_id is None:
+        resolved_initiator = initiator_id if initiator_id is not None else get_current_user_id()
+        if resolved_initiator is None:
             raise WorkflowInstanceStartError(
                 "缺少当前用户上下文，无法启动流程实例",
                 data=_error_data(reason="initiator_missing", definition_key=definition_key),
             )
+        if resolved_initiator <= 0:
+            raise WorkflowInstanceStartError(
+                "流程实例发起人标识非法",
+                data=_error_data(reason="invalid_param", definition_key=definition_key),
+            )
+        resolved_name = (initiator_name or "").strip()[:128]
+        instance_idem_key = idempotency_key if idempotency_key is not None else f"start-{uuid4().hex}"
         async with self._sessions() as session:
             process = await WfProcessRepository(session).get_latest_published(definition_key)
             if process is None:
@@ -328,13 +474,43 @@ class WorkflowEngineService(BaseFrameworkObject):
             process_row_id = int(process.id)
             definition_version = int(process.definition_version)
             bpmn_xml = str(process.bpmn_xml)
-        start_context: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        schema_result = extract_schema_from_xml(bpmn_xml)
+        if schema_result.issue is not None:
+            raise WorkflowInstanceStartError(
+                "流程定义变量声明非法",
+                data=_error_data(reason="invalid_definition", definition_key=definition_key),
+            )
+        variable_values: ConcurrentStableDict[str, object] = (
+            variables if variables is not None else ConcurrentStableDict()
+        )
+        normalized_variables = cast("ConcurrentStableDict[str, object]", normalize_collections(variable_values))
+        variable_check = validate_variable_values(
+            normalized_variables,
+            schema_result.schema,
+            has_declaration=schema_result.has_declaration,
+        )
+        if not variable_check.valid:
+            raise WorkflowInstanceStartError(
+                variable_check.message or "启动流程变量校验失败",
+                data=_error_data(
+                    reason="invalid_variables",
+                    definition_key=definition_key,
+                    field=variable_check.field,
+                ),
+            )
+        new_instance_id = id_generator.next_id()
+        start_context = ConcurrentStableDict[str, object]()
         start_context.set("business_type", business_type)
         start_context.set("business_id", business_id)
-        start_context.set("initiator_id", str(initiator_id))
-        start_context.set("initiator_name", "")
+        start_context.set("initiator_id", str(resolved_initiator))
+        start_context.set("initiator_name", resolved_name)
         start_context.set("definition_key", definition_key)
         start_context.set("definition_version", definition_version)
+        start_context.set("instance_id", str(new_instance_id))
+        start_context.set("current_node_id", "")
+        start_context.set("current_node_name", "")
+        for key, value in normalized_variables.items():
+            start_context.set(str(key), value)
         try:
             prepared = await self._run_prepare_start(bpmn_xml, start_context)
         except Exception as exc:
@@ -357,62 +533,114 @@ class WorkflowEngineService(BaseFrameworkObject):
                 data=_error_data(reason=reason, definition_key=definition_key),
             ) from exc
         now = self._clock()
-        status = "running" if prepared.ready_tasks else "finished"
+        status = "finished" if prepared.completed else "running"
+        result_instance: ProcessInstance | None = None
         try:
-            async with self._sessions() as session, session.begin():
+            lock_key = build_lock_key(
+                tenant=get_current_tenant(),
+                resource=f"workflow:instance:{business_type}:{business_id}",
+            )
+            async with _maybe_lock(self._lock, lock_key), self._sessions() as session, session.begin():
                 instance_repo = WfInstanceRepository(session)
-                if await instance_repo.exists_running_business(business_type, business_id):
-                    raise WorkflowInstanceStartError(
-                        "同一业务单据已有运行中流程实例",
-                        data=_error_data(
-                            reason="duplicate_running",
-                            definition_key=definition_key,
-                            business_type=business_type,
-                            business_id=business_id,
-                        ),
+                existing = await instance_repo.get_by_idempotency_key(instance_idem_key)
+                if existing is not None:
+                    if str(existing.business_type) != business_type or str(existing.business_id) != business_id:
+                        raise WorkflowDuplicateSubmissionError(
+                            "启动幂等键已被其他业务单据使用",
+                            data=_error_data(
+                                reason="idempotency_conflict",
+                                definition_key=definition_key,
+                            ),
+                        )
+                    result_instance = self._projection_of_row(existing)
+                else:
+                    active = await instance_repo.get_active_business(business_type, business_id)
+                    if active is not None:
+                        reason = "duplicate_abnormal" if str(active.status) == "abnormal" else "duplicate_running"
+                        raise WorkflowInstanceStartError(
+                            "同一业务单据已有活跃流程实例",
+                            data=_error_data(
+                                reason=reason,
+                                definition_key=definition_key,
+                                business_type=business_type,
+                                business_id=business_id,
+                            ),
+                        )
+                    await instance_repo.create_with_id(
+                        new_instance_id,
+                        process_id=process_row_id,
+                        definition_key=definition_key,
+                        definition_version=definition_version,
+                        business_type=business_type,
+                        business_id=business_id,
+                        initiator_id=resolved_initiator,
+                        initiator_name=resolved_name,
+                        current_node_id="",
+                        current_node_name="",
+                        status=status,
+                        snapshot_version=SNAPSHOT_SCHEMA_VERSION,
+                        engine_snapshot=prepared.snapshot,
+                        abnormal_reason=None,
+                        idempotency_key=instance_idem_key,
+                        started_at=now,
+                        ended_at=now if status == "finished" else None,
                     )
-                instance = await instance_repo.create(
-                    process_id=process_row_id,
-                    definition_key=definition_key,
-                    definition_version=definition_version,
-                    business_type=business_type,
-                    business_id=business_id,
-                    initiator_id=initiator_id,
-                    initiator_name="",
-                    current_node_id="",
-                    current_node_name="",
-                    status=status,
-                    snapshot_version=SNAPSHOT_SCHEMA_VERSION,
-                    engine_snapshot=prepared.snapshot,
-                    abnormal_reason=None,
-                    idempotency_key=f"start-{time.time_ns()}",
-                    started_at=now,
-                    ended_at=now if status == "finished" else None,
-                )
-                instance_id = int(instance.id)
-                current_node_id = ""
-                current_node_name = ""
-                if prepared.ready_tasks:
-                    synced = await self._sync_ready_tasks(
-                        session=session,
-                        instance_id=instance_id,
-                        ready_tasks=prepared.ready_tasks,
-                        existing_nodes=ConcurrentStableList(),
-                        pending_tasks=ConcurrentStableList(),
-                        previous_task_index=ConcurrentStableDict(),
-                        current_task_id=None,
-                        now=now,
+                    current_node_id = ""
+                    current_node_name = ""
+                    if prepared.ready_tasks:
+                        synced = await self._sync_ready_tasks(
+                            session=session,
+                            instance_id=new_instance_id,
+                            ready_tasks=prepared.ready_tasks,
+                            existing_nodes=ConcurrentStableList(),
+                            pending_tasks=ConcurrentStableList(),
+                            previous_task_index=ConcurrentStableDict(),
+                            current_task_id=None,
+                            initiator_id=resolved_initiator,
+                            now=now,
+                        )
+                        final_snapshot = ConcurrentStableDict(prepared.snapshot)
+                        final_snapshot.set("task_index", synced.task_index)
+                        current_node_id = synced.current_node_id
+                        current_node_name = synced.current_node_name
+                        await instance_repo.update(
+                            new_instance_id,
+                            current_node_id=current_node_id,
+                            current_node_name=current_node_name,
+                            engine_snapshot=final_snapshot,
+                        )
+                    await self._enqueue_instance_event(
+                        session,
+                        START_EVENT,
+                        aggregate_key=str(new_instance_id),
+                        fields={
+                            "instance_id": str(new_instance_id),
+                            "business_type": business_type,
+                            "business_id": business_id,
+                        },
                     )
-                    final_snapshot = ConcurrentStableDict(prepared.snapshot)
-                    final_snapshot.set("task_index", synced.task_index)
-                    current_node_id = synced.current_node_id
-                    current_node_name = synced.current_node_name
-                    await instance_repo.update(
-                        instance_id,
-                        current_node_id=current_node_id,
-                        current_node_name=current_node_name,
-                        engine_snapshot=final_snapshot,
+                    if status == "finished":
+                        await self._enqueue_instance_event(
+                            session,
+                            FINISHED_EVENT,
+                            aggregate_key=str(new_instance_id),
+                            fields={
+                                "instance_id": str(new_instance_id),
+                                "result": FINISHED_RESULT,
+                            },
+                        )
+                    result_instance = ProcessInstance(
+                        process_id=str(new_instance_id),
+                        definition_key=definition_key,
+                        business_type=business_type,
+                        business_id=business_id,
+                        current_node=current_node_id,
+                        status=status,
                     )
+        except WorkflowInstanceStartError:
+            raise
+        except WorkflowDuplicateSubmissionError:
+            raise
         except WorkflowEngineError as exc:
             reason = _reason_of(exc)
             await self._observe(operation="start", result="error", started=started)
@@ -427,22 +655,144 @@ class WorkflowEngineService(BaseFrameworkObject):
                 "流程实例启动失败",
                 data=_error_data(reason=reason, definition_key=definition_key),
             ) from exc
+        except ConcurrentConflictError as exc:
+            await self._observe(operation="start", result="error", started=started)
+            _LOGGER.warning(
+                "workflow_engine_start_failed",
+                definition_key=definition_key,
+                business_type=business_type,
+                business_id=business_id,
+                reason="concurrent_conflict",
+            )
+            raise WorkflowInstanceStartError(
+                "流程实例启动并发冲突，请稍后重试",
+                data=_error_data(reason="concurrent_conflict", definition_key=definition_key),
+            ) from exc
+        except IntegrityError as exc:
+            existing = await self._find_idempotent_instance(instance_idem_key)
+            if (
+                existing is not None
+                and str(existing.business_type) == business_type
+                and str(existing.business_id) == business_id
+            ):
+                result_instance = self._projection_of_row(existing)
+            else:
+                await self._observe(operation="start", result="error", started=started)
+                _LOGGER.warning(
+                    "workflow_engine_start_failed",
+                    definition_key=definition_key,
+                    business_type=business_type,
+                    business_id=business_id,
+                    reason="idempotency_conflict",
+                )
+                raise WorkflowDuplicateSubmissionError(
+                    "启动幂等键冲突",
+                    data=_error_data(
+                        reason="idempotency_conflict",
+                        definition_key=definition_key,
+                    ),
+                ) from exc
+        assert result_instance is not None  # 事务内两个分支均赋值或已抛错；供类型收窄
         await self._observe(operation="start", result="ok", started=started)
         _LOGGER.info(
             "workflow_engine_start",
             definition_key=definition_key,
-            instance_id=instance_id,
+            instance_id=int(result_instance.process_id),
             process_id=process_row_id,
             definition_version=definition_version,
-            status=status,
+            status=result_instance.status,
         )
+        return result_instance
+
+    async def _find_idempotent_instance(self, idempotency_key: str) -> WfInstance | None:
+        """幂等键唯一约束冲突后短读已落库实例（同键并发兜底）。
+
+        Args:
+            idempotency_key: 启动幂等键。
+
+        Returns:
+            WfInstance | None: 已存在实例；无则 None。
+        """
+        try:
+            async with self._sessions() as session:
+                return await WfInstanceRepository(session).get_by_idempotency_key(idempotency_key)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _projection_of_row(row: WfInstance) -> ProcessInstance:
+        """ORM 实例行 → 契约投影。
+
+        Args:
+            row: 实例行。
+
+        Returns:
+            ProcessInstance: 契约投影。
+        """
         return ProcessInstance(
-            process_id=str(instance_id),
-            definition_key=definition_key,
-            business_type=business_type,
-            business_id=business_id,
-            current_node=current_node_id,
-            status=status,
+            process_id=str(int(row.id)),
+            definition_key=str(row.definition_key),
+            business_type=str(row.business_type),
+            business_id=str(row.business_id),
+            current_node=str(row.current_node_id),
+            status=str(row.status),
+        )
+
+    @staticmethod
+    def _instance_from_cached(payload: object) -> ProcessInstance:
+        """幂等键首次结果载荷 → 契约投影。
+
+        Args:
+            payload: `IdempotencyStore.load` 返回的首次结果映射。
+
+        Returns:
+            ProcessInstance: 首次结果投影。
+        """
+        raw = cast("dict[str, object]", payload) if isinstance(payload, dict) else {}
+
+        def _text(key: str) -> str:
+            value = raw.get(key)
+            return value if isinstance(value, str) else ""
+
+        return ProcessInstance(
+            process_id=_text("process_id"),
+            definition_key=_text("definition_key"),
+            business_type=_text("business_type"),
+            business_id=_text("business_id"),
+            current_node=_text("current_node"),
+            status=_text("status") or "running",
+        )
+
+    async def _enqueue_instance_event(
+        self,
+        session: DbSession,
+        event_type: str,
+        *,
+        aggregate_key: str,
+        fields: dict[str, object],  # bare-collections:allow（内部事件负载构造，调用即规整为并发集合）
+    ) -> None:
+        """在业务事务内写实例事件到发件箱（未注入发件箱时跳过）。
+
+        Args:
+            session: 业务写事务会话。
+            event_type: 事件类型（现有契约 `wf.instance.started` / `wf.instance.finished`）。
+            aggregate_key: 聚合键（实例主键字符串）。
+            fields: 事件负载字段。
+        """
+        if self._outbox is None:
+            return
+        payload = ConcurrentStableDict[str, object]()
+        for key, value in fields.items():
+            payload.set(key, value)
+        await self._outbox.enqueue(
+            session,
+            EventEnvelope(
+                event_type=event_type,
+                payload=payload,
+                tenant_id=current_tenant_id_str(),
+                trace_id=get_current_trace_id(),
+                aggregate_key=aggregate_key,
+            ),
         )
 
     async def complete_task(
@@ -499,6 +849,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                 definition_key,
                 business_type,
                 business_id,
+                initiator_id,
                 current_node_id,
                 snapshot_version,
                 raw_snapshot,
@@ -509,6 +860,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                 str(instance.definition_key),
                 str(instance.business_type),
                 str(instance.business_id),
+                int(instance.initiator_id),
                 str(instance.current_node_id),
                 int(instance.snapshot_version),
                 instance.engine_snapshot,
@@ -537,6 +889,15 @@ class WorkflowEngineService(BaseFrameworkObject):
                 data=_error_data(reason="action_not_supported", task_id=str(task_id_int), action=action.value),
             )
         if action in (WorkflowAction.REJECT, WorkflowAction.WITHDRAW):
+            if not is_valid_workflow_transition(instance_status, "rejected"):
+                raise WorkflowTaskActionError(
+                    "流程实例状态迁移不允许",
+                    data=_error_data(
+                        reason="state_not_allowed",
+                        task_id=str(task_id_int),
+                        instance_id=str(instance_id),
+                    ),
+                )
             now = self._clock()
             rejected = action == WorkflowAction.REJECT
             async with self._sessions() as session, session.begin():
@@ -593,7 +954,13 @@ class WorkflowEngineService(BaseFrameworkObject):
                 data=_error_data(reason="action_invalid", task_id=str(task_id_int), action=str(action)),
             )
         try:
-            prepared = await self._run_advance(snapshot_version, raw_snapshot, task_id_int, variables)
+            prepared = await self._run_advance(
+                snapshot_version,
+                raw_snapshot,
+                task_id_int,
+                variables,
+                instance_id=instance_id,
+            )
         except WorkflowTaskActionError:
             raise
         except WorkflowEngineError as exc:
@@ -627,6 +994,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                     pending_tasks=pending_tasks,
                     previous_task_index=prepared.previous_task_index,
                     current_task_id=task_id_int,
+                    initiator_id=initiator_id,
                     now=now,
                 )
                 node_by_id: ConcurrentStableDict[int, WfInstanceNode] = ConcurrentStableDict()
@@ -641,6 +1009,15 @@ class WorkflowEngineService(BaseFrameworkObject):
                     completed_at=now,
                 )
                 status = "finished" if prepared.completed else "running"
+                if status != instance_status and not is_valid_workflow_transition(instance_status, status):
+                    raise WorkflowTaskActionError(
+                        "流程实例状态迁移不允许",
+                        data=_error_data(
+                            reason="state_not_allowed",
+                            task_id=str(task_id_int),
+                            instance_id=str(instance_id),
+                        ),
+                    )
                 current_node_id = "" if prepared.completed else synced.current_node_id
                 current_node_name = "" if prepared.completed else synced.current_node_name
                 prepared.snapshot.set("task_index", synced.task_index)
@@ -665,6 +1042,16 @@ class WorkflowEngineService(BaseFrameworkObject):
                             task_id=str(task_id_int),
                             instance_id=str(instance_id),
                         ),
+                    )
+                if status == "finished":
+                    await self._enqueue_instance_event(
+                        session,
+                        FINISHED_EVENT,
+                        aggregate_key=str(instance_id),
+                        fields={
+                            "instance_id": str(instance_id),
+                            "result": FINISHED_RESULT,
+                        },
                     )
         except WorkflowEngineError as exc:
             reason = _reason_of(exc)
@@ -735,11 +1122,19 @@ class WorkflowEngineService(BaseFrameworkObject):
             PreparedWorkflow: 初版快照与就绪任务。
         """
         workflow = self._runtime.create_workflow(bpmn_xml, context=context)
+        ready_tasks = self._runtime.ready_user_tasks(workflow)
+        completed = self._runtime.is_completed(workflow)
+        current_node_id = "" if completed or not ready_tasks else ready_tasks[0].node_id
+        current_node_name = "" if completed or not ready_tasks else ready_tasks[0].node_name[:128]
+        self._runtime.apply_context(
+            workflow,
+            ConcurrentStableDict({"current_node_id": current_node_id, "current_node_name": current_node_name}),
+        )
         snapshot = self._codec.encode(workflow, ConcurrentStableDict())
         return PreparedWorkflow(
             snapshot=snapshot,
-            ready_tasks=self._runtime.ready_user_tasks(workflow),
-            completed=self._runtime.is_completed(workflow),
+            ready_tasks=ready_tasks,
+            completed=completed,
             previous_task_index=ConcurrentStableDict(),
         )
 
@@ -749,6 +1144,8 @@ class WorkflowEngineService(BaseFrameworkObject):
         raw_snapshot: ConcurrentStableDict[str, object],
         wf_task_id: int,
         variables: ConcurrentStableDict[str, object] | None,
+        *,
+        instance_id: int,
     ) -> PreparedWorkflow:
         """在线程池解码快照并完成用户任务。
 
@@ -757,12 +1154,13 @@ class WorkflowEngineService(BaseFrameworkObject):
             raw_snapshot: 快照 JSON 映射。
             wf_task_id: BMS 任务主键。
             variables: 动作携带变量。
+            instance_id: 流程实例主键（补充内置上下文）。
 
         Returns:
             PreparedWorkflow: 推进后的快照与就绪任务。
         """
         return await self._runner.run(
-            lambda: self._advance(snapshot_version, raw_snapshot, wf_task_id, variables),
+            lambda: self._advance(snapshot_version, raw_snapshot, wf_task_id, variables, instance_id=instance_id),
             timeout_seconds=self._timeout_seconds,
         )
 
@@ -772,6 +1170,8 @@ class WorkflowEngineService(BaseFrameworkObject):
         raw_snapshot: ConcurrentStableDict[str, object],
         wf_task_id: int,
         variables: ConcurrentStableDict[str, object] | None,
+        *,
+        instance_id: int,
     ) -> PreparedWorkflow:
         """解码快照、查找引擎任务并推进（同步纯计算）。
 
@@ -780,6 +1180,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             raw_snapshot: 快照 JSON 映射。
             wf_task_id: BMS 任务主键。
             variables: 动作携带变量。
+            instance_id: 流程实例主键（补充内置上下文）。
 
         Returns:
             PreparedWorkflow: 推进后的快照与就绪任务。
@@ -795,11 +1196,20 @@ class WorkflowEngineService(BaseFrameworkObject):
                 data=_error_data(reason=SNAPSHOT_REASON_CORRUPT, task_id=str(wf_task_id)),
             )
         self._runtime.complete_user_task(decoded.workflow, spiff_task_id, variables)
+        ready_tasks = self._runtime.ready_user_tasks(decoded.workflow)
+        completed = self._runtime.is_completed(decoded.workflow)
+        current_node_id = "" if completed or not ready_tasks else ready_tasks[0].node_id
+        current_node_name = "" if completed or not ready_tasks else ready_tasks[0].node_name[:128]
+        context = ConcurrentStableDict[str, object]()
+        context.set("instance_id", str(instance_id))
+        context.set("current_node_id", current_node_id)
+        context.set("current_node_name", current_node_name)
+        self._runtime.apply_context(decoded.workflow, context)
         snapshot = self._codec.encode(decoded.workflow, ConcurrentStableDict())
         return PreparedWorkflow(
             snapshot=snapshot,
-            ready_tasks=self._runtime.ready_user_tasks(decoded.workflow),
-            completed=self._runtime.is_completed(decoded.workflow),
+            ready_tasks=ready_tasks,
+            completed=completed,
             previous_task_index=decoded.task_index,
         )
 
@@ -813,6 +1223,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         pending_tasks: ConcurrentStableList[WfTask],
         previous_task_index: ConcurrentStableDict[str, str],
         current_task_id: int | None,
+        initiator_id: int | None,
         now: datetime,
     ) -> SyncedTasks:
         """把引擎就绪用户任务与既有任务 / 节点对齐（复用、取消、新建）。
@@ -825,6 +1236,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             pending_tasks: 实例当前待处理任务行。
             previous_task_index: 推进前任务索引。
             current_task_id: 本次动作对应的任务主键（启动为 None）。
+            initiator_id: 发起人用户标识（服务身份启动无当前用户上下文时占位审批人回落）。
             now: 当前 UTC 时间。
 
         Returns:
@@ -870,7 +1282,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                     current_node_name = str(matched_node.node_name)
                 continue
             assignees = self._assignee_resolver.resolve(
-                AssignmentContext(node_id=ready.node_id, node_name=ready.node_name)
+                AssignmentContext(node_id=ready.node_id, node_name=ready.node_name, initiator_id=initiator_id)
             )
             if not assignees:
                 raise WorkflowEngineError(

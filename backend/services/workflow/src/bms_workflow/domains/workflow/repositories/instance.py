@@ -14,6 +14,100 @@ class WfInstanceRepository(BaseDbRepository[WfInstance]):
 
     model = WfInstance
 
+    async def create_with_id(self, instance_id: int, **values: object) -> WfInstance:
+        """按预分配雪花 ID 创建实例（启动前预分配 ID 供内置上下文注入）。
+
+        Args:
+            instance_id: 预分配的实例主键（雪花 ID）。
+            **values: 实例业务字段值（不含系统保留列）。
+
+        Returns:
+            WfInstance: 新建实例行（已 flush，审计字段由 ORM 事件填充）。
+        """
+        payload = self._write_values(ConcurrentStableDict(values), creating=True)
+        item = WfInstance(id=instance_id, **payload)
+        self._session.add(item)
+        await self._session.flush()
+        return item
+
+    async def has_active_business(self, business_type: str, business_id: str) -> bool:
+        """同业务键是否存在活跃（运行中或异常）未删实例。
+
+        Args:
+            business_type: 业务类型。
+            business_id: 业务单据标识。
+
+        Returns:
+            bool: 存在活跃实例返回 True。
+        """
+        statement = (
+            self._select()
+            .where(
+                WfInstance.business_type == business_type,
+                WfInstance.business_id == business_id,
+                WfInstance.status.in_(("running", "abnormal")),
+            )
+            .limit(1)
+        )
+        return (await self._session.execute(statement)).scalars().first() is not None
+
+    async def get_active_business(self, business_type: str, business_id: str) -> WfInstance | None:
+        """取同业务键的首个活跃（运行中或异常）未删实例。
+
+        Args:
+            business_type: 业务类型。
+            business_id: 业务单据标识。
+
+        Returns:
+            WfInstance | None: 活跃实例；不存在返回 None。
+        """
+        statement = (
+            self._select()
+            .where(
+                WfInstance.business_type == business_type,
+                WfInstance.business_id == business_id,
+                WfInstance.status.in_(("running", "abnormal")),
+            )
+            .order_by(WfInstance.created_at.desc(), WfInstance.id.desc())
+            .limit(1)
+        )
+        return (await self._session.execute(statement)).scalars().first()
+
+    async def list_by_business(self, business_type: str, business_id: str) -> ConcurrentStableList[WfInstance]:
+        """按业务键反查实例列表（按创建时间 / 主键倒序）。
+
+        Args:
+            business_type: 业务类型。
+            business_id: 业务单据标识。
+
+        Returns:
+            ConcurrentStableList[WfInstance]: 实例清单。
+        """
+        statement = (
+            self._select()
+            .where(
+                WfInstance.business_type == business_type,
+                WfInstance.business_id == business_id,
+            )
+            .order_by(WfInstance.created_at.desc(), WfInstance.id.desc())
+        )
+        rows = (await self._session.execute(statement)).scalars().all()
+        return ConcurrentStableList(rows)
+
+    async def get_by_idempotency_key(self, idempotency_key: str) -> WfInstance | None:
+        """按启动幂等键取未删实例（唯一约束冲突 / 幂等复核兜底）。
+
+        Args:
+            idempotency_key: 启动幂等键。
+
+        Returns:
+            WfInstance | None: 实例行；不存在返回 None。
+        """
+        statement = (
+            self._select().where(WfInstance.idempotency_key == idempotency_key).order_by(WfInstance.id.desc()).limit(1)
+        )
+        return (await self._session.execute(statement)).scalars().first()
+
     async def exists_running_business(self, business_type: str, business_id: str) -> bool:
         """同业务键是否已有运行中实例。
 

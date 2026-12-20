@@ -42,7 +42,7 @@ def _empty_variables() -> ConcurrentStableDict[str, object]:
 
 @dataclass(frozen=True)
 class AssignmentContext(BaseValueObject):
-    """审批人解析上下文（节点标识 / 名称与流程变量）。"""
+    """审批人解析上下文（节点标识 / 名称、发起人与流程变量）。"""
 
     node_id: str
     """BPMN 节点标识。"""
@@ -52,6 +52,9 @@ class AssignmentContext(BaseValueObject):
 
     variables: ConcurrentStableDict[str, object] = field(default_factory=_empty_variables)
     """流程变量副本（供表单字段人员等来源解析；01_02 默认实现不使用）。"""
+
+    initiator_id: int | None = None
+    """发起人用户标识（服务身份启动无当前用户上下文时供默认占位解析回落）。"""
 
 
 class AssigneeResolver(Protocol):
@@ -81,8 +84,9 @@ class CurrentUserAssigneeResolver(BaseFrameworkObject):
         Returns:
             ConcurrentStableList[TaskAssignee]: 当前用户清单或空清单。
         """
-        del context
         user_id = get_current_user_id()
+        if user_id is None:
+            user_id = context.initiator_id
         if user_id is None:
             return ConcurrentStableList()
         return ConcurrentStableList((TaskAssignee(user_id=user_id),))

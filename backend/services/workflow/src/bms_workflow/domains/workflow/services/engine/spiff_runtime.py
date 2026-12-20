@@ -34,6 +34,7 @@ from bms_core.core.concurrent import (
 )
 from bms_core.core.objects import BaseValueObject
 from bms_core.core.roots import BaseFrameworkObject
+from bms_core.core.serialization import normalize_collections
 from bms_core.workflow.errors import WorkflowTaskActionError
 from bms_workflow.domains.workflow.services.engine.gateway_specs import (
     ExclusiveGateway,
@@ -274,7 +275,9 @@ class SpiffRuntime(BaseFrameworkObject):
         spec = parser.get_spec(process_id)
         return ParsedDefinition(process_id=process_id, name=_definition_name(spec, process_id))
 
-    def create_workflow(self, bpmn_xml: str, *, context: object = None) -> BpmnWorkflow:
+    def create_workflow(
+        self, bpmn_xml: str, *, context: ConcurrentStableDict[str, object] | None = None
+    ) -> BpmnWorkflow:
         """按 BPMN 定义创建工作流并执行到首个等待点。
 
         Args:
@@ -290,14 +293,28 @@ class SpiffRuntime(BaseFrameworkObject):
         spec = parser.get_spec(process_id)
         subprocess_specs = parser.get_subprocess_specs(process_id, require_call_activity_specs=False)
         workflow = BpmnWorkflow(spec, subprocess_specs=subprocess_specs, script_engine=self._script_engine)
-        if isinstance(context, Mapping):
-            data = cast("Any", workflow.data)
-            tree_data = cast("Any", workflow.task_tree.data)
-            for key, value in cast("Mapping[str, object]", context).items():
-                data[str(key)] = value
-                tree_data[str(key)] = value
+        self.apply_context(workflow, context)
         workflow.do_engine_steps()
         return workflow
+
+    def apply_context(self, workflow: BpmnWorkflow, context: ConcurrentStableDict[str, object] | None) -> None:
+        """把上下文键值同步写入流程根数据、任务树根与全部任务数据。
+
+        任务数据在创建时深拷贝父任务数据；仅改根数据不会传播到已存在任务，
+        因此在推进后补充内置上下文（实例标识 / 当前节点）时必须同时更新全部任务。
+
+        Args:
+            workflow: 工作流对象。
+            context: 上下文键值映射（None 不处理）。
+        """
+        if context is None:
+            return
+        root = cast("Any", workflow)
+        for key, value in context.items():
+            root.data[str(key)] = value
+            root.task_tree.data[str(key)] = value
+            for task in root.get_tasks():
+                task.data[str(key)] = value
 
     def ready_user_tasks(self, workflow: BpmnWorkflow) -> ConcurrentStableList[ReadyUserTask]:
         """枚举当前就绪人工任务。
@@ -384,15 +401,15 @@ def classify_expression_error(exc: BaseException) -> str | None:
     return None
 
 
-def _task_error_data(spiff_task_id: str) -> ConcurrentStableDict[str, object]:
-    """构造任务异常随附数据。
+def _task_error_data(spiff_task_id: str) -> Any:
+    """构造任务异常随附数据（规整为 JSON 内置容器）。
 
     Args:
         spiff_task_id: SpiffWorkflow 任务标识。
 
     Returns:
-        ConcurrentStableDict[str, object]: 标识映射。
+        Any: 标识映射。
     """
     data = ConcurrentStableDict[str, object]()
     data.set("spiff_task_id", spiff_task_id)
-    return data
+    return normalize_collections(data)

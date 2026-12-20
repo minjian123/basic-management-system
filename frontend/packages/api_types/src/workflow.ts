@@ -270,6 +270,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wf/instances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Process Instance
+         * @description 管理端启动流程实例（最新已发布版本；幂等键必填）。
+         *
+         *     Args:
+         *         engine: 应用装配的工作流引擎。
+         *         uow: 请求级工作单元。
+         *         req: 启动请求。
+         *         idempotency_key: 启动幂等键请求头。
+         *
+         *     Returns:
+         *         ApiResponse[ProcessInstanceSummary]: 实例摘要。
+         */
+        post: operations["start_process_instance_api_v1_wf_instances_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wf/instances/{instance_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Process Instance
+         * @description 取流程实例最小详情（摘要 + 固定版本定义 XML + 异常原因）。
+         *
+         *     Args:
+         *         uow: 请求级工作单元。
+         *         instance_id: 实例主键。
+         *
+         *     Returns:
+         *         ApiResponse[ProcessInstanceDetail]: 实例详情。
+         *
+         *     Raises:
+         *         WorkflowDefinitionNotFoundError: 实例或固定版本定义行不存在（60001）。
+         */
+        get: operations["get_process_instance_api_v1_wf_instances__instance_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wf/internal/instances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Internal Start Process Instance
+         * @description 内部服务身份启动流程实例（发起人由请求体提供；幂等键必填）。
+         *
+         *     Args:
+         *         engine: 应用装配的工作流引擎。
+         *         uow: 请求级工作单元。
+         *         req: 内部启动请求。
+         *         idempotency_key: 启动幂等键请求头。
+         *
+         *     Returns:
+         *         ApiResponse[ProcessInstanceSummary]: 实例摘要。
+         */
+        post: operations["internal_start_process_instance_api_v1_wf_internal_instances_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wf/internal/process-templates/import": {
         parameters: {
             query?: never;
@@ -740,6 +828,34 @@ export interface components {
              */
             code: number;
             data?: components["schemas"]["ProcessDefinitionListItem"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[ProcessInstanceDetail] */
+        ApiResponse_ProcessInstanceDetail_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["ProcessInstanceDetail"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[ProcessInstanceSummary] */
+        ApiResponse_ProcessInstanceSummary_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["ProcessInstanceSummary"] | null;
             /**
              * Message
              * @default ok
@@ -1249,6 +1365,227 @@ export interface components {
              * @description 备注 / 版本说明
              */
             remark?: string | null;
+        };
+        /**
+         * ProcessInstanceDetail
+         * @description 流程实例详情（含固定版本定义 XML 与异常原因）。
+         */
+        ProcessInstanceDetail: {
+            /**
+             * Abnormal Reason
+             * @description 异常原因（status=abnormal 时记录）
+             */
+            abnormal_reason?: string | null;
+            /**
+             * Bpmn Xml
+             * @description 固定版本 BPMN 2.0 定义 XML（含 DI 布局信息）
+             */
+            bpmn_xml: string;
+            /**
+             * Business Id
+             * @description 业务单据标识
+             */
+            business_id: string;
+            /**
+             * Business Type
+             * @description 业务类型
+             */
+            business_type: string;
+            /**
+             * Current Node Id
+             * @description 当前节点标识
+             * @default
+             */
+            current_node_id: string;
+            /**
+             * Current Node Name
+             * @description 当前节点名称
+             * @default
+             */
+            current_node_name: string;
+            /**
+             * Definition Key
+             * @description 流程标识
+             */
+            definition_key: string;
+            /**
+             * Definition Version
+             * @description 固定引用的流程版本号
+             */
+            definition_version: number;
+            /**
+             * Ended At
+             * @description 终态时间（UTC）
+             */
+            ended_at?: string | null;
+            /**
+             * Id
+             * @description 实例主键（雪花 ID，字符串输出）
+             */
+            id: string;
+            /**
+             * Initiator Id
+             * @description 发起人用户标识
+             */
+            initiator_id: string;
+            /**
+             * Initiator Name
+             * @description 发起人展示名
+             * @default
+             */
+            initiator_name: string;
+            /**
+             * Started At
+             * Format: date-time
+             * @description 启动时间（UTC）
+             */
+            started_at: string;
+            /**
+             * Status
+             * @description 实例状态（running / finished / rejected / abnormal）
+             */
+            status: string;
+        };
+        /**
+         * ProcessInstanceInternalStartRequest
+         * @description 内部服务身份启动请求（发起人由请求体提供）。
+         */
+        ProcessInstanceInternalStartRequest: {
+            /**
+             * Business Id
+             * @description 业务单据标识（字符串）
+             */
+            business_id: string;
+            /**
+             * Business Type
+             * @description 业务类型
+             */
+            business_type: string;
+            /**
+             * Definition Key
+             * @description 流程标识（按最新已发布版本启动；snake_case，1~64）
+             */
+            definition_key: string;
+            /**
+             * Initiator Id
+             * @description 发起人用户标识（必填，正整数雪花 ID 字符串）
+             */
+            initiator_id: number;
+            /**
+             * Initiator Name
+             * @description 发起人展示名（可选；缺省空串）
+             */
+            initiator_name?: string | null;
+            /**
+             * Variables
+             * @description 启动流程变量（可选 JSON 对象；按定义 bms:variables schema 校验）
+             */
+            variables?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * ProcessInstanceStartRequest
+         * @description 流程实例启动请求（管理端；发起人取当前登录用户）。
+         */
+        ProcessInstanceStartRequest: {
+            /**
+             * Business Id
+             * @description 业务单据标识（字符串）
+             */
+            business_id: string;
+            /**
+             * Business Type
+             * @description 业务类型
+             */
+            business_type: string;
+            /**
+             * Definition Key
+             * @description 流程标识（按最新已发布版本启动；snake_case，1~64）
+             */
+            definition_key: string;
+            /**
+             * Initiator Name
+             * @description 发起人展示名（可选；缺省空串）
+             */
+            initiator_name?: string | null;
+            /**
+             * Variables
+             * @description 启动流程变量（可选 JSON 对象；按定义 bms:variables schema 校验）
+             */
+            variables?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * ProcessInstanceSummary
+         * @description 流程实例摘要（启动响应 / 详情公共字段）。
+         */
+        ProcessInstanceSummary: {
+            /**
+             * Business Id
+             * @description 业务单据标识
+             */
+            business_id: string;
+            /**
+             * Business Type
+             * @description 业务类型
+             */
+            business_type: string;
+            /**
+             * Current Node Id
+             * @description 当前节点标识
+             * @default
+             */
+            current_node_id: string;
+            /**
+             * Current Node Name
+             * @description 当前节点名称
+             * @default
+             */
+            current_node_name: string;
+            /**
+             * Definition Key
+             * @description 流程标识
+             */
+            definition_key: string;
+            /**
+             * Definition Version
+             * @description 固定引用的流程版本号
+             */
+            definition_version: number;
+            /**
+             * Ended At
+             * @description 终态时间（UTC）
+             */
+            ended_at?: string | null;
+            /**
+             * Id
+             * @description 实例主键（雪花 ID，字符串输出）
+             */
+            id: string;
+            /**
+             * Initiator Id
+             * @description 发起人用户标识
+             */
+            initiator_id: string;
+            /**
+             * Initiator Name
+             * @description 发起人展示名
+             * @default
+             */
+            initiator_name: string;
+            /**
+             * Started At
+             * Format: date-time
+             * @description 启动时间（UTC）
+             */
+            started_at: string;
+            /**
+             * Status
+             * @description 实例状态（running / finished / rejected / abnormal）
+             */
+            status: string;
         };
         /**
          * ProcessTemplateImportRequest
@@ -2138,6 +2475,246 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_ExpressionValidateResponse_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    start_process_instance_api_v1_wf_instances_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 启动幂等键（必填） */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProcessInstanceStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ProcessInstanceSummary_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    get_process_instance_api_v1_wf_instances__instance_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 流程实例主键（雪花 ID，正整数） */
+                instance_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ProcessInstanceDetail_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    internal_start_process_instance_api_v1_wf_internal_instances_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 启动幂等键（必填） */
+                "Idempotency-Key": string;
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProcessInstanceInternalStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ProcessInstanceSummary_"];
                 };
             };
             /** @description 未认证 */

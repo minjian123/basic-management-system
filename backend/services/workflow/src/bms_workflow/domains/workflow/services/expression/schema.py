@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import json
 import keyword
+import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -50,10 +52,12 @@ __all__ = [
     "VariableDeclarationResult",
     "VariableHint",
     "VariableSchema",
+    "VariableValueCheckResult",
     "build_variable_schema",
     "empty_variable_schema",
     "parse_variables_attribute",
     "type_label",
+    "validate_variable_values",
 ]
 
 TYPE_STRING = "string"
@@ -172,6 +176,20 @@ class VariableDeclarationResult(BaseValueObject):
 
 
 @dataclass(frozen=True)
+class VariableValueCheckResult(BaseValueObject):
+    """启动 / 动作流程变量值校验结果。"""
+
+    valid: bool
+    """校验通过返回 True。"""
+
+    field: str | None = None
+    """首个问题变量名 / 路径（通过时为空）。"""
+
+    message: str | None = None
+    """首个问题中文文案（有界，不包含具体变量值）。"""
+
+
+@dataclass(frozen=True)
 class VariableSchema(BaseValueObject):
     """表达式变量 schema（内置上下文 + 声明变量 + 表单字段命名空间）。"""
 
@@ -286,6 +304,139 @@ def empty_variable_schema() -> VariableSchema:
         declared=ConcurrentStableFrozenDict(),
         form_fields=ConcurrentStableFrozenDict(),
     )
+
+
+def _is_json_pure(value: object) -> bool:
+    """判定值是否为 JSON 纯数据（有限数值、无自定义对象）。
+
+    Args:
+        value: 待判定值。
+
+    Returns:
+        bool: 纯数据返回 True。
+    """
+    if value is None or isinstance(value, (str, bool)):
+        return True
+    if isinstance(value, (int, float)):
+        return not (isinstance(value, float) and (math.isnan(value) or math.isinf(value)))
+    if isinstance(value, (list, tuple)):
+        return all(_is_json_pure(item) for item in cast("list[object] | tuple[object, ...]", value))
+    if isinstance(value, Mapping):
+        mapping = cast("Mapping[object, object]", value)
+        return all(isinstance(key, str) and _is_json_pure(item) for key, item in mapping.items())
+    return False
+
+
+def _json_type_name(value: object) -> str:
+    """输出错误提示用类型名（不暴露变量值；仅用于非 JSON 纯数据值）。
+
+    Args:
+        value: 非纯数据值。
+
+    Returns:
+        str: 类型标签。
+    """
+    if isinstance(value, (list, tuple)):
+        return "list"
+    if isinstance(value, Mapping):
+        return "object"
+    return type(value).__name__
+
+
+def _validate_value_type(value: object, expected: ExpressionType, path: str) -> str | None:
+    """按声明类型树递归校验 JSON 纯数据值。
+
+    Args:
+        value: 待校验值。
+        expected: 期望类型。
+        path: 变量路径（用于错误提示）。
+
+    Returns:
+        str | None: 校验通过返回 None；否则返回中文错误文案。
+    """
+    kind = expected.kind
+    if kind == TYPE_ANY:
+        return None
+    if kind == TYPE_STRING:
+        return None if isinstance(value, str) else f"流程变量 {path} 类型应为 string"
+    if kind == TYPE_NUMBER:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return None
+        return f"流程变量 {path} 类型应为 number"
+    if kind == TYPE_BOOLEAN:
+        return None if isinstance(value, bool) else f"流程变量 {path} 类型应为 boolean"
+    if kind == TYPE_LIST:
+        if not isinstance(value, (list, tuple)):
+            return f"流程变量 {path} 类型应为 list"
+        if expected.item is not None:
+            items = cast("list[object] | tuple[object, ...]", value)
+            for index, item in enumerate(items):
+                error = _validate_value_type(item, expected.item, f"{path}[{index}]")
+                if error is not None:
+                    return error
+        return None
+    if kind == TYPE_OBJECT:
+        if not isinstance(value, Mapping):
+            return f"流程变量 {path} 类型应为 object"
+        mapping = cast("Mapping[str, object]", value)
+        if expected.fields is not None:
+            for field_name in mapping:
+                if field_name not in expected.fields:
+                    return f"流程变量 {path} 含未声明字段：{field_name}"
+            for field_name, field_type in expected.fields.items():
+                if field_name in mapping:
+                    error = _validate_value_type(mapping[field_name], field_type, f"{path}.{field_name}")
+                    if error is not None:
+                        return error
+        return None
+    return f"流程变量 {path} 类型声明不支持：{kind}"
+
+
+def _invalid_variable(field: str | None, message: str) -> VariableValueCheckResult:
+    """构造变量值校验失败结果（文案有界）。
+
+    Args:
+        field: 首个问题变量名（可空）。
+        message: 中文错误文案。
+
+    Returns:
+        VariableValueCheckResult: 失败结果。
+    """
+    return VariableValueCheckResult(valid=False, field=field, message=message[:255])
+
+
+def validate_variable_values(
+    values: ConcurrentStableDict[str, object],
+    schema: VariableSchema,
+    *,
+    has_declaration: bool | None = None,
+) -> VariableValueCheckResult:
+    """校验启动 / 动作流程变量值（与 02_03 类型树同源）。
+
+    Args:
+        values: 流程变量映射。
+        schema: 入口流程变量 schema。
+        has_declaration: 是否显式配置了 `bms:variables`（缺省按声明非空判定）。
+
+    Returns:
+        VariableValueCheckResult: 校验结果（`field` 为首个问题变量名，不包含变量值）。
+    """
+    strict = has_declaration if has_declaration is not None else len(schema.declared) > 0
+    for raw_key, value in cast("Mapping[object, object]", values).items():
+        if not isinstance(raw_key, str) or not raw_key:
+            return _invalid_variable(None, "流程变量名必须为非空字符串")
+        key = raw_key
+        if key in RESERVED_NAMES:
+            return _invalid_variable(key, f"流程变量名 {key} 为保留名，不可作为启动变量")
+        if strict and key not in schema.declared:
+            return _invalid_variable(key, f"流程变量 {key} 未在流程定义中声明")
+        if not _is_json_pure(value):
+            return _invalid_variable(key, f"流程变量 {key} 的值必须为 JSON 纯数据，实际类型：{_json_type_name(value)}")
+        if strict:
+            error = _validate_value_type(value, schema.declared[key], key)
+            if error is not None:
+                return _invalid_variable(key, error)
+    return VariableValueCheckResult(valid=True)
 
 
 def _parse_type_declaration(value: object, depth: int) -> ExpressionType:

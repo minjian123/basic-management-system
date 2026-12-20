@@ -265,6 +265,60 @@
         "title": "ApiResponse[ProcessDefinitionListItem]",
         "type": "object"
       },
+      "ApiResponse_ProcessInstanceDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessInstanceDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProcessInstanceDetail]",
+        "type": "object"
+      },
+      "ApiResponse_ProcessInstanceSummary_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessInstanceSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProcessInstanceSummary]",
+        "type": "object"
+      },
       "ApiResponse_ProcessTemplateImportResult_": {
         "additionalProperties": false,
         "properties": {
@@ -1145,6 +1199,332 @@
           "bpmn_xml"
         ],
         "title": "ProcessDefinitionSaveRequest",
+        "type": "object"
+      },
+      "ProcessInstanceDetail": {
+        "additionalProperties": false,
+        "description": "流程实例详情（含固定版本定义 XML 与异常原因）。",
+        "properties": {
+          "abnormal_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "异常原因（status=abnormal 时记录）",
+            "title": "Abnormal Reason"
+          },
+          "bpmn_xml": {
+            "description": "固定版本 BPMN 2.0 定义 XML（含 DI 布局信息）",
+            "title": "Bpmn Xml",
+            "type": "string"
+          },
+          "business_id": {
+            "description": "业务单据标识",
+            "title": "Business Id",
+            "type": "string"
+          },
+          "business_type": {
+            "description": "业务类型",
+            "title": "Business Type",
+            "type": "string"
+          },
+          "current_node_id": {
+            "default": "",
+            "description": "当前节点标识",
+            "title": "Current Node Id",
+            "type": "string"
+          },
+          "current_node_name": {
+            "default": "",
+            "description": "当前节点名称",
+            "title": "Current Node Name",
+            "type": "string"
+          },
+          "definition_key": {
+            "description": "流程标识",
+            "title": "Definition Key",
+            "type": "string"
+          },
+          "definition_version": {
+            "description": "固定引用的流程版本号",
+            "minimum": 1.0,
+            "title": "Definition Version",
+            "type": "integer"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "终态时间（UTC）",
+            "title": "Ended At"
+          },
+          "id": {
+            "description": "实例主键（雪花 ID，字符串输出）",
+            "title": "Id",
+            "type": "string"
+          },
+          "initiator_id": {
+            "description": "发起人用户标识",
+            "title": "Initiator Id",
+            "type": "string"
+          },
+          "initiator_name": {
+            "default": "",
+            "description": "发起人展示名",
+            "title": "Initiator Name",
+            "type": "string"
+          },
+          "started_at": {
+            "description": "启动时间（UTC）",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "description": "实例状态（running / finished / rejected / abnormal）",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "definition_key",
+          "definition_version",
+          "business_type",
+          "business_id",
+          "initiator_id",
+          "status",
+          "started_at",
+          "bpmn_xml"
+        ],
+        "title": "ProcessInstanceDetail",
+        "type": "object"
+      },
+      "ProcessInstanceInternalStartRequest": {
+        "additionalProperties": false,
+        "description": "内部服务身份启动请求（发起人由请求体提供）。",
+        "properties": {
+          "business_id": {
+            "description": "业务单据标识（字符串）",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Business Id",
+            "type": "string"
+          },
+          "business_type": {
+            "description": "业务类型",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Business Type",
+            "type": "string"
+          },
+          "definition_key": {
+            "description": "流程标识（按最新已发布版本启动；snake_case，1~64）",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Definition Key",
+            "type": "string"
+          },
+          "initiator_id": {
+            "description": "发起人用户标识（必填，正整数雪花 ID 字符串）",
+            "title": "Initiator Id",
+            "type": "integer"
+          },
+          "initiator_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "发起人展示名（可选；缺省空串）",
+            "title": "Initiator Name"
+          },
+          "variables": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "启动流程变量（可选 JSON 对象；按定义 bms:variables schema 校验）",
+            "title": "Variables"
+          }
+        },
+        "required": [
+          "definition_key",
+          "business_type",
+          "business_id",
+          "initiator_id"
+        ],
+        "title": "ProcessInstanceInternalStartRequest",
+        "type": "object"
+      },
+      "ProcessInstanceStartRequest": {
+        "additionalProperties": false,
+        "description": "流程实例启动请求（管理端；发起人取当前登录用户）。",
+        "properties": {
+          "business_id": {
+            "description": "业务单据标识（字符串）",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Business Id",
+            "type": "string"
+          },
+          "business_type": {
+            "description": "业务类型",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Business Type",
+            "type": "string"
+          },
+          "definition_key": {
+            "description": "流程标识（按最新已发布版本启动；snake_case，1~64）",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Definition Key",
+            "type": "string"
+          },
+          "initiator_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "发起人展示名（可选；缺省空串）",
+            "title": "Initiator Name"
+          },
+          "variables": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "启动流程变量（可选 JSON 对象；按定义 bms:variables schema 校验）",
+            "title": "Variables"
+          }
+        },
+        "required": [
+          "definition_key",
+          "business_type",
+          "business_id"
+        ],
+        "title": "ProcessInstanceStartRequest",
+        "type": "object"
+      },
+      "ProcessInstanceSummary": {
+        "additionalProperties": false,
+        "description": "流程实例摘要（启动响应 / 详情公共字段）。",
+        "properties": {
+          "business_id": {
+            "description": "业务单据标识",
+            "title": "Business Id",
+            "type": "string"
+          },
+          "business_type": {
+            "description": "业务类型",
+            "title": "Business Type",
+            "type": "string"
+          },
+          "current_node_id": {
+            "default": "",
+            "description": "当前节点标识",
+            "title": "Current Node Id",
+            "type": "string"
+          },
+          "current_node_name": {
+            "default": "",
+            "description": "当前节点名称",
+            "title": "Current Node Name",
+            "type": "string"
+          },
+          "definition_key": {
+            "description": "流程标识",
+            "title": "Definition Key",
+            "type": "string"
+          },
+          "definition_version": {
+            "description": "固定引用的流程版本号",
+            "minimum": 1.0,
+            "title": "Definition Version",
+            "type": "integer"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "终态时间（UTC）",
+            "title": "Ended At"
+          },
+          "id": {
+            "description": "实例主键（雪花 ID，字符串输出）",
+            "title": "Id",
+            "type": "string"
+          },
+          "initiator_id": {
+            "description": "发起人用户标识",
+            "title": "Initiator Id",
+            "type": "string"
+          },
+          "initiator_name": {
+            "default": "",
+            "description": "发起人展示名",
+            "title": "Initiator Name",
+            "type": "string"
+          },
+          "started_at": {
+            "description": "启动时间（UTC）",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "description": "实例状态（running / finished / rejected / abnormal）",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "definition_key",
+          "definition_version",
+          "business_type",
+          "business_id",
+          "initiator_id",
+          "status",
+          "started_at"
+        ],
+        "title": "ProcessInstanceSummary",
         "type": "object"
       },
       "ProcessTemplateImportRequest": {
@@ -2472,6 +2852,332 @@
         "summary": "Validate Expression",
         "tags": [
           "wf-expression"
+        ]
+      }
+    },
+    "/api/v1/wf/instances": {
+      "post": {
+        "description": "管理端启动流程实例（最新已发布版本；幂等键必填）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    req: 启动请求。\n    idempotency_key: 启动幂等键请求头。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 实例摘要。",
+        "operationId": "start_process_instance_api_v1_wf_instances_post",
+        "parameters": [
+          {
+            "description": "启动幂等键（必填）",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "启动幂等键（必填）",
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessInstanceStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessInstanceSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Start Process Instance",
+        "tags": [
+          "wf-instance"
+        ]
+      }
+    },
+    "/api/v1/wf/instances/{instance_id}": {
+      "get": {
+        "description": "取流程实例最小详情（摘要 + 固定版本定义 XML + 异常原因）。\n\nArgs:\n    uow: 请求级工作单元。\n    instance_id: 实例主键。\n\nReturns:\n    ApiResponse[ProcessInstanceDetail]: 实例详情。\n\nRaises:\n    WorkflowDefinitionNotFoundError: 实例或固定版本定义行不存在（60001）。",
+        "operationId": "get_process_instance_api_v1_wf_instances__instance_id__get",
+        "parameters": [
+          {
+            "description": "流程实例主键（雪花 ID，正整数）",
+            "in": "path",
+            "name": "instance_id",
+            "required": true,
+            "schema": {
+              "description": "流程实例主键（雪花 ID，正整数）",
+              "minimum": 1,
+              "title": "Instance Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessInstanceDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Get Process Instance",
+        "tags": [
+          "wf-instance"
+        ]
+      }
+    },
+    "/api/v1/wf/internal/instances": {
+      "post": {
+        "description": "内部服务身份启动流程实例（发起人由请求体提供；幂等键必填）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    req: 内部启动请求。\n    idempotency_key: 启动幂等键请求头。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 实例摘要。",
+        "operationId": "internal_start_process_instance_api_v1_wf_internal_instances_post",
+        "parameters": [
+          {
+            "description": "启动幂等键（必填）",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "启动幂等键（必填）",
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessInstanceInternalStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessInstanceSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Internal Start Process Instance",
+        "tags": [
+          "wf-instance-internal"
         ]
       }
     },

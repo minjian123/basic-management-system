@@ -30,7 +30,7 @@ from uuid import UUID
 from SpiffWorkflow.bpmn import BpmnWorkflow
 from SpiffWorkflow.bpmn.script_engine.python_engine import PythonScriptEngine
 
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenSet
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenSet, ConcurrentStableSet
 from bms_core.core.objects import BaseValueObject
 from bms_core.core.roots import BaseFrameworkObject
 from bms_core.core.serialization import normalize_collections
@@ -92,7 +92,7 @@ def _snapshot_error(reason: str, message: str) -> WorkflowEngineError:
     """
     data = ConcurrentStableDict[str, object]()
     data.set("reason", reason)
-    return WorkflowEngineError(message, data=data)
+    return WorkflowEngineError(message, data=normalize_collections(data))
 
 
 def _required(snapshot: SnapshotData, key: str) -> object:
@@ -301,6 +301,7 @@ class SnapshotCodec(BaseFrameworkObject):
         if not isinstance(raw_index, ConcurrentStableDict):
             raise _snapshot_error(SNAPSHOT_REASON_CORRUPT, "工作流快照 task_index 类型非法")
         task_index = ConcurrentStableDict[str, str]()
+        known_ids = ConcurrentStableSet(task.id for task in workflow.get_tasks())
         for task_id, spiff_task_id in raw_index.items():
             if not isinstance(task_id, str) or not isinstance(spiff_task_id, str):
                 raise _snapshot_error(SNAPSHOT_REASON_CORRUPT, "工作流快照 task_index 条目类型非法")
@@ -308,7 +309,7 @@ class SnapshotCodec(BaseFrameworkObject):
                 parsed = UUID(spiff_task_id)
             except ValueError as exc:
                 raise _snapshot_error(SNAPSHOT_REASON_CORRUPT, "工作流快照 task_index 任务标识非法") from exc
-            if parsed not in workflow.tasks:
+            if parsed not in known_ids:
                 raise _snapshot_error(SNAPSHOT_REASON_CORRUPT, "工作流快照 task_index 指向不存在的引擎任务")
             task_index.set(task_id, str(parsed))
         return task_index

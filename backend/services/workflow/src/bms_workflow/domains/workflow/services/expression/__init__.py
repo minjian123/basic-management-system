@@ -36,9 +36,11 @@ from bms_workflow.domains.workflow.services.expression.schema import (
     VariableDeclarationResult,
     VariableHint,
     VariableSchema,
+    VariableValueCheckResult,
     build_variable_schema,
     empty_variable_schema,
     parse_variables_attribute,
+    validate_variable_values,
 )
 from bms_workflow.domains.workflow.services.expression.service import ExpressionService
 from bms_workflow.domains.workflow.services.expression.syntax import (
@@ -90,6 +92,7 @@ __all__ = [
     "VariableDeclarationResult",
     "VariableHint",
     "VariableSchema",
+    "VariableValueCheckResult",
     "XmlSchemaResult",
     "analyze_condition",
     "analyze_numeric",
@@ -102,4 +105,5 @@ __all__ = [
     "parse_expression_text",
     "parse_script_text",
     "parse_variables_attribute",
+    "validate_variable_values",
 ]

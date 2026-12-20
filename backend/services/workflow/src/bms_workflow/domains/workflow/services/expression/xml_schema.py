@@ -52,6 +52,9 @@ class ProcessSchemaResult(BaseValueObject):
     declaration_error: str | None = None
     """`bms:variables` 声明非法时的中文错误文案。"""
 
+    has_declaration: bool = False
+    """流程元素是否显式配置了 `bms:variables` 属性（区分空声明与未声明）。"""
+
 
 @dataclass(frozen=True)
 class XmlSchemaResult(BaseValueObject):
@@ -65,6 +68,9 @@ class XmlSchemaResult(BaseValueObject):
 
     process_id: str | None = None
     """入口流程标识（可空）。"""
+
+    has_declaration: bool = False
+    """入口流程是否显式配置了 `bms:variables` 属性。"""
 
 
 def _collect_form_field_keys(process: ET.Element) -> ConcurrentStableList[str]:
@@ -105,7 +111,11 @@ def extract_process_schema(process: ET.Element) -> ProcessSchemaResult:
     raw = process.attrib.get(_VARIABLES_ATTR)
     declaration = parse_variables_attribute(raw)
     schema = build_variable_schema(declaration, _collect_form_field_keys(process))
-    return ProcessSchemaResult(schema=schema, declaration_error=declaration.error)
+    return ProcessSchemaResult(
+        schema=schema,
+        declaration_error=declaration.error,
+        has_declaration=raw is not None,
+    )
 
 
 def _is_executable(process: ET.Element) -> bool:
@@ -194,7 +204,11 @@ def extract_schema_from_xml(bpmn_xml: str) -> XmlSchemaResult:
             issue=ExpressionIssue(code="INVALID_ATTRIBUTE_VALUE", message=result.declaration_error),
             process_id=process_id,
         )
-    return XmlSchemaResult(schema=result.schema, process_id=process_id)
+    return XmlSchemaResult(
+        schema=result.schema,
+        process_id=process_id,
+        has_declaration=result.has_declaration,
+    )
 
 
 def _split_tag(tag: str) -> tuple[str, str]:

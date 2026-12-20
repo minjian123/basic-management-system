@@ -88,7 +88,18 @@ class _StubService(BaseFrameworkObject):
         del definition
         self.calls.add("deploy")
 
-    async def start(self, definition_key: str, *, business_type: str, business_id: str) -> ProcessInstance:
+    async def start(
+        self,
+        definition_key: str,
+        *,
+        business_type: str,
+        business_id: str,
+        variables: ConcurrentStableDict[str, object] | None = None,
+        idempotency_key: str | None = None,
+        initiator_id: int | None = None,
+        initiator_name: str | None = None,
+    ) -> ProcessInstance:
+        del variables, idempotency_key, initiator_id, initiator_name
         self.calls.add("start")
         return ProcessInstance(
             process_id="1",
@@ -411,12 +422,27 @@ class TestProviderAndFactory(ServiceUnitCase):
             {"workflow_engine": {"provider": "spiff", "options": {"timeout_seconds": 5, "max_workers": 2}}}
         )
         app = SimpleNamespace(state=SimpleNamespace())
+        resolved: ConcurrentStableList[tuple[str, str]] = ConcurrentStableList()
+
+        def fake_resolve(
+            plugin_key: str, provider: str | None = None, *, expected_version: str | None = None
+        ) -> object:
+            del expected_version
+            resolved.add((plugin_key, provider or ""))
+            return SimpleNamespace(plugin_key=plugin_key)
+
+        self.monkeypatch.setattr(factory_module, "resolve_plugin", fake_resolve)
         factory = SpiffWorkflowEngineFactory(settings, cast("Any", app))
 
         assert (factory.plugin_key, factory.plugin_name) == ("workflow_engine", "spiff")
         provider = factory.create(None)
         assert isinstance(provider, SpiffWorkflowEngine)
         assert provider.plugin_name == "spiff"
+        assert resolved.to_list() == [
+            ("outbox_store", settings.outbox_store.provider),
+            ("idempotency", settings.idempotency.provider),
+            ("distributed_lock", settings.distributed_lock.provider),
+        ]
 
         bad_settings = Settings.model_validate({"workflow_engine": {"options": {"timeout_seconds": -1}}})
         with pytest.raises(PluginError, match="timeout_seconds"):
