@@ -55,6 +55,33 @@
         "title": "ApiResponse[BasePageResponse[ProcessDefinitionListItem]]",
         "type": "object"
       },
+      "ApiResponse_BasePageResponse_ProcessTemplateRecord__": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BasePageResponse_ProcessTemplateRecord_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BasePageResponse[ProcessTemplateRecord]]",
+        "type": "object"
+      },
       "ApiResponse_BranchRecoverView_": {
         "additionalProperties": false,
         "properties": {
@@ -238,6 +265,60 @@
         "title": "ApiResponse[ProcessDefinitionListItem]",
         "type": "object"
       },
+      "ApiResponse_ProcessTemplateImportResult_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessTemplateImportResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProcessTemplateImportResult]",
+        "type": "object"
+      },
+      "ApiResponse_ProcessTemplateRecord_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessTemplateRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProcessTemplateRecord]",
+        "type": "object"
+      },
       "ApiResponse_list_ProcessDefinitionListItem__": {
         "additionalProperties": false,
         "properties": {
@@ -299,6 +380,38 @@
           "size"
         ],
         "title": "BasePageResponse[ProcessDefinitionListItem]",
+        "type": "object"
+      },
+      "BasePageResponse_ProcessTemplateRecord_": {
+        "additionalProperties": false,
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessTemplateRecord"
+            },
+            "title": "List",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size"
+        ],
+        "title": "BasePageResponse[ProcessTemplateRecord]",
         "type": "object"
       },
       "BranchExecuteRequest": {
@@ -1032,6 +1145,336 @@
           "bpmn_xml"
         ],
         "title": "ProcessDefinitionSaveRequest",
+        "type": "object"
+      },
+      "ProcessTemplateImportRequest": {
+        "additionalProperties": false,
+        "description": "业务流程模板登记导入请求（来源产品取服务身份，不在请求体提供）。",
+        "properties": {
+          "bpmn_xml": {
+            "description": "BPMN 2.0 定义 XML（空 / 超 60000 字节 / 非法由校验器返回 60006）",
+            "title": "Bpmn Xml",
+            "type": "string"
+          },
+          "definition_key": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "导入后的流程定义标识（缺省等于 template_key）",
+            "title": "Definition Key"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "流程名称（缺省按 XML 流程名 / 定义标识回落）",
+            "title": "Name"
+          },
+          "publish": {
+            "default": true,
+            "description": "是否导入后直接发布并写 wf.process.deployed 事件",
+            "title": "Publish",
+            "type": "boolean"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "版本备注（去首尾空白）",
+            "title": "Remark"
+          },
+          "template_key": {
+            "description": "模板键（产品内唯一，snake_case 1~64）",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Template Key",
+            "type": "string"
+          },
+          "template_version": {
+            "description": "模板版本（去空白后 1~32，字母数字开头）",
+            "maxLength": 32,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$",
+            "title": "Template Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_key",
+          "template_version",
+          "bpmn_xml"
+        ],
+        "title": "ProcessTemplateImportRequest",
+        "type": "object"
+      },
+      "ProcessTemplateImportResult": {
+        "additionalProperties": false,
+        "description": "模板导入结果（登记记录 + 结果分类）。",
+        "properties": {
+          "content_hash": {
+            "description": "模板内容 SHA-256 摘要（原始 UTF-8 XML）",
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "创建时间（UTC）",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "definition_key": {
+            "description": "导入后对应的流程定义标识",
+            "title": "Definition Key",
+            "type": "string"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "导入失败原因（≤512）",
+            "title": "Error Message"
+          },
+          "id": {
+            "description": "登记行主键（雪花 ID，字符串输出）",
+            "title": "Id",
+            "type": "string"
+          },
+          "import_status": {
+            "description": "导入状态（imported / failed）",
+            "title": "Import Status",
+            "type": "string"
+          },
+          "imported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "导入 / 失败登记时间（UTC）",
+            "title": "Imported At"
+          },
+          "imported_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "导入产生的流程版本号（失败为空）",
+            "title": "Imported Version"
+          },
+          "name": {
+            "description": "流程名称",
+            "title": "Name",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "导入结果（imported 新导入 / 重试成功，skipped 幂等跳过）",
+            "enum": [
+              "imported",
+              "skipped"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "process_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "关联 wf_process 行主键（失败为空）",
+            "title": "Process Id"
+          },
+          "product_key": {
+            "description": "来源产品键（取自服务身份）",
+            "title": "Product Key",
+            "type": "string"
+          },
+          "template_key": {
+            "description": "模板键",
+            "title": "Template Key",
+            "type": "string"
+          },
+          "template_version": {
+            "description": "模板版本",
+            "title": "Template Version",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "更新时间（UTC）",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "product_key",
+          "template_key",
+          "template_version",
+          "definition_key",
+          "name",
+          "content_hash",
+          "import_status",
+          "created_at",
+          "updated_at",
+          "outcome"
+        ],
+        "title": "ProcessTemplateImportResult",
+        "type": "object"
+      },
+      "ProcessTemplateRecord": {
+        "additionalProperties": false,
+        "description": "业务模板登记记录（列表 / 详情 / 导入响应共用）。",
+        "properties": {
+          "content_hash": {
+            "description": "模板内容 SHA-256 摘要（原始 UTF-8 XML）",
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "创建时间（UTC）",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "definition_key": {
+            "description": "导入后对应的流程定义标识",
+            "title": "Definition Key",
+            "type": "string"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "导入失败原因（≤512）",
+            "title": "Error Message"
+          },
+          "id": {
+            "description": "登记行主键（雪花 ID，字符串输出）",
+            "title": "Id",
+            "type": "string"
+          },
+          "import_status": {
+            "description": "导入状态（imported / failed）",
+            "title": "Import Status",
+            "type": "string"
+          },
+          "imported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "导入 / 失败登记时间（UTC）",
+            "title": "Imported At"
+          },
+          "imported_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "导入产生的流程版本号（失败为空）",
+            "title": "Imported Version"
+          },
+          "name": {
+            "description": "流程名称",
+            "title": "Name",
+            "type": "string"
+          },
+          "process_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "关联 wf_process 行主键（失败为空）",
+            "title": "Process Id"
+          },
+          "product_key": {
+            "description": "来源产品键（取自服务身份）",
+            "title": "Product Key",
+            "type": "string"
+          },
+          "template_key": {
+            "description": "模板键",
+            "title": "Template Key",
+            "type": "string"
+          },
+          "template_version": {
+            "description": "模板版本",
+            "title": "Template Version",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "更新时间（UTC）",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "product_key",
+          "template_key",
+          "template_version",
+          "definition_key",
+          "name",
+          "content_hash",
+          "import_status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProcessTemplateRecord",
         "type": "object"
       },
       "ValidationError": {
@@ -2029,6 +2472,459 @@
         "summary": "Validate Expression",
         "tags": [
           "wf-expression"
+        ]
+      }
+    },
+    "/api/v1/wf/internal/process-templates/import": {
+      "post": {
+        "description": "登记并导入产品自持业务流程模板（幂等；草稿或声明发布）。\n\nArgs:\n    service: 模板登记服务。\n    product_key: 来源产品键（取自服务身份，不取请求体）。\n    req: 模板导入请求。\n\nReturns:\n    ApiResponse[ProcessTemplateImportResult]: 登记记录与结果分类。",
+        "operationId": "import_process_template_api_v1_wf_internal_process_templates_import_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessTemplateImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessTemplateImportResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Import Process Template",
+        "tags": [
+          "wf-template-internal"
+        ]
+      }
+    },
+    "/api/v1/wf/process-templates": {
+      "get": {
+        "description": "管理端分页查询业务流程模板登记记录（来源 / 版本 / 摘要 / 导入结果）。\n\nArgs:\n    service: 模板登记服务。\n    page: 分页与排序参数。\n    product_key: 来源产品键精确筛选。\n    template_key: 模板键精确筛选。\n    definition_key: 流程定义标识精确筛选。\n    template_version: 模板版本精确筛选。\n    import_status: 导入状态精确筛选（imported / failed）。\n\nReturns:\n    ApiResponse[BasePageResponse[ProcessTemplateRecord]]: 登记记录分页。",
+        "operationId": "list_process_templates_api_v1_wf_process_templates_get",
+        "parameters": [
+          {
+            "description": "来源产品键（精确筛选）",
+            "in": "query",
+            "name": "product_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "来源产品键（精确筛选）",
+              "title": "Product Key"
+            }
+          },
+          {
+            "description": "模板键（精确筛选）",
+            "in": "query",
+            "name": "template_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "模板键（精确筛选）",
+              "title": "Template Key"
+            }
+          },
+          {
+            "description": "流程定义标识（精确筛选）",
+            "in": "query",
+            "name": "definition_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "流程定义标识（精确筛选）",
+              "title": "Definition Key"
+            }
+          },
+          {
+            "description": "模板版本（精确筛选）",
+            "in": "query",
+            "name": "template_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "模板版本（精确筛选）",
+              "title": "Template Version"
+            }
+          },
+          {
+            "description": "导入状态（imported / failed）",
+            "in": "query",
+            "name": "import_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "导入状态（imported / failed）",
+              "title": "Import Status"
+            }
+          },
+          {
+            "description": "页码（从 1 起）",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码（从 1 起）",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数（默认 20，上限 200）",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "每页条数（默认 20，上限 200）",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "排序字段，逗号分隔多值（如 status,created_at）",
+            "in": "query",
+            "name": "order_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序字段，逗号分隔多值（如 status,created_at）",
+              "title": "Order By"
+            }
+          },
+          {
+            "description": "排序方向数组，与 order_by 位置一一对应",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序方向数组，与 order_by 位置一一对应",
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BasePageResponse_ProcessTemplateRecord__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List Process Templates",
+        "tags": [
+          "wf-template"
+        ]
+      }
+    },
+    "/api/v1/wf/process-templates/{template_id}": {
+      "get": {
+        "description": "取单条业务流程模板登记详情。\n\nArgs:\n    service: 模板登记服务。\n    template_id: 登记行主键。\n\nReturns:\n    ApiResponse[ProcessTemplateRecord]: 登记记录详情。",
+        "operationId": "get_process_template_api_v1_wf_process_templates__template_id__get",
+        "parameters": [
+          {
+            "description": "模板登记行主键",
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "description": "模板登记行主键",
+              "minimum": 1,
+              "title": "Template Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessTemplateRecord_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Get Process Template",
+        "tags": [
+          "wf-template"
         ]
       }
     },
