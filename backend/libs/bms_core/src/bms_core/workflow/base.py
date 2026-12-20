@@ -18,7 +18,12 @@ from typing import cast
 
 from fastapi import Request
 
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.core.concurrent import (
+    ConcurrentStableDict,
+    ConcurrentStableFrozenDict,
+    ConcurrentStableFrozenList,
+    ConcurrentStableList,
+)
 from bms_core.core.config import Settings
 from bms_core.core.objects import BaseProcessContract, BaseValueObject
 from bms_core.core.plugin import DEFAULT_CONTRACT_VERSION, NULL_PLUGIN_NAME, BasePluggable, resolve_plugin
@@ -27,16 +32,45 @@ __all__ = [
     "NULL_INSTANCE_ID",
     "NULL_TASK_ID",
     "WORKFLOW_STATUS",
+    "WORKFLOW_STATUS_TRANSITIONS",
     "BaseWorkflowEngine",
     "ProcessDefinition",
     "ProcessInstance",
     "WorkflowAction",
     "WorkflowTask",
     "get_workflow_engine",
+    "is_valid_workflow_transition",
 ]
 
 WORKFLOW_STATUS: ConcurrentStableList[str] = ConcurrentStableList(("running", "finished", "rejected", "abnormal"))
 """实例状态清单（四态）：运行中 / 已完成 / 已驳回 / 异常。"""
+
+WORKFLOW_STATUS_TRANSITIONS: ConcurrentStableFrozenDict[str, ConcurrentStableFrozenList[str]] = (
+    ConcurrentStableFrozenDict(
+        {
+            "running": ConcurrentStableFrozenList(("finished", "rejected", "abnormal")),
+            "finished": ConcurrentStableFrozenList(),
+            "rejected": ConcurrentStableFrozenList(),
+            "abnormal": ConcurrentStableFrozenList(),
+        }
+    )
+)
+"""实例状态合法迁移表（当前运行中可进入各终态；终态暂无出边，异常恢复归 03_04 按设计扩展）。"""
+
+
+def is_valid_workflow_transition(current: str, target: str) -> bool:
+    """判定实例状态迁移是否合法。
+
+    Args:
+        current: 当前状态。
+        target: 目标状态。
+
+    Returns:
+        bool: 合法迁移返回 True；未知状态或不允许迁移返回 False。
+    """
+    allowed = WORKFLOW_STATUS_TRANSITIONS.get(current)
+    return allowed is not None and target in allowed
+
 
 NULL_INSTANCE_ID = "null-instance-id"
 """占位实例 id（NullWorkflowEngine 固定返回）。"""
@@ -138,13 +172,27 @@ class BaseWorkflowEngine(BasePluggable, ABC):
         """
 
     @abstractmethod
-    async def start(self, definition_key: str, *, business_type: str, business_id: str) -> ProcessInstance:
+    async def start(
+        self,
+        definition_key: str,
+        *,
+        business_type: str,
+        business_id: str,
+        variables: ConcurrentStableDict[str, object] | None = None,
+        idempotency_key: str | None = None,
+        initiator_id: int | None = None,
+        initiator_name: str | None = None,
+    ) -> ProcessInstance:
         """启动流程实例（按最新版本）。
 
         Args:
             definition_key: 流程标识。
             business_type: 业务类型。
             business_id: 业务单据 id。
+            variables: 启动流程变量（可选）。
+            idempotency_key: 启动幂等键（可选；缺省自动生成）。
+            initiator_id: 发起人用户标识（可选；缺省取当前用户上下文）。
+            initiator_name: 发起人展示名（可选）。
 
         Returns:
             ProcessInstance: 新实例。

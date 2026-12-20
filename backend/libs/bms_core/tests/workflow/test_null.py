@@ -45,6 +45,23 @@ class TestStart(UnitCase):
         assert instance.current_node == "start"
         assert instance.status == "running"
 
+    async def test_start_accepts_new_optional_arguments(self) -> None:
+        """启动契约新增可选参数（变量 / 幂等键 / 发起人）被占位实现接受并忽略。"""
+        engine = NullWorkflowEngine()
+
+        instance = await engine.start(
+            "leave",
+            business_type="hr_leave",
+            business_id="42",
+            variables=ConcurrentStableDict({"days": 3}),
+            idempotency_key="idem-1",
+            initiator_id=1001,
+            initiator_name="张三",
+        )
+
+        assert instance.process_id == NULL_INSTANCE_ID
+        assert instance.status == "running"
+
 
 class TestCompleteTask(UnitCase):
     """完成任务：固定返回完成态占位实例。"""

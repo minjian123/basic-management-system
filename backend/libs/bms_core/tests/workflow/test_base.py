@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import inspect
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -23,12 +24,14 @@ from bms_core.workflow.base import (
     NULL_INSTANCE_ID,
     NULL_TASK_ID,
     WORKFLOW_STATUS,
+    WORKFLOW_STATUS_TRANSITIONS,
     BaseWorkflowEngine,
     ProcessDefinition,
     ProcessInstance,
     WorkflowAction,
     WorkflowTask,
     get_workflow_engine,
+    is_valid_workflow_transition,
 )
 
 pytestmark = pytest.mark.kiwi_id(2876)
@@ -84,6 +87,26 @@ class TestConstants(UnitCase):
             "comment",
         ]
 
+    def test_status_transition_table(self) -> None:
+        """合法迁移表：运行中仅可进入三个终态，终态暂无出边（03_04 恢复按设计扩展）。"""
+        assert {key: list(value) for key, value in WORKFLOW_STATUS_TRANSITIONS.items()} == {
+            "running": ["finished", "rejected", "abnormal"],
+            "finished": [],
+            "rejected": [],
+            "abnormal": [],
+        }
+
+    def test_is_valid_workflow_transition(self) -> None:
+        """迁移谓词：运行中到三个终态合法、终态出边与非法目标均拒绝。"""
+        assert is_valid_workflow_transition("running", "finished") is True
+        assert is_valid_workflow_transition("running", "rejected") is True
+        assert is_valid_workflow_transition("running", "abnormal") is True
+        for terminal in ("finished", "rejected", "abnormal"):
+            assert is_valid_workflow_transition(terminal, "running") is False
+            assert is_valid_workflow_transition(terminal, terminal) is False
+        assert is_valid_workflow_transition("unknown", "finished") is False
+        assert is_valid_workflow_transition("running", "unknown") is False
+
 
 class TestValueObjects(UnitCase):
     """数据契约缺省值：新实例 / 新任务的初始状态。"""
@@ -135,6 +158,15 @@ class TestContractShape(UnitCase):
         """契约不可直接实例化（部署 / 启动 / 完成任务三个方法必须实现）。"""
         with pytest.raises(TypeError):
             cast("Any", BaseWorkflowEngine)()
+
+    def test_start_accepts_optional_lifecycle_kwargs(self) -> None:
+        """启动契约只增可选关键字参数，缺省 None 保持既有位置调用兼容。"""
+        parameters = inspect.signature(BaseWorkflowEngine.start).parameters
+        for name in ("definition_key", "business_type", "business_id"):
+            assert parameters[name].default is inspect.Parameter.empty
+        for name in ("variables", "idempotency_key", "initiator_id", "initiator_name"):
+            assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+            assert parameters[name].default is None
 
 
 class TestProvider(UnitCase):

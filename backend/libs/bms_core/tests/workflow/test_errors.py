@@ -2,7 +2,7 @@
 
 口径（01_02 详细设计 §9）：
 - `WorkflowError` 及其叶子异常继承统一异常基类 `BizError`，段位 `6xxxx`；
-- 码位固定 60001 / 60002 / 60003 / 60004 / 60006 / 60009，缺省消息为 `error.<code>`；
+- 码位固定 60001 / 60002 / 60003 / 60004 / 60005 / 60006 / 60009，缺省消息为 `error.<code>`；
 - 不修改全局 `ErrorCode` 枚举 / 文案种子 / HTTP 映射（归 05_02）。
 """
 
@@ -17,12 +17,14 @@ from bms_core.testing.case import UnitCase
 from bms_core.workflow.errors import (
     WORKFLOW_DEFINITION_INVALID,
     WORKFLOW_DEFINITION_NOT_FOUND,
+    WORKFLOW_DUPLICATE_SUBMISSION,
     WORKFLOW_ENGINE_ERROR,
     WORKFLOW_INSTANCE_START_FAILED,
     WORKFLOW_TASK_ACTION_INVALID,
     WORKFLOW_TASK_NOT_FOUND,
     WorkflowDefinitionInvalidError,
     WorkflowDefinitionNotFoundError,
+    WorkflowDuplicateSubmissionError,
     WorkflowEngineError,
     WorkflowError,
     WorkflowInstanceStartError,
@@ -37,6 +39,7 @@ _LEAVES = (
     (WorkflowInstanceStartError, 60002),
     (WorkflowTaskNotFoundError, 60003),
     (WorkflowTaskActionError, 60004),
+    (WorkflowDuplicateSubmissionError, 60005),
     (WorkflowDefinitionInvalidError, 60006),
     (WorkflowEngineError, 60009),
 )
@@ -52,11 +55,12 @@ class TestCodesAndInheritance(UnitCase):
             WORKFLOW_INSTANCE_START_FAILED,
             WORKFLOW_TASK_NOT_FOUND,
             WORKFLOW_TASK_ACTION_INVALID,
+            WORKFLOW_DUPLICATE_SUBMISSION,
             WORKFLOW_DEFINITION_INVALID,
             WORKFLOW_ENGINE_ERROR,
         )
 
-        assert codes == (60001, 60002, 60003, 60004, 60006, 60009)
+        assert codes == (60001, 60002, 60003, 60004, 60005, 60006, 60009)
         assert all(code // 10_000 == 6 for code in codes)
 
     async def test_leaf_inherits_workflow_and_biz_error(self) -> None:

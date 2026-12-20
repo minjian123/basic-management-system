@@ -25,17 +25,32 @@ class NullWorkflowEngine(BaseWorkflowEngine, BaseNullObject):
             definition: 流程定义（占位忽略）。
         """
 
-    async def start(self, definition_key: str, *, business_type: str, business_id: str) -> ProcessInstance:
+    async def start(
+        self,
+        definition_key: str,
+        *,
+        business_type: str,
+        business_id: str,
+        variables: ConcurrentStableDict[str, object] | None = None,
+        idempotency_key: str | None = None,
+        initiator_id: int | None = None,
+        initiator_name: str | None = None,
+    ) -> ProcessInstance:
         """固定返回占位实例（不连引擎）。
 
         Args:
             definition_key: 流程标识（占位回显）。
             business_type: 业务类型（占位回显）。
             business_id: 业务单据 id（占位回显）。
+            variables: 启动流程变量（占位忽略）。
+            idempotency_key: 启动幂等键（占位忽略）。
+            initiator_id: 发起人用户标识（占位忽略）。
+            initiator_name: 发起人展示名（占位忽略）。
 
         Returns:
             ProcessInstance: 占位实例（`process_id` 为 `NULL_INSTANCE_ID`、`status="running"`）。
         """
+        del variables, idempotency_key, initiator_id, initiator_name
         return ProcessInstance(
             process_id=NULL_INSTANCE_ID,
             definition_key=definition_key,
