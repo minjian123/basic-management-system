@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from bms_core.core.capability import BaseNullObject
-from bms_core.core.concurrent import ConcurrentStableDict
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.testing.case import UnitCase
 from bms_core.workflow.base import NULL_INSTANCE_ID, ProcessDefinition, WorkflowAction
 from bms_core.workflow.null import NullWorkflowEngine
@@ -86,6 +86,49 @@ class TestCompleteTask(UnitCase):
         instance = await engine.complete_task("task-1", action=WorkflowAction.REJECT)
 
         assert instance.status == "finished"
+
+    async def test_complete_task_accepts_action_optional_arguments(self) -> None:
+        """03_03 扩展的审批动作可选参数被占位实现接受并忽略。"""
+        engine = NullWorkflowEngine()
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]] = ConcurrentStableList(
+            (ConcurrentStableDict[str, object]({"file_id": "f1", "name": "附件"}),)
+        )
+
+        instance = await engine.complete_task(
+            "task-1",
+            action=WorkflowAction.REJECT,
+            comment="退回补充",
+            attachments=attachments,
+            reject_mode="terminate",
+            target_node_id="n1",
+            operator_id=1001,
+            idempotency_key="idem-1",
+        )
+
+        assert instance.process_id == NULL_INSTANCE_ID
+        assert instance.status == "finished"
+
+
+class TestWithdrawInstance(UnitCase):
+    """撤回实例：固定返回已驳回占位实例（不连引擎）。"""
+
+    async def test_withdraw_instance_returns_rejected_placeholder(self) -> None:
+        """撤回占位返回已驳回态占位实例（忽略入参）。"""
+        engine = NullWorkflowEngine()
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]] = ConcurrentStableList(
+            (ConcurrentStableDict[str, object]({"file_id": "f1", "name": "附件"}),)
+        )
+
+        instance = await engine.withdraw_instance(
+            "instance-1",
+            operator_id=1001,
+            comment="撤回",
+            attachments=attachments,
+            idempotency_key="idem-2",
+        )
+
+        assert instance.process_id == NULL_INSTANCE_ID
+        assert instance.status == "rejected"
 
 
 class TestTransferTask(UnitCase):

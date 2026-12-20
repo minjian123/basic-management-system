@@ -1,7 +1,7 @@
 """workflow 能力域缺省实现（Null Object）：占位返回、无副作用（02-3 自 bms_core.workflow.base.py 迁入）。"""
 
 from bms_core.core.capability import BaseNullObject
-from bms_core.core.concurrent import ConcurrentStableDict
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.workflow.base import (
     NULL_INSTANCE_ID,
     BaseWorkflowEngine,
@@ -66,6 +66,12 @@ class NullWorkflowEngine(BaseWorkflowEngine, BaseNullObject):
         *,
         action: WorkflowAction,
         variables: ConcurrentStableDict[str, object] | None = None,
+        comment: str | None = None,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]] | None = None,
+        reject_mode: str | None = None,
+        target_node_id: str | None = None,
+        operator_id: int | None = None,
+        idempotency_key: str | None = None,
     ) -> ProcessInstance:
         """固定返回占位实例（不连引擎）。
 
@@ -73,11 +79,42 @@ class NullWorkflowEngine(BaseWorkflowEngine, BaseNullObject):
             task_id: 任务 id（占位忽略）。
             action: 审批动作（占位忽略）。
             variables: 推进变量（占位忽略）。
+            comment: 审批意见 / 评论（占位忽略）。
+            attachments: 附件列表（占位忽略）。
+            reject_mode: 驳回去向（占位忽略）。
+            target_node_id: 驳回目标节点（占位忽略）。
+            operator_id: 操作人用户标识（占位忽略）。
+            idempotency_key: 写接口幂等键（占位忽略）。
 
         Returns:
             ProcessInstance: 占位实例（`process_id` 为 `NULL_INSTANCE_ID`、`status="finished"`）。
         """
+        del task_id, action, variables, comment, attachments, reject_mode, target_node_id, operator_id, idempotency_key
         return ProcessInstance(process_id=NULL_INSTANCE_ID, status="finished")
+
+    async def withdraw_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]] | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """固定返回占位实例（不连引擎）。
+
+        Args:
+            instance_id: 实例 id（占位忽略）。
+            operator_id: 操作人用户标识（占位忽略）。
+            comment: 撤回意见（占位忽略）。
+            attachments: 附件列表（占位忽略）。
+            idempotency_key: 写接口幂等键（占位忽略）。
+
+        Returns:
+            ProcessInstance: 占位实例（`process_id` 为 `NULL_INSTANCE_ID`、`status="rejected"`）。
+        """
+        del instance_id, operator_id, comment, attachments, idempotency_key
+        return ProcessInstance(process_id=NULL_INSTANCE_ID, status="rejected")
 
     async def transfer_task(
         self,
@@ -85,6 +122,8 @@ class NullWorkflowEngine(BaseWorkflowEngine, BaseNullObject):
         *,
         target_user_id: int,
         comment: str | None = None,
+        operator_id: int | None = None,
+        idempotency_key: str | None = None,
     ) -> ProcessInstance:
         """固定返回占位实例（不连引擎）。
 
@@ -92,9 +131,11 @@ class NullWorkflowEngine(BaseWorkflowEngine, BaseNullObject):
             task_id: 任务 id（占位忽略）。
             target_user_id: 目标审批人用户标识（占位忽略）。
             comment: 转办意见（占位忽略）。
+            operator_id: 操作人用户标识（占位忽略）。
+            idempotency_key: 写接口幂等键（占位忽略）。
 
         Returns:
             ProcessInstance: 占位实例（`process_id` 为 `NULL_INSTANCE_ID`、`status="running"`）。
         """
-        del task_id, target_user_id, comment
+        del task_id, target_user_id, comment, operator_id, idempotency_key
         return ProcessInstance(process_id=NULL_INSTANCE_ID, status="running")

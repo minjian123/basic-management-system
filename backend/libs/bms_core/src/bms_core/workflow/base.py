@@ -205,16 +205,51 @@ class BaseWorkflowEngine(BasePluggable, ABC):
         *,
         action: WorkflowAction,
         variables: ConcurrentStableDict[str, object] | None = None,
+        comment: str | None = None,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]] | None = None,
+        reject_mode: str | None = None,
+        target_node_id: str | None = None,
+        operator_id: int | None = None,
+        idempotency_key: str | None = None,
     ) -> ProcessInstance:
-        """完成待办任务并推进流程。
+        """完成待办任务并推进 / 驳回 / 评论 / 撤回（03_03 扩展可选参数，旧调用兼容）。
 
         Args:
             task_id: 任务 id。
-            action: 审批动作（同意 / 驳回 / 撤回）。
+            action: 审批动作（同意 / 驳回 / 撤回 / 评论；转办走 `transfer_task`）。
             variables: 推进变量（可选）。
+            comment: 审批意见 / 评论原文（可选；驳回与评论必填）。
+            attachments: 审批附件对象列表（可选）。
+            reject_mode: 驳回去向（`previous` / `node` / `terminate`，可选，缺省上一节点）。
+            target_node_id: 驳回退回目标节点 ID（`reject_mode=node` 时必填）。
+            operator_id: 操作人用户标识（可选；传入时校验任务归属）。
+            idempotency_key: 写接口幂等键（可选；落 `wf_record` 并拦截重复）。
 
         Returns:
-            ProcessInstance: 推进后的实例。
+            ProcessInstance: 操作后的实例投影。
+        """
+
+    @abstractmethod
+    async def withdraw_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]] | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """撤回流程实例（仅发起人且实例运行中；取消待办、节点跳过、实例置已驳回）。
+
+        Args:
+            instance_id: 实例 id。
+            operator_id: 操作人用户标识（可选；传入时校验发起人）。
+            comment: 撤回意见（可选）。
+            attachments: 附件对象列表（可选）。
+            idempotency_key: 写接口幂等键（可选；落 `wf_record` 并拦截重复）。
+
+        Returns:
+            ProcessInstance: 撤回后的实例投影。
         """
 
     @abstractmethod
@@ -224,6 +259,8 @@ class BaseWorkflowEngine(BasePluggable, ABC):
         *,
         target_user_id: int,
         comment: str | None = None,
+        operator_id: int | None = None,
+        idempotency_key: str | None = None,
     ) -> ProcessInstance:
         """转办待办任务（旧任务取消、同节点新建目标任务并留痕）。
 
@@ -231,6 +268,8 @@ class BaseWorkflowEngine(BasePluggable, ABC):
             task_id: 任务 id。
             target_user_id: 目标审批人用户标识。
             comment: 转办意见（可选）。
+            operator_id: 操作人用户标识（可选；缺省回落当前用户上下文）。
+            idempotency_key: 写接口幂等键（可选；落转办记录并拦截重复）。
 
         Returns:
             ProcessInstance: 实例投影（不推进引擎）。
