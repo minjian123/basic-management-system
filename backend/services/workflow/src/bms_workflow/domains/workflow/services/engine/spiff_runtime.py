@@ -36,6 +36,7 @@ from SpiffWorkflow.util.task import TaskState
 
 from bms_core.core.concurrent import (
     ConcurrentStableDict,
+    ConcurrentStableFrozenDict,
     ConcurrentStableList,
     ConcurrentStableSet,
 )
@@ -51,16 +52,20 @@ from bms_workflow.domains.workflow.services.engine.gateway_specs import (
 from bms_workflow.domains.workflow.services.expression.engine import SafeExpressionEngine
 from bms_workflow.domains.workflow.services.expression.issues import ExpressionError
 from bms_workflow.domains.workflow.services.expression.limits import EXPRESSION_TIMEOUT
+from bms_workflow.domains.workflow.services.service_task.descriptors import REASON_FAILED
+from bms_workflow.domains.workflow.services.service_task.executor import ServiceTaskCallRequest
+from bms_workflow.domains.workflow.services.service_task.runtime import current_service_task_context
 
 __all__ = [
     "WAIT_TYPE_MESSAGE",
     "WAIT_TYPE_SIGNAL",
     "WAIT_TYPE_TIMER",
-    "DeniedServiceTask",
     "ParsedDefinition",
     "ReadyUserTask",
     "ResumeOutcome",
     "SafeWorkflowScriptEnvironment",
+    "ServiceTaskParser",
+    "ServiceTaskSpec",
     "SpiffRuntime",
     "WaitingEvent",
     "classify_expression_error",
@@ -74,6 +79,13 @@ WAIT_TYPE_MESSAGE = "message"
 
 WAIT_TYPE_SIGNAL = "signal"
 """等待事件类型：信号。"""
+
+_BMS_NAMESPACE = "http://bms.local/schema/bpmn"
+"""BPMN 扩展属性命名空间（与 02_02 `bpmn_schema.BMS_NAMESPACE` 同值；本模块独立常量避免导入环）。"""
+
+_SERVICE_TASK_HANDLER_KEY_ATTR = f"{{{_BMS_NAMESPACE}}}handlerKey"
+_SERVICE_TASK_INPUT_MAPPING_ATTR = f"{{{_BMS_NAMESPACE}}}inputMapping"
+_SERVICE_TASK_OUTPUT_MAPPING_ATTR = f"{{{_BMS_NAMESPACE}}}outputMapping"
 
 _NODE_TYPES_BY_SPEC_CLASS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
     {
@@ -201,43 +213,165 @@ class SafeWorkflowScriptEnvironment(BaseFrameworkObject):
         return self._engine.execute_script(script, context, external_context)
 
     def call_service(self, context: object, **kwargs: object) -> object:
-        """拒绝服务任务调用（真实处理器白名单由 03_06 接入）。
+        """拒绝脚本环境直接调用服务（服务任务只经平台登记处理器白名单执行）。
 
         Args:
             context: 任务数据。
             **kwargs: 服务调用参数。
 
         Raises:
-            ValueError: 01_02 默认安全拒绝服务任务调用。
+            ValueError: 脚本环境不允许直接调用服务任务处理器。
         """
         del context, kwargs
-        raise ValueError("服务任务处理器白名单未接入（03_06），当前默认拒绝执行服务任务")
+        raise ValueError("服务任务处理器白名单经平台登记处理器执行，不允许脚本环境直接调用")
 
 
-class DeniedServiceTask(SpiffServiceTask):
-    """01_02 默认服务任务：拒绝执行（真实白名单处理器由 03_06 接入解析类）。"""
+def _service_task_engine_error(
+    *,
+    reason: str,
+    detail: str,
+    handler_key: str,
+    node_id: str,
+    instance_id: str,
+) -> WorkflowEngineError:
+    """构造服务任务执行期引擎异常（60009 + reason + 标识）。
 
-    def _run_hook(self, task: Any) -> None:
-        """抛出拒绝异常（SpiffWorkflow 标记任务 ERROR 并上抛）。
+    Args:
+        reason: 失败原因分类。
+        detail: 中文失败描述。
+        handler_key: 处理器键。
+        node_id: 节点标识。
+        instance_id: 实例主键字符串。
+
+    Returns:
+        WorkflowEngineError: 60009 引擎异常。
+    """
+    data: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+    data.set("reason", reason)
+    data.set("handler_key", handler_key)
+    data.set("node_id", node_id)
+    data.set("instance_id", instance_id)
+    data.set("detail", detail[:256])
+    return WorkflowEngineError("服务任务执行失败", data=normalize_collections(data))
+
+
+class ServiceTaskParser(TaskParser):
+    """服务任务解析器：读取 `bms:handlerKey` / `inputMapping` / `outputMapping` 原始文本。"""
+
+    def create_task(self) -> Any:
+        """按解析出的扩展属性构造服务任务规格。
+
+        Returns:
+            Any: `ServiceTaskSpec` 实例。
+        """
+        raw_key = self.node.get(_SERVICE_TASK_HANDLER_KEY_ATTR)
+        handler_key = raw_key.strip() if isinstance(raw_key, str) else ""
+        raw_input = self.node.get(_SERVICE_TASK_INPUT_MAPPING_ATTR)
+        raw_output = self.node.get(_SERVICE_TASK_OUTPUT_MAPPING_ATTR)
+        return cast("Any", self.spec_class)(
+            self.spec,
+            self.bpmn_id,
+            handler_key=handler_key,
+            input_mapping=raw_input if isinstance(raw_input, str) else "",
+            output_mapping=raw_output if isinstance(raw_output, str) else "",
+            **self.bpmn_attributes,
+        )
+
+
+class ServiceTaskSpec(SpiffServiceTask):
+    """平台白名单服务任务规格（03_06）：执行期委托登记处理器执行器并写回输出变量。"""
+
+    def __init__(
+        self,
+        wf_spec: Any,
+        bpmn_id: str,
+        *,
+        handler_key: str = "",
+        input_mapping: str = "",
+        output_mapping: str = "",
+        **kwargs: Any,
+    ) -> None:
+        """初始化服务任务规格。
 
         Args:
-            task: 引擎任务对象（不使用）。
+            wf_spec: 所属流程规格。
+            bpmn_id: BPMN 节点标识。
+            handler_key: 处理器键（`bms:handlerKey` 去空白）。
+            input_mapping: 入参映射原始 JSON 文本。
+            output_mapping: 出参映射原始 JSON 文本。
+            **kwargs: 透传 Spiff 任务规格属性。
+        """
+        super().__init__(wf_spec, bpmn_id, **kwargs)
+        self.handler_key = handler_key
+        self.input_mapping = input_mapping
+        self.output_mapping = output_mapping
+
+    def _run_hook(self, task: Any) -> Any:
+        """执行服务任务（描述符复检 → 入参解析 → 处理器 / 能力调用 → 输出映射写回）。
+
+        Args:
+            task: SpiffWorkflow 当前任务。
+
+        Returns:
+            bool: 固定 True（任务完成并继续引擎步）。
 
         Raises:
-            RuntimeError: 服务任务处理器白名单尚未接入。
+            WorkflowEngineError: 执行上下文缺失 / 未登记 / 入参 / 调用 / 输出失败（60009）。
         """
-        del task
-        raise RuntimeError("服务任务处理器白名单未接入（03_06），当前默认拒绝执行服务任务")
+        context = current_service_task_context()
+        workflow = task.workflow
+        merged: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        for source in (
+            cast("Mapping[str, object]", workflow.data),
+            cast("Mapping[str, object]", task.data),
+        ):
+            for key, value in source.items():
+                merged.set(str(key), value)
+        raw_instance_id = merged.get("instance_id")
+        instance_id = (
+            raw_instance_id
+            if isinstance(raw_instance_id, str) and raw_instance_id
+            else (context.instance_id if context is not None else "")
+        )
+        if context is None:
+            raise _service_task_engine_error(
+                reason=REASON_FAILED,
+                detail="服务任务执行上下文未装配",
+                handler_key=self.handler_key,
+                node_id=str(self.name),
+                instance_id=instance_id,
+            )
+        occurrence = 0
+        for item in workflow.get_tasks():
+            if str(getattr(item.task_spec, "name", "")) == str(self.name):
+                occurrence += 1
+        if occurrence <= 0:  # pragma: no cover - 当前任务必然命中同名任务
+            occurrence = 1
+        request = ServiceTaskCallRequest(
+            handler_key=self.handler_key,
+            node_id=str(self.name),
+            instance_id=instance_id,
+            occurrence=occurrence,
+            input_mapping=self.input_mapping,
+            output_mapping=self.output_mapping,
+            variables=ConcurrentStableFrozenDict(merged),
+            tenant_id=context.tenant_id,
+        )
+        mapped = context.executor.invoke_from_engine(request)
+        for key, value in mapped.items():
+            task.data[key] = value
+            workflow.data[key] = value
+        return True
 
 
 def _provider_parser_classes() -> ConcurrentStableDict[str, Any]:
-    """构造带安全服务任务拒绝规格与严格网关规格的解析器类表。
+    """构造带白名单服务任务与严格网关规格的解析器类表。
 
     Returns:
         ConcurrentStableDict[str, Any]: BPMN 标签 → (节点解析类, 规格类) 映射。
     """
     classes: ConcurrentStableDict[str, Any] = ConcurrentStableDict(BpmnParser.PARSER_CLASSES)
-    classes.set(full_tag("serviceTask"), (TaskParser, DeniedServiceTask))
+    classes.set(full_tag("serviceTask"), (ServiceTaskParser, ServiceTaskSpec))
     classes.set(full_tag("exclusiveGateway"), (ConditionalGatewayParser, ExclusiveGateway))
     classes.set(full_tag("inclusiveGateway"), (ConditionalGatewayParser, InclusiveGateway))
     return classes

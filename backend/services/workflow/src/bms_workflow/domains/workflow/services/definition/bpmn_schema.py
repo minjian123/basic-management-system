@@ -300,7 +300,7 @@ BMS_ATTRIBUTES_BY_ELEMENT: ConcurrentStableFrozenDict[str, ConcurrentStableFroze
                 "formFields",
             }
         ),
-        "serviceTask": ConcurrentStableFrozenSet({"handlerKey", "inputMapping"}),
+        "serviceTask": ConcurrentStableFrozenSet({"handlerKey", "inputMapping", "outputMapping"}),
     }
 )
 """各元素允许的 bms 命名空间扩展属性（其余 bms:* 属性拒绝）。"""

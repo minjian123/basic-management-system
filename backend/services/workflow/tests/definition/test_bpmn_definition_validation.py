@@ -47,6 +47,10 @@ from bms_workflow.domains.workflow.services.expression import (
     build_variable_schema,
     parse_variables_attribute,
 )
+from bms_workflow.domains.workflow.services.service_task.descriptors import (
+    ServiceTaskFieldSchema,
+    ServiceTaskHandlerDescriptor,
+)
 from tests_support.service_cases import ServiceUnitCase, WorkflowCase
 
 pytestmark = pytest.mark.kiwi_id(3571)
@@ -127,13 +131,32 @@ def _simple_xml(process_id: str = "p_seq", *, name: str = "顺序审批", body: 
 
 
 class _StaticCatalog(BaseFrameworkObject):
-    """固定已登记处理器键的测试目录。"""
+    """固定已登记处理器键的测试目录（处理器契约：可选入参 amount）。"""
 
     def __init__(self, keys: ConcurrentStableFrozenSet[str]) -> None:
         self._keys = keys
+        self._descriptor = ServiceTaskHandlerDescriptor(
+            handler_key="notify_approver",
+            name="通知审批人",
+            input_fields=ConcurrentStableFrozenList(
+                (
+                    ServiceTaskFieldSchema(
+                        name="amount",
+                        type="any",
+                        required=False,
+                        description="金额",
+                    ),
+                )
+            ),
+        )
 
     def registered_handler_keys(self) -> ConcurrentStableFrozenSet[str]:
         return self._keys
+
+    def get_handler(self, handler_key: str) -> ServiceTaskHandlerDescriptor | None:
+        if handler_key != "notify_approver":
+            return None
+        return self._descriptor
 
 
 class _FailingExpressionEngine(SafeExpressionEngine):

@@ -774,6 +774,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wf/service-task-handlers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Service Task Handlers
+         * @description 查询服务任务处理器清单（供建模器属性面板与校验消费）。
+         *
+         *     Args:
+         *         registry: 处理器注册表（默认只读目录 / 测试可注入覆盖）。
+         *
+         *     Returns:
+         *         ApiResponse[ServiceTaskHandlerListResult]: 处理器完整描述符清单与总数。
+         */
+        get: operations["list_service_task_handlers_api_v1_wf_service_task_handlers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wf/tasks/{task_id}/approve": {
         parameters: {
             query?: never;
@@ -1107,6 +1133,20 @@ export interface components {
              */
             code: number;
             data?: components["schemas"]["ProcessTemplateRecord"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[ServiceTaskHandlerListResult] */
+        ApiResponse_ServiceTaskHandlerListResult_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["ServiceTaskHandlerListResult"] | null;
             /**
              * Message
              * @default ok
@@ -2229,6 +2269,128 @@ export interface components {
              * @description 更新时间（UTC）
              */
             updated_at: string;
+        };
+        /**
+         * ServiceTaskFieldItem
+         * @description 服务任务处理器字段契约项。
+         */
+        ServiceTaskFieldItem: {
+            /**
+             * Description
+             * @description 字段说明
+             * @default
+             */
+            description: string;
+            /**
+             * Name
+             * @description 字段名（字母 / 下划线开头，1～64）
+             */
+            name: string;
+            /**
+             * Required
+             * @description 是否必填
+             * @default false
+             */
+            required: boolean;
+            /**
+             * Type
+             * @description 值类型（string / number / boolean / list / object / any）
+             */
+            type: string;
+        };
+        /**
+         * ServiceTaskHandlerItem
+         * @description 服务任务处理器描述符项（清单接口响应行）。
+         */
+        ServiceTaskHandlerItem: {
+            /**
+             * Capability Name
+             * @description 关联能力名（可空）
+             */
+            capability_name?: string | null;
+            /**
+             * Description
+             * @description 处理器说明
+             * @default
+             */
+            description: string;
+            /**
+             * Error Policy
+             * @description 错误策略（fail 首次失败终止 / retry 按策略重试）
+             */
+            error_policy: string;
+            /**
+             * Handler Key
+             * @description 处理器键（BPMN bms:handlerKey 引用值）
+             */
+            handler_key: string;
+            /**
+             * Implementation
+             * @description 实现方式（in_process 进程内 / capability 服务间能力契约调用）
+             */
+            implementation: string;
+            /**
+             * Input Fields
+             * @description 入参契约字段列表
+             */
+            input_fields?: components["schemas"]["ServiceTaskFieldItem"][];
+            /**
+             * Max Retries
+             * @description 最大重试次数（不含首次，0～5）
+             */
+            max_retries: number;
+            /**
+             * Name
+             * @description 处理器名称
+             */
+            name: string;
+            /**
+             * Output Fields
+             * @description 出参契约字段列表
+             */
+            output_fields?: components["schemas"]["ServiceTaskFieldItem"][];
+            /**
+             * Rate Limit Per Minute
+             * @description capability 调用每分钟限流（0 表示不限）
+             */
+            rate_limit_per_minute: number;
+            /**
+             * Required Permission
+             * @description 所需权限码元数据（可空）
+             */
+            required_permission?: string | null;
+            /**
+             * Retry Backoff Seconds
+             * @description 重试指数退避基数秒（0～10）
+             */
+            retry_backoff_seconds: number;
+            /**
+             * Sensitive Input Fields
+             * @description 敏感入参字段名列表（日志脱敏声明）
+             */
+            sensitive_input_fields?: string[];
+            /**
+             * Timeout Seconds
+             * @description 单次尝试超时秒数（0.1～30）
+             */
+            timeout_seconds: number;
+        };
+        /**
+         * ServiceTaskHandlerListResult
+         * @description 服务任务处理器清单响应（非分页全量，按处理器键升序）。
+         */
+        ServiceTaskHandlerListResult: {
+            /**
+             * Handlers
+             * @description 处理器描述符列表
+             */
+            handlers?: components["schemas"]["ServiceTaskHandlerItem"][];
+            /**
+             * Total
+             * @description 处理器总数
+             * @default 0
+             */
+            total: number;
         };
         /**
          * TaskApproveRequest
@@ -4672,6 +4834,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    list_service_task_handlers_api_v1_wf_service_task_handlers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ServiceTaskHandlerListResult_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
                 };
             };
             /** @description 限流 */

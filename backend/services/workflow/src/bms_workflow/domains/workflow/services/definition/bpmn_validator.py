@@ -52,6 +52,11 @@ from bms_workflow.domains.workflow.services.definition.service_tasks import (
 from bms_workflow.domains.workflow.services.expression.engine import SafeExpressionEngine
 from bms_workflow.domains.workflow.services.expression.schema import TYPE_ANY, TYPE_LIST, VariableSchema
 from bms_workflow.domains.workflow.services.expression.xml_schema import extract_process_schema
+from bms_workflow.domains.workflow.services.service_task.contracts import (
+    validate_input_mapping_object,
+    validate_output_mapping_object,
+)
+from bms_workflow.domains.workflow.services.service_task.descriptors import ServiceTaskHandlerDescriptor
 
 __all__ = [
     "BpmnDefinitionValidator",
@@ -1232,7 +1237,7 @@ class _ValidationPass(BaseFrameworkObject):
             )
 
     def _validate_service_task(self, element: ET.Element, node_id: str, local: str) -> None:
-        """校验服务任务处理器键登记与入参映射。
+        """校验服务任务处理器键登记、入参映射与出参映射契约。
 
         Args:
             element: serviceTask 元素。
@@ -1240,6 +1245,8 @@ class _ValidationPass(BaseFrameworkObject):
             local: 元素类型。
         """
         raw_key = self._bms_attr(element, "handlerKey")
+        descriptor: ServiceTaskHandlerDescriptor | None = None
+        registered = False
         if raw_key is None or not raw_key.strip():
             self._add(
                 "MISSING_REQUIRED_ATTRIBUTE",
@@ -1266,6 +1273,9 @@ class _ValidationPass(BaseFrameworkObject):
                     element_type=local,
                     property="bms:handlerKey",
                 )
+            else:
+                registered = True
+                descriptor = self._handler_catalog.get_handler(handler_key)
         raw_mapping = self._bms_attr(element, "inputMapping")
         if raw_mapping is not None:
             parsed = self._parse_json_object(
@@ -1277,14 +1287,50 @@ class _ValidationPass(BaseFrameworkObject):
                 code="SERVICE_HANDLER_INVALID",
             )
             if parsed is not None:
-                invalid = any(_INPUT_KEY_RE.fullmatch(key) is None for key in parsed)
-                if invalid:
+                if descriptor is not None:
+                    for message in validate_input_mapping_object(descriptor, parsed):
+                        self._add(
+                            "SERVICE_HANDLER_INVALID",
+                            message,
+                            element_id=node_id,
+                            element_type=local,
+                            property="bms:inputMapping",
+                        )
+                elif any(_INPUT_KEY_RE.fullmatch(key) is None for key in parsed):
                     self._add(
                         "SERVICE_HANDLER_INVALID",
                         "服务任务入参映射键名不合法",
                         element_id=node_id,
                         element_type=local,
                         property="bms:inputMapping",
+                    )
+        elif registered and descriptor is not None:
+            for message in validate_input_mapping_object(descriptor, ConcurrentStableDict()):
+                self._add(
+                    "SERVICE_HANDLER_INVALID",
+                    message,
+                    element_id=node_id,
+                    element_type=local,
+                    property="bms:inputMapping",
+                )
+        raw_output_mapping = self._bms_attr(element, "outputMapping")
+        if raw_output_mapping is not None:
+            parsed_output = self._parse_json_object(
+                raw_output_mapping,
+                element=element,
+                element_id=node_id,
+                element_type=local,
+                property_name="bms:outputMapping",
+                code="SERVICE_HANDLER_INVALID",
+            )
+            if parsed_output is not None:
+                for message in validate_output_mapping_object(descriptor, parsed_output):
+                    self._add(
+                        "SERVICE_HANDLER_INVALID",
+                        message,
+                        element_id=node_id,
+                        element_type=local,
+                        property="bms:outputMapping",
                     )
 
     def _validate_script_task(

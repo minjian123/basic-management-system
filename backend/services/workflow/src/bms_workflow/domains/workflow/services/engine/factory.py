@@ -43,6 +43,8 @@ from bms_workflow.domains.workflow.services.engine.options import WorkflowEngine
 from bms_workflow.domains.workflow.services.engine.snapshot import SnapshotCodec
 from bms_workflow.domains.workflow.services.engine.spiff_runtime import SpiffRuntime
 from bms_workflow.domains.workflow.services.event.service import WorkflowEventService
+from bms_workflow.domains.workflow.services.service_task.builtin import default_service_task_registry
+from bms_workflow.domains.workflow.services.service_task.executor import ServiceTaskExecutor
 
 __all__ = [
     "SPIFF_PROVIDER_NAME",
@@ -403,6 +405,11 @@ class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):
         from bms_workflow.domains.workflow.services.assignee.resolver import WorkflowAssigneeResolver
 
         gateway = AssigneeCapabilityGateway(client=service_client)
+        service_tasks = ServiceTaskExecutor(
+            registry=default_service_task_registry(),
+            client=service_client,
+            metrics=metrics,
+        )
         service = WorkflowEngineService(
             sessions=_session_opener(self._app),
             runtime=SpiffRuntime(),
@@ -415,6 +422,7 @@ class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):
             outbox=outbox,
             idempotency=idempotency,
             lock=lock,
+            service_tasks=service_tasks,
         )
         event_service = WorkflowEventService(
             engine=service,

@@ -399,7 +399,7 @@ class TestSpiffRuntime(ServiceUnitCase):
             '<bpmn:sequenceFlow id="a" sourceRef="s" targetRef="svc"/>'
             '<bpmn:sequenceFlow id="b" sourceRef="svc" targetRef="e"/></bpmn:process></bpmn:definitions>'
         )
-        with pytest.raises(RuntimeError, match="未接入"):
+        with pytest.raises(WorkflowEngineError, match="服务任务执行失败"):
             runtime.create_workflow(service_xml)
 
         script_xml = (

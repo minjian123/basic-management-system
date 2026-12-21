@@ -37,6 +37,8 @@ from bms_workflow.domains.workflow.services.engine.options import WorkflowEngine
 from bms_workflow.domains.workflow.services.engine.snapshot import SnapshotCodec
 from bms_workflow.domains.workflow.services.engine.spiff_runtime import SpiffRuntime
 from bms_workflow.domains.workflow.services.event.service import WorkflowEventService
+from bms_workflow.domains.workflow.services.service_task.builtin import default_service_task_registry
+from bms_workflow.domains.workflow.services.service_task.executor import ServiceTaskExecutor
 
 __all__ = ["WorkflowEventScanJob", "build_event_service_for_job"]
 
@@ -98,6 +100,11 @@ async def _open_built_service(ctx: JobContext, settings: Settings) -> AsyncGener
     service_client = await _service_client_or_null()
     try:
         gateway = AssigneeCapabilityGateway(client=service_client)
+        service_tasks = ServiceTaskExecutor(
+            registry=default_service_task_registry(),
+            client=service_client,
+            metrics=None,
+        )
         engine = WorkflowEngineService(
             sessions=cast("SessionOpener", open_sessions),
             runtime=SpiffRuntime(),
@@ -110,6 +117,7 @@ async def _open_built_service(ctx: JobContext, settings: Settings) -> AsyncGener
             outbox=SqlOutboxStore(contract_mode=settings.event.contract_mode),
             idempotency=None,
             lock=lock,
+            service_tasks=service_tasks,
         )
         event_service = WorkflowEventService(
             engine=engine,

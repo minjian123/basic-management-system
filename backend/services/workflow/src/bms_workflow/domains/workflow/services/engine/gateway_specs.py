@@ -16,7 +16,11 @@ from __future__ import annotations
 from typing import Any, Literal, cast
 
 from SpiffWorkflow.bpmn.serializer.config import DEFAULT_CONFIG
-from SpiffWorkflow.bpmn.serializer.default.task_spec import ConditionalGatewayConverter, ExclusiveGatewayConverter
+from SpiffWorkflow.bpmn.serializer.default.task_spec import (
+    BpmnTaskSpecConverter,
+    ConditionalGatewayConverter,
+    ExclusiveGatewayConverter,
+)
 from SpiffWorkflow.bpmn.serializer.workflow import BpmnWorkflowSerializer
 from SpiffWorkflow.bpmn.specs.defaults import ExclusiveGateway as _SpiffExclusiveGateway
 from SpiffWorkflow.bpmn.specs.defaults import InclusiveGateway as _SpiffInclusiveGateway
@@ -159,14 +163,36 @@ class InclusiveGateway(_SpiffInclusiveGateway):
         return True
 
 
+class ServiceTaskConverter(BpmnTaskSpecConverter):
+    """服务任务规格转换器（03_06）：附加处理器键与入参 / 出参映射原始文本。"""
+
+    def to_dict(self, spec: Any) -> Any:
+        """序列化服务任务规格（默认 BPMN 属性 + 三个扩展属性）。
+
+        Args:
+            spec: `ServiceTaskSpec` 实例。
+
+        Returns:
+            Any: 可 JSON 序列化字典。
+        """
+        data = self.get_default_attributes(spec)
+        data["handler_key"] = spec.handler_key
+        data["input_mapping"] = spec.input_mapping
+        data["output_mapping"] = spec.output_mapping
+        return data
+
+
 def build_workflow_serializer() -> BpmnWorkflowSerializer:
-    """构造登记了严格网关规格的快照序列化器（注册表每次新建，不跨线程共享）。
+    """构造登记了严格网关与服务任务规格的快照序列化器（注册表每次新建，不跨线程共享）。
 
     Returns:
         BpmnWorkflowSerializer: Spiff 快照序列化器。
     """
+    from bms_workflow.domains.workflow.services.engine.spiff_runtime import ServiceTaskSpec
+
     config = dict(DEFAULT_CONFIG)
     config[ExclusiveGateway] = ExclusiveGatewayConverter
     config[InclusiveGateway] = ConditionalGatewayConverter
+    config[cast("Any", ServiceTaskSpec)] = ServiceTaskConverter
     registry = BpmnWorkflowSerializer.configure(config)
     return BpmnWorkflowSerializer(registry=registry)

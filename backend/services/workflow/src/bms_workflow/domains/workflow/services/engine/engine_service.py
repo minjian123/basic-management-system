@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections.abc import AsyncGenerator, Callable, Mapping
@@ -132,6 +133,9 @@ from bms_workflow.domains.workflow.services.idempotency.envelope import (
     projection_to_payload,
 )
 from bms_workflow.domains.workflow.services.sequence.graph import parse_sequence_graph
+from bms_workflow.domains.workflow.services.service_task.builtin import default_service_task_registry
+from bms_workflow.domains.workflow.services.service_task.executor import ServiceTaskExecutor
+from bms_workflow.domains.workflow.services.service_task.runtime import using_service_task_context
 
 __all__ = [
     "METRIC_WORKFLOW_ENGINE_EXECUTE_SECONDS",
@@ -346,6 +350,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         outbox: BaseOutboxStore | None = None,
         idempotency: IdempotencyStore | None = None,
         lock: BaseDistributedLock | None = None,
+        service_tasks: ServiceTaskExecutor | None = None,
     ) -> None:
         """初始化编排服务。
 
@@ -362,6 +367,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             outbox: 事务性发件箱（可选；None 不写事件，兼容直调测试）。
             idempotency: 平台幂等存储（可选；None 跳过 Redis 前置去重）。
             lock: 分布式锁（可选；None 不加锁）。
+            service_tasks: 服务任务执行器（缺省默认注册表 + 无客户端；能力调用按不可用失败）。
         """
         self._sessions = sessions
         self._runtime = runtime
@@ -377,6 +383,11 @@ class WorkflowEngineService(BaseFrameworkObject):
         self._outbox = outbox
         self._idempotency = idempotency
         self._lock = lock
+        self._service_tasks = (
+            service_tasks
+            if service_tasks is not None
+            else ServiceTaskExecutor(registry=default_service_task_registry())
+        )
 
     async def deploy(self, definition: ProcessDefinition) -> None:
         """部署流程定义：解析校验后幂等写 `wf_process`（不发事件）。
@@ -667,7 +678,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         for key, value in normalized_variables.items():
             start_context.set(str(key), value)
         try:
-            prepared = await self._run_prepare_start(bpmn_xml, start_context)
+            prepared = await self._run_prepare_start(bpmn_xml, start_context, instance_id=int(new_instance_id))
         except Exception as exc:
             if isinstance(exc, AssigneeResolutionError):
                 reason = exc.reason
@@ -2560,7 +2571,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         instance_id: int,
     ) -> PreparedWorkflow:
         """在线程池解码快照并回退到目标节点。"""
-        return await self._runner.run(
+        return await self._run_engine_step(
             lambda: self._reset_to_node(
                 snapshot_version,
                 raw_snapshot,
@@ -2569,7 +2580,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                 variables,
                 instance_id=instance_id,
             ),
-            timeout_seconds=self._timeout_seconds,
+            instance_id=instance_id,
         )
 
     def _reset_to_node(
@@ -3515,7 +3526,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         Returns:
             PreparedWorkflow: 推进后的快照、就绪任务、新等待描述与命中数。
         """
-        return await self._runner.run(
+        return await self._run_engine_step(
             lambda: self._event_advance(
                 snapshot_version,
                 raw_snapshot,
@@ -3525,7 +3536,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                 payload=payload,
                 instance_id=instance_id,
             ),
-            timeout_seconds=self._timeout_seconds,
+            instance_id=instance_id,
         )
 
     def _event_advance(
@@ -3626,23 +3637,56 @@ class WorkflowEngineService(BaseFrameworkObject):
             lambda: self._runtime.parse_definition(bpmn_xml), timeout_seconds=self._timeout_seconds
         )
 
+    async def _run_engine_step[ResultT](
+        self,
+        function: Callable[[], ResultT],
+        *,
+        instance_id: int | str,
+    ) -> ResultT:
+        """在线程池执行引擎步并绑定服务任务运行时上下文。
+
+        Args:
+            function: 同步纯计算工作单元（推进 / 重置 / 恢复 / 事件投递）。
+            instance_id: 流程实例主键（日志 / 幂等键兜底）。
+
+        Returns:
+            ResultT: 工作单元返回值。
+        """
+        loop = asyncio.get_running_loop()
+        resolved_instance = str(instance_id)
+        tenant_id = current_tenant_id_str() or None
+
+        def _execute() -> ResultT:
+            with using_service_task_context(
+                executor=self._service_tasks,
+                event_loop=loop,
+                instance_id=resolved_instance,
+                tenant_id=tenant_id,
+            ):
+                return function()
+
+        return await self._runner.run(_execute, timeout_seconds=self._timeout_seconds)
+
     async def _run_prepare_start(
         self,
         bpmn_xml: str,
         context: ConcurrentStableDict[str, object] | None = None,
+        *,
+        instance_id: int,
     ) -> PreparedWorkflow:
         """在线程池创建工作流并编码初版快照。
 
         Args:
             bpmn_xml: BPMN XML。
             context: 初始上下文（内置上下文等，可选）。
+            instance_id: 预分配流程实例主键。
 
         Returns:
             PreparedWorkflow: 初版快照与就绪任务。
         """
-        return await self._runner.run(
+        return await self._run_engine_step(
             lambda: self._prepare_start(bpmn_xml, context),
-            timeout_seconds=self._timeout_seconds,
+            instance_id=instance_id,
         )
 
     def _prepare_start(
@@ -3703,9 +3747,9 @@ class WorkflowEngineService(BaseFrameworkObject):
         Returns:
             PreparedWorkflow: 推进后的快照与就绪任务。
         """
-        return await self._runner.run(
+        return await self._run_engine_step(
             lambda: self._advance(snapshot_version, raw_snapshot, wf_task_id, variables, instance_id=instance_id),
-            timeout_seconds=self._timeout_seconds,
+            instance_id=instance_id,
         )
 
     def _advance(
@@ -3767,9 +3811,9 @@ class WorkflowEngineService(BaseFrameworkObject):
         instance_id: int,
     ) -> PreparedWorkflow:
         """在线程池解码快照并重跑确定性引擎步（异常恢复重放）。"""
-        return await self._runner.run(
+        return await self._run_engine_step(
             lambda: self._resume_decode(snapshot_version, raw_snapshot, instance_id=instance_id),
-            timeout_seconds=self._timeout_seconds,
+            instance_id=instance_id,
         )
 
     def _resume_decode(

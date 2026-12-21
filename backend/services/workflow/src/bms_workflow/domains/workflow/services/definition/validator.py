@@ -319,10 +319,13 @@ class DefinitionValidationResource(BaseAsyncResource):
         """
         options = WorkflowEngineOptions.from_selection(settings.workflow_engine.options)
         runner = AsyncThreadRunner(max_workers=options.max_workers)
+        from bms_workflow.domains.workflow.services.service_task.builtin import default_service_task_registry
+
         validator = DefinitionValidator(
             runtime=SpiffRuntime(),
             runner=runner,
             timeout_seconds=options.timeout_seconds,
+            handler_catalog=default_service_task_registry(),
         )
         return cls(validator=validator, runner=runner)
 

@@ -400,6 +400,33 @@
         "title": "ApiResponse[ProcessTemplateRecord]",
         "type": "object"
       },
+      "ApiResponse_ServiceTaskHandlerListResult_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServiceTaskHandlerListResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ServiceTaskHandlerListResult]",
+        "type": "object"
+      },
       "ApiResponse_WorkflowEventTriggerResult_": {
         "additionalProperties": false,
         "properties": {
@@ -2275,6 +2302,182 @@
           "updated_at"
         ],
         "title": "ProcessTemplateRecord",
+        "type": "object"
+      },
+      "ServiceTaskFieldItem": {
+        "additionalProperties": false,
+        "description": "服务任务处理器字段契约项。",
+        "properties": {
+          "description": {
+            "default": "",
+            "description": "字段说明",
+            "maxLength": 256,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "description": "字段名（字母 / 下划线开头，1～64）",
+            "maxLength": 64,
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "default": false,
+            "description": "是否必填",
+            "title": "Required",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "值类型（string / number / boolean / list / object / any）",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "title": "ServiceTaskFieldItem",
+        "type": "object"
+      },
+      "ServiceTaskHandlerItem": {
+        "additionalProperties": false,
+        "description": "服务任务处理器描述符项（清单接口响应行）。",
+        "properties": {
+          "capability_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "关联能力名（可空）",
+            "title": "Capability Name"
+          },
+          "description": {
+            "default": "",
+            "description": "处理器说明",
+            "maxLength": 512,
+            "title": "Description",
+            "type": "string"
+          },
+          "error_policy": {
+            "description": "错误策略（fail 首次失败终止 / retry 按策略重试）",
+            "title": "Error Policy",
+            "type": "string"
+          },
+          "handler_key": {
+            "description": "处理器键（BPMN bms:handlerKey 引用值）",
+            "maxLength": 128,
+            "title": "Handler Key",
+            "type": "string"
+          },
+          "implementation": {
+            "description": "实现方式（in_process 进程内 / capability 服务间能力契约调用）",
+            "title": "Implementation",
+            "type": "string"
+          },
+          "input_fields": {
+            "description": "入参契约字段列表",
+            "items": {
+              "$ref": "#/components/schemas/ServiceTaskFieldItem"
+            },
+            "title": "Input Fields",
+            "type": "array"
+          },
+          "max_retries": {
+            "description": "最大重试次数（不含首次，0～5）",
+            "title": "Max Retries",
+            "type": "integer"
+          },
+          "name": {
+            "description": "处理器名称",
+            "maxLength": 128,
+            "title": "Name",
+            "type": "string"
+          },
+          "output_fields": {
+            "description": "出参契约字段列表",
+            "items": {
+              "$ref": "#/components/schemas/ServiceTaskFieldItem"
+            },
+            "title": "Output Fields",
+            "type": "array"
+          },
+          "rate_limit_per_minute": {
+            "description": "capability 调用每分钟限流（0 表示不限）",
+            "title": "Rate Limit Per Minute",
+            "type": "integer"
+          },
+          "required_permission": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "所需权限码元数据（可空）",
+            "title": "Required Permission"
+          },
+          "retry_backoff_seconds": {
+            "description": "重试指数退避基数秒（0～10）",
+            "title": "Retry Backoff Seconds",
+            "type": "number"
+          },
+          "sensitive_input_fields": {
+            "description": "敏感入参字段名列表（日志脱敏声明）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sensitive Input Fields",
+            "type": "array"
+          },
+          "timeout_seconds": {
+            "description": "单次尝试超时秒数（0.1～30）",
+            "title": "Timeout Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "handler_key",
+          "name",
+          "implementation",
+          "timeout_seconds",
+          "error_policy",
+          "max_retries",
+          "retry_backoff_seconds",
+          "rate_limit_per_minute"
+        ],
+        "title": "ServiceTaskHandlerItem",
+        "type": "object"
+      },
+      "ServiceTaskHandlerListResult": {
+        "additionalProperties": false,
+        "description": "服务任务处理器清单响应（非分页全量，按处理器键升序）。",
+        "properties": {
+          "handlers": {
+            "description": "处理器描述符列表",
+            "items": {
+              "$ref": "#/components/schemas/ServiceTaskHandlerItem"
+            },
+            "title": "Handlers",
+            "type": "array"
+          },
+          "total": {
+            "default": 0,
+            "description": "处理器总数",
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "title": "ServiceTaskHandlerListResult",
         "type": "object"
       },
       "TaskApproveRequest": {
@@ -5940,6 +6143,78 @@
         "summary": "Offline Process Definition",
         "tags": [
           "wf-process"
+        ]
+      }
+    },
+    "/api/v1/wf/service-task-handlers": {
+      "get": {
+        "description": "查询服务任务处理器清单（供建模器属性面板与校验消费）。\n\nArgs:\n    registry: 处理器注册表（默认只读目录 / 测试可注入覆盖）。\n\nReturns:\n    ApiResponse[ServiceTaskHandlerListResult]: 处理器完整描述符清单与总数。",
+        "operationId": "list_service_task_handlers_api_v1_wf_service_task_handlers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ServiceTaskHandlerListResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List Service Task Handlers",
+        "tags": [
+          "wf-service-task"
         ]
       }
     },
