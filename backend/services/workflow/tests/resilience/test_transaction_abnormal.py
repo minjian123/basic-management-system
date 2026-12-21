@@ -262,7 +262,8 @@ class TestTransactionRollback(_Case):
             assert task is not None and task.status == "pending"
             assert node.status == "active"
         assert await self._records(instance_id) == ConcurrentStableList()
-        assert [event.event_type for event in await self._events(instance_id)] == ["wf.instance.started"]
+        events = await self._events(instance_id)
+        assert [event.event_type for event in events] == ["wf.instance.started", "wf.task.created"]
 
         # wf_record 写入失败（唯一约束碰撞）整体回滚。
         async def raise_integrity(_self: object, **_kwargs: object) -> object:

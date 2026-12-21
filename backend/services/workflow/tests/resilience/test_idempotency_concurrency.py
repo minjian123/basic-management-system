@@ -787,7 +787,7 @@ class TestIdempotencyService(_Case):
         else:
             assert isinstance(other, ProcessInstance) and other.process_id == successes[0].process_id
         assert len(await self._records(instance_id)) == 1
-        assert len(await self._events(instance_id)) == 3
+        assert len(await self._events(instance_id)) == 4
 
         # 同任务不同幂等键并发：先到成功，后到等锁后 60004 state_not_allowed。
         key2 = await self._deploy(service, "conc_task_diff", _single_xml())
@@ -845,6 +845,8 @@ class TestIdempotencyService(_Case):
         events = await self._events(instance_id)
         assert [event.event_type for event in events] == [
             "wf.instance.started",
+            "wf.task.created",
+            "wf.task.created",
             "wf.task.completed",
             "wf.task.completed",
             "wf.instance.finished",
@@ -964,6 +966,7 @@ class TestIdempotencyService(_Case):
             node_row = (await WfInstanceNodeRepository(session).list_for_instance(sign_instance))[0]
             assert row is not None
             instance_version = int(row.version)
+            definition_version = int(row.definition_version)
             node_instance_id = int(node_row.id)
         with pytest.raises(WorkflowTaskActionError) as recheck:
             await sign_service._complete_partial_countersign(
@@ -972,6 +975,7 @@ class TestIdempotencyService(_Case):
                 instance_version=instance_version,
                 instance_status="running",
                 definition_key=key_sign,
+                definition_version=definition_version,
                 business_type="test_bill",
                 business_id=self.slug("biz_partial_recheck"),
                 current_node_id="sign",

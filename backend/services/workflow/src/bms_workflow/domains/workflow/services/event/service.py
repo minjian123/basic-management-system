@@ -54,6 +54,11 @@ from bms_workflow.domains.workflow.services.event.envelope import (
     parse_event_trigger_envelope,
 )
 from bms_workflow.domains.workflow.services.event.waits import sync_event_waits
+from bms_workflow.domains.workflow.services.publishing import (
+    INSTANCE_FINISHED_EVENT,
+    InstanceEventContext,
+    build_instance_finished_payload,
+)
 
 __all__ = [
     "EVENT_RETENTION_DEFAULT_DAYS",
@@ -982,11 +987,19 @@ class WorkflowEventService(BaseFrameworkObject):
                         )
                 if not triggered_rows:
                     raise _EventWaitConsumed()
+                event_context = InstanceEventContext(
+                    instance_id=instance_id,
+                    definition_key=str(instance_row.definition_key),
+                    definition_version=int(instance_row.definition_version),
+                    business_type=str(instance_row.business_type),
+                    business_id=str(instance_row.business_id),
+                    initiator_id=int(instance_row.initiator_id),
+                )
                 pending_tasks = await task_repo.list_pending_for_instance(instance_id)
                 existing_nodes = await node_repo.list_for_instance(instance_id)
                 synced = await self._engine._sync_ready_tasks(
                     session=session,
-                    instance_id=instance_id,
+                    context=event_context,
                     ready_tasks=prepared.ready_tasks,
                     existing_nodes=existing_nodes,
                     pending_tasks=pending_tasks,
@@ -1031,15 +1044,12 @@ class WorkflowEventService(BaseFrameworkObject):
                         data=_error_data(reason="concurrent_conflict", instance_id=str(instance_id)),
                     )
                 if status == "finished":
-                    fields: dict[str, object] = {  # bare-collections:allow（发件箱负载，调用即规整为并发集合）
-                        "instance_id": str(instance_id),
-                        "result": _FINISHED_RESULT,
-                    }
+                    finished_payload = build_instance_finished_payload(event_context, result=_FINISHED_RESULT)
                     await self._engine._enqueue_instance_event(
                         session,
-                        _FINISHED_EVENT,
+                        INSTANCE_FINISHED_EVENT,
                         aggregate_key=str(instance_id),
-                        fields=fields,
+                        payload=finished_payload,
                     )
                 final_status = status
         except _EventWaitConsumed:

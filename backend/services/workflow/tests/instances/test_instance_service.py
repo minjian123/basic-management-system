@@ -672,32 +672,34 @@ class TestStartEventsAndStateMachine(_InstanceCase):
         started = await service.start(key, business_type="test_bill", business_id=biz)
         instance_id = int(started.process_id)
         events = await self._events(str(instance_id))
-        assert [(event.event_type, dict(event.payload)) for event in events] == [
-            (
-                "wf.instance.started",
-                {
-                    "instance_id": str(instance_id),
-                    "business_type": "test_bill",
-                    "business_id": biz,
-                },
-            )
-        ]
+        assert [event.event_type for event in events] == ["wf.instance.started", "wf.task.created"]
+        started_payload = dict(events[0].payload)
+        assert started_payload["instance_id"] == str(instance_id)
+        assert started_payload["business_type"] == "test_bill" and started_payload["business_id"] == biz
+        assert started_payload["definition_key"] == key and started_payload["version"] == "1"
+        assert started_payload["initiator"] == str(self.user_id())
+        created_payload = dict(events[1].payload)
+        assert created_payload["instance_id"] == str(instance_id)
+        assert created_payload["node_id"] == "only" and created_payload["approver"] == str(self.user_id())
 
         task = (await self._pending_tasks(instance_id))[0]
         await service.complete_task(str(int(task.id)), action=WorkflowAction.APPROVE, variables=None)
         events = await self._events(str(instance_id))
         assert [event.event_type for event in events] == [
             "wf.instance.started",
+            "wf.task.created",
             "wf.task.completed",
             "wf.instance.finished",
         ]
-        assert dict(events[1].payload) == {
-            "instance_id": str(instance_id),
-            "task_id": str(int(task.id)),
-            "approver": str(self.user_id()),
-            "action": "approve",
-        }
-        assert dict(events[2].payload) == {"instance_id": str(instance_id), "result": "finished"}
+        completed_payload = dict(events[2].payload)
+        assert completed_payload["instance_id"] == str(instance_id)
+        assert completed_payload["task_id"] == str(int(task.id))
+        assert completed_payload["approver"] == str(self.user_id())
+        assert completed_payload["action"] == "approve"
+        finished_payload = dict(events[3].payload)
+        assert finished_payload["instance_id"] == str(instance_id)
+        assert finished_payload["result"] == "finished"
+        assert finished_payload["definition_key"] == key
 
         empty_key = await self._deploy(service, "eventsempty", _empty_xml())
         empty = await service.start(empty_key, business_type="test_bill", business_id=self._biz("eventsempty"))

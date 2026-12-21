@@ -58,6 +58,7 @@ from bms_workflow.domains.workflow.services.engine.engine_service import (
 from bms_workflow.domains.workflow.services.engine.executor import AsyncThreadRunner
 from bms_workflow.domains.workflow.services.engine.snapshot import SNAPSHOT_SCHEMA_VERSION, SnapshotCodec
 from bms_workflow.domains.workflow.services.engine.spiff_runtime import ReadyUserTask, SpiffRuntime
+from bms_workflow.domains.workflow.services.publishing import InstanceEventContext
 from tests_support.service_cases import WorkflowDbCase
 from tests_support.shared_access import shared_session, shared_tenant_url
 
@@ -411,6 +412,7 @@ class TestStartAndAdvanceResolution(_Case):
             node_id = int(node.id)
             instance_version = int(instance.version)
             definition_key = str(instance.definition_key)
+            definition_version = int(instance.definition_version)
             business_type = str(instance.business_type)
             business_id = str(instance.business_id)
             current_node_id = str(instance.current_node_id)
@@ -426,6 +428,7 @@ class TestStartAndAdvanceResolution(_Case):
                 instance_version=version,
                 instance_status="running",
                 definition_key=definition_key,
+                definition_version=definition_version,
                 business_type=business_type,
                 business_id=business_id,
                 current_node_id=current_node_id,
@@ -939,7 +942,12 @@ class TestHelpers(_Case):
                 .scalars()
                 .all()
             )
-            assert [event.event_type for event in events] == ["wf.instance.started", "wf.task.completed"]
+            assert [event.event_type for event in events] == [
+                "wf.instance.started",
+                "wf.task.created",
+                "wf.task.completed",
+                "wf.task.created",
+            ]
             tasks_after = await WfTaskRepository(session).list_pending_for_instance(instance_id)
             assert len(tasks_after) == 1
             second_id = int(tasks_after[0].id)
@@ -953,6 +961,7 @@ class TestHelpers(_Case):
             )
             assert {event.event_type for event in events} == {
                 "wf.instance.started",
+                "wf.task.created",
                 "wf.task.completed",
                 "wf.instance.finished",
             }
@@ -967,7 +976,13 @@ class TestHelpers(_Case):
             with pytest.raises(WorkflowEngineError) as caught:
                 await service._sync_ready_tasks(
                     session=session,
-                    instance_id=9_000_000_000_000_000_001,
+                    context=InstanceEventContext(
+                        instance_id=9_000_000_000_000_000_001,
+                        definition_key="missing",
+                        definition_version=1,
+                        business_type="test_bill",
+                        business_id="missing",
+                    ),
                     ready_tasks=ready,
                     existing_nodes=ConcurrentStableList(),
                     pending_tasks=ConcurrentStableList(),

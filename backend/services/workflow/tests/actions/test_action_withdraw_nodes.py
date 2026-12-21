@@ -561,8 +561,8 @@ class _WithdrawCase(WorkflowDbCase):
 class TestWithdrawInstance(_WithdrawCase):
     """实例级撤回（发起人 / 状态 / 迁移 / 并发 / 幂等 / 记录）。"""
 
-    async def test_withdraw_success_fields_and_no_events(self) -> None:
-        """发起人撤回：任务取消、节点跳过、当前节点清空、记录字段与附件、不写既有事件。"""
+    async def test_withdraw_success_fields_and_withdrawn_event(self) -> None:
+        """发起人撤回：任务取消、节点跳过、当前节点清空、记录字段与附件、写 withdrawn 事件。"""
         service = self._service()
         instance_id = await self._deploy_start(service, "wd-ok", _seq_xml())
         async with _open_session() as session:
@@ -599,7 +599,16 @@ class TestWithdrawInstance(_WithdrawCase):
         assert [dict(item) for item in record.attachments] == [{"file_id": "f1", "name": "撤回说明", "size": 8}]
         assert record.idempotency_key == self.slug("wd_key_1")
         events = await self._events(instance_id)
-        assert [event.event_type for event in events] == ["wf.instance.started"]
+        assert [event.event_type for event in events] == [
+            "wf.instance.started",
+            "wf.task.created",
+            "wf.instance.withdrawn",
+        ]
+        payload = dict(events[2].payload)
+        assert payload["instance_id"] == str(instance_id)
+        assert payload["operator"] == str(self.user_id())
+        assert payload["node_id"] == "first" and payload["node_name"] == "第一步"
+        assert payload["comment"] == "  发起人撤回  "
 
     async def test_withdraw_skips_done_nodes_and_cancels_pending(self) -> None:
         """撤回时已完成节点保持不变（跳过非 active 节点），其余 active 节点置 skipped。"""

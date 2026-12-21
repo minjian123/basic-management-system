@@ -20,15 +20,12 @@ from typing import Any, cast
 from sqlalchemy.exc import IntegrityError
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
-from bms_core.core.context import get_current_trace_id
 from bms_core.core.exceptions import ConcurrentConflictError, ParamError
 from bms_core.core.logging import get_logger
 from bms_core.core.roots import BaseFrameworkObject
 from bms_core.core.serialization import normalize_collections
 from bms_core.db.session import DbSession
-from bms_core.db.tenant import current_tenant_id_str
 from bms_core.db.unit_of_work import UnitOfWork
-from bms_core.events.base import EventEnvelope
 from bms_core.lock.base import BaseDistributedLock, build_lock_key
 from bms_core.models.base import utc_now
 from bms_core.outbox.base import BaseOutboxStore
@@ -52,6 +49,7 @@ from bms_workflow.domains.workflow.schemas.process import (
     ProcessDefinitionSaveRequest,
 )
 from bms_workflow.domains.workflow.services.definition.validator import DefinitionValidator
+from bms_workflow.domains.workflow.services.publishing import PROCESS_DEPLOYED_EVENT, enqueue_workflow_event
 
 __all__ = ["ProcessDefinitionService"]
 
@@ -499,15 +497,12 @@ class ProcessDefinitionService(BaseFrameworkObject):
                     reason="concurrent_conflict",
                     message="流程定义已被并发修改，发布已回滚",
                 )
-                await self._outbox.enqueue(
+                await enqueue_workflow_event(
                     self._session,
-                    EventEnvelope(
-                        event_type="wf.process.deployed",
-                        payload=_event_payload(definition_key, draft_definition_version),
-                        tenant_id=current_tenant_id_str(),
-                        trace_id=get_current_trace_id(),
-                        aggregate_key=definition_key,
-                    ),
+                    self._outbox,
+                    event_type=PROCESS_DEPLOYED_EVENT,
+                    aggregate_key=definition_key,
+                    payload=_event_payload(definition_key, draft_definition_version),
                 )
                 target = _to_detail(published_row)
                 outcome = "deployed"

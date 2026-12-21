@@ -340,13 +340,19 @@ class TestApproveAndComment(_Case):
         assert [dict(item) for item in record.attachments] == [{"file_id": "f1", "name": "说明附件"}]
         assert dict(record.variables) == {"ok": True}
         events = await self._events(instance_id)
-        assert [event.event_type for event in events] == ["wf.instance.started", "wf.task.completed"]
-        assert dict(events[1].payload) == {
-            "instance_id": str(instance_id),
-            "task_id": str(first_id),
-            "approver": "1001",
-            "action": "approve",
-        }
+        assert [event.event_type for event in events] == [
+            "wf.instance.started",
+            "wf.task.created",
+            "wf.task.created",
+            "wf.task.completed",
+        ]
+        completed_payload = dict(events[3].payload)
+        assert completed_payload["instance_id"] == str(instance_id)
+        assert completed_payload["task_id"] == str(first_id)
+        assert completed_payload["approver"] == "1001"
+        assert completed_payload["action"] == "approve"
+        assert completed_payload["node_id"] == "sign" and completed_payload["node_name"] == "审批节点"
+        assert completed_payload["comment"] == "同意"
 
         finished = await service.complete_task(str(second_id), action=WorkflowAction.APPROVE, operator_id=1002)
         assert finished.status == "finished"
@@ -358,6 +364,8 @@ class TestApproveAndComment(_Case):
         events = await self._events(instance_id)
         assert [event.event_type for event in events] == [
             "wf.instance.started",
+            "wf.task.created",
+            "wf.task.created",
             "wf.task.completed",
             "wf.task.completed",
             "wf.instance.finished",
@@ -431,7 +439,7 @@ class TestApproveAndComment(_Case):
         )
         assert dict(record.variables) == {"note": "v"}
         events = await self._events(instance_id)
-        assert [event.event_type for event in events] == ["wf.instance.started"]
+        assert [event.event_type for event in events] == ["wf.instance.started", "wf.task.created"]
 
         with pytest.raises(ParamError) as missing_comment:
             await service.complete_task(str(task_id), action=WorkflowAction.COMMENT)
@@ -511,8 +519,11 @@ class TestReject(_Case):
         events = await self._events(instance_id)
         assert [event.event_type for event in events] == [
             "wf.instance.started",
+            "wf.task.created",
             "wf.task.completed",
+            "wf.task.created",
             "wf.task.completed",
+            "wf.task.created",
         ]
 
         progressed = await service.complete_task(str(new_pending_id), action=WorkflowAction.APPROVE)
@@ -622,14 +633,16 @@ class TestReject(_Case):
         events = await self._events(single_id)
         assert [event.event_type for event in events] == [
             "wf.instance.started",
+            "wf.task.created",
             "wf.task.completed",
             "wf.instance.rejected",
         ]
-        assert dict(events[2].payload) == {
-            "instance_id": str(single_id),
-            "node_id": "only",
-            "comment": "终止",
-        }
+        rejected_payload = dict(events[3].payload)
+        assert rejected_payload["instance_id"] == str(single_id)
+        assert rejected_payload["node_id"] == "only"
+        assert rejected_payload["comment"] == "终止"
+        assert rejected_payload["task_id"] == str(single_task)
+        assert rejected_payload["action"] == "reject" and rejected_payload["approver"] == str(self.user_id())
 
         seq_key = await self._deploy(service, "rej-term", _seq_xml())
         seq_id = await self._start(service, seq_key, "biz-rej-term")
@@ -868,7 +881,7 @@ class TestIdempotencyAndTransfer(_Case):
             assert node.status == "active"
         assert await self._records(rollback_id) == []
         events = await self._events(rollback_id)
-        assert [event.event_type for event in events] == ["wf.instance.started"]
+        assert [event.event_type for event in events] == ["wf.instance.started", "wf.task.created"]
 
     async def test_transfer_operator_and_idempotency_parameters(self) -> None:
         """转办支持显式操作人、可选幂等键重复 60005 与唯一约束冲突回滚。"""

@@ -24,7 +24,7 @@ from uuid import uuid4
 from sqlalchemy.exc import IntegrityError
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
-from bms_core.core.context import get_current_tenant, get_current_trace_id, get_current_user_id
+from bms_core.core.context import get_current_tenant, get_current_user_id
 from bms_core.core.exceptions import ConcurrentConflictError, ParamError
 from bms_core.core.id import id_generator
 from bms_core.core.logging import get_logger
@@ -33,7 +33,6 @@ from bms_core.core.roots import BaseFrameworkObject
 from bms_core.core.serialization import normalize_collections
 from bms_core.db.session import DbSession
 from bms_core.db.tenant import current_tenant_id_str
-from bms_core.events.base import EventEnvelope
 from bms_core.idempotency.base import IdempotencyStore, build_idempotency_key
 from bms_core.lock.base import BaseDistributedLock, build_lock_key
 from bms_core.metrics.base import BaseMetrics
@@ -132,6 +131,24 @@ from bms_workflow.domains.workflow.services.idempotency.envelope import (
     parse_idempotency_envelope,
     projection_to_payload,
 )
+from bms_workflow.domains.workflow.services.publishing import (
+    INSTANCE_FINISHED_EVENT,
+    INSTANCE_REJECTED_EVENT,
+    INSTANCE_STARTED_EVENT,
+    INSTANCE_WITHDRAWN_EVENT,
+    TASK_COMPLETED_EVENT,
+    TASK_CREATED_EVENT,
+    InstanceEventContext,
+    build_instance_finished_payload,
+    build_instance_rejected_payload,
+    build_instance_started_payload,
+    build_instance_withdrawn_payload,
+    build_task_completed_payload,
+    build_task_created_payload,
+    enqueue_task_notification,
+    enqueue_workflow_event,
+    node_notify_enabled,
+)
 from bms_workflow.domains.workflow.services.sequence.graph import parse_sequence_graph
 from bms_workflow.domains.workflow.services.service_task.builtin import default_service_task_registry
 from bms_workflow.domains.workflow.services.service_task.executor import ServiceTaskExecutor
@@ -176,20 +193,8 @@ ACTION_LOCK_WAIT = 3.0
 IDEMPOTENCY_KEY_MAX_LENGTH = 128
 """写接口幂等键长度上限（与请求头契约一致）。"""
 
-START_EVENT = "wf.instance.started"
-"""实例启动事件类型（现有契约 v1.0.0）。"""
-
-FINISHED_EVENT = "wf.instance.finished"
-"""实例完成事件类型（现有契约 v1.0.0）。"""
-
 FINISHED_RESULT = "finished"
 """实例完成事件 `result` 取值。"""
-
-TASK_COMPLETED_EVENT = "wf.task.completed"
-"""审批任务完成事件类型（现有契约 v1.0.0）。"""
-
-REJECTED_EVENT = "wf.instance.rejected"
-"""流程被驳回事件类型（现有契约 v1.0.0）。"""
 
 
 @asynccontextmanager
@@ -773,10 +778,30 @@ class WorkflowEngineService(BaseFrameworkObject):
                     )
                     current_node_id = ""
                     current_node_name = ""
+                    event_context = InstanceEventContext(
+                        instance_id=int(new_instance_id),
+                        definition_key=definition_key,
+                        definition_version=definition_version,
+                        business_type=business_type,
+                        business_id=business_id,
+                        initiator_id=resolved_initiator,
+                    )
+                    first_ready = prepared.ready_tasks[0] if prepared.ready_tasks else None
+                    started_payload = build_instance_started_payload(
+                        event_context,
+                        node_id=first_ready.node_id if first_ready is not None else "",
+                        node_name=first_ready.node_name if first_ready is not None else "",
+                    )
+                    await self._enqueue_instance_event(
+                        session,
+                        INSTANCE_STARTED_EVENT,
+                        aggregate_key=str(new_instance_id),
+                        payload=started_payload,
+                    )
                     if prepared.ready_tasks:
                         synced = await self._sync_ready_tasks(
                             session=session,
-                            instance_id=new_instance_id,
+                            context=event_context,
                             ready_tasks=prepared.ready_tasks,
                             existing_nodes=ConcurrentStableList(),
                             pending_tasks=ConcurrentStableList(),
@@ -805,25 +830,13 @@ class WorkflowEngineService(BaseFrameworkObject):
                             business_id=business_id,
                             now=now,
                         )
-                    await self._enqueue_instance_event(
-                        session,
-                        START_EVENT,
-                        aggregate_key=str(new_instance_id),
-                        fields={
-                            "instance_id": str(new_instance_id),
-                            "business_type": business_type,
-                            "business_id": business_id,
-                        },
-                    )
                     if status == "finished":
+                        finished_payload = build_instance_finished_payload(event_context, result=FINISHED_RESULT)
                         await self._enqueue_instance_event(
                             session,
-                            FINISHED_EVENT,
+                            INSTANCE_FINISHED_EVENT,
                             aggregate_key=str(new_instance_id),
-                            fields={
-                                "instance_id": str(new_instance_id),
-                                "result": FINISHED_RESULT,
-                            },
+                            payload=finished_payload,
                         )
                     result_instance = ProcessInstance(
                         process_id=str(new_instance_id),
@@ -1530,30 +1543,22 @@ class WorkflowEngineService(BaseFrameworkObject):
         event_type: str,
         *,
         aggregate_key: str,
-        fields: dict[str, object],  # bare-collections:allow（内部事件负载构造，调用即规整为并发集合）
+        payload: ConcurrentStableDict[str, object],
     ) -> None:
-        """在业务事务内写实例事件到发件箱（未注入发件箱时跳过）。
+        """在业务事务内经统一发布入口写一条 `wf.*` 事件（未注入发件箱时跳过）。
 
         Args:
             session: 业务写事务会话。
-            event_type: 事件类型（现有契约 `wf.instance.started` / `wf.instance.finished`）。
-            aggregate_key: 聚合键（实例主键字符串）。
-            fields: 事件负载字段。
+            event_type: 事件类型（七事件之一）。
+            aggregate_key: 聚合键（实例主键字符串 / 定义键）。
+            payload: 事件载荷（经载荷构造器构造并由契约校验）。
         """
-        if self._outbox is None:
-            return
-        payload = ConcurrentStableDict[str, object]()
-        for key, value in fields.items():
-            payload.set(key, value)
-        await self._outbox.enqueue(
+        await enqueue_workflow_event(
             session,
-            EventEnvelope(
-                event_type=event_type,
-                payload=payload,
-                tenant_id=current_tenant_id_str(),
-                trace_id=get_current_trace_id(),
-                aggregate_key=aggregate_key,
-            ),
+            self._outbox,
+            event_type=event_type,
+            aggregate_key=aggregate_key,
+            payload=payload,
         )
 
     async def _write_record(
@@ -1615,63 +1620,146 @@ class WorkflowEngineService(BaseFrameworkObject):
         except IntegrityError as exc:
             raise _RecordIdempotencyCollision() from exc
 
-    async def _enqueue_task_completed(
+    async def _enqueue_task_created(
         self,
         session: DbSession,
+        context: InstanceEventContext,
         *,
-        instance_id: int,
         task_id: int,
+        node_id: str,
+        node_name: str,
         approver_id: int,
-        action: str,
     ) -> None:
-        """在业务事务内写 `wf.task.completed` 事件（现有契约 v1.0.0）。
+        """在业务事务内写 `wf.task.created` 事件（每个新建待办一条）。
 
         Args:
             session: 业务写事务会话。
-            instance_id: 流程实例主键。
+            context: 实例事件上下文。
+            task_id: 新建任务主键。
+            node_id: BPMN 节点标识。
+            node_name: 节点名称。
+            approver_id: 审批人用户主键。
+        """
+        payload = build_task_created_payload(
+            context,
+            task_id=task_id,
+            node_id=node_id,
+            node_name=node_name,
+            approver_id=approver_id,
+        )
+        await self._enqueue_instance_event(
+            session,
+            TASK_CREATED_EVENT,
+            aggregate_key=str(context.instance_id),
+            payload=payload,
+        )
+
+    async def _enqueue_task_completed(
+        self,
+        session: DbSession,
+        context: InstanceEventContext,
+        *,
+        task_id: int,
+        node_id: str,
+        node_name: str,
+        approver_id: int,
+        action: str,
+        comment: str | None,
+    ) -> None:
+        """在业务事务内写 `wf.task.completed` 事件（契约 1.1.0）。
+
+        Args:
+            session: 业务写事务会话。
+            context: 实例事件上下文。
             task_id: 审批任务主键。
+            node_id: BPMN 节点标识。
+            node_name: 节点名称。
             approver_id: 审批人用户标识。
             action: 动作（`approve` / `reject`）。
+            comment: 审批意见（事件载荷内脱敏截断，可空）。
         """
-        fields: dict[str, object] = {  # bare-collections:allow（内部事件负载构造，调用即规整为并发集合）
-            "instance_id": str(instance_id),
-            "task_id": str(task_id),
-            "approver": str(approver_id),
-            "action": action,
-        }
+        payload = build_task_completed_payload(
+            context,
+            task_id=task_id,
+            node_id=node_id,
+            node_name=node_name,
+            approver_id=approver_id,
+            action=action,
+            comment=comment,
+        )
         await self._enqueue_instance_event(
             session,
             TASK_COMPLETED_EVENT,
-            aggregate_key=str(instance_id),
-            fields=fields,
+            aggregate_key=str(context.instance_id),
+            payload=payload,
         )
 
     async def _enqueue_instance_rejected(
         self,
         session: DbSession,
+        context: InstanceEventContext,
         *,
-        instance_id: int,
+        task_id: int,
         node_id: str,
         comment: str,
+        approver_id: int,
     ) -> None:
-        """在业务事务内写 `wf.instance.rejected` 事件（现有契约 v1.0.0）。
+        """在业务事务内写 `wf.instance.rejected` 事件（契约 1.1.0）。
 
         Args:
             session: 业务写事务会话。
-            instance_id: 流程实例主键。
+            context: 实例事件上下文。
+            task_id: 驳回动作任务主键。
             node_id: 被驳回节点标识。
-            comment: 驳回意见原文。
+            comment: 驳回意见原文（事件载荷内脱敏截断）。
+            approver_id: 驳回审批人用户标识。
         """
-        fields: dict[str, object] = {  # bare-collections:allow（内部事件负载构造，调用即规整为并发集合）
-            "instance_id": str(instance_id),
-            "node_id": node_id,
-            "comment": comment,
-        }
+        payload = build_instance_rejected_payload(
+            context,
+            task_id=task_id,
+            node_id=node_id,
+            comment=comment,
+            approver_id=approver_id,
+        )
         await self._enqueue_instance_event(
             session,
-            REJECTED_EVENT,
-            aggregate_key=str(instance_id),
-            fields=fields,
+            INSTANCE_REJECTED_EVENT,
+            aggregate_key=str(context.instance_id),
+            payload=payload,
+        )
+
+    async def _enqueue_instance_withdrawn(
+        self,
+        session: DbSession,
+        context: InstanceEventContext,
+        *,
+        operator_id: int,
+        node_id: str,
+        node_name: str,
+        comment: str | None,
+    ) -> None:
+        """在业务事务内写 `wf.instance.withdrawn` 事件（新契约 1.0.0）。
+
+        Args:
+            session: 业务写事务会话。
+            context: 实例事件上下文。
+            operator_id: 撤回操作人用户标识。
+            node_id: 撤回前当前 / 任务节点标识（可空）。
+            node_name: 节点名称（可空）。
+            comment: 撤回意见（事件载荷内脱敏截断，可空）。
+        """
+        payload = build_instance_withdrawn_payload(
+            context,
+            operator_id=operator_id,
+            node_id=node_id,
+            node_name=node_name,
+            comment=comment,
+        )
+        await self._enqueue_instance_event(
+            session,
+            INSTANCE_WITHDRAWN_EVENT,
+            aggregate_key=str(context.instance_id),
+            payload=payload,
         )
 
     async def _complete_task_impl(
@@ -1745,9 +1833,18 @@ class WorkflowEngineService(BaseFrameworkObject):
             instance_version = int(instance.version)
             instance_status = str(instance.status)
             definition_key = str(instance.definition_key)
+            definition_version = int(instance.definition_version)
             business_type = str(instance.business_type)
             business_id = str(instance.business_id)
             initiator_id = int(instance.initiator_id)
+            event_context = InstanceEventContext(
+                instance_id=instance_id,
+                definition_key=definition_key,
+                definition_version=definition_version,
+                business_type=business_type,
+                business_id=business_id,
+                initiator_id=initiator_id,
+            )
             current_node_id = str(instance.current_node_id)
             snapshot_version = int(instance.snapshot_version)
             raw_snapshot = instance.engine_snapshot
@@ -1830,6 +1927,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                     instance_version=instance_version,
                     instance_status=instance_status,
                     definition_key=definition_key,
+                    definition_version=definition_version,
                     business_type=business_type,
                     business_id=business_id,
                     current_node_id=current_node_id,
@@ -1849,6 +1947,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                 instance_id=instance_id,
                 instance_version=instance_version,
                 definition_key=definition_key,
+                definition_version=definition_version,
                 business_type=business_type,
                 business_id=business_id,
                 initiator_id=initiator_id,
@@ -1874,6 +1973,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                 instance_version=instance_version,
                 instance_status=instance_status,
                 definition_key=definition_key,
+                definition_version=definition_version,
                 business_type=business_type,
                 business_id=business_id,
                 task_node_instance_id=task_node_instance_id,
@@ -1899,6 +1999,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                 instance_version=instance_version,
                 instance_status=instance_status,
                 definition_key=definition_key,
+                definition_version=definition_version,
                 business_type=business_type,
                 business_id=business_id,
                 current_node_id=current_node_id,
@@ -1989,9 +2090,19 @@ class WorkflowEngineService(BaseFrameworkObject):
                         completed_at=now,
                     ),
                 )
+                await self._enqueue_task_completed(
+                    session,
+                    event_context,
+                    task_id=task_id_int,
+                    node_id=task_node_id,
+                    node_name=task_node_name,
+                    approver_id=task_assignee_id,
+                    action=APPROVE_ACTION_APPROVE,
+                    comment=params.comment,
+                )
                 synced = await self._sync_ready_tasks(
                     session=session,
-                    instance_id=instance_id,
+                    context=event_context,
                     ready_tasks=prepared.ready_tasks,
                     existing_nodes=existing_nodes,
                     pending_tasks=pending_tasks,
@@ -2061,22 +2172,13 @@ class WorkflowEngineService(BaseFrameworkObject):
                     variables=normalized_variables,
                     idempotency_key=idempotency_key,
                 )
-                await self._enqueue_task_completed(
-                    session,
-                    instance_id=instance_id,
-                    task_id=task_id_int,
-                    approver_id=task_assignee_id,
-                    action=APPROVE_ACTION_APPROVE,
-                )
                 if status == "finished":
+                    finished_payload = build_instance_finished_payload(event_context, result=FINISHED_RESULT)
                     await self._enqueue_instance_event(
                         session,
-                        FINISHED_EVENT,
+                        INSTANCE_FINISHED_EVENT,
                         aggregate_key=str(instance_id),
-                        fields={
-                            "instance_id": str(instance_id),
-                            "result": FINISHED_RESULT,
-                        },
+                        payload=finished_payload,
                     )
         except WorkflowTaskActionError:
             raise
@@ -2177,6 +2279,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         instance_version: int,
         instance_status: str,
         definition_key: str,
+        definition_version: int,
         business_type: str,
         business_id: str,
         task_node_instance_id: int,
@@ -2190,12 +2293,19 @@ class WorkflowEngineService(BaseFrameworkObject):
         idempotency_key: str | None,
         started: float,
     ) -> ProcessInstance:
-        """任务级兼容撤回：终止实例、取消待办、节点跳过并写 withdraw 记录（不推进、不写事件）。"""
+        """任务级兼容撤回：终止实例、取消待办、节点跳过、写 withdraw 记录与 withdrawn 事件。"""
         if not is_valid_workflow_transition(instance_status, "rejected"):
             raise WorkflowTaskActionError(
                 "流程实例状态迁移不允许",
                 data=_error_data(reason="state_not_allowed", task_id=str(task_id), instance_id=str(instance_id)),
             )
+        event_context = InstanceEventContext(
+            instance_id=instance_id,
+            definition_key=definition_key,
+            definition_version=definition_version,
+            business_type=business_type,
+            business_id=business_id,
+        )
         now = self._clock()
         async with self._sessions() as session, session.begin():
             instance_repo = WfInstanceRepository(session)
@@ -2240,6 +2350,14 @@ class WorkflowEngineService(BaseFrameworkObject):
                 variables=variables,
                 idempotency_key=idempotency_key,
             )
+            await self._enqueue_instance_withdrawn(
+                session,
+                event_context,
+                operator_id=task_assignee_id,
+                node_id=task_node_id,
+                node_name=task_node_name,
+                comment=comment,
+            )
         await self._observe(operation="complete_task", result="ok", started=started)
         _LOGGER.info(
             "workflow_engine_complete",
@@ -2265,6 +2383,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         instance_version: int,
         instance_status: str,
         definition_key: str,
+        definition_version: int,
         business_type: str,
         business_id: str,
         current_node_id: str,
@@ -2285,6 +2404,13 @@ class WorkflowEngineService(BaseFrameworkObject):
                 "流程实例状态迁移不允许",
                 data=_error_data(reason="state_not_allowed", task_id=str(task_id), instance_id=str(instance_id)),
             )
+        event_context = InstanceEventContext(
+            instance_id=instance_id,
+            definition_key=definition_key,
+            definition_version=definition_version,
+            business_type=business_type,
+            business_id=business_id,
+        )
         now = self._clock()
         async with self._sessions() as session, session.begin():
             instance_repo = WfInstanceRepository(session)
@@ -2341,16 +2467,21 @@ class WorkflowEngineService(BaseFrameworkObject):
             )
             await self._enqueue_task_completed(
                 session,
-                instance_id=instance_id,
+                event_context,
                 task_id=task_id,
+                node_id=task_node_id,
+                node_name=task_node_name,
                 approver_id=task_assignee_id,
                 action=APPROVE_ACTION_REJECT,
+                comment=comment,
             )
             await self._enqueue_instance_rejected(
                 session,
-                instance_id=instance_id,
+                event_context,
+                task_id=task_id,
                 node_id=task_node_id,
                 comment=comment,
+                approver_id=task_assignee_id,
             )
         await self._observe(operation="complete_task", result="ok", started=started)
         _LOGGER.info(
@@ -2376,6 +2507,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         instance_id: int,
         instance_version: int,
         definition_key: str,
+        definition_version: int,
         business_type: str,
         business_id: str,
         initiator_id: int,
@@ -2395,6 +2527,14 @@ class WorkflowEngineService(BaseFrameworkObject):
         started: float,
     ) -> ProcessInstance:
         """驳回退回节点：引擎级重置到目标节点并重新物化待办，实例保持 running。"""
+        event_context = InstanceEventContext(
+            instance_id=instance_id,
+            definition_key=definition_key,
+            definition_version=definition_version,
+            business_type=business_type,
+            business_id=business_id,
+            initiator_id=initiator_id,
+        )
         try:
             prepared = await self._run_reject_reset(
                 snapshot_version,
@@ -2469,9 +2609,19 @@ class WorkflowEngineService(BaseFrameworkObject):
                             int(node.id),
                             values=_values(status="skipped", completed_at=now),
                         )
+                await self._enqueue_task_completed(
+                    session,
+                    event_context,
+                    task_id=task_id,
+                    node_id=task_node_id,
+                    node_name=task_node_name,
+                    approver_id=task_assignee_id,
+                    action=APPROVE_ACTION_REJECT,
+                    comment=comment,
+                )
                 synced = await self._sync_ready_tasks(
                     session=session,
-                    instance_id=instance_id,
+                    context=event_context,
                     ready_tasks=target_ready,
                     existing_nodes=existing_nodes,
                     pending_tasks=ConcurrentStableList(),
@@ -2527,13 +2677,6 @@ class WorkflowEngineService(BaseFrameworkObject):
                     target_node_id=target,
                     variables=variables,
                     idempotency_key=idempotency_key,
-                )
-                await self._enqueue_task_completed(
-                    session,
-                    instance_id=instance_id,
-                    task_id=task_id,
-                    approver_id=task_assignee_id,
-                    action=APPROVE_ACTION_REJECT,
                 )
         except WorkflowTaskActionError:
             raise
@@ -2621,6 +2764,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         instance_version: int,
         instance_status: str,
         definition_key: str,
+        definition_version: int,
         business_type: str,
         business_id: str,
         current_node_id: str,
@@ -2636,6 +2780,13 @@ class WorkflowEngineService(BaseFrameworkObject):
         started: float,
     ) -> ProcessInstance:
         """会签部分完成：当前任务置已办、节点累加已签数，不推进引擎、不改实例当前节点。"""
+        event_context = InstanceEventContext(
+            instance_id=instance_id,
+            definition_key=definition_key,
+            definition_version=definition_version,
+            business_type=business_type,
+            business_id=business_id,
+        )
         now = self._clock()
         try:
             async with self._sessions() as session, session.begin():
@@ -2704,10 +2855,13 @@ class WorkflowEngineService(BaseFrameworkObject):
                 )
                 await self._enqueue_task_completed(
                     session,
-                    instance_id=instance_id,
+                    event_context,
                     task_id=task_id,
+                    node_id=task_node_id,
+                    node_name=task_node_name,
                     approver_id=task_assignee_id,
                     action=APPROVE_ACTION_APPROVE,
+                    comment=comment,
                 )
         except WorkflowTaskActionError:
             raise
@@ -2821,6 +2975,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                 )
             instance_version = int(instance.version)
             definition_key = str(instance.definition_key)
+            definition_version = int(instance.definition_version)
             business_type = str(instance.business_type)
             business_id = str(instance.business_id)
             initiator_name = str(instance.initiator_name)[:128]
@@ -2831,6 +2986,13 @@ class WorkflowEngineService(BaseFrameworkObject):
                 "流程实例状态迁移不允许",
                 data=_error_data(reason="state_not_allowed", instance_id=str(instance_id_int)),
             )
+        event_context = InstanceEventContext(
+            instance_id=instance_id_int,
+            definition_key=definition_key,
+            definition_version=definition_version,
+            business_type=business_type,
+            business_id=business_id,
+        )
         now = self._clock()
         async with self._sessions() as session, session.begin():
             instance_repo = WfInstanceRepository(session)
@@ -2874,6 +3036,14 @@ class WorkflowEngineService(BaseFrameworkObject):
                 target_node_id=None,
                 variables=ConcurrentStableDict(),
                 idempotency_key=idempotency_key,
+            )
+            await self._enqueue_instance_withdrawn(
+                session,
+                event_context,
+                operator_id=operator_id,
+                node_id=previous_node_id,
+                node_name=previous_node_name,
+                comment=comment_text,
             )
         await self._observe(operation="withdraw_instance", result="ok", started=started)
         _LOGGER.info(
@@ -3091,6 +3261,14 @@ class WorkflowEngineService(BaseFrameworkObject):
                         "节点当前状态不允许转办",
                         data=_error_data(reason="state_not_allowed", task_id=str(task_id_int)),
                     )
+                event_context = InstanceEventContext(
+                    instance_id=instance_id,
+                    definition_key=str(current_instance.definition_key),
+                    definition_version=int(current_instance.definition_version),
+                    business_type=str(current_instance.business_type),
+                    business_id=str(current_instance.business_id),
+                )
+                notify_enabled = node_notify_enabled(current_instance.engine_snapshot, task_node_id)
                 latest_pending = await task_repo.list_pending_for_node(task_node_instance_id)
                 for pending in latest_pending:
                     if int(pending.id) != task_id_int and int(pending.assignee_id) == target_user_id:
@@ -3115,6 +3293,16 @@ class WorkflowEngineService(BaseFrameworkObject):
                     completed_at=None,
                 )
                 new_task_id = int(new_task.id)
+                if notify_enabled:
+                    await enqueue_task_notification(
+                        session,
+                        self._outbox,
+                        context=event_context,
+                        task_id=new_task_id,
+                        node_id=task_node_id,
+                        node_name=task_node_name,
+                        assignee_id=target_user_id,
+                    )
                 await self._mark_node_active_exit(
                     node_repo,
                     int(node.id),
@@ -3367,11 +3555,20 @@ class WorkflowEngineService(BaseFrameworkObject):
                 )
             instance_version = int(instance.version)
             definition_key = str(instance.definition_key)
+            definition_version = int(instance.definition_version)
             business_type = str(instance.business_type)
             business_id = str(instance.business_id)
             initiator_id = int(instance.initiator_id)
             snapshot_version = int(instance.snapshot_version)
             raw_snapshot = instance.engine_snapshot
+        event_context = InstanceEventContext(
+            instance_id=instance_id_int,
+            definition_key=definition_key,
+            definition_version=definition_version,
+            business_type=business_type,
+            business_id=business_id,
+            initiator_id=initiator_id,
+        )
         try:
             prepared = await self._run_resume(snapshot_version, raw_snapshot, instance_id=instance_id_int)
         except WorkflowEngineError as exc:
@@ -3429,7 +3626,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                 existing_nodes = await node_repo.list_for_instance(instance_id_int)
                 synced = await self._sync_ready_tasks(
                     session=session,
-                    instance_id=instance_id_int,
+                    context=event_context,
                     ready_tasks=prepared.ready_tasks,
                     existing_nodes=existing_nodes,
                     pending_tasks=pending_tasks,
@@ -3470,14 +3667,12 @@ class WorkflowEngineService(BaseFrameworkObject):
                         data=_error_data(reason="concurrent_conflict", instance_id=str(instance_id_int)),
                     )
                 if final_status == "finished":
+                    finished_payload = build_instance_finished_payload(event_context, result=FINISHED_RESULT)
                     await self._enqueue_instance_event(
                         session,
-                        FINISHED_EVENT,
+                        INSTANCE_FINISHED_EVENT,
                         aggregate_key=str(instance_id_int),
-                        fields={
-                            "instance_id": str(instance_id_int),
-                            "result": FINISHED_RESULT,
-                        },
+                        payload=finished_payload,
                     )
         except WorkflowTaskActionError:
             raise
@@ -3840,7 +4035,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         self,
         *,
         session: DbSession,
-        instance_id: int,
+        context: InstanceEventContext,
         ready_tasks: ConcurrentStableList[ReadyUserTask],
         existing_nodes: ConcurrentStableList[WfInstanceNode],
         pending_tasks: ConcurrentStableList[WfTask],
@@ -3855,7 +4050,7 @@ class WorkflowEngineService(BaseFrameworkObject):
 
         Args:
             session: 当前写事务会话。
-            instance_id: 实例主键。
+            context: 实例事件上下文（事件与通知载荷来源）。
             ready_tasks: 引擎就绪用户任务。
             existing_nodes: 实例既有节点行。
             pending_tasks: 实例当前待处理任务行。
@@ -3872,6 +4067,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         Raises:
             WorkflowEngineError: 审批人解析为空（60009，reason=assignee_missing）。
         """
+        instance_id = context.instance_id
         node_repo = WfInstanceNodeRepository(session)
         task_repo = WfTaskRepository(session)
         candidates = ConcurrentStableList[WfTask]()
@@ -3960,6 +4156,24 @@ class WorkflowEngineService(BaseFrameworkObject):
                     completed_at=None,
                 )
                 new_index.set(str(int(task.id)), ready.spiff_task_id)
+                await self._enqueue_task_created(
+                    session,
+                    context,
+                    task_id=int(task.id),
+                    node_id=ready.node_id,
+                    node_name=node_name,
+                    approver_id=assignee.user_id,
+                )
+                if config.notify:
+                    await enqueue_task_notification(
+                        session,
+                        self._outbox,
+                        context=context,
+                        task_id=int(task.id),
+                        node_id=ready.node_id,
+                        node_name=node_name,
+                        assignee_id=assignee.user_id,
+                    )
             if not current_node_id:
                 current_node_id = str(node.node_id)
                 current_node_name = str(node.node_name)
