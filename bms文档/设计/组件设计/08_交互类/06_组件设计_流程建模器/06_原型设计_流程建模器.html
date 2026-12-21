@@ -12,16 +12,46 @@
 <style>
   .ep-page { background:#fff; border:1px solid #d0d7de; border-radius:6px; padding:16px; }
   .dp-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; background:#f6f8fa; border:1px solid #eaeef2; border-radius:6px; padding:8px 12px; margin-bottom:12px; }
-  .dp-hint { color:#b1b8bf; font-size:11px; }
-  .dp-code { font-family:Consolas,"Cascadia Mono",monospace; color:#57606a; }
-  .dp-state { font-family:Consolas,monospace; font-size:12px; background:#f6f8fa; border:1px solid #eaeef2; border-radius:6px; padding:10px; color:#57606a; white-space:pre-wrap; }
-  .pd-grid { display:grid; grid-template-columns:1fr 300px; gap:12px; align-items:start; }
-  .pd-canvas-wrap { border:1px solid #d0d7de; border-radius:8px; overflow:hidden; }
-  .pd-canvas { height:520px; background:#fff; }
-  .pd-panel { border:1px solid #eaeef2; border-radius:8px; }
+  .dp-hint { color:#6e7781; font-size:12px; }
+  .dp-state { font-family:Consolas,"Cascadia Mono",monospace; font-size:12px; background:#f6f8fa; border:1px solid #eaeef2; border-radius:6px; padding:10px; color:#57606a; white-space:pre-wrap; }
+  .pd-layout { display:grid; grid-template-columns:210px minmax(0,1fr) 340px; gap:12px; align-items:start; }
+  .pd-panel, .pd-palette { border:1px solid #eaeef2; border-radius:8px; background:#fff; }
   .pd-panel .hd { padding:8px 12px; border-bottom:1px solid #eaeef2; font-size:13px; font-weight:600; }
-  .pd-panel .bd { padding:10px; }
-  .pd-panel .bd .dp-hint { font-size:12px; }
+  .pd-panel .bd { padding:10px; max-height:620px; overflow:auto; }
+  .pd-palette .hd { padding:8px 12px; border-bottom:1px solid #eaeef2; font-size:13px; font-weight:600; }
+  .pd-palette .bd { padding:8px; max-height:620px; overflow:auto; }
+  .pd-canvas-wrap { position:relative; border:1px solid #d0d7de; border-radius:8px; overflow:hidden; background:#fff; }
+  .pd-canvas { height:560px; background:#fff; }
+  .pd-canvas .djs-palette { display:none; }
+  .proto-palette-group + .proto-palette-group { margin-top:8px; border-top:1px dashed #eaeef2; padding-top:8px; }
+  .proto-palette-title { font-size:12px; font-weight:600; color:#57606a; margin-bottom:4px; }
+  .proto-palette-items { display:flex; flex-wrap:wrap; gap:4px; }
+  .proto-palette-items .el-button { margin-left:0 !important; }
+  .proto-palette-items .el-button[draggable="true"] { cursor:grab; }
+  .proto-field { display:flex; flex-direction:column; gap:3px; margin-bottom:8px; }
+  .proto-field-label { font-size:12px; color:#57606a; }
+  .proto-field-label .req { color:#cf222e; margin-left:2px; }
+  .proto-field-error { color:#cf222e; font-size:12px; }
+  .proto-expr { border:1px solid #eaeef2; border-radius:6px; padding:6px; }
+  .proto-expr-chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  .proto-expr-chips .el-button { margin-left:0 !important; }
+  .proto-expr-actions { display:flex; align-items:center; gap:6px; margin-top:6px; }
+  .proto-expr-diagnostics { margin:6px 0 0; padding-left:16px; color:#cf222e; font-size:12px; }
+  .proto-decl-row { display:grid; grid-template-columns:84px minmax(0,1fr) minmax(0,1fr) 32px; gap:4px; margin-bottom:4px; align-items:center; }
+  .proto-contract-hint { font-size:12px; color:#57606a; background:#f6f8fa; border:1px solid #eaeef2; border-radius:4px; padding:6px; margin-bottom:8px; white-space:pre-line; }
+  .proto-issues { margin-top:8px; border:1px solid #ffd8d3; background:#fff5f3; border-radius:6px; padding:8px 10px; }
+  .proto-issues-title { color:#cf222e; font-size:13px; font-weight:600; margin-bottom:4px; }
+  .proto-issue { display:flex; gap:6px; align-items:baseline; cursor:pointer; font-size:12px; color:#24292f; padding:2px 0; }
+  .proto-issue:hover { text-decoration:underline; }
+  .proto-issue-code { color:#cf222e; font-family:Consolas,monospace; }
+  .proto-issue-el { color:#0969da; font-family:Consolas,monospace; }
+  .proto-issue-prop { color:#8250df; font-family:Consolas,monospace; }
+  .proto-readonly { position:absolute; inset:0; pointer-events:none; background:rgba(255,255,255,.35); display:flex; justify-content:center; align-items:flex-start; padding-top:12px; color:#cf222e; font-size:13px; font-weight:600; }
+  .proto-panel-errors { margin:6px 0 0; padding-left:16px; color:#cf222e; font-size:12px; }
+  .proto-process-note { margin-top:8px; }
+  .djs-element.proto-error .djs-visual > :nth-child(1) { stroke:#cf222e !important; stroke-width:3px !important; }
+  .proto-demo-bar { border-style:dashed; background:#fbfdff; }
+  @media (max-width: 1100px) { .pd-layout { grid-template-columns:180px minmax(0,1fr) 300px; } }
 </style>
 </head>
 <body>
@@ -33,88 +63,227 @@
 
 <div class="proto-frame">
   <div class="proto-note">
-    本原型对应当前目录 <a href="06_组件设计_流程建模器.md">《组件设计 · 流程建模器》</a>：演示 <b>BPMN 建模画布</b>（左侧内置调板即元素调板：用户任务/排他网关/结束事件等）、
-    节点属性面板（用户任务审批人/会签；网关出线条件表达式）、XML 导入导出、校验、保存草稿与版本发布、脏数据拦截。仅含 BPMN 子集（对齐工作流引擎可解析边界）。
+    本原型对应当前目录 <a href="06_组件设计_流程建模器.md">《组件设计 · 流程建模器》</a>：演示 <b>BPMN 建模画布</b>、按 02_02 支持清单扩展的<b>分类元素调板</b>（点击 / 拖拽落点、边界事件挂载、容器创建）、
+    <b>节点与流程级属性面板</b>（用户任务全量审批配置、事件定义、服务任务处理器选择、脚本安全表达式、循环 / 多实例、子流程 / 调用活动、数据与协作元素、流程变量声明与顶层声明）、
+    变量 / 函数提示与表达式校验诊断、<b>60006 多元素错误定位与高亮</b>、XML 导入导出、保存草稿与版本发布、只读历史查看。阶段九支持清单不含 DMN，不提供编辑入口并显式提示。
   </div>
 
   <div id="app">
     <div class="ep-page">
       <!-- 工具栏 -->
       <div class="dp-bar">
-        <el-button size="small" @click="newDiagram">新建</el-button>
-        <el-button size="small" @click="importXml">导入 XML</el-button>
+        <el-button size="small" :disabled="readonlyMode" @click="newDiagram">新建</el-button>
+        <el-button size="small" :disabled="readonlyMode" @click="importXml">导入 XML</el-button>
         <el-button size="small" @click="exportXml">导出 XML</el-button>
         <el-button size="small" @click="validate">校验</el-button>
-        <el-button size="small" type="primary" :loading="saving" @click="saveDraft">保存草稿</el-button>
-        <el-button size="small" type="success" :disabled="issues.length>0" @click="deploy">发布版本</el-button>
+        <el-button size="small" type="primary" :loading="saving" :disabled="readonlyMode" @click="saveDraft">保存草稿</el-button>
+        <el-button size="small" type="success" :disabled="readonlyMode || issues.length>0" @click="deploy">发布版本</el-button>
         <el-button size="small" @click="versionVisible=true">版本历史</el-button>
+        <el-button v-if="readonlyMode" size="small" @click="exitReadonly">退出只读</el-button>
         <span v-if="dirty" class="dp-hint" style="color:#cf222e">● 有未保存修改</span>
         <span style="flex:1"></span>
-        <span class="dp-hint">definition_key：purchase_apply · 当前版本 v{{ version }}</span>
+        <span class="dp-hint">流程标识：{{ processProps.definitionKey }} · 当前版本 v{{ version }}</span>
       </div>
-      <div class="dp-bar">
-        <span class="dp-hint">元素调板 = 画布左侧内置调板（点击后在画布放置）：用户任务 / 排他网关 / 结束事件 / 连线；高级元素（服务/脚本任务）不提供。</span>
+      <div class="dp-bar proto-demo-bar">
+        <span class="dp-hint">原型演示辅助：</span>
+        <el-button size="small" text @click="resetSample">重置示例流程</el-button>
+        <el-button size="small" text @click="demoErrors">演示 60006 多元素错误定位</el-button>
+        <el-button size="small" text @click="demoDmn">演示 DMN 不支持提示</el-button>
+        <span class="dp-hint">画布支持从调板拖入落点创建；边界事件须先选中活动节点。</span>
       </div>
 
-      <div class="pd-grid">
+      <div class="pd-layout">
+        <!-- 元素调板 -->
+        <div class="pd-palette">
+          <div class="hd">元素调板（全量支持清单）</div>
+          <div class="bd">
+            <div v-for="group in paletteGroups" :key="group.key" class="proto-palette-group">
+              <div class="proto-palette-title">{{ group.label }}</div>
+              <div class="proto-palette-items">
+                <el-button
+                  v-for="item in group.items"
+                  :key="item.type"
+                  size="small"
+                  :data-test="'palette-' + item.type"
+                  :draggable="!readonlyMode"
+                  :disabled="readonlyMode"
+                  @click="onPaletteClick(item.type)"
+                  @dragstart="onPaletteDragStart($event, item.type)"
+                >{{ item.label }}</el-button>
+              </div>
+            </div>
+            <div class="proto-palette-group">
+              <el-alert type="info" :closable="false" show-icon title="DMN 不提供入口" description="阶段九不支持决策任务 / 决策表编辑；导入含决策任务或 DMN 命名空间的 XML 将被拒绝。" />
+            </div>
+          </div>
+        </div>
+
         <!-- 画布 -->
-        <div class="pd-canvas-wrap"><div ref="canvasEl" class="pd-canvas"></div></div>
+        <div>
+          <div class="pd-canvas-wrap" @dragover.prevent @drop="onCanvasDrop($event)">
+            <div ref="canvasEl" class="pd-canvas"></div>
+            <div v-if="readonlyMode" class="proto-readonly">只读视图（历史版本 / 无权限）</div>
+          </div>
+
+          <div v-if="issues.length" class="proto-issues" data-test="validation-errors">
+            <div class="proto-issues-title">校验未通过（{{ issues.length }} 项）· 点击定位并高亮元素</div>
+            <div v-for="(issue, index) in issues" :key="index" class="proto-issue" @click="locateError(issue)">
+              <span class="proto-issue-code">{{ issue.code }}</span>
+              <span v-if="issue.elementId" class="proto-issue-el">{{ issue.elementId }}</span>
+              <span v-if="issue.property" class="proto-issue-prop">{{ issue.property }}</span>
+              <span>{{ issue.message }}</span>
+            </div>
+          </div>
+        </div>
 
         <!-- 属性面板 -->
         <div class="pd-panel">
-          <div class="hd">节点属性{{ selected ? '：' + typeLabel(selected.type) : '' }}</div>
+          <div class="hd">属性面板{{ selected ? '：' + typeLabel(selectedType) : '：流程级属性' }}</div>
           <div class="bd">
-            <div v-if="!selected" class="dp-hint">未选中元素：点击画布中的节点/连线编辑属性；流程级属性（definition_key/名称）在未选中时可用。</div>
-            <template v-else>
+            <!-- 流程级属性 -->
+            <template v-if="!selected">
+              <p class="dp-hint" data-test="properties-empty">未选中元素：展示流程级属性（流程标识 / 名称 / 流程变量声明 / 顶层声明）；点击画布节点或连线编辑元素属性。</p>
               <el-form label-position="top" size="small">
-                <el-form-item label="ID"><el-input :model-value="selected.id" disabled /></el-form-item>
-                <el-form-item label="名称">
-                  <el-input v-model="prop.name" @change="applyName" />
+                <el-form-item label="流程标识">
+                  <el-input v-model="processProps.definitionKey" :disabled="readonlyMode" @input="onProcessChanged" />
                 </el-form-item>
+                <el-form-item label="流程名称">
+                  <el-input v-model="processProps.name" :disabled="readonlyMode" @input="onProcessChanged" />
+                </el-form-item>
+                <el-form-item label="流程变量声明（bms:variables，JSON 对象）">
+                  <el-input v-model="processProps.variablesJson" type="textarea" :rows="5" :disabled="readonlyMode" @input="onProcessChanged" />
+                </el-form-item>
+                <div v-if="processVariablesError" class="proto-field-error">{{ processVariablesError }}</div>
 
-                <template v-if="selected.type === 'bpmn:UserTask'">
-                  <el-divider content-position="left">审批配置</el-divider>
-                  <el-form-item label="审批人来源">
-                    <el-select v-model="prop.assigneeSource">
-                      <el-option label="部门负责人（主体链）" value="dept_manager" />
-                      <el-option label="岗位（主体链）" value="post" />
-                      <el-option label="角色（主体链）" value="role" />
-                      <el-option label="指定用户" value="users" />
-                      <el-option label="发起人主管" value="initiator_superior" />
-                      <el-option label="表单字段人员" value="form_field" />
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item label="多人规则">
-                    <el-radio-group v-model="prop.multiRule">
-                      <el-radio-button label="any">或签</el-radio-button>
-                      <el-radio-button label="all">会签</el-radio-button>
-                    </el-radio-group>
-                  </el-form-item>
-                  <el-form-item label="超时（小时，仅告警）">
-                    <el-input-number v-model="prop.timeout" :min="0" />
-                  </el-form-item>
-                  <el-form-item label="待办通知">
-                    <el-checkbox v-model="prop.notify">站内信 + Socket.IO（approval.todo）</el-checkbox>
-                  </el-form-item>
-                </template>
+                <el-divider content-position="left">顶层声明</el-divider>
+                <div v-for="(decl, index) in processProps.declarations" :key="index" class="proto-decl-row">
+                  <el-select v-model="decl.kind" size="small" :disabled="readonlyMode" @change="onProcessChanged">
+                    <el-option v-for="kind in declarationKinds" :key="kind.value" :label="kind.label" :value="kind.value" />
+                  </el-select>
+                  <el-input v-model="decl.id" size="small" placeholder="标识" :disabled="readonlyMode" @input="onProcessChanged" />
+                  <el-input v-model="decl.name" size="small" placeholder="名称" :disabled="readonlyMode" @input="onProcessChanged" />
+                  <el-button size="small" text :disabled="readonlyMode" @click="removeDeclaration(index)">删除</el-button>
+                </div>
+                <el-button size="small" :disabled="readonlyMode" @click="addDeclaration">新增声明</el-button>
 
-                <template v-if="isFlow(selected)">
-                  <el-divider content-position="left">条件分支</el-divider>
-                  <el-form-item label="连线条件（空 = 默认流）">
-                    <el-input v-model="prop.condition" type="textarea" :rows="2" placeholder="如 amount > 10000" />
-                  </el-form-item>
-                  <el-button size="small" @click="validateExpr">校验表达式</el-button>
-                  <span class="dp-hint" style="margin-left:8px">变量：amount / dept_id / initiator</span>
+                <div class="dp-hint proto-process-note">图形布局（DI）随 XML 往返保存，不在属性面板手工编辑。</div>
+                <div class="dp-hint proto-process-note">顶层声明提供给事件定义（消息 / 信号 / 错误 / 升级）与数据对象引用选择；删除被引用的声明会在校验中提示。</div>
+              </el-form>
+            </template>
+
+            <template v-if="selected">
+              <p class="dp-hint" data-test="properties-selected">{{ selected.id }}（{{ typeLabel(selectedType) }}）</p>
+              <p v-if="panelHint" class="dp-hint">{{ panelHint }}</p>
+              <el-form label-position="top" size="small">
+                <template v-for="group in panelGroups" :key="group.key">
+                  <el-divider content-position="left">{{ group.label }}</el-divider>
+                  <div v-if="group.key === 'service' && handlerContractHint" class="proto-contract-hint">{{ handlerContractHint }}</div>
+
+                  <template v-for="field in group.fields" :key="field.key">
+                    <div v-if="fieldVisible(field)" class="proto-field" :data-test="'property-' + field.key">
+                      <span class="proto-field-label">{{ field.label }}<span v-if="field.required" class="req">*</span></span>
+
+                      <el-select
+                        v-if="field.kind === 'select'"
+                        :model-value="prop[field.key]"
+                        size="small"
+                        :disabled="readonlyMode || field.disabled"
+                        :placeholder="field.placeholder || '请选择'"
+                        @update:model-value="setFieldValue(field.key, $event)"
+                      >
+                        <el-option v-for="option in (typeof field.options === 'function' ? field.options() : field.options) || []" :key="option.value" :label="option.label" :value="option.value" />
+                      </el-select>
+
+                      <el-input-number
+                        v-if="field.kind === 'number'"
+                        :model-value="prop[field.key]"
+                        size="small"
+                        :controls="false"
+                        :min="0"
+                        :disabled="readonlyMode || field.disabled"
+                        @update:model-value="setFieldValue(field.key, $event)"
+                      />
+
+                      <el-switch
+                        v-if="field.kind === 'switch'"
+                        :model-value="prop[field.key]"
+                        :disabled="readonlyMode || field.disabled"
+                        @update:model-value="setFieldValue(field.key, $event)"
+                      />
+
+                      <el-input
+                        v-if="field.kind === 'textarea' || field.kind === 'json'"
+                        :model-value="prop[field.key]"
+                        type="textarea"
+                        :rows="field.kind === 'json' ? 3 : 2"
+                        :placeholder="field.placeholder"
+                        :disabled="readonlyMode || field.disabled"
+                        @update:model-value="setFieldValue(field.key, $event)"
+                      />
+
+                      <div v-if="field.kind === 'expression' || field.kind === 'script'" class="proto-expr">
+                        <el-input
+                          :model-value="prop[field.key]"
+                          type="textarea"
+                          :rows="field.kind === 'script' ? 4 : 2"
+                          :placeholder="field.placeholder"
+                          :disabled="readonlyMode || field.disabled"
+                          @update:model-value="setFieldValue(field.key, $event)"
+                        />
+                        <div class="proto-expr-actions">
+                          <el-button size="small" :disabled="readonlyMode" @click="runExpressionValidate(field.key, field.exprKind || 'condition')">校验表达式</el-button>
+                          <span class="dp-hint">可用变量 {{ expressionContext.variables.length }} 个 · 白名单函数 {{ expressionContext.functions.length }} 个</span>
+                        </div>
+                        <div class="proto-expr-chips">
+                          <el-button
+                            v-for="variable in expressionContext.variables"
+                            :key="'v-' + variable.name"
+                            size="small"
+                            text
+                            :title="variable.name + ' : ' + variable.type + ' · ' + sourceLabel(variable.source)"
+                            @click="insertExpression(field.key, variable.name)"
+                          >{{ variable.name }}</el-button>
+                          <el-button
+                            v-for="fn in expressionContext.functions"
+                            :key="'f-' + fn.name"
+                            size="small"
+                            text
+                            :title="fn.signature + ' — ' + fn.description"
+                            @click="insertExpression(field.key, fn.name + '(')"
+                          >{{ fn.name }}</el-button>
+                        </div>
+                        <ul v-if="expressionResults[field.key] && expressionResults[field.key].errors.length" class="proto-expr-diagnostics">
+                          <li v-for="(issue, idx) in expressionResults[field.key].errors" :key="idx">
+                            [{{ issue.code }}] {{ issue.message }}<span v-if="issue.line">（第 {{ issue.line }} 行第 {{ issue.column }} 列）</span>
+                          </li>
+                        </ul>
+                      </div>
+
+                      <el-input
+                        v-if="['select', 'number', 'switch', 'textarea', 'json', 'expression', 'script'].indexOf(field.kind) < 0"
+                        :model-value="prop[field.key]"
+                        :placeholder="field.placeholder"
+                        :disabled="readonlyMode || field.disabled"
+                        @update:model-value="setFieldValue(field.key, $event)"
+                      />
+
+                      <span v-if="panelErrorFor(field)" class="proto-field-error">{{ panelErrorFor(field) }}</span>
+                    </div>
+                  </template>
                 </template>
               </el-form>
+
+              <ul v-if="selectedErrors.length" class="proto-panel-errors">
+                <li v-for="(issue, index) in selectedErrors" :key="index">[{{ issue.code }}] {{ issue.message }}</li>
+              </ul>
             </template>
           </div>
         </div>
       </div>
 
       <div class="dp-state" style="margin-top:12px">{{ log }}</div>
-      <div v-if="issues.length" style="margin-top:8px;color:#cf222e;font-size:13px">
-        <div v-for="(s,i) in issues" :key="i">✕ {{ s }}</div>
+      <div class="dp-hint" style="margin-top:4px">
+        表达式上限（与后端同源，模拟）：条件 {{ expressionContext.limits.maxExpressionLength }} 字符 · 脚本 {{ expressionContext.limits.maxScriptLength }} 字符 / ≤{{ expressionContext.limits.maxScriptStatements }} 条语句 · AST 节点 ≤{{ expressionContext.limits.maxAstNodes }} · 嵌套 ≤{{ expressionContext.limits.maxNestingDepth }}
       </div>
     </div>
 
@@ -124,7 +293,7 @@
         <el-table-column prop="version" label="版本" width="80" />
         <el-table-column prop="status" label="状态" width="100" />
         <el-table-column prop="time" label="发布/保存时间" />
-        <el-table-column label="操作" width="100">
+        <el-table-column label="操作" width="120">
           <template #default="{ row }"><el-button size="small" text @click="loadVersion(row)">查看（只读）</el-button></template>
         </el-table-column>
       </el-table>
@@ -137,71 +306,1074 @@
 <script src="../../../原型设计/资源/vendor/zh-cn.js"></script>
 <script src="../../../原型设计/资源/vendor/bpmn/modeler.min.js"></script>
 <script>
-  var { createApp, ref, reactive, computed, onMounted, onBeforeUnmount } = Vue;
+  var { createApp, ref, shallowRef, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } = Vue;
   var ElMessage = ElementPlus.ElMessage;
   var ElMessageBox = ElementPlus.ElMessageBox;
-  var TYPE_LABEL = {
-    'bpmn:StartEvent': '开始事件', 'bpmn:EndEvent': '结束事件', 'bpmn:UserTask': '用户任务',
-    'bpmn:ExclusiveGateway': '排他网关', 'bpmn:ParallelGateway': '并行网关', 'bpmn:SequenceFlow': '顺序流'
+
+  var BPMN_NS = 'http://www.omg.org/spec/BPMN/20100524/MODEL';
+  var BMS_NS = 'http://bms.local/schema/bpmn';
+  var TYPE_LABELS = {
+    startEvent: '开始事件', endEvent: '结束事件', intermediateCatchEvent: '中间捕获事件', intermediateThrowEvent: '中间抛出事件', boundaryEvent: '边界事件',
+    eventBasedGateway: '事件网关', exclusiveGateway: '排他网关', parallelGateway: '并行网关', inclusiveGateway: '包容网关',
+    userTask: '用户任务', task: '无类型任务', manualTask: '手动任务', sendTask: '发送任务', receiveTask: '接收任务', scriptTask: '脚本任务', serviceTask: '服务任务',
+    subProcess: '嵌入子流程', transaction: '事务子流程', adHocSubProcess: '特化子流程', callActivity: '调用活动',
+    dataObject: '数据对象声明', dataObjectReference: '数据对象引用', participant: '池 / 参与者', lane: '泳道', sequenceFlow: '顺序流',
+    businessRuleTask: '决策任务（DMN，不支持）'
+  };
+  var BPMN_TAGS = {
+    startEvent: 'bpmn:StartEvent', endEvent: 'bpmn:EndEvent', intermediateCatchEvent: 'bpmn:IntermediateCatchEvent', intermediateThrowEvent: 'bpmn:IntermediateThrowEvent', boundaryEvent: 'bpmn:BoundaryEvent',
+    eventBasedGateway: 'bpmn:EventBasedGateway', exclusiveGateway: 'bpmn:ExclusiveGateway', parallelGateway: 'bpmn:ParallelGateway', inclusiveGateway: 'bpmn:InclusiveGateway',
+    userTask: 'bpmn:UserTask', task: 'bpmn:Task', manualTask: 'bpmn:ManualTask', sendTask: 'bpmn:SendTask', receiveTask: 'bpmn:ReceiveTask', scriptTask: 'bpmn:ScriptTask', serviceTask: 'bpmn:ServiceTask',
+    subProcess: 'bpmn:SubProcess', transaction: 'bpmn:Transaction', adHocSubProcess: 'bpmn:AdHocSubProcess', callActivity: 'bpmn:CallActivity',
+    dataObjectReference: 'bpmn:DataObjectReference', participant: 'bpmn:Participant', lane: 'bpmn:Lane'
+  };
+  var PALETTE_GROUPS = [
+    { key: 'event', label: '事件', items: [
+      { type: 'startEvent', label: '开始事件' }, { type: 'endEvent', label: '结束事件' },
+      { type: 'intermediateCatchEvent', label: '中间捕获' }, { type: 'intermediateThrowEvent', label: '中间抛出' },
+      { type: 'boundaryEvent', label: '边界事件' }
+    ] },
+    { key: 'task', label: '任务', items: [
+      { type: 'userTask', label: '用户任务' }, { type: 'task', label: '无类型任务' }, { type: 'manualTask', label: '手动任务' },
+      { type: 'sendTask', label: '发送任务' }, { type: 'receiveTask', label: '接收任务' },
+      { type: 'scriptTask', label: '脚本任务' }, { type: 'serviceTask', label: '服务任务' }
+    ] },
+    { key: 'gateway', label: '网关', items: [
+      { type: 'exclusiveGateway', label: '排他网关' }, { type: 'parallelGateway', label: '并行网关' },
+      { type: 'inclusiveGateway', label: '包容网关' }, { type: 'eventBasedGateway', label: '事件网关' }
+    ] },
+    { key: 'subprocess', label: '子流程与调用', items: [
+      { type: 'subProcess', label: '嵌入子流程' }, { type: 'transaction', label: '事务子流程' },
+      { type: 'adHocSubProcess', label: '特化子流程' }, { type: 'callActivity', label: '调用活动' }
+    ] },
+    { key: 'data', label: '数据与协作', items: [
+      { type: 'dataObjectReference', label: '数据对象引用' }, { type: 'participant', label: '池 / 参与者' }, { type: 'lane', label: '泳道' }
+    ] },
+    { key: 'flow', label: '连线', items: [{ type: 'sequenceFlow', label: '顺序流' }] }
+  ];
+  var SUPPORTED_TYPES = [
+    'startEvent', 'endEvent', 'intermediateCatchEvent', 'intermediateThrowEvent', 'boundaryEvent',
+    'exclusiveGateway', 'parallelGateway', 'inclusiveGateway', 'eventBasedGateway',
+    'userTask', 'task', 'manualTask', 'sendTask', 'receiveTask', 'scriptTask', 'serviceTask',
+    'subProcess', 'transaction', 'adHocSubProcess', 'callActivity',
+    'dataObject', 'dataObjectReference', 'participant', 'lane', 'sequenceFlow'
+  ];
+  var UNSUPPORTED_TAGS = { businessRuleTask: 'DMN_UNSUPPORTED', complexGateway: 'UNSUPPORTED_ELEMENT', choreographyTask: 'UNSUPPORTED_ELEMENT', subChoreography: 'UNSUPPORTED_ELEMENT', callChoreography: 'UNSUPPORTED_ELEMENT', dataStore: 'DATASOURCE_UNSUPPORTED', dataStoreReference: 'DATASOURCE_UNSUPPORTED' };
+  var ACTIVITY_TYPES = ['userTask', 'task', 'manualTask', 'sendTask', 'receiveTask', 'scriptTask', 'serviceTask', 'subProcess', 'transaction', 'adHocSubProcess', 'callActivity'];
+  var CONTAINER_TYPES = ['subProcess', 'transaction', 'adHocSubProcess'];
+  var GATEWAY_TYPES = ['exclusiveGateway', 'parallelGateway', 'inclusiveGateway', 'eventBasedGateway'];
+  var CONDITIONAL_GATEWAYS = ['exclusiveGateway', 'inclusiveGateway'];
+  var EVENT_TYPES = ['startEvent', 'endEvent', 'intermediateCatchEvent', 'intermediateThrowEvent', 'boundaryEvent'];
+  var EVENT_DEF_LABELS = {
+    none: '无事件定义', messageEventDefinition: '消息事件', signalEventDefinition: '信号事件', timerEventDefinition: '定时事件',
+    conditionalEventDefinition: '条件事件', errorEventDefinition: '错误事件', escalationEventDefinition: '升级事件',
+    cancelEventDefinition: '取消事件', terminateEventDefinition: '终止事件'
+  };
+  var EVENT_DEFS_BY_TYPE = {
+    startEvent: ['none', 'messageEventDefinition', 'signalEventDefinition', 'timerEventDefinition', 'conditionalEventDefinition'],
+    endEvent: ['none', 'messageEventDefinition', 'cancelEventDefinition', 'errorEventDefinition', 'escalationEventDefinition', 'terminateEventDefinition'],
+    intermediateCatchEvent: ['messageEventDefinition', 'signalEventDefinition', 'timerEventDefinition', 'conditionalEventDefinition'],
+    intermediateThrowEvent: ['none', 'messageEventDefinition', 'signalEventDefinition', 'timerEventDefinition', 'escalationEventDefinition'],
+    boundaryEvent: ['messageEventDefinition', 'signalEventDefinition', 'timerEventDefinition', 'conditionalEventDefinition', 'cancelEventDefinition', 'errorEventDefinition', 'escalationEventDefinition']
+  };
+  var EVENT_DEF_SHORT = {
+    messageEventDefinition: 'message', signalEventDefinition: 'signal', timerEventDefinition: 'timer', conditionalEventDefinition: 'conditional',
+    errorEventDefinition: 'error', escalationEventDefinition: 'escalation', cancelEventDefinition: 'cancel', terminateEventDefinition: 'terminate', none: 'none'
+  };
+  var ASSIGNEE_SOURCES = [
+    { value: 'subject-chain', label: '主体链（部门负责人 / 岗位 / 角色）' }, { value: 'user', label: '指定用户' },
+    { value: 'dept', label: '指定部门' }, { value: 'initiator-manager', label: '发起人主管' }, { value: 'form-field', label: '表单字段人员' }
+  ];
+  var MULTI_RULES = [{ value: 'any', label: '或签（任一同意即通过）' }, { value: 'all', label: '会签（全部同意方通过）' }];
+  var TIMEOUT_UNITS = [{ value: 'day', label: '天' }, { value: 'hour', label: '小时' }];
+  var LOOP_TYPES = [
+    { value: 'none', label: '无' }, { value: 'standard', label: '标准循环' },
+    { value: 'parallel', label: '多实例（并行）' }, { value: 'sequential', label: '多实例（顺序）' }
+  ];
+  var DECLARATION_KINDS = [
+    { value: 'message', label: '消息' }, { value: 'signal', label: '信号' }, { value: 'error', label: '错误' },
+    { value: 'escalation', label: '升级' }, { value: 'correlationProperty', label: '相关性' }, { value: 'dataObject', label: '数据对象' }
+  ];
+  var DELARATION_LABEL_BY_KIND = {};
+  DECLARATION_KINDS.forEach(function (item) { DELARATION_LABEL_BY_KIND[item.value] = item.label; });
+
+  var MOCK_HANDLERS = [
+    {
+      handlerKey: 'platform.echo', name: '回显处理器', description: '将入参 value 原样回显到出参 echo（进程内样例）',
+      implementation: 'in_process', implementationLabel: '进程内', capabilityName: null,
+      inputFields: [{ name: 'value', type: 'any', required: false, description: '任意 JSON 值' }],
+      outputFields: [{ name: 'echo', type: 'any', required: true, description: '回显值' }],
+      timeoutSeconds: 5, errorPolicy: 'fail', maxRetries: 0, retryBackoffSeconds: 0, rateLimitPerMinute: 0,
+      requiredPermission: null, sensitiveInputFields: []
+    },
+    {
+      handlerKey: 'platform.user.lookup', name: '平台用户查询处理器', description: '经能力契约调用查询平台用户存在与展示名 / 状态',
+      implementation: 'capability', implementationLabel: '能力契约调用', capabilityName: 'platform.user.query',
+      inputFields: [{ name: 'user_id', type: 'number', required: true, description: '用户主键' }],
+      outputFields: [
+        { name: 'found', type: 'boolean', required: true, description: '是否命中' },
+        { name: 'name', type: 'string', required: false, description: '展示名' },
+        { name: 'status', type: 'string', required: false, description: '状态' }
+      ],
+      timeoutSeconds: 5, errorPolicy: 'fail', maxRetries: 0, retryBackoffSeconds: 0, rateLimitPerMinute: 0,
+      requiredPermission: null, sensitiveInputFields: []
+    }
+  ];
+  var WHITELIST_FUNCTIONS = [
+    { name: 'len', signature: 'len(x: string|list|object) -> number', returnType: 'number', description: '返回字符 / 元素 / 键数量' },
+    { name: 'abs', signature: 'abs(x: number) -> number', returnType: 'number', description: '返回绝对值' },
+    { name: 'min', signature: 'min(a: number, b: number, ...) -> number', returnType: 'number', description: '返回数值最小值' },
+    { name: 'max', signature: 'max(a: number, b: number, ...) -> number', returnType: 'number', description: '返回数值最大值' },
+    { name: 'round', signature: 'round(x: number, digits = 0) -> number', returnType: 'number', description: '四舍五入（digits 为非负整数）' },
+    { name: 'int', signature: 'int(x: number|string|boolean) -> number', returnType: 'number', description: '转为整数' },
+    { name: 'float', signature: 'float(x: number|string|boolean) -> number', returnType: 'number', description: '转为浮点数' },
+    { name: 'str', signature: 'str(x: any) -> string', returnType: 'string', description: '转为文本' },
+    { name: 'bool', signature: 'bool(x: any) -> boolean', returnType: 'boolean', description: '纯数据真值判断' },
+    { name: 'lower', signature: 'lower(s: string) -> string', returnType: 'string', description: '转为小写' },
+    { name: 'upper', signature: 'upper(s: string) -> string', returnType: 'string', description: '转为大写' },
+    { name: 'contains', signature: 'contains(container, item) -> boolean', returnType: 'boolean', description: '字符串子串 / 列表元素 / 对象键判断' },
+    { name: 'startswith', signature: 'startswith(s: string, prefix: string) -> boolean', returnType: 'boolean', description: '前缀判断' },
+    { name: 'endswith', signature: 'endswith(s: string, suffix: string) -> boolean', returnType: 'boolean', description: '后缀判断' }
+  ];
+  var BUILTIN_VARIABLES = [
+    { name: 'business_type', type: 'string', source: 'context', readonly: true },
+    { name: 'business_id', type: 'string', source: 'context', readonly: true },
+    { name: 'initiator_id', type: 'string', source: 'context', readonly: true },
+    { name: 'initiator_name', type: 'string', source: 'context', readonly: true },
+    { name: 'current_node_id', type: 'string', source: 'context', readonly: true },
+    { name: 'current_node_name', type: 'string', source: 'context', readonly: true },
+    { name: 'instance_id', type: 'string', source: 'context', readonly: true },
+    { name: 'definition_key', type: 'string', source: 'context', readonly: true },
+    { name: 'definition_version', type: 'number', source: 'context', readonly: true }
+  ];
+  var EXPRESSION_LIMITS = {
+    maxExpressionLength: 2000, maxScriptLength: 8000, maxScriptStatements: 50, maxAstNodes: 200,
+    maxNestingDepth: 16, maxEvaluationSteps: 1000, maxEvaluationTimeoutSeconds: 0.5, maxVariablesJsonLength: 4000
   };
 
   var app = createApp({
     setup: function () {
       var canvasEl = ref(null);
-      var selected = ref(null);
+      var selected = shallowRef(null);
       var dirty = ref(false);
       var saving = ref(false);
-      var version = ref(1);
+      var readonlyMode = ref(false);
+      var version = ref(2);
       var versionVisible = ref(false);
-      var log = ref('点画布左侧调板放置节点；选中节点后在右侧配置属性');
+      var log = ref('点左侧调板创建元素或拖到画布；选中节点后在右侧配置属性；点空白处编辑流程级属性');
       var issues = ref([]);
-      var prop = reactive({ name: '', assigneeSource: 'dept_manager', multiRule: 'any', timeout: 0, notify: true, condition: '' });
-      var attrStore = {}; // 元素 id -> 审批/条件属性（原型演示；实际写入 BPMN 扩展属性）
-      var versions = ref([
-        { version: 1, status: '已发布', time: '2026-09-01 10:00' }
-      ]);
+      var attrStore = reactive({});
+      var expressionResults = reactive({});
+      var prop = reactive({});
+      var processProps = reactive({
+        definitionKey: 'purchase_apply',
+        name: '采购申请审批',
+        variablesJson: JSON.stringify({ amount: 'number', vip: 'boolean', remark: 'string', level: 'string' }, null, 2),
+        declarations: [
+          { kind: 'message', id: 'msg_approval', name: '审批通知' },
+          { kind: 'signal', id: 'sig_cancel', name: '撤回信号' },
+          { kind: 'error', id: 'err_reject', name: '驳回错误' },
+          { kind: 'escalation', id: 'esc_upgrade', name: '升级' },
+          { kind: 'correlationProperty', id: 'corr_order', name: 'order_id' },
+          { kind: 'dataObject', id: 'data_obj', name: '申请单' }
+        ]
+      });
+      var versions = ref([{ version: 2, status: '已发布', time: '2026-09-19 10:00' }, { version: 1, status: '已发布', time: '2026-09-18 10:00' }]);
 
       var modeler = null;
       var eventBus = null;
 
-      function typeLabel(t) { return TYPE_LABEL[t] || t; }
-      function isFlow(el) { return el && el.type === 'bpmn:SequenceFlow' && el.businessObject && el.businessObject.sourceRef && el.businessObject.sourceRef.$type === 'bpmn:ExclusiveGateway'; }
+      function localType(type) {
+        var raw = String(type || '');
+        var idx = raw.indexOf(':');
+        if (idx >= 0) raw = raw.slice(idx + 1);
+        return raw ? raw.charAt(0).toLowerCase() + raw.slice(1) : '';
+      }
+      function typeLabel(type) { return TYPE_LABELS[type] || type || ''; }
+      function sourceLabel(source) {
+        if (source === 'context') return '内置上下文（只读）';
+        if (source === 'declared') return '流程变量声明';
+        if (source === 'form') return '表单字段';
+        return source;
+      }
+      function selectedType() { return selected.value ? localType(selected.value.type) : ''; }
+      var selectedTypeRef = computed(selectedType);
+      function isFlow(el) { return el && localType(el.type) === 'sequenceFlow'; }
+      function isActivity(el) { return el && ACTIVITY_TYPES.indexOf(localType(el.type)) >= 0; }
+      function isConditionalFlowElement(el) {
+        var source = el && el.source;
+        return Boolean(source && CONDITIONAL_GATEWAYS.indexOf(localType(source.type)) >= 0);
+      }
+      function currentVariableList() {
+        var list = [];
+        var seen = {};
+        function push(name, type, source, readonly) {
+          if (!name || seen[name]) return;
+          seen[name] = true;
+          list.push({ name: name, type: type || 'any', source: source, readonly: readonly });
+        }
+        BUILTIN_VARIABLES.forEach(function (v) { push(v.name, v.type, 'context', true); });
+        try {
+          var parsed = JSON.parse(processProps.variablesJson || '{}');
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            (function walk(obj, prefix) {
+              Object.keys(obj).forEach(function (key) {
+                var full = prefix ? prefix + '.' + key : key;
+                var val = obj[key];
+                var type = typeof val === 'string' ? val : (val && typeof val === 'object' && val.type ? val.type : 'any');
+                push(full, type, 'declared', false);
+                if (val && typeof val === 'object' && val.fields && typeof val.fields === 'object') walk(val.fields, full);
+              });
+            })(parsed, '');
+          }
+        } catch (e) { /* 非法声明在校验区提示 */ }
+        if (modeler) {
+          try {
+            modeler.get('elementRegistry').getAll().forEach(function (el) {
+              if (!el || !el.id || localType(el.type) !== 'userTask') return;
+              var st = attrStore[el.id] || {};
+              if (!st.formFields) return;
+              try {
+                var fields = JSON.parse(st.formFields);
+                if (fields && typeof fields === 'object' && !Array.isArray(fields)) {
+                  Object.keys(fields).forEach(function (key) {
+                    var ident = /^[A-Za-z_][A-Za-z0-9_]*$/.test(key);
+                    push(ident ? 'form.' + key : 'form["' + key + '"]', 'any', 'form', true);
+                  });
+                }
+              } catch (e) { /* 表单字段 JSON 错误交由校验 */ }
+            });
+          } catch (e) { /* 画布未就绪 */ }
+        }
+        return list;
+      }
+      var expressionContext = computed(function () {
+        return { variables: currentVariableList(), functions: WHITELIST_FUNCTIONS, limits: EXPRESSION_LIMITS };
+      });
+
+      var processVariablesError = computed(function () {
+        var text = String(processProps.variablesJson || '').trim();
+        if (text === '') return '';
+        if (text.length > EXPRESSION_LIMITS.maxVariablesJsonLength) return '流程变量声明超过 ' + EXPRESSION_LIMITS.maxVariablesJsonLength + ' 字符上限';
+        try {
+          var parsed = JSON.parse(text);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '流程变量声明必须为 JSON 对象';
+          var keys = Object.keys(parsed);
+          for (var i = 0; i < keys.length; i += 1) {
+            if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(keys[i])) return '流程变量名非法：' + keys[i];
+          }
+        } catch (e) { return '流程变量声明必须为合法 JSON 对象'; }
+        return '';
+      });
+
+      function blankProp() {
+        return {
+          name: '', documentation: '', assigneeSource: '', assigneeValue: '', multiRule: '', timeoutValue: 0, timeoutUnit: 'day', notify: true,
+          nameI18n: '', formFields: '', loopType: 'none', loopMaximum: 0, testBefore: false, loopCondition: '',
+          loopCardinality: '', loopDataInputRef: '', completionCondition: '', handlerKey: '', inputMapping: '', outputMapping: '',
+          script: '', scriptFormat: 'bms_expression', eventDefinition: 'none', timerType: 'timeDuration', timerValue: '',
+          messageRef: '', signalRef: '', errorRef: '', escalationRef: '', cancelActivity: true, attachedToRef: '',
+          condition: '', defaultFlow: false, defaultFlowId: '', triggeredByEvent: false, calledElement: '',
+          cancelRemainingInstances: false, dataObjectRef: '', processRef: '', flowNodeRefs: ''
+        };
+      }
+
+      function defaultStoredAttrs(type, hostId) {
+        if (type === 'userTask') return { name: '', assigneeSource: 'subject-chain', assigneeValue: '', multiRule: 'any', timeoutValue: 0, timeoutUnit: 'day', notify: true, loopType: 'none' };
+        if (type === 'serviceTask') return { name: '', handlerKey: 'platform.echo', inputMapping: '{}', outputMapping: '{}', loopType: 'none' };
+        if (type === 'scriptTask') return { name: '', script: '', scriptFormat: 'bms_expression', loopType: 'none' };
+        if (type === 'startEvent' || type === 'endEvent' || type === 'intermediateThrowEvent') return { name: '', eventDefinition: 'none', loopType: 'none' };
+        if (type === 'intermediateCatchEvent') return { name: '', eventDefinition: 'timerEventDefinition', timerType: 'timeDuration', timerValue: 'PT1H', loopType: 'none' };
+        if (type === 'boundaryEvent') return { name: '', eventDefinition: 'timerEventDefinition', timerType: 'timeDuration', timerValue: 'PT1H', cancelActivity: true, attachedToRef: hostId || '', loopType: 'none' };
+        if (type === 'subProcess') return { name: '', triggeredByEvent: false, loopType: 'none' };
+        if (type === 'transaction') return { name: '', loopType: 'none' };
+        if (type === 'adHocSubProcess') return { name: '', completionCondition: '', cancelRemainingInstances: false, loopType: 'none' };
+        if (type === 'callActivity') return { name: '', calledElement: '', loopType: 'none' };
+        if (type === 'dataObjectReference') return { name: '', dataObjectRef: 'data_obj' };
+        if (type === 'participant') return { name: '', processRef: '' };
+        if (type === 'lane') return { name: '', flowNodeRefs: '' };
+        if (type === 'sequenceFlow') return { name: '', condition: '', defaultFlow: false };
+        if (GATEWAY_TYPES.indexOf(type) >= 0) return { name: '', defaultFlowId: '' };
+        return { name: '', loopType: 'none' };
+      }
+
+      function clearExpressionResults() {
+        Object.keys(expressionResults).forEach(function (key) { delete expressionResults[key]; });
+      }
 
       function setPanel(el) {
         selected.value = el;
+        clearExpressionResults();
+        Object.assign(prop, blankProp());
         if (!el) return;
+        var type = localType(el.type);
         var bo = el.businessObject || {};
-        prop.name = bo.name || '';
-        var st = attrStore[el.id] || {};
-        prop.assigneeSource = st.assigneeSource || 'dept_manager';
-        prop.multiRule = st.multiRule || 'any';
-        prop.timeout = st.timeout || 0;
-        prop.notify = st.notify !== false;
-        prop.condition = st.condition || '';
-      }
-      function persistPanel() {
-        if (!selected.value) return;
-        attrStore[selected.value.id] = {
-          assigneeSource: prop.assigneeSource, multiRule: prop.multiRule,
-          timeout: prop.timeout, notify: prop.notify, condition: prop.condition
-        };
-      }
-      function applyName() { var m = modeler.get('modeling'); m.updateProperties(selected.value, { name: prop.name }); }
-      function validateExpr() {
-        if (/[^=<>!\s\w.@-]/.test(prop.condition || '')) { ElMessage.error('表达式含非法字符'); return; }
-        ElMessage.success('表达式校验通过（变量 amount/dept_id/initiator 存在）');
+        var st = attrStore[el.id];
+        if (st) {
+          Object.keys(prop).forEach(function (key) { if (st[key] !== undefined) prop[key] = st[key]; });
+        } else {
+          var defaults = defaultStoredAttrs(type, el.source && el.source.id ? el.source.id : '');
+          Object.keys(defaults).forEach(function (key) { prop[key] = defaults[key]; });
+        }
+        prop.name = bo.name || prop.name || '';
+        if (bo.documentation && bo.documentation[0] && bo.documentation[0].text) prop.documentation = bo.documentation[0].text;
+        if (type === 'sequenceFlow') {
+          if (!prop.condition && bo.conditionExpression && bo.conditionExpression.body) prop.condition = bo.conditionExpression.body;
+          if (bo.sourceRef && bo.sourceRef.$type) {
+            var sourceType = localType(bo.sourceRef.$type);
+            if (CONDITIONAL_GATEWAYS.indexOf(sourceType) < 0) { prop.condition = ''; prop.defaultFlow = false; }
+          }
+        }
+        if (GATEWAY_TYPES.indexOf(type) >= 0 && bo.default && bo.default.id) prop.defaultFlowId = bo.default.id;
+        if (st && type !== 'sequenceFlow' && GATEWAY_TYPES.indexOf(type) >= 0 && st.defaultFlowId !== undefined) prop.defaultFlowId = st.defaultFlowId;
       }
 
-      function initModeler() {
-        modeler = new BpmnJS({ container: canvasEl.value, keyboard: { bindTo: document } });
-        eventBus = modeler.get('eventBus');
-        eventBus.on('selection.changed', function (e) { setPanel((e.newSelection && e.newSelection[0]) || null); });
-        eventBus.on('commandStack.changed', function () { dirty.value = true; });
-        modeler.createDiagram().then(function () {
-          buildSample();
-          log.value = '已创建示例流程：发起 → 部门经理审批 → 金额分支（≤1万 财务复核 / >1万 总经理审批）→ 结束';
+      function persistPanel() {
+        if (!selected.value) return;
+        var st = {};
+        Object.keys(prop).forEach(function (key) { st[key] = prop[key]; });
+        attrStore[selected.value.id] = st;
+      }
+
+      function setFieldValue(key, value) {
+        prop[key] = value;
+        onFieldChange(key);
+      }
+
+      function onFieldChange(key) {
+        if (readonlyMode.value || !selected.value) return;
+        delete expressionResults[key];
+        persistPanel();
+        if (key === 'name') {
+          try { modeler.get('modeling').updateProperties(selected.value, { name: prop.name }); } catch (e) { /* ignore */ }
+        }
+        if (key === 'condition' && selected.value && isFlow(selected.value)) {
+          try {
+            var moddle = modeler.get('moddle');
+            var cond = null;
+            if (String(prop.condition || '').trim() !== '') {
+              cond = moddle.create('bpmn:FormalExpression', { body: prop.condition });
+            }
+            modeler.get('modeling').updateProperties(selected.value, { conditionExpression: cond });
+          } catch (e) { /* 原型演示：条件保存在属性草稿与校验数据中 */ }
+        }
+        if (key === 'defaultFlowId' && selected.value && CONDITIONAL_GATEWAYS.indexOf(localType(selected.value.type)) >= 0) {
+          applyGatewayDefault();
+        }
+        dirty.value = true;
+        log.value = '属性已写回当前模型：' + selected.value.id + ' · ' + key;
+      }
+
+      function applyGatewayDefault() {
+        if (!selected.value || !modeler) return;
+        var gateway = selected.value;
+        var flowId = String(prop.defaultFlowId || '');
+        var flow = flowId ? modeler.get('elementRegistry').get(flowId) : null;
+        try {
+          modeler.get('modeling').updateProperties(gateway, { default: flow ? flow.businessObject : undefined });
+        } catch (e) { /* ignore */ }
+        var outgoing = (gateway.businessObject && gateway.businessObject.outgoing) || [];
+        outgoing.forEach(function (out) {
+          var st = attrStore[out.id] || { name: '', condition: '', defaultFlow: false };
+          st.defaultFlow = out.id === flowId;
+          attrStore[out.id] = st;
         });
       }
+
+      function onProcessChanged() {
+        if (readonlyMode.value) return;
+        dirty.value = true;
+        log.value = '流程级属性已更新（变量声明 / 顶层声明变化后，表达式上下文按当前草稿刷新）';
+      }
+      function addDeclaration() {
+        if (readonlyMode.value) return;
+        processProps.declarations.push({ kind: 'message', id: '', name: '' });
+        onProcessChanged();
+      }
+      function removeDeclaration(index) {
+        if (readonlyMode.value) return;
+        processProps.declarations.splice(index, 1);
+        onProcessChanged();
+      }
+      function declarationOptions(kind) {
+        return processProps.declarations.filter(function (item) { return item.kind === kind && item.id; }).map(function (item) { return { value: item.id, label: item.id + (item.name ? '（' + item.name + '）' : '') }; });
+      }
+
+      function outgoingFlowOptions() {
+        var options = [{ value: '', label: '无默认流' }];
+        if (!selected.value) return options;
+        var outgoing = (selected.value.businessObject && selected.value.businessObject.outgoing) || [];
+        outgoing.forEach(function (flow) { options.push({ value: flow.id, label: flow.id + (flow.businessObject && flow.businessObject.name ? '（' + flow.businessObject.name + '）' : '') }); });
+        return options;
+      }
+
+      var handlerContractHint = computed(function () {
+        var handler = MOCK_HANDLERS.filter(function (item) { return item.handlerKey === prop.handlerKey; })[0];
+        if (!handler) return '';
+        function fieldLine(field) { return '  ' + field.name + ': ' + field.type + (field.required ? '（必填）' : '') + ' — ' + field.description; }
+        return [
+          handler.name + ' · ' + handler.implementationLabel + (handler.capabilityName ? ' · 能力 ' + handler.capabilityName : ''),
+          '入参：' + (handler.inputFields.length ? '\n' + handler.inputFields.map(fieldLine).join('\n') : '无'),
+          '出参：' + (handler.outputFields.length ? '\n' + handler.outputFields.map(fieldLine).join('\n') : '无'),
+          '策略：超时 ' + handler.timeoutSeconds + ' 秒 · 错误 ' + handler.errorPolicy + ' · 重试 ' + handler.maxRetries
+        ].join('\n');
+      });
+
+      function activityOptions() {
+        var options = [];
+        if (!modeler) return options;
+        try {
+          modeler.get('elementRegistry').getAll().forEach(function (el) {
+            if (!el || !el.id || !isActivity(el)) return;
+            options.push({ value: el.id, label: el.id + '（' + typeLabel(localType(el.type)) + (el.businessObject && el.businessObject.name ? '：' + el.businessObject.name : '') + '）' });
+          });
+        } catch (e) { /* ignore */ }
+        return options;
+      }
+
+      function buildFieldGroups(type, el) {
+        var groups = [];
+        if (!type) return groups;
+        var basic = [
+          { key: 'name', label: type === 'sequenceFlow' ? '连线名称' : '名称', kind: 'text', required: type === 'userTask', placeholder: '请输入名称' },
+          { key: 'documentation', label: '说明', kind: 'textarea', placeholder: '可选说明文本' }
+        ];
+        groups.push({ key: 'basic', label: '基础', fields: basic });
+
+        if (type === 'userTask') {
+          groups.push({ key: 'approval', label: '审批配置', fields: [
+            { key: 'assigneeSource', label: '审批人来源', kind: 'select', required: true, options: ASSIGNEE_SOURCES },
+            { key: 'assigneeValue', label: '审批人取值', kind: 'text', required: true, placeholder: '主体链标识 / 用户 / 部门 / 表单字段' },
+            { key: 'multiRule', label: '多人规则', kind: 'select', required: true, options: MULTI_RULES },
+            { key: 'timeoutValue', label: '超时数值', kind: 'number', placeholder: '正整数（与单位成对）' },
+            { key: 'timeoutUnit', label: '超时单位', kind: 'select', options: TIMEOUT_UNITS },
+            { key: 'notify', label: '待办通知', kind: 'switch' }
+          ] });
+          groups.push({ key: 'user-ext', label: '扩展属性（JSON）', fields: [
+            { key: 'nameI18n', label: '节点名称多语言', kind: 'json', placeholder: '{"en-US":"Manager Approval"}' },
+            { key: 'formFields', label: '表单字段范围', kind: 'json', placeholder: '{"amount":"editable"}' }
+          ] });
+        }
+
+        if (ACTIVITY_TYPES.indexOf(type) >= 0) {
+          groups.push({ key: 'loop', label: '循环与多实例', fields: [
+            { key: 'loopType', label: '循环 / 多实例类型', kind: 'select', options: LOOP_TYPES },
+            { key: 'loopMaximum', label: '最大次数', kind: 'number', visibleWhen: function (p) { return p.loopType === 'standard'; } },
+            { key: 'testBefore', label: '先判断条件（testBefore）', kind: 'switch', visibleWhen: function (p) { return p.loopType === 'standard'; } },
+            { key: 'loopCondition', label: '循环条件', kind: 'expression', exprKind: 'condition', visibleWhen: function (p) { return p.loopType === 'standard'; }, placeholder: '如 amount < 10000' },
+            { key: 'loopCardinality', label: '循环基数', kind: 'expression', exprKind: 'numeric', visibleWhen: function (p) { return p.loopType === 'parallel' || p.loopType === 'sequential'; }, placeholder: '如 3 或 count(items)' },
+            { key: 'loopDataInputRef', label: '集合输入引用', kind: 'text', visibleWhen: function (p) { return p.loopType === 'parallel' || p.loopType === 'sequential'; }, placeholder: '与循环基数二选一' },
+            { key: 'completionCondition', label: '完成条件', kind: 'expression', exprKind: 'condition', visibleWhen: function (p) { return p.loopType === 'parallel' || p.loopType === 'sequential'; }, placeholder: '可选，如 amount > 1000' }
+          ] });
+        }
+
+        if (type === 'serviceTask') {
+          groups.push({ key: 'service', label: '服务任务处理器', fields: [
+            { key: 'handlerKey', label: '处理器（平台登记白名单）', kind: 'select', required: true,
+              options: MOCK_HANDLERS.map(function (item) { return { value: item.handlerKey, label: item.handlerKey + '（' + item.name + '）' }; }) },
+            { key: 'inputMapping', label: '入参映射（JSON）', kind: 'json', placeholder: '{"value":{"$var":"amount"}}' },
+            { key: 'outputMapping', label: '出参映射（JSON）', kind: 'json', placeholder: '{"echo":"sync_result"}' }
+          ] });
+        }
+        if (type === 'scriptTask') {
+          groups.push({ key: 'script', label: '脚本任务安全表达式', fields: [
+            { key: 'script', label: '脚本正文（受控安全表达式）', kind: 'script', exprKind: 'script', required: true, placeholder: '如 level = str(amount)' },
+            { key: 'scriptFormat', label: '脚本格式', kind: 'text', disabled: true, placeholder: 'bms_expression' }
+          ] });
+        }
+
+        if (EVENT_TYPES.indexOf(type) >= 0) {
+          var defs = (EVENT_DEFS_BY_TYPE[type] || ['none']).map(function (value) { return { value: value, label: EVENT_DEF_LABELS[value] || value }; });
+          var eventFields = [
+            { key: 'eventDefinition', label: '事件定义', kind: 'select', required: type === 'boundaryEvent' || type === 'intermediateCatchEvent', options: defs }
+          ];
+          if (type === 'boundaryEvent') {
+            eventFields.push({ key: 'cancelActivity', label: '中断边界（取消活动）', kind: 'switch' });
+            eventFields.push({ key: 'attachedToRef', label: '挂载活动节点', kind: 'select', options: activityOptions });
+          }
+          eventFields.push({ key: 'timerType', label: '定时类型', kind: 'select', visibleWhen: function (p) { return p.eventDefinition === 'timerEventDefinition'; },
+            options: [{ value: 'timeDate', label: 'timeDate（绝对时间）' }, { value: 'timeDuration', label: 'timeDuration（持续时长）' }, { value: 'timeCycle', label: 'timeCycle（周期）' }] });
+          eventFields.push({ key: 'timerValue', label: '定时值', kind: 'text', visibleWhen: function (p) { return p.eventDefinition === 'timerEventDefinition'; }, placeholder: '如 PT24H / R3/PT1H' });
+          eventFields.push({ key: 'messageRef', label: '消息引用', kind: 'select', visibleWhen: function (p) { return p.eventDefinition === 'messageEventDefinition'; }, options: function () { return declarationOptions('message'); } });
+          eventFields.push({ key: 'signalRef', label: '信号引用', kind: 'select', visibleWhen: function (p) { return p.eventDefinition === 'signalEventDefinition'; }, options: function () { return declarationOptions('signal'); } });
+          eventFields.push({ key: 'errorRef', label: '错误引用', kind: 'select', visibleWhen: function (p) { return p.eventDefinition === 'errorEventDefinition'; }, options: function () { return declarationOptions('error'); } });
+          eventFields.push({ key: 'escalationRef', label: '升级引用', kind: 'select', visibleWhen: function (p) { return p.eventDefinition === 'escalationEventDefinition'; }, options: function () { return declarationOptions('escalation'); } });
+          eventFields.push({ key: 'condition', label: '条件表达式', kind: 'expression', exprKind: 'condition', visibleWhen: function (p) { return p.eventDefinition === 'conditionalEventDefinition'; }, placeholder: '如 vip == True' });
+          groups.push({ key: 'event', label: '事件定义配置', fields: eventFields });
+        }
+
+        if (type === 'sendTask' || type === 'receiveTask') {
+          groups.push({ key: 'message', label: '消息配置', fields: [
+            { key: 'messageRef', label: '消息引用', kind: 'select', required: true, options: function () { return declarationOptions('message'); } }
+          ] });
+        }
+
+        if (type === 'subProcess') {
+          groups.push({ key: 'subprocess', label: '子流程配置', fields: [
+            { key: 'triggeredByEvent', label: '事件子流程（由事件触发）', kind: 'switch' }
+          ] });
+        }
+        if (type === 'adHocSubProcess') {
+          groups.push({ key: 'adhoc', label: '特化子流程配置', fields: [
+            { key: 'completionCondition', label: '完成条件', kind: 'expression', exprKind: 'condition', required: true, placeholder: '如 amount > 0' },
+            { key: 'cancelRemainingInstances', label: '完成时取消剩余实例', kind: 'switch' }
+          ] });
+        }
+        if (type === 'callActivity') {
+          groups.push({ key: 'call', label: '调用活动配置', fields: [
+            { key: 'calledElement', label: '目标流程标识', kind: 'text', required: true, placeholder: '同文档可执行流程标识（禁止循环调用）' }
+          ] });
+        }
+        if (type === 'dataObjectReference') {
+          groups.push({ key: 'data', label: '数据对象', fields: [
+            { key: 'dataObjectRef', label: '数据对象声明', kind: 'select', required: true, options: function () { return declarationOptions('dataObject'); } }
+          ] });
+        }
+        if (type === 'participant') {
+          groups.push({ key: 'participant', label: '参与者配置', fields: [
+            { key: 'processRef', label: '关联流程标识', kind: 'text', placeholder: '如 Process_1' }
+          ] });
+        }
+        if (type === 'lane') {
+          groups.push({ key: 'lane', label: '泳道配置', fields: [
+            { key: 'flowNodeRefs', label: '包含节点标识（逗号分隔）', kind: 'text', placeholder: '如 task_1, task_2' }
+          ] });
+        }
+        if (type === 'exclusiveGateway' || type === 'inclusiveGateway') {
+          groups.push({ key: 'gateway', label: '网关配置', fields: [
+            { key: 'defaultFlowId', label: '默认流（出线）', kind: 'select', options: outgoingFlowOptions }
+          ] });
+        }
+        if (type === 'sequenceFlow') {
+          if (isConditionalFlowElement(el)) {
+            groups.push({ key: 'condition', label: '条件分支', fields: [
+              { key: 'condition', label: '条件表达式', kind: 'expression', exprKind: 'condition', visibleWhen: function (p) { return !p.defaultFlow; }, placeholder: '如 amount > 10000' },
+              { key: 'defaultFlow', label: '设为网关默认流', kind: 'switch' }
+            ] });
+          }
+        }
+        return groups;
+      }
+
+      var selTypeComputed = selectedTypeRef;
+      var panelGroups = computed(function () { return buildFieldGroups(selTypeComputed.value, selected.value); });
+
+      function fieldVisible(field) {
+        return !field.visibleWhen || field.visibleWhen(prop);
+      }
+
+      var panelHint = computed(function () {
+        var type = selTypeComputed.value;
+        if (type === 'eventBasedGateway') return '事件网关出线须指向中间捕获事件，不放条件 / 默认流。';
+        if (type === 'sequenceFlow' && !isConditionalFlowElement(selected.value)) return '仅排他 / 包容网关出线支持条件表达式与默认流。';
+        if (type === 'transaction') return '事务子流程按嵌入子流程规则校验，可挂取消边界事件。';
+        if (type === 'adHocSubProcess') return '特化子流程不含开始 / 结束事件，不得顺序化，须配置完成条件。';
+        if (type === 'callActivity') return '调用活动须指向同文档可执行流程且禁止自调用 / 循环调用。';
+        if (type === 'boundaryEvent') return '边界事件已挂载到活动节点；取消边界仅允许挂事务子流程。';
+        if (type === 'serviceTask') return '服务任务仅可使用平台登记处理器键，禁止内联任意地址 / 代码。';
+        if (type === 'scriptTask') return '脚本任务仅接受受控安全表达式（赋值目标须为流程变量声明中的非保留变量）。';
+        return '';
+      });
+
+      function selectedErrors() {
+        if (!selected.value) return [];
+        return issues.value.filter(function (issue) { return issue.elementId === selected.value.id; });
+      }
+      function panelErrorFor(field) {
+        if (!selected.value) return '';
+        var propertyAliases = [field.key];
+        if (field.key === 'assigneeSource') propertyAliases.push('bms:assigneeSource');
+        if (field.key === 'assigneeValue') propertyAliases.push('bms:assigneeValue');
+        if (field.key === 'multiRule') propertyAliases.push('bms:multiRule');
+        if (field.key === 'handlerKey') propertyAliases.push('bms:handlerKey');
+        if (field.key === 'inputMapping') propertyAliases.push('bms:inputMapping');
+        if (field.key === 'outputMapping') propertyAliases.push('bms:outputMapping');
+        if (field.key === 'condition') propertyAliases.push('conditionExpression');
+        if (field.key === 'script') propertyAliases.push('script');
+        var hit = issues.value.filter(function (issue) {
+          return issue.elementId === selected.value.id && issue.property && propertyAliases.indexOf(issue.property) >= 0;
+        })[0];
+        return hit ? hit.message : '';
+      }
+
+      function insertExpression(key, token) {
+        if (readonlyMode.value) return;
+        prop[key] = String(prop[key] || '') + token;
+        onFieldChange(key);
+      }
+
+      function runExpressionValidate(key, exprKind) {
+        var result = validateExpressionText(prop[key], exprKind);
+        expressionResults[key] = result;
+        if (result.valid) {
+          ElMessage.success('表达式校验通过（与后端同源规则模拟）');
+          log.value = '表达式校验通过：' + key;
+        } else {
+          ElMessage.error('表达式校验未通过：' + result.errors[0].message);
+          log.value = '表达式校验未通过：' + key + '（' + result.errors.length + ' 项问题）';
+        }
+      }
+
+      function validateExpressionText(expression, kind) {
+        var text = String(expression || '');
+        var errors = [];
+        var maxLen = kind === 'script' ? EXPRESSION_LIMITS.maxScriptLength : EXPRESSION_LIMITS.maxExpressionLength;
+        if (text.trim() === '') {
+          return { valid: false, errors: [{ code: 'EXPRESSION_SYNTAX_ERROR', message: '表达式不能为空', line: 1, column: 1, offset: 0, length: 0 }] };
+        }
+        if (text.length > maxLen) {
+          errors.push({ code: 'EXPRESSION_TOO_LONG', message: '表达式长度超过上限 ' + maxLen, line: 1, column: 1, offset: 0, length: text.length });
+        }
+        if (/^\s*(import|from)\b/m.test(text) || /__/.test(text) || /\b(eval|exec|open|getattr|setattr|compile)\s*\(/.test(text) || /\.[A-Za-z_][A-Za-z0-9_]*\s*\(/.test(text)) {
+          errors.push({ code: 'EXPRESSION_UNSAFE', message: '表达式包含不允许的语法或调用', line: 1, column: 1, offset: 0 });
+        }
+        var depth = 0;
+        var unbalanced = false;
+        for (var i = 0; i < text.length; i += 1) {
+          if (text[i] === '(') depth += 1;
+          if (text[i] === ')') { depth -= 1; if (depth < 0) { unbalanced = true; break; } }
+        }
+        if (unbalanced || depth !== 0) {
+          errors.push({ code: 'EXPRESSION_SYNTAX_ERROR', message: '括号不配对', line: 1, column: 1, offset: 0 });
+        }
+        var context = expressionContext.value;
+        var allowed = {};
+        context.variables.forEach(function (v) {
+          var root = String(v.name).split('.')[0].split('[')[0];
+          allowed[root] = true;
+        });
+        context.functions.forEach(function (fn) { allowed[fn.name] = true; });
+        ['True', 'False', 'None', 'and', 'or', 'not', 'in', 'is'].forEach(function (word) { allowed[word] = true; });
+        if (kind === 'script') {
+          text.split(/\r?\n/).forEach(function (lineText, lineIndex) {
+            var m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(lineText);
+            if (m) {
+              var target = m[1];
+              var builtinNames = BUILTIN_VARIABLES.map(function (v) { return v.name; });
+              var fnNames = WHITELIST_FUNCTIONS.map(function (fn) { return fn.name; });
+              if (builtinNames.indexOf(target) >= 0 || fnNames.indexOf(target) >= 0 || !allowed[target]) {
+                errors.push({ code: 'EXPRESSION_INVALID_ASSIGNMENT', message: '脚本赋值目标未在流程变量声明中：' + target, line: lineIndex + 1, column: 1, offset: 0, variable: target });
+              }
+            }
+          });
+        }
+        var tokenRe = /[A-Za-z_][A-Za-z0-9_]*/g;
+        var match;
+        var reported = {};
+        while ((match = tokenRe.exec(text)) !== null) {
+          var name = match[0];
+          var idx = match.index;
+          var prev = idx > 0 ? text[idx - 1] : '';
+          var next = idx + name.length < text.length ? text[idx + name.length] : '';
+          if (prev === '.' || prev === '\'' || prev === '"' || next === ':') continue;
+          if (allowed[name] || reported[name]) continue;
+          var before = text.slice(0, idx).trimEnd();
+          if (before.endsWith('=') || /\b(for|lambda)\s*$/.test(before)) continue;
+          reported[name] = true;
+          errors.push({ code: 'EXPRESSION_UNKNOWN_VARIABLE', message: '表达式引用了未声明的变量：' + name, line: 1, column: idx + 1, offset: idx, length: name.length, variable: name });
+          if (Object.keys(reported).length >= 3) break;
+        }
+        return { valid: errors.length === 0, errors: errors.slice(0, 20) };
+      }
+
+      function findElementByType(type) {
+        if (!modeler) return null;
+        var list = modeler.get('elementRegistry').getAll();
+        return list.filter(function (el) { return el && el.id && localType(el.type) === type; })[0] || null;
+      }
+      function isFlowDefault(flowEl) {
+        var source = flowEl && flowEl.source;
+        if (!source) return false;
+        var st = attrStore[flowEl.id] || {};
+        if (st.defaultFlow) return true;
+        var bo = source.businessObject || {};
+        return Boolean(bo.default && bo.default.id === flowEl.id);
+      }
+      function conditionOfFlow(flowEl) {
+        var st = attrStore[flowEl.id] || {};
+        if (st.condition !== undefined && st.condition !== '') return String(st.condition);
+        var bo = flowEl.businessObject || {};
+        return bo.conditionExpression && bo.conditionExpression.body ? String(bo.conditionExpression.body) : '';
+      }
+      function eventDefOf(el) {
+        var type = localType(el.type);
+        var st = attrStore[el.id] || {};
+        if (st.eventDefinition) return st.eventDefinition;
+        var bo = el.businessObject || {};
+        var defs = bo.eventDefinitions || [];
+        if (defs.length === 0) return 'none';
+        return localType(defs[0].$type) || 'none';
+      }
+      function timerValueOf(el) {
+        var st = attrStore[el.id] || {};
+        return { type: st.timerType || 'timeDuration', value: st.timerValue || '' };
+      }
+      function isJsonObjectText(text) {
+        if (String(text || '').trim() === '') return true;
+        try { var parsed = JSON.parse(text); return Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed)); } catch (e) { return false; }
+      }
+      function findDeclaration(kind, id) {
+        return processProps.declarations.some(function (item) { return item.kind === kind && item.id === id; });
+      }
+      function pushIssue(list, code, message, elementId, elementType, property) {
+        var issue = { code: code, message: message };
+        if (elementId) issue.elementId = elementId;
+        if (elementType) issue.elementType = elementType;
+        if (property) issue.property = property;
+        list.push(issue);
+      }
+      function validateElement(el, list) {
+        var type = localType(el.type);
+        var bo = el.businessObject || {};
+        var st = attrStore[el.id] || {};
+        var name = String((bo.name || st.name || '')).trim();
+        if (UNSUPPORTED_TAGS[type]) {
+          pushIssue(list, UNSUPPORTED_TAGS[type], type === 'businessRuleTask' ? '阶段九不支持 DMN 决策任务，不提供编辑入口' : '不支持的 BPMN 元素：' + type, el.id, type);
+          return;
+        }
+        if (SUPPORTED_TYPES.indexOf(type) < 0) return;
+        if (type === 'userTask') {
+          if (name === '') pushIssue(list, 'MISSING_REQUIRED_ATTRIBUTE', '用户任务缺少必填节点名称', el.id, type, 'name');
+          else if (name.length > 128) pushIssue(list, 'INVALID_ATTRIBUTE_VALUE', '节点名称超过 128 字符', el.id, type, 'name');
+          if (ASSIGNEE_SOURCES.every(function (item) { return item.value !== st.assigneeSource; })) {
+            pushIssue(list, st.assigneeSource ? 'INVALID_ATTRIBUTE_VALUE' : 'MISSING_REQUIRED_ATTRIBUTE', '审批人来源必填且在五类枚举内', el.id, type, 'bms:assigneeSource');
+          }
+          if (String(st.assigneeValue || '').trim() === '') pushIssue(list, 'MISSING_REQUIRED_ATTRIBUTE', '审批人取值必填', el.id, type, 'bms:assigneeValue');
+          if (MULTI_RULES.every(function (item) { return item.value !== st.multiRule; })) {
+            pushIssue(list, st.multiRule ? 'INVALID_ATTRIBUTE_VALUE' : 'MISSING_REQUIRED_ATTRIBUTE', '多人规则必填且在枚举内', el.id, type, 'bms:multiRule');
+          }
+          if (Number(st.timeoutValue || 0) > 0 && TIMEOUT_UNITS.every(function (u) { return u.value !== st.timeoutUnit; })) {
+            pushIssue(list, 'INVALID_ATTRIBUTE_VALUE', '超时单位非法', el.id, type, 'bms:timeoutUnit');
+          }
+          if (st.nameI18n && String(st.nameI18n).trim() !== '' && !isJsonObjectText(st.nameI18n)) {
+            pushIssue(list, 'INVALID_ATTRIBUTE_VALUE', '节点名称多语言须为合法 JSON 对象', el.id, type, 'bms:nameI18n');
+          }
+          if (st.formFields && String(st.formFields).trim() !== '') {
+            if (!isJsonObjectText(st.formFields)) {
+              pushIssue(list, 'INVALID_ATTRIBUTE_VALUE', '表单字段范围须为合法 JSON 对象', el.id, type, 'bms:formFields');
+            } else {
+              var fieldsObj = JSON.parse(st.formFields);
+              Object.keys(fieldsObj).forEach(function (key) {
+                if (['visible', 'readonly', 'editable'].indexOf(fieldsObj[key]) < 0) {
+                  pushIssue(list, 'INVALID_ATTRIBUTE_VALUE', '表单字段权限值非法：' + key, el.id, type, 'bms:formFields');
+                }
+              });
+            }
+          }
+        }
+        if (ACTIVITY_TYPES.indexOf(type) >= 0 && st.loopType && st.loopType !== 'none') {
+          if (st.loopType === 'standard') {
+            if (!(Number(st.loopMaximum || 0) > 0) && String(st.loopCondition || '').trim() === '') {
+              pushIssue(list, 'LOOP_CONFIG_INVALID', '标准循环须指定最大次数或循环条件', el.id, type, 'standardLoopCharacteristics');
+            }
+            if (String(st.loopCondition || '').trim() !== '') {
+              var lc = validateExpressionText(st.loopCondition, 'condition');
+              if (!lc.valid) pushIssue(list, lc.errors[0].code, '循环条件非法：' + lc.errors[0].message, el.id, type, 'loopCondition');
+            }
+          } else {
+            var hasCard = String(st.loopCardinality || '').trim() !== '';
+            var hasData = String(st.loopDataInputRef || '').trim() !== '';
+            if (hasCard === hasData) pushIssue(list, 'LOOP_CONFIG_INVALID', '多实例须在循环基数与集合输入引用中恰选一个', el.id, type, 'multiInstanceLoopCharacteristics');
+            if (hasCard) {
+              var cardResult = validateExpressionText(st.loopCardinality, 'numeric');
+              if (!cardResult.valid) pushIssue(list, cardResult.errors[0].code, '循环基数非法：' + cardResult.errors[0].message, el.id, type, 'loopCardinality');
+            }
+            if (String(st.completionCondition || '').trim() !== '') {
+              var cc = validateExpressionText(st.completionCondition, 'condition');
+              if (!cc.valid) pushIssue(list, cc.errors[0].code, '完成条件非法：' + cc.errors[0].message, el.id, type, 'completionCondition');
+            }
+          }
+        }
+        if (type === 'serviceTask') {
+          if (String(st.handlerKey || '').trim() === '') {
+            pushIssue(list, 'MISSING_REQUIRED_ATTRIBUTE', '服务任务缺少必填处理器键', el.id, type, 'bms:handlerKey');
+          } else {
+            var handler = MOCK_HANDLERS.filter(function (item) { return item.handlerKey === st.handlerKey; })[0];
+            if (!handler) {
+              pushIssue(list, 'SERVICE_HANDLER_UNREGISTERED', '服务任务处理器未登记：' + st.handlerKey, el.id, type, 'bms:handlerKey');
+            } else {
+              if (st.inputMapping && String(st.inputMapping).trim() !== '') {
+                if (!isJsonObjectText(st.inputMapping)) {
+                  pushIssue(list, 'SERVICE_HANDLER_INVALID', '服务任务入参映射须为合法 JSON 对象', el.id, type, 'bms:inputMapping');
+                } else {
+                  var inputObj = JSON.parse(st.inputMapping);
+                  Object.keys(inputObj).forEach(function (key) {
+                    if (handler.inputFields.every(function (f) { return f.name !== key; })) pushIssue(list, 'SERVICE_HANDLER_INVALID', '处理器入参未声明：' + key, el.id, type, 'bms:inputMapping');
+                  });
+                  handler.inputFields.forEach(function (f) {
+                    if (f.required && !(f.name in inputObj)) pushIssue(list, 'SERVICE_HANDLER_INVALID', '处理器缺少必填入参：' + f.name, el.id, type, 'bms:inputMapping');
+                  });
+                }
+              }
+              if (st.outputMapping && String(st.outputMapping).trim() !== '') {
+                if (!isJsonObjectText(st.outputMapping)) {
+                  pushIssue(list, 'SERVICE_HANDLER_INVALID', '服务任务出参映射须为合法 JSON 对象', el.id, type, 'bms:outputMapping');
+                } else {
+                  var outObj = JSON.parse(st.outputMapping);
+                  Object.keys(outObj).forEach(function (key) {
+                    if (handler.outputFields.every(function (f) { return f.name !== key; })) pushIssue(list, 'SERVICE_HANDLER_INVALID', '处理器出参未声明：' + key, el.id, type, 'bms:outputMapping');
+                    if (typeof outObj[key] !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(outObj[key])) pushIssue(list, 'SERVICE_HANDLER_INVALID', '出参映射目标变量名非法：' + key, el.id, type, 'bms:outputMapping');
+                  });
+                }
+              }
+            }
+          }
+        }
+        if (type === 'scriptTask') {
+          if (String(st.script || '').trim() === '') {
+            pushIssue(list, 'MISSING_REQUIRED_ATTRIBUTE', '脚本任务缺少必填脚本正文', el.id, type, 'script');
+          } else {
+            var scriptResult = validateExpressionText(st.script, 'script');
+            if (!scriptResult.valid) {
+              var first = scriptResult.errors[0];
+              var code = first.code === 'EXPRESSION_UNSAFE' ? 'SCRIPT_UNSAFE' : first.code;
+              pushIssue(list, code, '脚本任务正文非法：' + first.message, el.id, type, 'script');
+            }
+          }
+        }
+        if (EVENT_TYPES.indexOf(type) >= 0 && !(type === 'startEvent' || type === 'endEvent' || type === 'intermediateThrowEvent')) {
+          var eventDef = eventDefOf(el);
+          var shortDef = EVENT_DEF_SHORT[eventDef] || eventDef;
+          if (eventDef === 'none' || !eventDef) {
+            pushIssue(list, 'EVENT_CONFIG_INVALID', '事件节点须配置受支持的事件定义', el.id, type, 'eventDefinition');
+          } else if (shortDef === 'timer') {
+            var timer = timerValueOf(el);
+            if (!timer.value || String(timer.value).trim() === '') pushIssue(list, 'EVENT_CONFIG_INVALID', '定时事件须配置时间值', el.id, type, 'timeDate/timeDuration/timeCycle');
+          } else if (shortDef === 'message') {
+            if (!st.messageRef || !findDeclaration('message', st.messageRef)) pushIssue(list, 'EVENT_CONFIG_INVALID', '消息事件须引用已声明的消息', el.id, type, 'messageRef');
+          } else if (shortDef === 'signal') {
+            if (!st.signalRef || !findDeclaration('signal', st.signalRef)) pushIssue(list, 'EVENT_CONFIG_INVALID', '信号事件须引用已声明的信号', el.id, type, 'signalRef');
+          } else if (shortDef === 'error') {
+            if (!st.errorRef || !findDeclaration('error', st.errorRef)) pushIssue(list, 'EVENT_CONFIG_INVALID', '错误事件须引用已声明的错误', el.id, type, 'errorRef');
+          } else if (shortDef === 'escalation') {
+            if (!st.escalationRef || !findDeclaration('escalation', st.escalationRef)) pushIssue(list, 'EVENT_CONFIG_INVALID', '升级事件须引用已声明的升级', el.id, type, 'escalationRef');
+          } else if (shortDef === 'conditional') {
+            if (String(st.condition || '').trim() === '') pushIssue(list, 'EVENT_CONFIG_INVALID', '条件事件须配置条件表达式', el.id, type, 'condition');
+            else {
+              var condRes = validateExpressionText(st.condition, 'condition');
+              if (!condRes.valid) pushIssue(list, condRes.errors[0].code, '条件事件表达式非法：' + condRes.errors[0].message, el.id, type, 'condition');
+            }
+          } else if (shortDef === 'cancel') {
+            var host = el.attachedToRef || el.source;
+            if (!host || localType(host.type) !== 'transaction') pushIssue(list, 'EVENT_CONFIG_INVALID', '取消边界事件仅允许挂在事务子流程', el.id, type, 'cancelEventDefinition');
+          }
+        }
+        if (type === 'boundaryEvent') {
+          var attached = st.attachedToRef || (el.attachedToRef && el.attachedToRef.id) || (el.source && el.source.id);
+          if (!attached) pushIssue(list, 'EVENT_CONFIG_INVALID', '边界事件必须挂载到活动节点', el.id, type, 'attachedToRef');
+        }
+        if (type === 'sendTask' || type === 'receiveTask') {
+          if (!st.messageRef || !findDeclaration('message', st.messageRef)) pushIssue(list, 'EVENT_CONFIG_INVALID', '发送 / 接收任务须引用已声明的消息', el.id, type, 'messageRef');
+        }
+        if (type === 'adHocSubProcess') {
+          if (String(st.completionCondition || '').trim() === '') pushIssue(list, 'SUBPROCESS_CONFIG_INVALID', '特化子流程须配置非空完成条件', el.id, type, 'completionCondition');
+          else {
+            var adHocRes = validateExpressionText(st.completionCondition, 'condition');
+            if (!adHocRes.valid) pushIssue(list, adHocRes.errors[0].code, '特化完成条件非法：' + adHocRes.errors[0].message, el.id, type, 'completionCondition');
+          }
+        }
+        if (type === 'callActivity' && String(st.calledElement || '').trim() === '') {
+          pushIssue(list, 'MISSING_REQUIRED_ATTRIBUTE', '调用活动缺少目标流程标识', el.id, type, 'calledElement');
+        }
+        if (type === 'dataObjectReference' && (!st.dataObjectRef || !findDeclaration('dataObject', st.dataObjectRef))) {
+          pushIssue(list, 'REFERENCE_NOT_FOUND', '数据对象引用未命中数据对象声明', el.id, type, 'dataObjectRef');
+        }
+        if (type === 'sequenceFlow') {
+          var source = el.source;
+          var sourceType = source ? localType(source.type) : '';
+          var condition = conditionOfFlow(el);
+          var defaultFlag = isFlowDefault(el);
+          if (CONDITIONAL_GATEWAYS.indexOf(sourceType) >= 0) {
+            var outgoingCount = (source.businessObject && source.businessObject.outgoing && source.businessObject.outgoing.length) || 0;
+            if (defaultFlag && condition.trim() !== '') pushIssue(list, 'DEFAULT_FLOW_INVALID', '默认流不得配置条件表达式', el.id, type, 'conditionExpression');
+            if (!defaultFlag && condition.trim() === '' && outgoingCount > 1) pushIssue(list, 'CONDITION_REQUIRED', '排他 / 包容网关多条出线须配置条件或设为默认流', el.id, type, 'conditionExpression');
+            if (condition.trim() !== '') {
+              var condFlowResult = validateExpressionText(condition, 'condition');
+              if (!condFlowResult.valid) pushIssue(list, condFlowResult.errors[0].code, '出线条件非法：' + condFlowResult.errors[0].message, el.id, type, 'conditionExpression');
+            }
+          } else if (condition.trim() !== '') {
+            pushIssue(list, 'CONDITION_NOT_ALLOWED', '仅排他 / 包容网关出线允许配置条件表达式', el.id, type, 'conditionExpression');
+          }
+          if (sourceType === 'eventBasedGateway') {
+            var targetType = el.target ? localType(el.target.type) : '';
+            if (targetType !== 'intermediateCatchEvent') pushIssue(list, 'INVALID_CONNECTION', '事件网关出线目标必须为中间捕获事件', el.id, type, 'targetRef');
+          }
+        }
+        if (GATEWAY_TYPES.indexOf(type) >= 0) {
+          var outCount = (bo.outgoing || []).length;
+          if (outCount === 0) pushIssue(list, 'ISOLATED_NODE', '节点无出边（孤立节点）', el.id, type);
+        }
+        if (ACTIVITY_TYPES.indexOf(type) >= 0) {
+          var activityOut = (bo.outgoing || []).length;
+          var activityIn = (bo.incoming || []).length;
+          if (activityOut === 0) pushIssue(list, 'ISOLATED_NODE', '节点无出边（孤立节点）', el.id, type);
+          if (activityIn === 0) pushIssue(list, 'ISOLATED_NODE', '节点无入边（孤立节点）', el.id, type);
+        }
+        if (type === 'endEvent' && ((bo.outgoing || []).length > 0)) pushIssue(list, 'INVALID_CONNECTION', '结束事件不得有出线', el.id, type);
+        if (type === 'startEvent' && ((bo.incoming || []).length > 0)) pushIssue(list, 'INVALID_CONNECTION', '开始事件不得有入线', el.id, type);
+      }
+
+      function collectValidationErrors() {
+        var list = [];
+        if (processVariablesError.value) {
+          pushIssue(list, 'INVALID_ATTRIBUTE_VALUE', processVariablesError.value, undefined, 'process', 'bms:variables');
+        }
+        var seenDecl = {};
+        processProps.declarations.forEach(function (decl) {
+          if (!decl.id || !String(decl.id).trim()) pushIssue(list, 'MISSING_REQUIRED_ATTRIBUTE', '顶层声明缺少标识', undefined, decl.kind, 'id');
+          else if (seenDecl[decl.id]) pushIssue(list, 'DUPLICATE_ID', '顶层声明标识重复：' + decl.id, decl.id, decl.kind);
+          else seenDecl[decl.id] = true;
+          if (!decl.name || !String(decl.name).trim()) pushIssue(list, 'MISSING_REQUIRED_ATTRIBUTE', '顶层声明缺少名称', decl.id || undefined, decl.kind, 'name');
+        });
+        if (!modeler) return list;
+        var all = modeler.get('elementRegistry').getAll();
+        var hasStart = false;
+        var hasEnd = false;
+        all.forEach(function (el) {
+          if (!el || !el.id) return;
+          var type = localType(el.type);
+          if (type === 'startEvent') hasStart = true;
+          if (type === 'endEvent') hasEnd = true;
+          validateElement(el, list);
+        });
+        if (!hasStart) pushIssue(list, 'MISSING_START_EVENT', '缺少开始事件');
+        if (!hasEnd) pushIssue(list, 'MISSING_END_EVENT', '缺少结束事件');
+        return list;
+      }
+
+      function highlightErrorElements(errors) {
+        if (!modeler) return;
+        var canvasApi = modeler.get('canvas');
+        var registry = modeler.get('elementRegistry');
+        registry.getAll().forEach(function (el) {
+          if (el && el.id) { try { canvasApi.removeMarker(el.id, 'proto-error'); } catch (e) { /* ignore */ } }
+        });
+        var marked = {};
+        errors.forEach(function (issue) {
+          if (!issue.elementId || marked[issue.elementId]) return;
+          marked[issue.elementId] = true;
+          try { canvasApi.addMarker(issue.elementId, 'proto-error'); } catch (e) { /* 可能定位到无图形元素 */ }
+        });
+      }
+
+      function validate() {
+        var errors = collectValidationErrors();
+        issues.value = errors;
+        highlightErrorElements(errors);
+        if (errors.length > 0) {
+          ElMessage.error('校验未通过：' + errors.length + ' 项（发布前由后端返回 60006 与元素级明细）');
+          log.value = '校验未通过：' + errors.length + ' 项，点击错误项定位并高亮元素';
+        } else {
+          ElMessage.success('校验通过（前端结构校验 + 表达式诊断模拟；保存/发布由后端权威校验）');
+          log.value = '校验通过：共 ' + (modeler ? modeler.get('elementRegistry').getAll().length : 0) + ' 个画布元素，0 项问题';
+        }
+        return errors;
+      }
+
+      function locateError(issue) {
+        if (!issue || !issue.elementId || !modeler) return;
+        var el = modeler.get('elementRegistry').get(issue.elementId);
+        if (!el) return;
+        try {
+          modeler.get('selection').select(el);
+          modeler.get('canvas').scrollToElement(el, { inline: 'center', block: 'center' });
+        } catch (e) { /* ignore */ }
+        setPanel(el);
+        log.value = '已定位元素：' + issue.elementId + (issue.property ? ' · 属性 ' + issue.property : '');
+      }
+
+      function createElementAt(type, pos) {
+        if (!modeler || readonlyMode.value) return undefined;
+        if (type === 'sequenceFlow') {
+          ElMessage.info('顺序流请在画布中从节点连接桩拖出连线');
+          return undefined;
+        }
+        var bpmnType = BPMN_TAGS[type];
+        if (!bpmnType) return undefined;
+        var factory = modeler.get('elementFactory');
+        var modeling = modeler.get('modeling');
+        var root = modeler.get('canvas').getRootElement();
+        var host = null;
+        if (type === 'boundaryEvent') {
+          host = selected.value;
+          if (!host || !isActivity(host)) {
+            ElMessage.warning('边界事件须先选中一个活动节点后再创建');
+            log.value = '创建边界事件失败：请先选中活动节点';
+            return undefined;
+          }
+        }
+        try {
+          var shape;
+          var target = root;
+          if (type === 'boundaryEvent') {
+            shape = factory.createShape({ type: 'bpmn:BoundaryEvent', attachedToRef: host });
+            target = host.parent || root;
+          } else if (CONTAINER_TYPES.indexOf(type) >= 0 && selected.value && CONTAINER_TYPES.indexOf(localType(selected.value.type)) >= 0) {
+            shape = factory.createShape({ type: bpmnType });
+            target = selected.value;
+          } else {
+            shape = factory.createShape({ type: bpmnType });
+          }
+          var created = modeling.createShape(shape, pos || { x: 520, y: 280 }, target);
+          if (type === 'boundaryEvent' && created) {
+            try { modeling.updateProperties(created, { attachedToRef: host.businessObject }); } catch (e) { /* ignore */ }
+            if (created.attachedToRef === undefined) created.attachedToRef = host;
+          }
+          if (created) {
+            attrStore[created.id] = defaultStoredAttrs(type, host ? host.id : '');
+            attrStore[created.id].name = typeLabel(type);
+            try { modeling.updateProperties(created, { name: typeLabel(type) }); } catch (e) { /* ignore */ }
+            modeler.get('selection').select(created);
+            setPanel(created);
+            dirty.value = true;
+            log.value = '已创建元素：' + created.id + '（' + typeLabel(type) + '）';
+          }
+          return created;
+        } catch (e) {
+          ElMessage.warning('创建元素失败（演示环境）：' + (e && e.message ? e.message : type));
+          log.value = '创建元素失败：' + type + ' · ' + (e && e.message ? e.message : '');
+          return undefined;
+        }
+      }
+
+      function onPaletteClick(type) {
+        if (readonlyMode.value) return;
+        if (type === 'sequenceFlow') { createElementAt(type); return; }
+        var vb = modeler && modeler.get('canvas') ? modeler.get('canvas').viewbox() : null;
+        var pos = vb ? { x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 } : { x: 520, y: 280 };
+        var count = modeler ? modeler.get('elementRegistry').getAll().length : 0;
+        pos.x += ((count % 3) - 1) * 70;
+        pos.y += (Math.floor(count / 3) % 3 - 1) * 60;
+        createElementAt(type, pos);
+      }
+      function onPaletteDragStart(event, type) {
+        if (readonlyMode.value) { event.preventDefault(); return; }
+        if (event.dataTransfer) {
+          event.dataTransfer.setData('text/plain', type);
+          event.dataTransfer.effectAllowed = 'copy';
+        }
+        log.value = '拖拽创建：' + typeLabel(type) + '（释放到画布落点）';
+      }
+      function onCanvasDrop(event) {
+        if (readonlyMode.value || !modeler) return;
+        var type = '';
+        try { type = event.dataTransfer ? event.dataTransfer.getData('text/plain') : ''; } catch (e) { type = ''; }
+        if (!type) return;
+        event.preventDefault();
+        var rect = canvasEl.value.getBoundingClientRect();
+        var vb = modeler.get('canvas').viewbox();
+        var pos = { x: vb.x + (event.clientX - rect.left) / vb.scale, y: vb.y + (event.clientY - rect.top) / vb.scale };
+        createElementAt(type, pos);
+      }
+
+      function applyFlowCondition(flow, text) {
+        try {
+          var moddle = modeler.get('moddle');
+          var cond = String(text || '').trim() === '' ? null : moddle.create('bpmn:FormalExpression', { body: text });
+          modeler.get('modeling').updateProperties(flow, { conditionExpression: cond });
+        } catch (e) { /* ignore */ }
+      }
+
       function buildSample() {
         try {
           var modeling = modeler.get('modeling');
@@ -209,96 +1381,294 @@
           var elementRegistry = modeler.get('elementRegistry');
           var canvas = modeler.get('canvas');
           var root = canvas.getRootElement();
-          var start = elementRegistry.filter(function (e) { return e.type === 'bpmn:StartEvent'; })[0];
-          start.businessObject.name = '发起';
+          var start = elementRegistry.filter(function (e) { return localType(e.type) === 'startEvent'; })[0];
+          if (start) { try { modeling.updateProperties(start, { name: '发起' }); } catch (e) { /* ignore */ } }
+          Object.keys(attrStore).forEach(function (key) { delete attrStore[key]; });
           function add(type, x, y, name) {
-            var s = elementFactory.createShape({ type: type });
-            var el = modeling.createShape(s, { x: x, y: y }, root);
-            if (name) modeling.updateProperties(el, { name: name });
+            var shape = elementFactory.createShape({ type: BPMN_TAGS[type] });
+            var el = modeling.createShape(shape, { x: x, y: y }, root);
+            if (name) { try { modeling.updateProperties(el, { name: name }); } catch (e) { /* ignore */ } }
             return el;
           }
-          var t1 = add('bpmn:UserTask', 320, 160, '部门经理审批');
-          var gw = add('bpmn:ExclusiveGateway', 480, 175, '金额分支');
-          var t2 = add('bpmn:UserTask', 620, 90, '财务复核');
-          var t3 = add('bpmn:UserTask', 620, 260, '总经理审批');
-          var end = add('bpmn:EndEvent', 800, 175, '结束');
-          var f1 = modeling.connect(start, t1);
-          var f2 = modeling.connect(t1, gw);
-          var f3 = modeling.connect(gw, t2); modeling.updateProperties(f3, { name: '金额 ≤ 1万' });
-          var f4 = modeling.connect(gw, t3); modeling.updateProperties(f4, { name: '金额 > 1万' });
-          modeling.connect(t2, end);
-          modeling.connect(t3, end);
-          attrStore[t1.id] = { assigneeSource: 'dept_manager', multiRule: 'all', timeout: 24, notify: true };
-          attrStore[f3.id] = { condition: 'amount <= 10000' };
-          attrStore[f4.id] = { condition: 'amount > 10000' };
-          modeling.updateProperties(start, { name: '发起' });
+          var t1 = add('userTask', 300, 160, '主管审批');
+          var gw = add('exclusiveGateway', 470, 175, '金额分支');
+          var t2 = add('userTask', 600, 80, '财务复核');
+          var svc = add('serviceTask', 600, 230, '同步结果');
+          var sc = add('scriptTask', 600, 380, '计算等级');
+          var end = add('endEvent', 790, 175, '结束');
+          if (start && t1) modeling.connect(start, t1);
+          var f2 = t1 && gw ? modeling.connect(t1, gw) : null;
+          var f3 = gw && t2 ? modeling.connect(gw, t2) : null;
+          var f4 = gw && svc ? modeling.connect(gw, svc) : null;
+          var f5 = gw && sc ? modeling.connect(gw, sc) : null;
+          if (t2 && end) modeling.connect(t2, end);
+          if (svc && end) modeling.connect(svc, end);
+          if (sc && end) modeling.connect(sc, end);
+
+          attrStore[t1.id] = {
+            name: '主管审批', assigneeSource: 'subject-chain', assigneeValue: 'role:manager', multiRule: 'all',
+            timeoutValue: 2, timeoutUnit: 'day', notify: true, nameI18n: '{"en-US":"Manager Approval"}',
+            formFields: '{"amount":"editable"}', loopType: 'none'
+          };
+          attrStore[t2.id] = {
+            name: '财务复核', assigneeSource: 'subject-chain', assigneeValue: 'role:finance', multiRule: 'any',
+            timeoutValue: 1, timeoutUnit: 'day', notify: true, formFields: '{"amount":"readonly"}', loopType: 'none'
+          };
+          attrStore[svc.id] = {
+            name: '同步结果', handlerKey: 'platform.echo', inputMapping: '{"value":{"$var":"amount"}}',
+            outputMapping: '{"echo":"sync_result"}', loopType: 'none'
+          };
+          attrStore[sc.id] = {
+            name: '计算等级', script: 'level = str(amount)', scriptFormat: 'bms_expression', loopType: 'none'
+          };
+          attrStore[gw.id] = { name: '金额分支', defaultFlowId: f5 ? f5.id : '' };
+          if (f3) { attrStore[f3.id] = { name: '金额 > 1万', condition: 'amount > 10000', defaultFlow: false }; applyFlowCondition(f3, 'amount > 10000'); }
+          if (f4) { attrStore[f4.id] = { name: 'VIP 通道', condition: 'vip == True', defaultFlow: false }; applyFlowCondition(f4, 'vip == True'); }
+          if (f5) { attrStore[f5.id] = { name: '默认（其余情况）', condition: '', defaultFlow: true }; }
+          if (gw && f5) { try { modeling.updateProperties(gw, { default: f5.businessObject }); } catch (e) { /* ignore */ } }
+          if (f2) attrStore[f2.id] = { name: '', condition: '', defaultFlow: false };
           dirty.value = false;
-        } catch (e) { log.value = '示例流程构建失败：' + e.message; }
+          issues.value = [];
+          highlightErrorElements([]);
+          log.value = '已创建示例流程：发起 → 主管审批（含多语言 / 表单字段 / 多实例配置项）→ 金额分支（条件 + 默认流）→ 财务复核 / 服务任务（platform.echo 入出参映射）/ 脚本任务（受控安全表达式）→ 结束';
+        } catch (e) {
+          log.value = '示例流程构建失败：' + (e && e.message ? e.message : e);
+        }
+      }
+
+      function applyImportedAttrs(xml) {
+        var tagRe = /<(?:[A-Za-z0-9_]+:)?(userTask|serviceTask|scriptTask|startEvent|endEvent|intermediateCatchEvent|intermediateThrowEvent|boundaryEvent|sequenceFlow|exclusiveGateway|inclusiveGateway|parallelGateway|eventBasedGateway)\b([^>]*)>/g;
+        var match;
+        while ((match = tagRe.exec(xml)) !== null) {
+          var attrs = match[2] || '';
+          var idMatch = /\bid\s*=\s*["']([^"']+)["']/.exec(attrs);
+          if (!idMatch) continue;
+          var id = idMatch[1];
+          var st = attrStore[id] || {};
+          function readAttrOf(name) {
+            var m = new RegExp('\\b' + name + '\\s*=\\s*["\']([^"\']*)["\']').exec(attrs);
+            return m ? m[1] : undefined;
+          }
+          var nameVal = readAttrOf('name');
+          if (nameVal !== undefined) st.name = nameVal;
+          var map = {
+            'bms:assigneeSource': 'assigneeSource', 'bms:assigneeValue': 'assigneeValue', 'bms:multiRule': 'multiRule',
+            'bms:notify': 'notify', 'bms:nameI18n': 'nameI18n', 'bms:formFields': 'formFields',
+            'bms:handlerKey': 'handlerKey', 'bms:inputMapping': 'inputMapping', 'bms:outputMapping': 'outputMapping'
+          };
+          Object.keys(map).forEach(function (key) {
+            var val = readAttrOf(key);
+            if (val !== undefined) {
+              st[map[key]] = key === 'bms:notify' ? val === 'true' : val;
+            }
+          });
+          var timeoutVal = readAttrOf('bms:timeoutValue');
+          if (timeoutVal !== undefined) st.timeoutValue = Number(timeoutVal);
+          var timeoutUnit = readAttrOf('bms:timeoutUnit');
+          if (timeoutUnit !== undefined) st.timeoutUnit = timeoutUnit;
+          attrStore[id] = st;
+        }
+      }
+
+      function initModeler() {
+        modeler = new BpmnJS({ container: canvasEl.value });
+        eventBus = modeler.get('eventBus');
+        eventBus.on('selection.changed', function (e) { setPanel((e.newSelection && e.newSelection[0]) || null); });
+        eventBus.on('commandStack.changed', function () { if (!readonlyMode.value) dirty.value = true; });
+        modeler.createDiagram().then(function () {
+          buildSample();
+        });
+      }
+
+      function resetSample() {
+        if (!modeler) return;
+        readonlyMode.value = false;
+        issues.value = [];
+        highlightErrorElements([]);
+        processProps.definitionKey = 'purchase_apply';
+        processProps.name = '采购申请审批';
+        processProps.variablesJson = JSON.stringify({ amount: 'number', vip: 'boolean', remark: 'string', level: 'string' }, null, 2);
+        processProps.declarations = [
+          { kind: 'message', id: 'msg_approval', name: '审批通知' },
+          { kind: 'signal', id: 'sig_cancel', name: '撤回信号' },
+          { kind: 'error', id: 'err_reject', name: '驳回错误' },
+          { kind: 'escalation', id: 'esc_upgrade', name: '升级' },
+          { kind: 'correlationProperty', id: 'corr_order', name: 'order_id' },
+          { kind: 'dataObject', id: 'data_obj', name: '申请单' }
+        ];
+        version.value = 2;
+        modeler.createDiagram().then(function () {
+          buildSample();
+          setPanel(null);
+          ElMessage.success('已重置示例流程');
+        });
+      }
+
+      function demoErrors() {
+        if (!modeler) return;
+        readonlyMode.value = false;
+        var t1 = findElementByType('userTask');
+        if (t1) {
+          var st1 = attrStore[t1.id] || defaultStoredAttrs('userTask');
+          st1.assigneeValue = '';
+          st1.formFields = '{bad';
+          attrStore[t1.id] = st1;
+        }
+        var svc = findElementByType('serviceTask');
+        if (svc) {
+          var stSvc = attrStore[svc.id] || defaultStoredAttrs('serviceTask');
+          stSvc.handlerKey = 'unknown.handler';
+          attrStore[svc.id] = stSvc;
+        }
+        var gw = findElementByType('exclusiveGateway');
+        if (gw) {
+          var stGw = attrStore[gw.id] || { name: '金额分支', defaultFlowId: '' };
+          stGw.defaultFlowId = '';
+          attrStore[gw.id] = stGw;
+          var outgoing = (gw.businessObject && gw.businessObject.outgoing) || [];
+          outgoing.forEach(function (flow) {
+            var stF = attrStore[flow.id] || { name: '', condition: '', defaultFlow: false };
+            stF.defaultFlow = false;
+            stF.condition = '';
+            attrStore[flow.id] = stF;
+            applyFlowCondition(flow, '');
+          });
+        }
+        validate();
+        log.value = '已演示 60006 多元素错误定位：点击错误项高亮并选中对应元素；点“重置示例流程”恢复合法示例';
+      }
+
+      function demoDmn() {
+        if (!modeler) return;
+        readonlyMode.value = false;
+        try {
+          var shape = modeler.get('elementFactory').createShape({ type: 'bpmn:BusinessRuleTask' });
+          var created = modeler.get('modeling').createShape(shape, { x: 810, y: 400 }, modeler.get('canvas').getRootElement());
+          try { modeler.get('modeling').updateProperties(created, { name: '决策任务（DMN）' }); } catch (e) { /* ignore */ }
+          modeler.get('selection').select(created);
+          setPanel(created);
+          validate();
+          ElMessage.warning('阶段九不支持 DMN：调板不提供编辑入口，校验返回 DMN_UNSUPPORTED');
+          log.value = '已演示 DMN 不支持：决策任务不提供编辑入口；校验报 DMN_UNSUPPORTED，点击错误项定位';
+        } catch (e) {
+          ElMessage.info('阶段九不支持 DMN：调板不提供编辑入口');
+          log.value = '阶段九不支持 DMN：调板不提供编辑入口（决策任务不可创建）';
+        }
       }
 
       function newDiagram() {
         ElMessageBox.confirm('新建将清空当前画布（未保存修改会丢失），确定？', '新建流程', { type: 'warning' }).then(function () {
-          attrStore = {};
+          readonlyMode.value = false;
+          issues.value = [];
+          Object.keys(attrStore).forEach(function (key) { delete attrStore[key]; });
           return modeler.createDiagram();
-        }).then(function () { dirty.value = false; version.value = 1; log.value = '已新建空流程（含开始事件）'; });
+        }).then(function () {
+          dirty.value = false;
+          version.value = 1;
+          setPanel(null);
+          log.value = '已新建空流程（含开始事件与图形布局 DI），可继续从左侧调板拖拽建模';
+        }).catch(function () { /* 取消 */ });
       }
+
       function exportXml() {
+        if (!modeler) return;
         modeler.saveXML({ format: true }).then(function (r) {
           var blob = new Blob([r.xml], { type: 'application/xml' });
-          var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'process.bpmn'; a.click();
-          log.value = '导出 BPMN XML（' + r.xml.length + ' 字符）';
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'process.bpmn';
+          a.click();
+          log.value = '导出 BPMN XML（' + r.xml.length + ' 字符，保留 DI 与标准属性）';
         });
       }
+
       function importXml() {
+        if (!modeler) return;
         modeler.saveXML({ format: true }).then(function (r) {
-          var xml = prompt('粘贴 BPMN XML（演示）', r.xml);
-          if (xml) { modeler.importXML(xml).then(function () { dirty.value = false; log.value = '已导入 XML'; }); }
-        });
-      }
-      function validate() {
-        var elementRegistry = modeler.get('elementRegistry');
-        var arr = elementRegistry.getAll();
-        var errs = [];
-        var hasStart = arr.some(function (e) { return e.type === 'bpmn:StartEvent'; });
-        var hasEnd = arr.some(function (e) { return e.type === 'bpmn:EndEvent'; });
-        if (!hasStart) errs.push('缺少开始事件');
-        if (!hasEnd) errs.push('缺少结束事件');
-        arr.forEach(function (e) {
-          if (['bpmn:UserTask', 'bpmn:ExclusiveGateway', 'bpmn:ParallelGateway', 'bpmn:EndEvent'].indexOf(e.type) >= 0) {
-            var bo = e.businessObject;
-            var out = bo.outgoing || [];
-            if (e.type !== 'bpmn:EndEvent' && (!out || !out.length)) errs.push('节点「' + (bo.name || e.id) + '」没有出线');
+          var xml = window.prompt('粘贴 BPMN XML（演示：若含 DMN 元素或 DMN 命名空间将被拒绝）', r.xml);
+          if (!xml) return;
+          if (/businessRuleTask|omg\.org\/spec\/DMN/i.test(xml)) {
+            issues.value = [{ code: 'DMN_UNSUPPORTED', message: '阶段九不支持 DMN 决策任务或 DMN 命名空间，导入被拒绝', elementId: 'businessRuleTask' }];
+            highlightErrorElements(issues.value);
+            ElMessage.error('导入被拒绝：含 DMN 决策元素（DMN_UNSUPPORTED）');
+            log.value = '导入 XML 被拒绝：DMN_UNSUPPORTED（阶段九不支持 DMN，不提供编辑入口）';
+            return;
           }
+          modeler.importXML(xml).then(function () {
+            Object.keys(attrStore).forEach(function (key) { delete attrStore[key]; });
+            applyImportedAttrs(xml);
+            dirty.value = false;
+            issues.value = [];
+            highlightErrorElements([]);
+            setPanel(null);
+            log.value = '已导入 XML（' + xml.length + ' 字符）；属性与 DI 随 XML 往返；可点校验检查结构';
+          }).catch(function (err) {
+            issues.value = [{ code: 'XML_INVALID', message: 'XML 解析失败：' + (err && err.message ? err.message : '') }];
+            highlightErrorElements(issues.value);
+            ElMessage.error('导入 XML 解析失败');
+            log.value = '导入 XML 解析失败';
+          });
         });
-        issues.value = errs;
-        log.value = errs.length ? '校验未通过：' + errs.length + ' 项（发布前还需引擎预解析，错误码 60006）' : '结构校验通过；发布时后端引擎预解析';
-        ElMessage[errs.length ? 'error' : 'success'](errs.length ? '校验未通过' : '结构校验通过');
       }
+
       function saveDraft() {
+        if (readonlyMode.value) return;
         saving.value = true;
-        setTimeout(function () { saving.value = false; dirty.value = false; log.value = 'POST /wf/processes（status=draft）→ 草稿已保存'; ElMessage.success('草稿已保存'); }, 600);
+        setTimeout(function () {
+          saving.value = false;
+          dirty.value = false;
+          log.value = 'POST /wf/processes（status=draft，BPMN XML + 幂等键）→ 草稿已保存（原型模拟）';
+          ElMessage.success('草稿已保存（原型模拟）');
+        }, 400);
       }
+
       function deploy() {
+        if (readonlyMode.value) return;
+        var errs = validate();
+        if (errs.length > 0) return;
         ElMessageBox.confirm('发布新版本（version+1）并触发 wf.process.deployed；在途实例仍按原版本执行。确定？', '发布版本', { type: 'info' }).then(function () {
           version.value += 1;
           versions.value.unshift({ version: version.value, status: '已发布', time: new Date().toLocaleString('zh-CN', { hour12: false }) });
           dirty.value = false;
-          log.value = 'POST /wf/processes/purchase_apply/deploy → v' + version.value + ' 已发布（wf.process.deployed）';
+          log.value = 'POST /wf/processes/' + processProps.definitionKey + '/deploy → v' + version.value + ' 已发布（wf.process.deployed，原型模拟）';
           ElMessage.success('已发布 v' + version.value);
-        });
+        }).catch(function () { /* 取消 */ });
       }
+
       function loadVersion(row) {
         versionVisible.value = false;
-        log.value = '载入 v' + row.version + '（只读模式，禁用调板与编辑）';
+        readonlyMode.value = true;
+        issues.value = [];
+        highlightErrorElements([]);
+        setPanel(null);
+        log.value = '载入 v' + row.version + '（只读模式：禁用调板与编辑，保留缩放与只读查看；原型模拟）';
         ElMessage.info('只读查看 v' + row.version);
       }
+      function exitReadonly() {
+        readonlyMode.value = false;
+        log.value = '已退出只读视图（原型模拟）';
+      }
 
-      onMounted(function () { if (typeof BpmnJS === 'undefined') { log.value = 'BPMN 建模依赖未加载'; return; } initModeler(); });
-      onBeforeUnmount(function () { if (modeler) modeler.destroy(); });
+      onMounted(function () {
+        Object.assign(prop, blankProp());
+        if (typeof BpmnJS === 'undefined') {
+          log.value = 'BPMN 建模依赖未加载';
+          return;
+        }
+        initModeler();
+      });
+      onBeforeUnmount(function () {
+        if (modeler) modeler.destroy();
+      });
 
       return {
-        canvasEl, selected, dirty, saving, version, versionVisible, log, issues, prop, versions,
-        typeLabel, isFlow, applyName, validateExpr, newDiagram, exportXml, importXml, validate, saveDraft, deploy, loadVersion
+        canvasEl, selected, selectedType: selectedTypeRef, prop, processProps, versions, version, versionVisible,
+        dirty, saving, readonlyMode, log, issues, expressionResults, expressionContext, processVariablesError,
+        paletteGroups: PALETTE_GROUPS, declarationKinds: DECLARATION_KINDS, panelGroups, panelHint, handlerContractHint,
+        typeLabel, sourceLabel, fieldVisible, setFieldValue, onFieldChange, onProcessChanged, addDeclaration, removeDeclaration,
+        insertExpression, runExpressionValidate, panelErrorFor, selectedErrors, locateError,
+        onPaletteClick, onPaletteDragStart, onCanvasDrop, newDiagram, exportXml, importXml, validate,
+        saveDraft, deploy, loadVersion, exitReadonly, resetSample, demoErrors, demoDmn
       };
     }
   });
