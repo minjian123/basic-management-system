@@ -277,7 +277,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Process Instances
+         * @description 管理端流程实例分页查询（状态多值 IN 与多条件精确筛选）。
+         *
+         *     Args:
+         *         uow: 请求级工作单元。
+         *         page: 分页与排序参数。
+         *         status: 实例状态（逗号分隔多值 IN）。
+         *         business_type: 业务类型精确筛选。
+         *         business_id: 业务单据标识精确筛选。
+         *         initiator_id: 发起人用户标识精确筛选。
+         *         definition_key: 流程标识精确筛选。
+         *         start_at: 启动时间下限（UTC）。
+         *         end_at: 启动时间上限（UTC）。
+         *
+         *     Returns:
+         *         ApiResponse[BasePageResponse[ProcessInstanceSummary]]: 实例摘要分页。
+         */
+        get: operations["list_process_instances_api_v1_wf_instances_get"];
         put?: never;
         /**
          * Start Process Instance
@@ -293,6 +311,39 @@ export interface paths {
          *         ApiResponse[ProcessInstanceSummary]: 实例摘要。
          */
         post: operations["start_process_instance_api_v1_wf_instances_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wf/instances/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List My Instances
+         * @description 我发起的流程实例分页查询（当前用户 initiator_id 固有过滤）。
+         *
+         *     Args:
+         *         uow: 请求级工作单元。
+         *         page: 分页与排序参数。
+         *         status: 实例状态（逗号分隔多值 IN）。
+         *         business_type: 业务类型精确筛选。
+         *         business_id: 业务单据标识精确筛选。
+         *         definition_key: 流程标识精确筛选。
+         *         start_at: 启动时间下限（UTC）。
+         *         end_at: 启动时间上限（UTC）。
+         *
+         *     Returns:
+         *         ApiResponse[BasePageResponse[ProcessInstanceSummary]]: 实例摘要分页。
+         */
+        get: operations["list_my_instances_api_v1_wf_instances_mine_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -529,6 +580,33 @@ export interface paths {
          *         ApiResponse[ProcessTemplateImportResult]: 登记记录与结果分类。
          */
         post: operations["import_process_template_api_v1_wf_internal_process_templates_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wf/internal/todo-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Internal Todo Count
+         * @description 按显式用户取待办计数（服务间专用，与待办列表可见集合同口径）。
+         *
+         *     Args:
+         *         uow: 请求级工作单元。
+         *         user_id: 用户主键（由调用方服务身份担保）。
+         *
+         *     Returns:
+         *         ApiResponse[TodoCountResponse]: 统一响应，data 为 `{count}`。
+         */
+        get: operations["internal_todo_count_api_v1_wf_internal_todo_count_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -800,6 +878,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wf/tasks/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List My Done Tasks
+         * @description 我的已办分页查询（当前用户已完成任务，不限实例状态）。
+         *
+         *     Args:
+         *         uow: 请求级工作单元。
+         *         page: 分页与排序参数。
+         *         business_type: 业务类型精确筛选。
+         *         business_id: 业务单据标识精确筛选。
+         *         definition_key: 流程标识精确筛选。
+         *         start_at: 任务完成时间下限（UTC）。
+         *         end_at: 任务完成时间上限（UTC）。
+         *
+         *     Returns:
+         *         ApiResponse[BasePageResponse[WorkflowTaskItem]]: 已办分页条目。
+         */
+        get: operations["list_my_done_tasks_api_v1_wf_tasks_done_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wf/tasks/todo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List My Todo Tasks
+         * @description 我的待办分页查询（当前用户 pending 任务且实例 running）。
+         *
+         *     Args:
+         *         uow: 请求级工作单元。
+         *         page: 分页与排序参数。
+         *         business_type: 业务类型精确筛选。
+         *         business_id: 业务单据标识精确筛选。
+         *         definition_key: 流程标识精确筛选。
+         *         start_at: 任务创建时间下限（UTC）。
+         *         end_at: 任务创建时间上限（UTC）。
+         *
+         *     Returns:
+         *         ApiResponse[BasePageResponse[WorkflowTaskItem]]: 待办分页条目。
+         */
+        get: operations["list_my_todo_tasks_api_v1_wf_tasks_todo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wf/tasks/{task_id}/approve": {
         parameters: {
             query?: never;
@@ -956,6 +1098,20 @@ export interface components {
              */
             message: string;
         };
+        /** ApiResponse[BasePageResponse[ProcessInstanceSummary]] */
+        ApiResponse_BasePageResponse_ProcessInstanceSummary__: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["BasePageResponse_ProcessInstanceSummary_"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
         /** ApiResponse[BasePageResponse[ProcessTemplateRecord]] */
         ApiResponse_BasePageResponse_ProcessTemplateRecord__: {
             /**
@@ -978,6 +1134,20 @@ export interface components {
              */
             code: number;
             data?: components["schemas"]["BasePageResponse_WorkflowRecordItem_"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[BasePageResponse[WorkflowTaskItem]] */
+        ApiResponse_BasePageResponse_WorkflowTaskItem__: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["BasePageResponse_WorkflowTaskItem_"] | null;
             /**
              * Message
              * @default ok
@@ -1153,6 +1323,20 @@ export interface components {
              */
             message: string;
         };
+        /** ApiResponse[TodoCountResponse] */
+        ApiResponse_TodoCountResponse_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["TodoCountResponse"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
         /** ApiResponse[WorkflowEventTriggerResult] */
         ApiResponse_WorkflowEventTriggerResult_: {
             /**
@@ -1219,6 +1403,17 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** BasePageResponse[ProcessInstanceSummary] */
+        BasePageResponse_ProcessInstanceSummary_: {
+            /** List */
+            list: components["schemas"]["ProcessInstanceSummary"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+        };
         /** BasePageResponse[ProcessTemplateRecord] */
         BasePageResponse_ProcessTemplateRecord_: {
             /** List */
@@ -1234,6 +1429,17 @@ export interface components {
         BasePageResponse_WorkflowRecordItem_: {
             /** List */
             list: components["schemas"]["WorkflowRecordItem"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+        };
+        /** BasePageResponse[WorkflowTaskItem] */
+        BasePageResponse_WorkflowTaskItem_: {
+            /** List */
+            list: components["schemas"]["WorkflowTaskItem"][];
             /** Page */
             page: number;
             /** Size */
@@ -2446,6 +2652,17 @@ export interface components {
              */
             target_user_id: number;
         };
+        /**
+         * TodoCountResponse
+         * @description 内部待办计数响应（与通知服务内部未读响应同形）。
+         */
+        TodoCountResponse: {
+            /**
+             * Count
+             * @description 当前用户可见待办数
+             */
+            count: number;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -2655,6 +2872,72 @@ export interface components {
              * @description 转办目标审批人展示名
              */
             transfer_to_name?: string | null;
+        };
+        /**
+         * WorkflowTaskItem
+         * @description 我的待办 / 已办条目（任务摘要 + 所属实例摘要）。
+         */
+        WorkflowTaskItem: {
+            /**
+             * Assignee Id
+             * @description 审批人用户标识
+             */
+            assignee_id: string;
+            /**
+             * Assignee Name
+             * @description 审批人展示名（快照）
+             * @default
+             */
+            assignee_name: string;
+            /**
+             * Completed At
+             * @description 完成时间（UTC；待办为空）
+             */
+            completed_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             * @description 任务创建时间（UTC）
+             */
+            created_at: string;
+            /**
+             * Deadline
+             * @description 截止时间（UTC；为空表示未启用超时）
+             */
+            deadline?: string | null;
+            /**
+             * Id
+             * @description 任务主键（雪花 ID，字符串输出）
+             */
+            id: string;
+            /** @description 所属流程实例摘要 */
+            instance: components["schemas"]["ProcessInstanceSummary"];
+            /**
+             * Instance Id
+             * @description 所属流程实例主键
+             */
+            instance_id: string;
+            /**
+             * Node Id
+             * @description BPMN 节点标识
+             */
+            node_id: string;
+            /**
+             * Node Instance Id
+             * @description 所属节点实例主键
+             */
+            node_instance_id: string;
+            /**
+             * Node Name
+             * @description 节点名称（快照）
+             * @default
+             */
+            node_name: string;
+            /**
+             * Status
+             * @description 任务状态（pending / done）
+             */
+            status: string;
         };
     };
     responses: never;
@@ -3385,6 +3668,103 @@ export interface operations {
             };
         };
     };
+    list_process_instances_api_v1_wf_instances_get: {
+        parameters: {
+            query?: {
+                /** @description 实例状态（逗号分隔多值 IN：running / finished / rejected / abnormal） */
+                status?: string | null;
+                /** @description 业务类型（精确筛选） */
+                business_type?: string | null;
+                /** @description 业务单据标识（精确筛选） */
+                business_id?: string | null;
+                /** @description 发起人用户标识（正整数） */
+                initiator_id?: number | null;
+                /** @description 流程标识（精确筛选） */
+                definition_key?: string | null;
+                /** @description 时间下限（ISO 8601 UTC） */
+                start_at?: string | null;
+                /** @description 时间上限（ISO 8601 UTC） */
+                end_at?: string | null;
+                /** @description 页码（从 1 起） */
+                page?: number;
+                /** @description 每页条数（默认 20，上限 200） */
+                size?: number;
+                /** @description 排序字段，逗号分隔多值（如 status,created_at） */
+                order_by?: string | null;
+                /** @description 排序方向数组，与 order_by 位置一一对应 */
+                order?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BasePageResponse_ProcessInstanceSummary__"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
     start_process_instance_api_v1_wf_instances_post: {
         parameters: {
             query?: never;
@@ -3408,6 +3788,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_ProcessInstanceSummary_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    list_my_instances_api_v1_wf_instances_mine_get: {
+        parameters: {
+            query?: {
+                /** @description 实例状态（逗号分隔多值 IN：running / finished / rejected / abnormal） */
+                status?: string | null;
+                /** @description 业务类型（精确筛选） */
+                business_type?: string | null;
+                /** @description 业务单据标识（精确筛选） */
+                business_id?: string | null;
+                /** @description 流程标识（精确筛选） */
+                definition_key?: string | null;
+                /** @description 时间下限（ISO 8601 UTC） */
+                start_at?: string | null;
+                /** @description 时间上限（ISO 8601 UTC） */
+                end_at?: string | null;
+                /** @description 页码（从 1 起） */
+                page?: number;
+                /** @description 每页条数（默认 20，上限 200） */
+                size?: number;
+                /** @description 排序字段，逗号分隔多值（如 status,created_at） */
+                order_by?: string | null;
+                /** @description 排序方向数组，与 order_by 位置一一对应 */
+                order?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BasePageResponse_ProcessInstanceSummary__"];
                 };
             };
             /** @description 未认证 */
@@ -4067,6 +4542,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_ProcessTemplateImportResult_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    internal_todo_count_api_v1_wf_internal_todo_count_get: {
+        parameters: {
+            query: {
+                /** @description 用户主键（由调用方服务身份担保） */
+                user_id: number;
+            };
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TodoCountResponse_"];
                 };
             };
             /** @description 未认证 */
@@ -4899,6 +5453,192 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    list_my_done_tasks_api_v1_wf_tasks_done_get: {
+        parameters: {
+            query?: {
+                /** @description 业务类型（精确筛选） */
+                business_type?: string | null;
+                /** @description 业务单据标识（精确筛选） */
+                business_id?: string | null;
+                /** @description 流程标识（精确筛选） */
+                definition_key?: string | null;
+                /** @description 时间下限（ISO 8601 UTC） */
+                start_at?: string | null;
+                /** @description 时间上限（ISO 8601 UTC） */
+                end_at?: string | null;
+                /** @description 页码（从 1 起） */
+                page?: number;
+                /** @description 每页条数（默认 20，上限 200） */
+                size?: number;
+                /** @description 排序字段，逗号分隔多值（如 status,created_at） */
+                order_by?: string | null;
+                /** @description 排序方向数组，与 order_by 位置一一对应 */
+                order?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BasePageResponse_WorkflowTaskItem__"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    list_my_todo_tasks_api_v1_wf_tasks_todo_get: {
+        parameters: {
+            query?: {
+                /** @description 业务类型（精确筛选） */
+                business_type?: string | null;
+                /** @description 业务单据标识（精确筛选） */
+                business_id?: string | null;
+                /** @description 流程标识（精确筛选） */
+                definition_key?: string | null;
+                /** @description 时间下限（ISO 8601 UTC） */
+                start_at?: string | null;
+                /** @description 时间上限（ISO 8601 UTC） */
+                end_at?: string | null;
+                /** @description 页码（从 1 起） */
+                page?: number;
+                /** @description 每页条数（默认 20，上限 200） */
+                size?: number;
+                /** @description 排序字段，逗号分隔多值（如 status,created_at） */
+                order_by?: string | null;
+                /** @description 排序方向数组，与 order_by 位置一一对应 */
+                order?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BasePageResponse_WorkflowTaskItem__"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description 限流 */

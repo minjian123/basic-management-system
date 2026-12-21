@@ -40,6 +40,7 @@ from bms_workflow.domains.workflow.api import event as event_api
 from bms_workflow.domains.workflow.api import expression as expression_api
 from bms_workflow.domains.workflow.api import instance as instance_api
 from bms_workflow.domains.workflow.api import process as process_api
+from bms_workflow.domains.workflow.api import query as query_api
 from bms_workflow.domains.workflow.api import service_task as service_task_api
 from bms_workflow.domains.workflow.api import task as task_api
 from bms_workflow.domains.workflow.api import template as template_api
@@ -92,6 +93,10 @@ _PUBLIC_PERMISSIONS: ConcurrentStableDict[tuple[str, str], str] = ConcurrentStab
         ("POST", "/wf/instances/{instance_id}/abort"): "wf:manage",
         ("POST", "/wf/instances/{instance_id}/resume"): "wf:manage",
         ("GET", "/wf/instances/{instance_id}/records"): "wf:query",
+        ("GET", "/wf/instances"): "wf:query",
+        ("GET", "/wf/instances/mine"): "wf:query",
+        ("GET", "/wf/tasks/todo"): "wf:query",
+        ("GET", "/wf/tasks/done"): "wf:query",
         ("POST", "/wf/tasks/{task_id}/approve"): "wf:approve",
         ("POST", "/wf/tasks/{task_id}/transfer"): "wf:approve",
         ("POST", "/wf/expressions/validate"): "wf:define",
@@ -109,6 +114,9 @@ _INTERNAL_AUDIT_MARKERS: ConcurrentStableDict[tuple[str, str], str] = Concurrent
     }
 )
 """内部服务身份写路由的显式审计动作标注依赖。"""
+
+_INTERNAL_READ_ROUTES: ConcurrentStableSet[tuple[str, str]] = ConcurrentStableSet({("GET", "/wf/internal/todo-count")})
+"""内部只读路由（无权限码、无操作审计动作标注）。"""
 
 
 def _seq_xml(name: str = "审计流程") -> str:
@@ -167,6 +175,8 @@ class TestWorkflowPermissionWiring(ServiceUnitCase):
             template_api.internal_router,
             instance_api.router,
             instance_api.internal_router,
+            query_api.router,
+            query_api.internal_router,
             task_api.router,
             expression_api.router,
             service_task_api.router,
@@ -181,6 +191,9 @@ class TestWorkflowPermissionWiring(ServiceUnitCase):
                 codes = _route_permission_codes(route)
                 calls = _walk_calls(route.dependant)
                 for method in route.methods:
+                    if (method, route.path) in _INTERNAL_READ_ROUTES:
+                        assert not codes
+                        continue
                     if (
                         route in (instance_api.internal_router.routes)
                         or route in (template_api.internal_router.routes)

@@ -1,12 +1,32 @@
-"""流程实例与节点仓储（`wf_instance` / `wf_instance_node`）：查重、CAS 更新与节点序列读取。"""
+"""流程实例与节点仓储（`wf_instance` / `wf_instance_node`）：查重、分页过滤、CAS 更新与节点序列读取。"""
 
 from __future__ import annotations
 
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from datetime import datetime
+
+from sqlalchemy import func, select
+
+from bms_core.core.concurrent import (
+    ConcurrentStableDict,
+    ConcurrentStableList,
+    ConcurrentStableSet,
+)
 from bms_core.repositories.base_db_repository import BaseDbRepository
+from bms_core.schemas.pagination import BasePageQuery
+from bms_core.schemas.sorting import SortDirection, SortSpec
 from bms_workflow.domains.workflow.models.instance import WfInstance, WfInstanceNode
 
 __all__ = ["WfInstanceNodeRepository", "WfInstanceRepository"]
+
+_INSTANCE_SORTABLE: ConcurrentStableSet[str] = ConcurrentStableSet(
+    {"started_at", "ended_at", "created_at", "updated_at", "id"}
+)
+_DEFAULT_INSTANCE_SORT: ConcurrentStableList[SortSpec] = ConcurrentStableList(
+    (
+        SortSpec(field="started_at", direction=SortDirection.DESC),
+        SortSpec(field="id", direction=SortDirection.DESC),
+    )
+)
 
 
 class WfInstanceRepository(BaseDbRepository[WfInstance]):
@@ -140,6 +160,58 @@ class WfInstanceRepository(BaseDbRepository[WfInstance]):
         """
         statement = self._select().where(WfInstance.process_id == process_id).limit(1)
         return (await self._session.execute(statement)).scalars().first() is not None
+
+    async def page_filtered(
+        self,
+        query: BasePageQuery,
+        *,
+        statuses: ConcurrentStableList[str] | None = None,
+        business_type: str | None = None,
+        business_id: str | None = None,
+        initiator_id: int | None = None,
+        definition_key: str | None = None,
+        start_at: datetime | None = None,
+        end_at: datetime | None = None,
+    ) -> tuple[ConcurrentStableList[WfInstance], int]:
+        """实例列表 / 我发起的筛选分页（白名单排序，缺省 started_at 倒序）。
+
+        Args:
+            query: 页码分页与排序请求。
+            statuses: 实例状态多值筛选（None 或空表示不限）。
+            business_type: 业务类型精确筛选。
+            business_id: 业务单据标识精确筛选。
+            initiator_id: 发起人用户标识精确筛选。
+            definition_key: 流程标识精确筛选。
+            start_at: 启动时间下限（UTC）。
+            end_at: 启动时间上限（UTC）。
+
+        Returns:
+            tuple[ConcurrentStableList[WfInstance], int]: （当页实例, 总数）。
+        """
+        statement = self._select()
+        if statuses:
+            statement = statement.where(WfInstance.status.in_(tuple(statuses)))
+        if business_type:
+            statement = statement.where(WfInstance.business_type == business_type)
+        if business_id:
+            statement = statement.where(WfInstance.business_id == business_id)
+        if initiator_id is not None:
+            statement = statement.where(WfInstance.initiator_id == initiator_id)
+        if definition_key:
+            statement = statement.where(WfInstance.definition_key == definition_key)
+        if start_at is not None:
+            statement = statement.where(WfInstance.started_at >= start_at)
+        if end_at is not None:
+            statement = statement.where(WfInstance.started_at <= end_at)
+        total = int((await self._session.execute(select(func.count()).select_from(statement.subquery()))).scalar_one())
+        sort = query.specs(_INSTANCE_SORTABLE)
+        ordered = self._apply_sort(statement, sort if sort else _DEFAULT_INSTANCE_SORT)
+        rows = (
+            (await self._session.execute(ordered.limit(query.size).offset((query.page - 1) * query.size)))
+            .scalars()
+            .all()
+        )
+        return ConcurrentStableList(rows), total
 
     async def cas_update(
         self,

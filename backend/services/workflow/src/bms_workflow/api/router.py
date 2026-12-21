@@ -8,7 +8,7 @@
 from bms_core.api.base import mount_service_routers
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.transaction.api import build_branch_router
-from bms_workflow.domains.workflow.api import event, expression, instance, process, service_task, task, template
+from bms_workflow.domains.workflow.api import event, expression, instance, process, query, service_task, task, template
 
 api_router = mount_service_routers(
     ConcurrentStableList(
@@ -18,7 +18,9 @@ api_router = mount_service_routers(
             service_task.router,
             template.router,
             template.internal_router,
+            query.router,
             instance.router,
+            query.internal_router,
             instance.internal_router,
             event.internal_router,
             task.router,

@@ -25,7 +25,6 @@ from bms_platform.domains.dashboard.repositories.adapters import (
     NOTIFICATION_UNREAD_PATH,
     NotificationBadgeAdapter,
     NullDatasetProbe,
-    NullTodoCountProvider,
     RoleQueryAdapter,
 )
 from tests_support.cases import PlatformUnitCase
@@ -234,13 +233,7 @@ class TestNotificationBadgeAdapter(PlatformUnitCase):
 
 
 class TestPlaceholders(PlatformUnitCase):
-    """两个占位实现。"""
-
-    async def test_todo_unavailable(self) -> None:
-        """待办占位恒不可用（工作流未落地）。"""
-        view = await NullTodoCountProvider().todo_count(1)
-
-        assert (view.count, view.available, view.reason) == (0, False, "workflow_unavailable")
+    """数据集探测占位实现（待办占位已由工作流真实适配器替换）。"""
 
     async def test_dataset_probe_returns_none(self) -> None:
         """数据集探测恒回「未接入」（None）。"""

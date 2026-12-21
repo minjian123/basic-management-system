@@ -11,8 +11,8 @@ from bms_platform.domains.dashboard import dto, ports, public
 from bms_platform.domains.dashboard.repositories.adapters import (
     NotificationBadgeAdapter,
     NullDatasetProbe,
-    NullTodoCountProvider,
     RoleQueryAdapter,
+    WorkflowTodoCountAdapter,
 )
 from bms_platform.domains.dashboard.repositories.card import DashboardCardI18nRepository, DashboardCardRepository
 from bms_platform.domains.dashboard.repositories.template import DashboardTemplateRepository
@@ -62,7 +62,7 @@ class TestDashboardPublicExports(PlatformUnitCase):
             DashboardTemplateRepository,
             RoleQueryAdapter,
             NotificationBadgeAdapter,
-            NullTodoCountProvider,
+            WorkflowTodoCountAdapter,
             NullDatasetProbe,
         )
 

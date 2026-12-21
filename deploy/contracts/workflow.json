@@ -55,6 +55,33 @@
         "title": "ApiResponse[BasePageResponse[ProcessDefinitionListItem]]",
         "type": "object"
       },
+      "ApiResponse_BasePageResponse_ProcessInstanceSummary__": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BasePageResponse_ProcessInstanceSummary_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BasePageResponse[ProcessInstanceSummary]]",
+        "type": "object"
+      },
       "ApiResponse_BasePageResponse_ProcessTemplateRecord__": {
         "additionalProperties": false,
         "properties": {
@@ -107,6 +134,33 @@
           }
         },
         "title": "ApiResponse[BasePageResponse[WorkflowRecordItem]]",
+        "type": "object"
+      },
+      "ApiResponse_BasePageResponse_WorkflowTaskItem__": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BasePageResponse_WorkflowTaskItem_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BasePageResponse[WorkflowTaskItem]]",
         "type": "object"
       },
       "ApiResponse_BranchRecoverView_": {
@@ -427,6 +481,33 @@
         "title": "ApiResponse[ServiceTaskHandlerListResult]",
         "type": "object"
       },
+      "ApiResponse_TodoCountResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodoCountResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[TodoCountResponse]",
+        "type": "object"
+      },
       "ApiResponse_WorkflowEventTriggerResult_": {
         "additionalProperties": false,
         "properties": {
@@ -569,6 +650,38 @@
         "title": "BasePageResponse[ProcessDefinitionListItem]",
         "type": "object"
       },
+      "BasePageResponse_ProcessInstanceSummary_": {
+        "additionalProperties": false,
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessInstanceSummary"
+            },
+            "title": "List",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size"
+        ],
+        "title": "BasePageResponse[ProcessInstanceSummary]",
+        "type": "object"
+      },
       "BasePageResponse_ProcessTemplateRecord_": {
         "additionalProperties": false,
         "properties": {
@@ -631,6 +744,38 @@
           "size"
         ],
         "title": "BasePageResponse[WorkflowRecordItem]",
+        "type": "object"
+      },
+      "BasePageResponse_WorkflowTaskItem_": {
+        "additionalProperties": false,
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowTaskItem"
+            },
+            "title": "List",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size"
+        ],
+        "title": "BasePageResponse[WorkflowTaskItem]",
         "type": "object"
       },
       "BranchExecuteRequest": {
@@ -2593,6 +2738,23 @@
         "title": "TaskTransferRequest",
         "type": "object"
       },
+      "TodoCountResponse": {
+        "additionalProperties": false,
+        "description": "内部待办计数响应（与通知服务内部未读响应同形）。",
+        "properties": {
+          "count": {
+            "description": "当前用户可见待办数",
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "TodoCountResponse",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -2913,6 +3075,102 @@
           "created_at"
         ],
         "title": "WorkflowRecordItem",
+        "type": "object"
+      },
+      "WorkflowTaskItem": {
+        "additionalProperties": false,
+        "description": "我的待办 / 已办条目（任务摘要 + 所属实例摘要）。",
+        "properties": {
+          "assignee_id": {
+            "description": "审批人用户标识",
+            "title": "Assignee Id",
+            "type": "string"
+          },
+          "assignee_name": {
+            "default": "",
+            "description": "审批人展示名（快照）",
+            "title": "Assignee Name",
+            "type": "string"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "完成时间（UTC；待办为空）",
+            "title": "Completed At"
+          },
+          "created_at": {
+            "description": "任务创建时间（UTC）",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deadline": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "截止时间（UTC；为空表示未启用超时）",
+            "title": "Deadline"
+          },
+          "id": {
+            "description": "任务主键（雪花 ID，字符串输出）",
+            "title": "Id",
+            "type": "string"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/ProcessInstanceSummary",
+            "description": "所属流程实例摘要"
+          },
+          "instance_id": {
+            "description": "所属流程实例主键",
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "node_id": {
+            "description": "BPMN 节点标识",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "node_instance_id": {
+            "description": "所属节点实例主键",
+            "title": "Node Instance Id",
+            "type": "string"
+          },
+          "node_name": {
+            "default": "",
+            "description": "节点名称（快照）",
+            "title": "Node Name",
+            "type": "string"
+          },
+          "status": {
+            "description": "任务状态（pending / done）",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "instance_id",
+          "node_instance_id",
+          "node_id",
+          "assignee_id",
+          "status",
+          "created_at",
+          "instance"
+        ],
+        "title": "WorkflowTaskItem",
         "type": "object"
       }
     }
@@ -3874,6 +4132,290 @@
       }
     },
     "/api/v1/wf/instances": {
+      "get": {
+        "description": "管理端流程实例分页查询（状态多值 IN 与多条件精确筛选）。\n\nArgs:\n    uow: 请求级工作单元。\n    page: 分页与排序参数。\n    status: 实例状态（逗号分隔多值 IN）。\n    business_type: 业务类型精确筛选。\n    business_id: 业务单据标识精确筛选。\n    initiator_id: 发起人用户标识精确筛选。\n    definition_key: 流程标识精确筛选。\n    start_at: 启动时间下限（UTC）。\n    end_at: 启动时间上限（UTC）。\n\nReturns:\n    ApiResponse[BasePageResponse[ProcessInstanceSummary]]: 实例摘要分页。",
+        "operationId": "list_process_instances_api_v1_wf_instances_get",
+        "parameters": [
+          {
+            "description": "实例状态（逗号分隔多值 IN：running / finished / rejected / abnormal）",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "实例状态（逗号分隔多值 IN：running / finished / rejected / abnormal）",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "业务类型（精确筛选）",
+            "in": "query",
+            "name": "business_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "业务类型（精确筛选）",
+              "title": "Business Type"
+            }
+          },
+          {
+            "description": "业务单据标识（精确筛选）",
+            "in": "query",
+            "name": "business_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "业务单据标识（精确筛选）",
+              "title": "Business Id"
+            }
+          },
+          {
+            "description": "发起人用户标识（正整数）",
+            "in": "query",
+            "name": "initiator_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "发起人用户标识（正整数）",
+              "title": "Initiator Id"
+            }
+          },
+          {
+            "description": "流程标识（精确筛选）",
+            "in": "query",
+            "name": "definition_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "流程标识（精确筛选）",
+              "title": "Definition Key"
+            }
+          },
+          {
+            "description": "时间下限（ISO 8601 UTC）",
+            "in": "query",
+            "name": "start_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "时间下限（ISO 8601 UTC）",
+              "title": "Start At"
+            }
+          },
+          {
+            "description": "时间上限（ISO 8601 UTC）",
+            "in": "query",
+            "name": "end_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "时间上限（ISO 8601 UTC）",
+              "title": "End At"
+            }
+          },
+          {
+            "description": "页码（从 1 起）",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码（从 1 起）",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数（默认 20，上限 200）",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "每页条数（默认 20，上限 200）",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "排序字段，逗号分隔多值（如 status,created_at）",
+            "in": "query",
+            "name": "order_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序字段，逗号分隔多值（如 status,created_at）",
+              "title": "Order By"
+            }
+          },
+          {
+            "description": "排序方向数组，与 order_by 位置一一对应",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序方向数组，与 order_by 位置一一对应",
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BasePageResponse_ProcessInstanceSummary__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List Process Instances",
+        "tags": [
+          "wf-query"
+        ]
+      },
       "post": {
         "description": "管理端启动流程实例（最新已发布版本；幂等键必填）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    req: 启动请求。\n    idempotency_key: 启动幂等键请求头。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 实例摘要。",
         "operationId": "start_process_instance_api_v1_wf_instances_post",
@@ -3977,6 +4519,273 @@
         "summary": "Start Process Instance",
         "tags": [
           "wf-instance"
+        ]
+      }
+    },
+    "/api/v1/wf/instances/mine": {
+      "get": {
+        "description": "我发起的流程实例分页查询（当前用户 initiator_id 固有过滤）。\n\nArgs:\n    uow: 请求级工作单元。\n    page: 分页与排序参数。\n    status: 实例状态（逗号分隔多值 IN）。\n    business_type: 业务类型精确筛选。\n    business_id: 业务单据标识精确筛选。\n    definition_key: 流程标识精确筛选。\n    start_at: 启动时间下限（UTC）。\n    end_at: 启动时间上限（UTC）。\n\nReturns:\n    ApiResponse[BasePageResponse[ProcessInstanceSummary]]: 实例摘要分页。",
+        "operationId": "list_my_instances_api_v1_wf_instances_mine_get",
+        "parameters": [
+          {
+            "description": "实例状态（逗号分隔多值 IN：running / finished / rejected / abnormal）",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "实例状态（逗号分隔多值 IN：running / finished / rejected / abnormal）",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "业务类型（精确筛选）",
+            "in": "query",
+            "name": "business_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "业务类型（精确筛选）",
+              "title": "Business Type"
+            }
+          },
+          {
+            "description": "业务单据标识（精确筛选）",
+            "in": "query",
+            "name": "business_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "业务单据标识（精确筛选）",
+              "title": "Business Id"
+            }
+          },
+          {
+            "description": "流程标识（精确筛选）",
+            "in": "query",
+            "name": "definition_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "流程标识（精确筛选）",
+              "title": "Definition Key"
+            }
+          },
+          {
+            "description": "时间下限（ISO 8601 UTC）",
+            "in": "query",
+            "name": "start_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "时间下限（ISO 8601 UTC）",
+              "title": "Start At"
+            }
+          },
+          {
+            "description": "时间上限（ISO 8601 UTC）",
+            "in": "query",
+            "name": "end_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "时间上限（ISO 8601 UTC）",
+              "title": "End At"
+            }
+          },
+          {
+            "description": "页码（从 1 起）",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码（从 1 起）",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数（默认 20，上限 200）",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "每页条数（默认 20，上限 200）",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "排序字段，逗号分隔多值（如 status,created_at）",
+            "in": "query",
+            "name": "order_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序字段，逗号分隔多值（如 status,created_at）",
+              "title": "Order By"
+            }
+          },
+          {
+            "description": "排序方向数组，与 order_by 位置一一对应",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序方向数组，与 order_by 位置一一对应",
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BasePageResponse_ProcessInstanceSummary__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List My Instances",
+        "tags": [
+          "wf-query"
         ]
       }
     },
@@ -4962,6 +5771,118 @@
         "summary": "Import Process Template",
         "tags": [
           "wf-template-internal"
+        ]
+      }
+    },
+    "/api/v1/wf/internal/todo-count": {
+      "get": {
+        "description": "按显式用户取待办计数（服务间专用，与待办列表可见集合同口径）。\n\nArgs:\n    uow: 请求级工作单元。\n    user_id: 用户主键（由调用方服务身份担保）。\n\nReturns:\n    ApiResponse[TodoCountResponse]: 统一响应，data 为 `{count}`。",
+        "operationId": "internal_todo_count_api_v1_wf_internal_todo_count_get",
+        "parameters": [
+          {
+            "description": "用户主键（由调用方服务身份担保）",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "用户主键（由调用方服务身份担保）",
+              "exclusiveMinimum": 0,
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TodoCountResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Internal Todo Count",
+        "tags": [
+          "wf-query-internal"
         ]
       }
     },
@@ -6215,6 +7136,502 @@
         "summary": "List Service Task Handlers",
         "tags": [
           "wf-service-task"
+        ]
+      }
+    },
+    "/api/v1/wf/tasks/done": {
+      "get": {
+        "description": "我的已办分页查询（当前用户已完成任务，不限实例状态）。\n\nArgs:\n    uow: 请求级工作单元。\n    page: 分页与排序参数。\n    business_type: 业务类型精确筛选。\n    business_id: 业务单据标识精确筛选。\n    definition_key: 流程标识精确筛选。\n    start_at: 任务完成时间下限（UTC）。\n    end_at: 任务完成时间上限（UTC）。\n\nReturns:\n    ApiResponse[BasePageResponse[WorkflowTaskItem]]: 已办分页条目。",
+        "operationId": "list_my_done_tasks_api_v1_wf_tasks_done_get",
+        "parameters": [
+          {
+            "description": "业务类型（精确筛选）",
+            "in": "query",
+            "name": "business_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "业务类型（精确筛选）",
+              "title": "Business Type"
+            }
+          },
+          {
+            "description": "业务单据标识（精确筛选）",
+            "in": "query",
+            "name": "business_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "业务单据标识（精确筛选）",
+              "title": "Business Id"
+            }
+          },
+          {
+            "description": "流程标识（精确筛选）",
+            "in": "query",
+            "name": "definition_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "流程标识（精确筛选）",
+              "title": "Definition Key"
+            }
+          },
+          {
+            "description": "时间下限（ISO 8601 UTC）",
+            "in": "query",
+            "name": "start_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "时间下限（ISO 8601 UTC）",
+              "title": "Start At"
+            }
+          },
+          {
+            "description": "时间上限（ISO 8601 UTC）",
+            "in": "query",
+            "name": "end_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "时间上限（ISO 8601 UTC）",
+              "title": "End At"
+            }
+          },
+          {
+            "description": "页码（从 1 起）",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码（从 1 起）",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数（默认 20，上限 200）",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "每页条数（默认 20，上限 200）",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "排序字段，逗号分隔多值（如 status,created_at）",
+            "in": "query",
+            "name": "order_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序字段，逗号分隔多值（如 status,created_at）",
+              "title": "Order By"
+            }
+          },
+          {
+            "description": "排序方向数组，与 order_by 位置一一对应",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序方向数组，与 order_by 位置一一对应",
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BasePageResponse_WorkflowTaskItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List My Done Tasks",
+        "tags": [
+          "wf-query"
+        ]
+      }
+    },
+    "/api/v1/wf/tasks/todo": {
+      "get": {
+        "description": "我的待办分页查询（当前用户 pending 任务且实例 running）。\n\nArgs:\n    uow: 请求级工作单元。\n    page: 分页与排序参数。\n    business_type: 业务类型精确筛选。\n    business_id: 业务单据标识精确筛选。\n    definition_key: 流程标识精确筛选。\n    start_at: 任务创建时间下限（UTC）。\n    end_at: 任务创建时间上限（UTC）。\n\nReturns:\n    ApiResponse[BasePageResponse[WorkflowTaskItem]]: 待办分页条目。",
+        "operationId": "list_my_todo_tasks_api_v1_wf_tasks_todo_get",
+        "parameters": [
+          {
+            "description": "业务类型（精确筛选）",
+            "in": "query",
+            "name": "business_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "业务类型（精确筛选）",
+              "title": "Business Type"
+            }
+          },
+          {
+            "description": "业务单据标识（精确筛选）",
+            "in": "query",
+            "name": "business_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "业务单据标识（精确筛选）",
+              "title": "Business Id"
+            }
+          },
+          {
+            "description": "流程标识（精确筛选）",
+            "in": "query",
+            "name": "definition_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "流程标识（精确筛选）",
+              "title": "Definition Key"
+            }
+          },
+          {
+            "description": "时间下限（ISO 8601 UTC）",
+            "in": "query",
+            "name": "start_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "时间下限（ISO 8601 UTC）",
+              "title": "Start At"
+            }
+          },
+          {
+            "description": "时间上限（ISO 8601 UTC）",
+            "in": "query",
+            "name": "end_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "时间上限（ISO 8601 UTC）",
+              "title": "End At"
+            }
+          },
+          {
+            "description": "页码（从 1 起）",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码（从 1 起）",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数（默认 20，上限 200）",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "每页条数（默认 20，上限 200）",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "排序字段，逗号分隔多值（如 status,created_at）",
+            "in": "query",
+            "name": "order_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序字段，逗号分隔多值（如 status,created_at）",
+              "title": "Order By"
+            }
+          },
+          {
+            "description": "排序方向数组，与 order_by 位置一一对应",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序方向数组，与 order_by 位置一一对应",
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BasePageResponse_WorkflowTaskItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List My Todo Tasks",
+        "tags": [
+          "wf-query"
         ]
       }
     },

@@ -34,7 +34,7 @@ from bms_core.transfer.base import ColumnSpec
 from bms_platform.domains.dashboard.repositories.adapters import (
     NotificationBadgeAdapter,
     NullDatasetProbe,
-    NullTodoCountProvider,
+    WorkflowTodoCountAdapter,
 )
 from bms_platform.domains.dashboard.repositories.adapters import (
     RoleQueryAdapter as DashboardRoleQueryAdapter,
@@ -624,14 +624,14 @@ def build_dashboard_service(
 ) -> DashboardService:
     """构造首页工作台服务（卡片 / 模板 / 布局 / 角标）。
 
-    **为什么在装配面构造**：角色读面属 `role` 域、未读角标属通知服务、待办与数据集属未落地能力——
-    域实现不得 import 他域实现，由装配面注入端口实现（依赖方向恒为「装配 → 域」）。
+    **为什么在装配面构造**：角色读面属 `role` 域、未读角标属通知服务、待办角标属工作流服务、
+    数据集属未落地能力——域实现不得 import 他域实现，由装配面注入端口实现（依赖方向恒为「装配 → 域」）。
 
     Args:
         tenant_uow: 请求级工作单元（租户库：卡片 / 模板）。
         cache: 缓存 Region（卡片清单与解析结构）。
         preferences: 用户偏好存储（个人布局）。
-        service_client: 服务间调用客户端（通知服务内部未读端点）。
+        service_client: 服务间调用客户端（通知服务内部未读端点 / 工作流内部待办计数端点）。
 
     Returns:
         DashboardService: 首页工作台服务实例。
@@ -645,7 +645,7 @@ def build_dashboard_service(
         templates=DashboardTemplateRepository(session),
         preferences=preferences,
         roles=DashboardRoleQueryAdapter[RoleSummary](RoleQueryService(session)),
-        todo=NullTodoCountProvider(),
+        todo=WorkflowTodoCountAdapter(client=service_client),
         notifications=NotificationBadgeAdapter(client=service_client),
         datasets=NullDatasetProbe(),
         cache=cache,

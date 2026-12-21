@@ -14,8 +14,12 @@ from bms_core.core.concurrent import ConcurrentStableList
 __all__ = [
     "CAPABILITY_MDM_APPROVER_RESOLVE",
     "CAPABILITY_PLATFORM_USER_QUERY",
+    "CAPABILITY_WORKFLOW_TODO_COUNT",
     "WORKFLOW_CAPABILITY_USAGES",
 ]
+
+CAPABILITY_WORKFLOW_TODO_COUNT = "workflow.workflow.todo-count"
+"""内部待办计数端点能力名（`kind=read`；提供方 workflow；平台消费方白名单放行）。"""
 
 CAPABILITY_MDM_APPROVER_RESOLVE = "mdm.mdm.approver-resolve"
 """组织审批人候选解析只读出口（`kind=read`；提供方 mdm）。"""
