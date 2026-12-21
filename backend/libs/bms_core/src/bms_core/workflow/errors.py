@@ -2,8 +2,8 @@
 
 口径（01_02 详细设计 §9、02_01 详细设计 §8）：
 - 与 `BaseWorkflowEngine` 契约同域（`bms_core.workflow`），占位实现与真实实现抛同一套异常；
-- 码位段为 `60001 / 60002 / 60003 / 60004 / 60005 / 60006 / 60007 / 60009 / 60010`（02_01 增 60007
-  引用保护、60010 定义状态 / 并发冲突；03_01 增 60005 重复提交），**不修改**全局
+- 码位段为 `60001 / 60002 / 60003 / 60004 / 60005 / 60006 / 60007 / 60008 / 60009 / 60010`（02_01 增 60007
+  引用保护、60010 定义状态 / 并发冲突；03_01 增 60005 重复提交；03_04 补 60008 会签未完成保留），**不修改**全局
   `bms_core.core.error_codes.ErrorCode` 枚举、中英文文案种子与 HTTP 状态映射（统一登记归 05_02）；
 - 默认消息为空时 `str(exc)` 为 `error.<code>`，由前端按错误码映射文案；`data` 只承载实例 /
   任务标识与原因分类，不放流程变量等敏感内容。
@@ -14,6 +14,7 @@ from __future__ import annotations
 from bms_core.core.exceptions import BizError
 
 __all__ = [
+    "WORKFLOW_COUNTERSIGN_INCOMPLETE",
     "WORKFLOW_DEFINITION_INVALID",
     "WORKFLOW_DEFINITION_NOT_FOUND",
     "WORKFLOW_DEFINITION_REFERENCED",
@@ -23,6 +24,7 @@ __all__ = [
     "WORKFLOW_INSTANCE_START_FAILED",
     "WORKFLOW_TASK_ACTION_INVALID",
     "WORKFLOW_TASK_NOT_FOUND",
+    "WorkflowCountersignIncompleteError",
     "WorkflowDefinitionInvalidError",
     "WorkflowDefinitionNotFoundError",
     "WorkflowDefinitionReferencedError",
@@ -48,13 +50,16 @@ WORKFLOW_TASK_ACTION_INVALID = 60004
 """任务 / 实例状态不允许该动作、转办暂不支持、并发乐观锁冲突或非法变量。"""
 
 WORKFLOW_DUPLICATE_SUBMISSION = 60005
-"""重复提交被拦截（03_01 增：幂等键处理中 / 键冲突；审批动作幂等归 03_04）。"""
+"""重复提交被拦截（03_01 增启动幂等处理中 / 键冲突；03_04 扩展全部写接口信封前置去重与首次结果回放）。"""
 
 WORKFLOW_DEFINITION_INVALID = 60006
 """BPMN XML 非法或 SpiffWorkflow 解析失败（部署 / 保存校验）。"""
 
 WORKFLOW_DEFINITION_REFERENCED = 60007
 """已发布或下架流程定义被实例引用，不可删除（02_01 设计 §6.4）。"""
+
+WORKFLOW_COUNTERSIGN_INCOMPLETE = 60008
+"""会签节点未全部完成（03_04 补齐常量保留；正常部分同意按等待成功返回，暂不主动抛出）。"""
 
 WORKFLOW_ENGINE_ERROR = 60009
 """引擎执行异常、线程池超时、运行态快照缺失 / 损坏 / 版本不兼容。"""
@@ -156,6 +161,19 @@ class WorkflowDefinitionReferencedError(WorkflowError):
             data: 随附数据（定义标识、版本与引用实例标识，不含敏感内容）。
         """
         super().__init__(WORKFLOW_DEFINITION_REFERENCED, message, http_status=200, data=data)
+
+
+class WorkflowCountersignIncompleteError(WorkflowError):
+    """会签节点未全部完成（`60008`；保留异常类，正常部分同意不主动抛出）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化会签未完成异常。
+
+        Args:
+            message: 提示信息（缺省按 `error.60008` 由前端映射）。
+            data: 随附数据（节点 / 任务标识与原因，不含敏感内容）。
+        """
+        super().__init__(WORKFLOW_COUNTERSIGN_INCOMPLETE, message, http_status=200, data=data)
 
 
 class WorkflowEngineError(WorkflowError):

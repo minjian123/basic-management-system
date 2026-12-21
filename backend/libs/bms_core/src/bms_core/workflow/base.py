@@ -51,11 +51,11 @@ WORKFLOW_STATUS_TRANSITIONS: ConcurrentStableFrozenDict[str, ConcurrentStableFro
             "running": ConcurrentStableFrozenList(("finished", "rejected", "abnormal")),
             "finished": ConcurrentStableFrozenList(),
             "rejected": ConcurrentStableFrozenList(),
-            "abnormal": ConcurrentStableFrozenList(),
+            "abnormal": ConcurrentStableFrozenList(("running", "finished", "rejected")),
         }
     )
 )
-"""实例状态合法迁移表（当前运行中可进入各终态；终态暂无出边，异常恢复归 03_04 按设计扩展）。"""
+"""实例状态合法迁移表（运行中可进入各终态；异常可恢复为运行中 / 完成或人工中止为已驳回；完成与已驳回为终态）。"""
 
 
 def is_valid_workflow_transition(current: str, target: str) -> bool:
@@ -133,6 +133,9 @@ class ProcessInstance(BaseProcessContract):
 
     status: str = "running"
     """实例状态（四态：`running` / `finished` / `rejected` / `abnormal`，取值见 `WORKFLOW_STATUS`）。"""
+
+    summary_payload: ConcurrentStableDict[str, object] | None = None
+    """首次完整实例摘要载荷（幂等回放与 HTTP 首结果一致；缺省 None 由调用方回落读库）。"""
 
 
 @dataclass(frozen=True)
@@ -273,6 +276,48 @@ class BaseWorkflowEngine(BasePluggable, ABC):
 
         Returns:
             ProcessInstance: 实例投影（不推进引擎）。
+        """
+
+    @abstractmethod
+    async def abort_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """人工中止异常流程实例（仅异常态可中止；取消待办、跳过节点、置已驳回并保留诊断）。
+
+        Args:
+            instance_id: 实例 id。
+            operator_id: 操作人用户标识（可选；传入时校验非空）。
+            comment: 管理操作意见（可选；仅用于审计留痕）。
+            idempotency_key: 写接口幂等键（可选）。
+
+        Returns:
+            ProcessInstance: 中止后的实例投影（`status="rejected"`）。
+        """
+
+    @abstractmethod
+    async def resume_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """人工恢复异常流程实例（基于固定版本快照重放并对待办）。
+
+        Args:
+            instance_id: 实例 id。
+            operator_id: 操作人用户标识（可选；传入时校验非空）。
+            comment: 管理操作意见（可选；仅用于审计留痕）。
+            idempotency_key: 写接口幂等键（可选）。
+
+        Returns:
+            ProcessInstance: 恢复后的实例投影（`status="running"` / `"finished"`）。
         """
 
 

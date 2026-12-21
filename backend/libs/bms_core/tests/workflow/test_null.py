@@ -144,6 +144,32 @@ class TestTransferTask(UnitCase):
         assert instance.status == "running"
 
 
+class TestAbnormalManagement(UnitCase):
+    """异常实例管理：中止 / 恢复固定返回占位实例（不连引擎）。"""
+
+    async def test_abort_instance_returns_rejected_placeholder(self) -> None:
+        """中止占位返回已驳回态占位实例，接受并忽略新参数。"""
+        engine = NullWorkflowEngine()
+
+        instance = await engine.abort_instance(
+            "instance-1", operator_id=1001, comment="人工中止", idempotency_key="idem-3"
+        )
+
+        assert instance.process_id == NULL_INSTANCE_ID
+        assert instance.status == "rejected"
+
+    async def test_resume_instance_returns_running_placeholder(self) -> None:
+        """恢复占位返回运行中态占位实例，接受并忽略新参数。"""
+        engine = NullWorkflowEngine()
+
+        instance = await engine.resume_instance(
+            "instance-1", operator_id=1001, comment="人工恢复", idempotency_key="idem-4"
+        )
+
+        assert instance.process_id == NULL_INSTANCE_ID
+        assert instance.status == "running"
+
+
 class TestPlaceholderShape(UnitCase):
     """占位实现形状：登记为 null 能力且可被装配识别。"""
 

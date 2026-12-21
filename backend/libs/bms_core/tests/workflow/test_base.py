@@ -88,22 +88,26 @@ class TestConstants(UnitCase):
         ]
 
     def test_status_transition_table(self) -> None:
-        """合法迁移表：运行中仅可进入三个终态，终态暂无出边（03_04 恢复按设计扩展）。"""
+        """合法迁移表：运行中可进入各终态；异常可恢复为运行中 / 完成或人工中止为已驳回；完成与已驳回无出边。"""
         assert {key: list(value) for key, value in WORKFLOW_STATUS_TRANSITIONS.items()} == {
             "running": ["finished", "rejected", "abnormal"],
             "finished": [],
             "rejected": [],
-            "abnormal": [],
+            "abnormal": ["running", "finished", "rejected"],
         }
 
     def test_is_valid_workflow_transition(self) -> None:
-        """迁移谓词：运行中到三个终态合法、终态出边与非法目标均拒绝。"""
+        """迁移谓词：运行中 / 异常合法出边放行、终态出边与非法目标均拒绝。"""
         assert is_valid_workflow_transition("running", "finished") is True
         assert is_valid_workflow_transition("running", "rejected") is True
         assert is_valid_workflow_transition("running", "abnormal") is True
-        for terminal in ("finished", "rejected", "abnormal"):
+        for target in ("running", "finished", "rejected"):
+            assert is_valid_workflow_transition("abnormal", target) is True
+        for terminal in ("finished", "rejected"):
             assert is_valid_workflow_transition(terminal, "running") is False
             assert is_valid_workflow_transition(terminal, terminal) is False
+            assert is_valid_workflow_transition(terminal, "abnormal") is False
+        assert is_valid_workflow_transition("abnormal", "abnormal") is False
         assert is_valid_workflow_transition("unknown", "finished") is False
         assert is_valid_workflow_transition("running", "unknown") is False
 
@@ -119,7 +123,7 @@ class TestValueObjects(UnitCase):
         assert definition.definition_key == "leave"
 
     def test_process_instance_defaults(self) -> None:
-        """流程实例缺省为运行中、业务位与当前节点为空。"""
+        """流程实例缺省为运行中、业务位与当前节点为空、摘要回放载荷缺省 None。"""
         instance = ProcessInstance(process_id="p-1")
 
         assert instance.status == "running"
@@ -127,6 +131,7 @@ class TestValueObjects(UnitCase):
         assert instance.business_type == ""
         assert instance.business_id == ""
         assert instance.current_node == ""
+        assert instance.summary_payload is None
 
     def test_workflow_task_defaults(self) -> None:
         """待办任务缺省为待处理。"""
@@ -155,7 +160,7 @@ class TestContractShape(UnitCase):
         assert BaseWorkflowEngine.contract_version == DEFAULT_CONTRACT_VERSION
 
     def test_contract_is_abstract(self) -> None:
-        """契约不可直接实例化（部署 / 启动 / 完成任务三个方法必须实现）。"""
+        """契约不可直接实例化（部署 / 启动 / 动作 / 撤回 / 转办 / 中止 / 恢复方法必须实现）。"""
         with pytest.raises(TypeError):
             cast("Any", BaseWorkflowEngine)()
 
@@ -167,6 +172,17 @@ class TestContractShape(UnitCase):
         for name in ("variables", "idempotency_key", "initiator_id", "initiator_name"):
             assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
             assert parameters[name].default is None
+
+    def test_abnormal_management_methods_are_abstract(self) -> None:
+        """中止 / 恢复为抽象契约方法，新增关键字参数均为可选以保持旧调用兼容。"""
+        for method_name in ("abort_instance", "resume_instance"):
+            method = getattr(BaseWorkflowEngine, method_name)
+            assert getattr(method, "__isabstractmethod__", False) is True
+            parameters = inspect.signature(method).parameters
+            assert parameters["instance_id"].default is inspect.Parameter.empty
+            for name in ("operator_id", "comment", "idempotency_key"):
+                assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+                assert parameters[name].default is None
 
 
 class TestProvider(UnitCase):

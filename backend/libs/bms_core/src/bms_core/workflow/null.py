@@ -139,3 +139,47 @@ class NullWorkflowEngine(BaseWorkflowEngine, BaseNullObject):
         """
         del task_id, target_user_id, comment, operator_id, idempotency_key
         return ProcessInstance(process_id=NULL_INSTANCE_ID, status="running")
+
+    async def abort_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """固定返回占位实例（不连引擎）。
+
+        Args:
+            instance_id: 实例 id（占位忽略）。
+            operator_id: 操作人用户标识（占位忽略）。
+            comment: 管理操作意见（占位忽略）。
+            idempotency_key: 写接口幂等键（占位忽略）。
+
+        Returns:
+            ProcessInstance: 占位实例（`process_id` 为 `NULL_INSTANCE_ID`、`status="rejected"`）。
+        """
+        del instance_id, operator_id, comment, idempotency_key
+        return ProcessInstance(process_id=NULL_INSTANCE_ID, status="rejected")
+
+    async def resume_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """固定返回占位实例（不连引擎）。
+
+        Args:
+            instance_id: 实例 id（占位忽略）。
+            operator_id: 操作人用户标识（占位忽略）。
+            comment: 管理操作意见（占位忽略）。
+            idempotency_key: 写接口幂等键（占位忽略）。
+
+        Returns:
+            ProcessInstance: 占位实例（`process_id` 为 `NULL_INSTANCE_ID`、`status="running"`）。
+        """
+        del instance_id, operator_id, comment, idempotency_key
+        return ProcessInstance(process_id=NULL_INSTANCE_ID, status="running")
