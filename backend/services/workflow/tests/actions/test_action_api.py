@@ -107,16 +107,31 @@ class _FakeUow:
 class TestActionApi(WorkflowCase):
     """审批动作与查询接口 HTTP 用例（系统宿主真实服务）。"""
 
+    _auto_post_seq: int = 0
+
+    async def _post(self, path: str, **kwargs: Any) -> Any:
+        """自动补必填幂等头（已显式携带者原样保留，覆盖缺头 / 冲突场景）。"""
+        headers = kwargs.pop("headers", None)
+        merged: ConcurrentStableDict[str, str] = ConcurrentStableDict()
+        if headers is not None:
+            for key, value in dict(headers).items():
+                merged.set(str(key), str(value))
+        if "Idempotency-Key" not in merged:
+            self._auto_post_seq += 1
+            merged.set("Idempotency-Key", self.slug(f"auto_{self._auto_post_seq}"))
+        kwargs["headers"] = dict(merged)
+        return await self.http.post(path, **kwargs)
+
     async def _publish(self, key: str, xml: str) -> None:
-        saved = await self.http.post(_PROCESSES, json={"definition_key": key, "bpmn_xml": xml})
+        saved = await self._post(_PROCESSES, json={"definition_key": key, "bpmn_xml": xml})
         self.assert_no_error(saved)
-        deployed = await self.http.post(f"{_PROCESSES}/{key}/deploy")
+        deployed = await self._post(f"{_PROCESSES}/{key}/deploy")
         self.assert_no_error(deployed)
 
     async def _start_instance(self, key: str, biz: str, xml: str | None = None) -> int:
         if xml is not None:
             await self._publish(key, xml)
-        started = await self.http.post(
+        started = await self._post(
             _API + "/instances",
             json={"definition_key": key, "business_type": "test_bill", "business_id": biz},
             headers={"Idempotency-Key": self.slug(f"idem_{biz}")},
@@ -149,53 +164,53 @@ class TestActionApi(WorkflowCase):
         instance_id = await self._start_instance(key, self.slug("biz_act_api"), _user_seq_xml())
         task_id = int((await self._tasks(instance_id))[0].id)
 
-        unauth = await self.http.post(
+        unauth = await self._post(
             f"{_API}/tasks/{task_id}/approve", json={"action": "approve"}, headers={"Authorization": ""}
         )
         assert unauth.status_code == 401
-        bad_path = await self.http.post(f"{_API}/tasks/0/approve", json={"action": "approve"})
+        bad_path = await self._post(f"{_API}/tasks/0/approve", json={"action": "approve"})
         assert bad_path.json()["code"] == 10001
-        bad_action = await self.http.post(f"{_API}/tasks/{task_id}/approve", json={"action": "transfer"})
+        bad_action = await self._post(f"{_API}/tasks/{task_id}/approve", json={"action": "transfer"})
         assert bad_action.json()["code"] == 10001
-        bad_mode = await self.http.post(
+        bad_mode = await self._post(
             f"{_API}/tasks/{task_id}/approve", json={"action": "reject", "reject_mode": "bad", "comment": "驳回"}
         )
         assert bad_mode.json()["code"] == 10001
-        missing_comment = await self.http.post(f"{_API}/tasks/{task_id}/approve", json={"action": "reject"})
+        missing_comment = await self._post(f"{_API}/tasks/{task_id}/approve", json={"action": "reject"})
         assert missing_comment.json()["code"] == 10001
         assert missing_comment.json()["data"]["reason"] == "comment_required"
-        comment_missing = await self.http.post(f"{_API}/tasks/{task_id}/approve", json={"action": "comment"})
+        comment_missing = await self._post(f"{_API}/tasks/{task_id}/approve", json={"action": "comment"})
         assert comment_missing.json()["code"] == 10001
-        too_long = await self.http.post(
+        too_long = await self._post(
             f"{_API}/tasks/{task_id}/approve", json={"action": "comment", "comment": "长" * 4001}
         )
         assert too_long.json()["code"] == 10001
-        mode_extra = await self.http.post(
+        mode_extra = await self._post(
             f"{_API}/tasks/{task_id}/approve", json={"action": "approve", "reject_mode": "previous"}
         )
         assert mode_extra.json()["code"] == 10001
         assert mode_extra.json()["data"]["reason"] == "reject_mode_invalid"
-        target_extra = await self.http.post(
+        target_extra = await self._post(
             f"{_API}/tasks/{task_id}/approve", json={"action": "approve", "target_node_id": "first"}
         )
         assert target_extra.json()["code"] == 10001
         assert target_extra.json()["data"]["reason"] == "target_unexpected"
-        target_missing = await self.http.post(
+        target_missing = await self._post(
             f"{_API}/tasks/{task_id}/approve",
             json={"action": "reject", "reject_mode": "node", "comment": "缺目标"},
         )
         assert target_missing.json()["code"] == 10001
         assert target_missing.json()["data"]["reason"] == "target_required"
         many_attachments = [{"file_id": f"f{index}", "name": "附件"} for index in range(21)]
-        too_many = await self.http.post(
+        too_many = await self._post(
             f"{_API}/tasks/{task_id}/approve",
             json={"action": "comment", "comment": "x", "attachments": many_attachments},
         )
         assert too_many.json()["code"] == 10001
-        missing_task = await self.http.post(f"{_API}/tasks/999999999/approve", json={"action": "approve"})
+        missing_task = await self._post(f"{_API}/tasks/999999999/approve", json={"action": "approve"})
         assert missing_task.json()["code"] == 60003
         assert missing_task.json()["data"]["reason"] == "task_not_found"
-        long_header = await self.http.post(
+        long_header = await self._post(
             f"{_API}/tasks/{task_id}/approve",
             json={"action": "approve"},
             headers={"Idempotency-Key": "k" * 129},
@@ -204,13 +219,13 @@ class TestActionApi(WorkflowCase):
 
         async with _open_tenant() as session, session.begin():
             await WfTaskRepository(session).update(task_id, assignee_id=2002)
-        not_owner = await self.http.post(f"{_API}/tasks/{task_id}/approve", json={"action": "approve"})
+        not_owner = await self._post(f"{_API}/tasks/{task_id}/approve", json={"action": "approve"})
         assert not_owner.json()["code"] == 60003
         assert not_owner.json()["data"]["reason"] == "task_not_owner"
         async with _open_tenant() as session, session.begin():
             await WfTaskRepository(session).update(task_id, assignee_id=1001)
 
-        approved = await self.http.post(
+        approved = await self._post(
             f"{_API}/tasks/{task_id}/approve",
             json={
                 "action": "approve",
@@ -224,19 +239,31 @@ class TestActionApi(WorkflowCase):
         data = approved.json()["data"]
         assert int(data["id"]) == instance_id and data["status"] == "running"
         assert data["current_node_id"] == "second" and data["current_node_name"] == "第二步"
-        duplicate = await self.http.post(
+        duplicate = await self._post(
             f"{_API}/tasks/{task_id}/approve",
-            json={"action": "approve", "comment": "同意接口"},
+            json={
+                "action": "approve",
+                "comment": "同意接口",
+                "variables": {"x": 1},
+                "attachments": [{"file_id": "f1", "name": "附件", "url": "https://files.local/f1", "size": 2}],
+            },
             headers={"Idempotency-Key": self.slug("http_approve_1")},
         )
-        assert duplicate.json()["code"] == 60005
-        assert duplicate.json()["data"]["reason"] == "duplicate_submission"
-        after_done = await self.http.post(f"{_API}/tasks/{task_id}/approve", json={"action": "approve"})
+        self.assert_no_error(duplicate)
+        assert duplicate.json()["data"] == data
+        conflict = await self._post(
+            f"{_API}/tasks/{task_id}/approve",
+            json={"action": "approve", "comment": "不同参数同行同键"},
+            headers={"Idempotency-Key": self.slug("http_approve_1")},
+        )
+        assert conflict.json()["code"] == 60005
+        assert conflict.json()["data"]["reason"] == "idempotency_conflict"
+        after_done = await self._post(f"{_API}/tasks/{task_id}/approve", json={"action": "approve"})
         assert after_done.json()["code"] == 60004
         assert after_done.json()["data"]["reason"] == "state_not_allowed"
 
         second_task = int((await self._tasks(instance_id))[0].id)
-        commented = await self.http.post(
+        commented = await self._post(
             f"{_API}/tasks/{second_task}/approve",
             json={"action": "comment", "comment": "接口评论"},
         )
@@ -247,7 +274,7 @@ class TestActionApi(WorkflowCase):
             ("approve", "同意接口"),
             ("comment", "接口评论"),
         ]
-        finished = await self.http.post(f"{_API}/tasks/{second_task}/approve", json={"action": "approve"})
+        finished = await self._post(f"{_API}/tasks/{second_task}/approve", json={"action": "approve"})
         self.assert_no_error(finished)
         assert finished.json()["data"]["status"] == "finished"
 
@@ -267,15 +294,15 @@ class TestActionApi(WorkflowCase):
         key = self.slug("rej_api")
         instance_id = await self._start_instance(key, self.slug("biz_rej_api"), _user_seq_xml())
         first_id = int((await self._tasks(instance_id))[0].id)
-        self.assert_no_error(await self.http.post(f"{_API}/tasks/{first_id}/approve", json={"action": "approve"}))
+        self.assert_no_error(await self._post(f"{_API}/tasks/{first_id}/approve", json={"action": "approve"}))
         second_task = int((await self._tasks(instance_id))[0].id)
-        invalid_target = await self.http.post(
+        invalid_target = await self._post(
             f"{_API}/tasks/{second_task}/approve",
             json={"action": "reject", "reject_mode": "node", "target_node_id": "second", "comment": "目标非法"},
         )
         assert invalid_target.json()["code"] == 60004
         assert invalid_target.json()["data"]["reason"] == "reject_target_invalid"
-        returned = await self.http.post(
+        returned = await self._post(
             f"{_API}/tasks/{second_task}/approve",
             json={"action": "reject", "comment": "退回补充"},
         )
@@ -302,9 +329,9 @@ class TestActionApi(WorkflowCase):
         instance3 = await self._start_instance(key3, self.slug("biz_rej_api3"), _user_seq3_xml())
         for _step in range(2):
             task_id = int((await self._tasks(instance3))[0].id)
-            self.assert_no_error(await self.http.post(f"{_API}/tasks/{task_id}/approve", json={"action": "approve"}))
+            self.assert_no_error(await self._post(f"{_API}/tasks/{task_id}/approve", json={"action": "approve"}))
         third_task = int((await self._tasks(instance3))[0].id)
-        returned3 = await self.http.post(
+        returned3 = await self._post(
             f"{_API}/tasks/{third_task}/approve",
             json={"action": "reject", "reject_mode": "node", "target_node_id": "n1", "comment": "退回第一步"},
         )
@@ -315,9 +342,9 @@ class TestActionApi(WorkflowCase):
         key_term = self.slug("rej_api_term")
         instance_term = await self._start_instance(key_term, self.slug("biz_rej_api_term"), _user_seq_xml())
         first_term = int((await self._tasks(instance_term))[0].id)
-        self.assert_no_error(await self.http.post(f"{_API}/tasks/{first_term}/approve", json={"action": "approve"}))
+        self.assert_no_error(await self._post(f"{_API}/tasks/{first_term}/approve", json={"action": "approve"}))
         second_term = int((await self._tasks(instance_term))[0].id)
-        terminated = await self.http.post(
+        terminated = await self._post(
             f"{_API}/tasks/{second_term}/approve",
             json={"action": "reject", "reject_mode": "terminate", "comment": "终止"},
         )
@@ -330,11 +357,9 @@ class TestActionApi(WorkflowCase):
         """withdraw 端点：发起人成功、重复幂等头 60005、非发起人 / 非运行 / 不存在 / 参数非法 / 空当前节点。"""
         key = self.slug("wd_api")
         instance_id = await self._start_instance(key, self.slug("biz_wd_api"), _user_seq_xml())
-        unauth = await self.http.post(
-            f"{_API}/instances/{instance_id}/withdraw", json={}, headers={"Authorization": ""}
-        )
+        unauth = await self._post(f"{_API}/instances/{instance_id}/withdraw", json={}, headers={"Authorization": ""})
         assert unauth.status_code == 401
-        withdrawn = await self.http.post(
+        withdrawn = await self._post(
             f"{_API}/instances/{instance_id}/withdraw",
             json={"comment": "发起人撤回", "attachments": [{"file_id": "f1", "name": "撤回说明"}]},
             headers={"Idempotency-Key": self.slug("http_withdraw_1")},
@@ -351,18 +376,26 @@ class TestActionApi(WorkflowCase):
             "first",
         )
         assert record.comment == "发起人撤回"
-        duplicate = await self.http.post(
+        duplicate = await self._post(
             f"{_API}/instances/{instance_id}/withdraw",
-            json={"comment": "发起人撤回"},
+            json={"comment": "发起人撤回", "attachments": [{"file_id": "f1", "name": "撤回说明"}]},
             headers={"Idempotency-Key": self.slug("http_withdraw_1")},
         )
-        assert duplicate.json()["code"] == 60005
+        self.assert_no_error(duplicate)
+        assert duplicate.json()["data"] == data
+        conflict = await self._post(
+            f"{_API}/instances/{instance_id}/withdraw",
+            json={"comment": "不同参数同行同键"},
+            headers={"Idempotency-Key": self.slug("http_withdraw_1")},
+        )
+        assert conflict.json()["code"] == 60005
+        assert conflict.json()["data"]["reason"] == "idempotency_conflict"
 
         key_non = self.slug("wd_api_non")
         non_initiator_id = await self._start_instance(key_non, self.slug("biz_wd_api_non"), _user_seq_xml())
         async with _open_tenant() as session, session.begin():
             await WfInstanceRepository(session).update(non_initiator_id, initiator_id=2002)
-        not_initiator = await self.http.post(f"{_API}/instances/{non_initiator_id}/withdraw", json={})
+        not_initiator = await self._post(f"{_API}/instances/{non_initiator_id}/withdraw", json={})
         assert not_initiator.json()["code"] == 60003
         assert not_initiator.json()["data"]["reason"] == "not_initiator"
 
@@ -370,21 +403,19 @@ class TestActionApi(WorkflowCase):
         ended_id = await self._start_instance(key_end, self.slug("biz_wd_api_end"), _user_seq_xml())
         async with _open_tenant() as session, session.begin():
             await WfInstanceRepository(session).update(ended_id, status="rejected")
-        not_running = await self.http.post(f"{_API}/instances/{ended_id}/withdraw", json={})
+        not_running = await self._post(f"{_API}/instances/{ended_id}/withdraw", json={})
         assert not_running.json()["code"] == 60004
         assert not_running.json()["data"]["reason"] == "state_not_allowed"
 
-        missing = await self.http.post(f"{_API}/instances/999999999000000001/withdraw", json={})
+        missing = await self._post(f"{_API}/instances/999999999000000001/withdraw", json={})
         assert missing.json()["code"] == 60001
         assert missing.json()["data"]["reason"] == "instance_not_found"
-        bad_path = await self.http.post(f"{_API}/instances/0/withdraw", json={})
+        bad_path = await self._post(f"{_API}/instances/0/withdraw", json={})
         assert bad_path.json()["code"] == 10001
-        long_comment = await self.http.post(
-            f"{_API}/instances/{non_initiator_id}/withdraw", json={"comment": "长" * 4001}
-        )
+        long_comment = await self._post(f"{_API}/instances/{non_initiator_id}/withdraw", json={"comment": "长" * 4001})
         assert long_comment.json()["code"] == 10001
         many_attachments = [{"file_id": f"f{index}", "name": "附件"} for index in range(21)]
-        too_many = await self.http.post(
+        too_many = await self._post(
             f"{_API}/instances/{non_initiator_id}/withdraw", json={"attachments": many_attachments}
         )
         assert too_many.json()["code"] == 10001
@@ -393,7 +424,7 @@ class TestActionApi(WorkflowCase):
         empty_id = await self._start_instance(key_empty, self.slug("biz_wd_api_empty"), _user_seq_xml())
         async with _open_tenant() as session, session.begin():
             await WfInstanceRepository(session).update(empty_id, current_node_id="", current_node_name="")
-        empty_withdrawn = await self.http.post(f"{_API}/instances/{empty_id}/withdraw", json={})
+        empty_withdrawn = await self._post(f"{_API}/instances/{empty_id}/withdraw", json={})
         self.assert_no_error(empty_withdrawn)
         empty_records = await self.http.get(f"{_API}/instances/{empty_id}/records")
         self.assert_no_error(empty_records)
@@ -408,7 +439,7 @@ class TestActionApi(WorkflowCase):
         instance_id = await self._start_instance(key, self.slug("biz_rec_api"), _user_seq_xml())
         first_id = int((await self._tasks(instance_id))[0].id)
         self.assert_no_error(
-            await self.http.post(
+            await self._post(
                 f"{_API}/tasks/{first_id}/approve",
                 json={
                     "action": "approve",
@@ -419,12 +450,10 @@ class TestActionApi(WorkflowCase):
         )
         second_task = int((await self._tasks(instance_id))[0].id)
         self.assert_no_error(
-            await self.http.post(
-                f"{_API}/tasks/{second_task}/approve", json={"action": "comment", "comment": "评论记录"}
-            )
+            await self._post(f"{_API}/tasks/{second_task}/approve", json={"action": "comment", "comment": "评论记录"})
         )
         self.assert_no_error(
-            await self.http.post(
+            await self._post(
                 f"{_API}/tasks/{second_task}/transfer",
                 json={"target_user_id": str(target), "comment": "转办记录"},
             )
@@ -473,10 +502,10 @@ class TestActionApi(WorkflowCase):
         key2 = self.slug("rec_api2")
         instance2 = await self._start_instance(key2, self.slug("biz_rec_api2"), _user_seq_xml())
         task2 = int((await self._tasks(instance2))[0].id)
-        self.assert_no_error(await self.http.post(f"{_API}/tasks/{task2}/approve", json={"action": "approve"}))
+        self.assert_no_error(await self._post(f"{_API}/tasks/{task2}/approve", json={"action": "approve"}))
         task2_next = int((await self._tasks(instance2))[0].id)
         self.assert_no_error(
-            await self.http.post(
+            await self._post(
                 f"{_API}/tasks/{task2_next}/approve",
                 json={"action": "reject", "reject_mode": "terminate", "comment": "终止"},
             )
@@ -531,7 +560,7 @@ class TestActionApi(WorkflowCase):
         )
 
         task_id = int((await self._tasks(instance_id))[0].id)
-        self.assert_no_error(await self.http.post(f"{_API}/tasks/{task_id}/approve", json={"action": "approve"}))
+        self.assert_no_error(await self._post(f"{_API}/tasks/{task_id}/approve", json={"action": "approve"}))
         progressed = (await self.http.get(f"{_API}/instances/{instance_id}")).json()["data"]
         assert [(item["node_id"], item["status"]) for item in progressed["nodes"]] == [
             ("first", "done"),
@@ -619,6 +648,7 @@ class TestActionSupportUnit(ServiceUnitCase):
                     uow=cast("Any", _FakeUow()),
                     instance_id=1,
                     req=ProcessInstanceWithdrawRequest(),
+                    idempotency_key="idem-withdraw-missing",
                 )
         finally:
             reset_current_user_id(token)

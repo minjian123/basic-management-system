@@ -216,10 +216,25 @@ class TestConfiguredEndToEnd(WorkflowDbCase):
 class TestTransferApi(WorkflowCase):
     """转办端点 HTTP 契约（系统宿主真实服务）。"""
 
+    _auto_post_seq: int = 0
+
+    async def _post(self, path: str, **kwargs: Any) -> Any:
+        """自动补必填幂等头（已显式携带者原样保留）。"""
+        headers = kwargs.pop("headers", None)
+        merged: ConcurrentStableDict[str, str] = ConcurrentStableDict()
+        if headers is not None:
+            for key, value in dict(headers).items():
+                merged.set(str(key), str(value))
+        if "Idempotency-Key" not in merged:
+            self._auto_post_seq += 1
+            merged.set("Idempotency-Key", self.slug(f"auto_{self._auto_post_seq}"))
+        kwargs["headers"] = dict(merged)
+        return await self.http.post(path, **kwargs)
+
     async def _publish(self, key: str, xml: str) -> None:
-        saved = await self.http.post(_PROCESSES, json={"definition_key": key, "bpmn_xml": xml})
+        saved = await self._post(_PROCESSES, json={"definition_key": key, "bpmn_xml": xml})
         self.assert_no_error(saved)
-        deployed = await self.http.post(f"{_PROCESSES}/{key}/deploy")
+        deployed = await self._post(f"{_PROCESSES}/{key}/deploy")
         self.assert_no_error(deployed)
 
     async def _target_user_id(self) -> int:
@@ -237,7 +252,7 @@ class TestTransferApi(WorkflowCase):
 
     async def _start_instance(self, key: str, biz: str, xml: str) -> int:
         await self._publish(key, xml)
-        started = await self.http.post(
+        started = await self._post(
             _API + "/instances",
             json={"definition_key": key, "business_type": "test_bill", "business_id": biz},
             headers={"Idempotency-Key": self.slug(f"idem_{biz}")},
@@ -258,7 +273,7 @@ class TestTransferApi(WorkflowCase):
             old_deadline = old_task.deadline
             node_id = int(old_task.node_instance_id)
 
-        response = await self.http.post(
+        response = await self._post(
             f"{_API}/tasks/{task_id}/transfer",
             json={"target_user_id": str(target), "comment": "转办给您"},
         )
@@ -303,17 +318,17 @@ class TestTransferApi(WorkflowCase):
 
     async def test_transfer_endpoint_errors(self) -> None:
         """无凭证 401、路径非法 10001、无权限不适用、任务不存在 / 非审批人 / 状态 / 目标错误码。"""
-        unauth = await self.http.post(
+        unauth = await self._post(
             f"{_API}/tasks/1/transfer",
             json={"target_user_id": "2"},
             headers={"Authorization": ""},
         )
         assert unauth.status_code == 401
 
-        bad_path = await self.http.post(f"{_API}/tasks/0/transfer", json={"target_user_id": "2"})
+        bad_path = await self._post(f"{_API}/tasks/0/transfer", json={"target_user_id": "2"})
         assert bad_path.json()["code"] == 10001
 
-        missing = await self.http.post(f"{_API}/tasks/999999999/transfer", json={"target_user_id": "2"})
+        missing = await self._post(f"{_API}/tasks/999999999/transfer", json={"target_user_id": "2"})
         assert missing.json()["code"] == 60003
         assert missing.json()["data"]["reason"] == "task_not_found"
 
@@ -324,27 +339,27 @@ class TestTransferApi(WorkflowCase):
             task_id = int(tasks[0].id)
 
         target = await self._target_user_id()
-        same = await self.http.post(f"{_API}/tasks/{task_id}/transfer", json={"target_user_id": "1001"})
+        same = await self._post(f"{_API}/tasks/{task_id}/transfer", json={"target_user_id": "1001"})
         assert same.json()["code"] == 60004
         assert same.json()["data"]["reason"] == "transfer_target_invalid"
 
-        missing_target = await self.http.post(f"{_API}/tasks/{task_id}/transfer", json={"target_user_id": "999999999"})
+        missing_target = await self._post(f"{_API}/tasks/{task_id}/transfer", json={"target_user_id": "999999999"})
         assert missing_target.json()["code"] == 60004
         assert missing_target.json()["data"]["reason"] == "transfer_target_invalid"
 
         # 非当前审批人
         async with shared_session(database_url("tenant", "demo"), read_only=False) as session, session.begin():
             await WfTaskRepository(cast("DbSession", session)).update(task_id, assignee_id=int(target))
-        not_owner = await self.http.post(f"{_API}/tasks/{task_id}/transfer", json={"target_user_id": str(target)})
+        not_owner = await self._post(f"{_API}/tasks/{task_id}/transfer", json={"target_user_id": str(target)})
         assert not_owner.json()["code"] == 60003
         assert not_owner.json()["data"]["reason"] == "task_not_owner"
 
         # 还回 1001 后成功转办，再对旧任务转办 → 状态不允许
         async with shared_session(database_url("tenant", "demo"), read_only=False) as session, session.begin():
             await WfTaskRepository(cast("DbSession", session)).update(task_id, assignee_id=1001)
-        ok = await self.http.post(f"{_API}/tasks/{task_id}/transfer", json={"target_user_id": str(target)})
+        ok = await self._post(f"{_API}/tasks/{task_id}/transfer", json={"target_user_id": str(target)})
         self.assert_no_error(ok)
-        again = await self.http.post(f"{_API}/tasks/{task_id}/transfer", json={"target_user_id": str(target)})
+        again = await self._post(f"{_API}/tasks/{task_id}/transfer", json={"target_user_id": str(target)})
         assert again.json()["code"] == 60004
         assert again.json()["data"]["reason"] == "state_not_allowed"
 
@@ -361,7 +376,7 @@ class TestTransferApi(WorkflowCase):
             tasks = await WfTaskRepository(cast("DbSession", session)).list_pending_for_instance(instance_id)
             operator_task = next(task for task in tasks if int(task.assignee_id) == 1001)
             task_id = int(operator_task.id)
-        response = await self.http.post(f"{_API}/tasks/{task_id}/transfer", json={"target_user_id": str(target)})
+        response = await self._post(f"{_API}/tasks/{task_id}/transfer", json={"target_user_id": str(target)})
         assert response.json()["code"] == 60004
         assert response.json()["data"]["reason"] == "transfer_target_already_assigned"
 
@@ -478,6 +493,7 @@ class TestTaskApiUnit(ServiceUnitCase):
                     uow=cast("Any", _FakeUow()),
                     task_id=1,
                     req=TaskTransferRequest(target_user_id=2, comment="x"),
+                    idempotency_key="idem-transfer-missing",
                 )
         finally:
             reset_current_user_id(token)

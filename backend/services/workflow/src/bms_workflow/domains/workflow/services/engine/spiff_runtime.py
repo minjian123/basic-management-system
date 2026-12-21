@@ -50,6 +50,7 @@ __all__ = [
     "DeniedServiceTask",
     "ParsedDefinition",
     "ReadyUserTask",
+    "ResumeOutcome",
     "SafeWorkflowScriptEnvironment",
     "SpiffRuntime",
     "classify_expression_error",
@@ -169,6 +170,23 @@ class ParsedDefinition(BaseValueObject):
 def _empty_ready_variables() -> ConcurrentStableDict[str, object]:
     """构造就绪任务变量上下文默认值。"""
     return ConcurrentStableDict[str, object]()
+
+
+@dataclass(frozen=True)
+class ResumeOutcome(BaseValueObject):
+    """异常实例恢复重放结果（就绪任务 / 完成标志 / 当前节点）。"""
+
+    ready_tasks: ConcurrentStableList[ReadyUserTask]
+    """重跑确定性引擎步后的就绪人工任务（遍历序）。"""
+
+    completed: bool
+    """工作流是否已完成。"""
+
+    current_node_id: str
+    """当前节点标识（完成或无就绪为空串）。"""
+
+    current_node_name: str
+    """当前节点名称（完成或无就绪为空串）。"""
 
 
 @dataclass(frozen=True)
@@ -412,6 +430,35 @@ class SpiffRuntime(BaseFrameworkObject):
         if variables is not None:
             workflow.data.update(variables)
         workflow.do_engine_steps()
+
+    def resume_workflow(self, workflow: BpmnWorkflow, *, instance_id: str) -> ResumeOutcome:
+        """异常实例恢复：重跑确定性引擎步、同步当前节点上下文并返回就绪任务结果。
+
+        不修改任务完成状态、不追加变量、不重新解析定义；快照编解码与待办对齐由服务层负责。
+
+        Args:
+            workflow: 从固定版本快照解码出的工作流对象。
+            instance_id: 流程实例主键字符串。
+
+        Returns:
+            ResumeOutcome: 重跑后的就绪人工任务、完成标志与当前节点。
+        """
+        workflow.do_engine_steps()
+        ready = self.ready_user_tasks(workflow)
+        completed = self.is_completed(workflow)
+        current_node_id = "" if completed or not ready else ready[0].node_id
+        current_node_name = "" if completed or not ready else ready[0].node_name[:128]
+        context: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        context.set("instance_id", instance_id)
+        context.set("current_node_id", current_node_id)
+        context.set("current_node_name", current_node_name)
+        self.apply_context(workflow, context)
+        return ResumeOutcome(
+            ready_tasks=ready,
+            completed=completed,
+            current_node_id=current_node_id,
+            current_node_name=current_node_name,
+        )
 
     @staticmethod
     def is_completed(workflow: BpmnWorkflow) -> bool:

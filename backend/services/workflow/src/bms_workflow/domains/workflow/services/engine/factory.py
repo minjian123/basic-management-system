@@ -238,6 +238,58 @@ class SpiffWorkflowEngine(BaseWorkflowEngine):
             idempotency_key=idempotency_key,
         )
 
+    async def abort_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """人工中止异常流程实例。
+
+        Args:
+            instance_id: 实例主键字符串。
+            operator_id: 操作人用户标识（可选）。
+            comment: 管理操作意见（可选）。
+            idempotency_key: 写接口幂等键（可选）。
+
+        Returns:
+            ProcessInstance: 中止后的实例契约投影（`status="rejected"`）。
+        """
+        return await self._service.abort_instance(
+            instance_id,
+            operator_id=operator_id,
+            comment=comment,
+            idempotency_key=idempotency_key,
+        )
+
+    async def resume_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """人工恢复异常流程实例。
+
+        Args:
+            instance_id: 实例主键字符串。
+            operator_id: 操作人用户标识（可选）。
+            comment: 管理操作意见（可选）。
+            idempotency_key: 写接口幂等键（可选）。
+
+        Returns:
+            ProcessInstance: 恢复后的实例契约投影（`status="running"` / `"finished"`）。
+        """
+        return await self._service.resume_instance(
+            instance_id,
+            operator_id=operator_id,
+            comment=comment,
+            idempotency_key=idempotency_key,
+        )
+
 
 class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):
     """真实工作流引擎插件工厂（`workflow_engine` × `spiff`）。"""

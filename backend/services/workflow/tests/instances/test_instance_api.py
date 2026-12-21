@@ -418,6 +418,8 @@ class TestInstancePermissionWiring(ServiceUnitCase):
             ("POST", "/wf/instances"): "wf:approve",
             ("GET", "/wf/instances/{instance_id}"): "wf:query",
             ("POST", "/wf/instances/{instance_id}/withdraw"): "wf:approve",
+            ("POST", "/wf/instances/{instance_id}/abort"): "wf:manage",
+            ("POST", "/wf/instances/{instance_id}/resume"): "wf:manage",
             ("GET", "/wf/instances/{instance_id}/records"): "wf:query",
         }
         actual: ConcurrentStableDict[tuple[str, str], str] = ConcurrentStableDict()

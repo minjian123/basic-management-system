@@ -497,8 +497,13 @@ class TestStartIdempotencyAndDuplicate(_InstanceCase):
         assert first.status == "running"
         assert len(store.saved) == 1
         cached_payload = cast("dict[str, object]", store.saved.get(next(iter(store.saved.keys()))))
-        assert cached_payload["process_id"] == first.process_id
-        assert cached_payload["status"] == "running"
+        assert cached_payload["schema"] == "wf-idem-v1"
+        assert cached_payload["operation"] == "start"
+        cached_result = cast("dict[str, object]", cached_payload["result"])
+        assert cached_result["process_id"] == first.process_id
+        assert cached_result["status"] == "running"
+        cached_summary = cast("dict[str, object]", cached_payload["summary"])
+        assert cached_summary["id"] == first.process_id and cached_summary["status"] == "running"
 
         replay_store = _MemoryIdempotency(begin=False, cached=ConcurrentStableDict(cached_payload))
         replay_service = self._service(idempotency=replay_store)
@@ -506,10 +511,13 @@ class TestStartIdempotencyAndDuplicate(_InstanceCase):
             key,
             business_type="test_bill",
             business_id=self._biz("idem_ok"),
+            variables=valid_vars,
             idempotency_key=idem_key,
         )
         assert replayed.process_id == first.process_id
         assert replayed.current_node == "first"
+        assert replayed.summary_payload is not None
+        assert replayed.summary_payload.get("id") == first.process_id
         assert await self._count_instances(self._biz("idem_ok")) == 1
 
         processing_service = self._service(idempotency=_MemoryIdempotency(begin=False, cached=None))
@@ -712,7 +720,10 @@ class TestStartEventsAndStateMachine(_InstanceCase):
         assert is_valid_workflow_transition("running", "rejected") is True
         assert is_valid_workflow_transition("running", "abnormal") is True
         assert is_valid_workflow_transition("finished", "running") is False
-        assert is_valid_workflow_transition("abnormal", "running") is False
+        assert is_valid_workflow_transition("abnormal", "running") is True
+        assert is_valid_workflow_transition("abnormal", "finished") is True
+        assert is_valid_workflow_transition("abnormal", "rejected") is True
+        assert is_valid_workflow_transition("abnormal", "abnormal") is False
         assert is_valid_workflow_transition("unknown", "finished") is False
 
         service = self._service()

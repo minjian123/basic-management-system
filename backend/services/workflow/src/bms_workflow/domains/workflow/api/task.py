@@ -1,10 +1,10 @@
-"""审批任务接口（03_02 / 03_03）：任务审批动作与转办端点。
+"""审批任务接口（03_02 / 03_03 / 03_04）：任务审批动作与转办端点。
 
 - `POST /api/v1/wf/tasks/{task_id}/approve`：登录态 + `wf:approve`，`action=approve/reject/comment`，
   驳回用 `reject_mode`（`previous` / `node` / `terminate`）与 `target_node_id` 表达三种去向；
-- `POST /api/v1/wf/tasks/{task_id}/transfer`：转办待办（03_02 交付；03_03 增可选幂等头与操作人透传）；
-- 可选 `Idempotency-Key` 请求头（提供时落 `wf_record.idempotency_key` 并拦截重复 60005；强制归 03_04）；
-- 响应统一 `ProcessInstanceSummary`；业务失败 HTTP 200 + 工作流段业务码。
+- `POST /api/v1/wf/tasks/{task_id}/transfer`：转办待办；
+- `Idempotency-Key` 请求头必填（03_04 起缺失 / 空白 / 超长 10001；重复提交回放首次结果）；
+- 响应统一 `ProcessInstanceSummary`（优先取引擎首次摘要载荷）；业务失败 HTTP 200 + 工作流段业务码。
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from bms_core.db.unit_of_work import DbUnitOfWork
 from bms_core.idempotency.base import IDEMPOTENCY_HEADER
 from bms_core.permission.base import require_permission
 from bms_core.schemas.common import ApiResponse
-from bms_core.workflow.base import BaseWorkflowEngine, WorkflowAction
+from bms_core.workflow.base import BaseWorkflowEngine, ProcessInstance, WorkflowAction
 from bms_core.workflow.errors import WorkflowTaskNotFoundError
 from bms_workflow.domains.workflow.api.action_support import attachment_payload, require_operator
 from bms_workflow.domains.workflow.models.instance import WfInstance
@@ -43,13 +43,13 @@ _REQUIRE_APPROVE = Depends(require_permission("wf:approve"))
 UowDep = Annotated[DbUnitOfWork, Depends(get_uow)]
 EngineDep = Annotated[BaseWorkflowEngine, Depends(get_workflow_engine)]
 TaskIdPath = Annotated[int, Path(ge=1, description="审批任务主键（雪花 ID，正整数）")]
-OptionalIdempotencyKeyHeader = Annotated[
-    str | None,
+IdempotencyKeyHeader = Annotated[
+    str,
     Header(
         alias=IDEMPOTENCY_HEADER,
         min_length=1,
         max_length=128,
-        description="写接口幂等键（可选；03_04 起强制必填）",
+        description="写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
     ),
 ]
 
@@ -119,22 +119,38 @@ async def _read_summary(uow: DbUnitOfWork, instance_id: int) -> ProcessInstanceS
     return _to_summary(row)
 
 
+async def _summary_from_result(performed: ProcessInstance, uow: DbUnitOfWork) -> ProcessInstanceSummary:
+    """优先从引擎首次摘要载荷还原响应，缺失时回落读库组装。
+
+    Args:
+        performed: 引擎返回的实例投影。
+        uow: 请求级工作单元。
+
+    Returns:
+        ProcessInstanceSummary: 实例摘要（幂等回放返回首次完整摘要）。
+    """
+    payload = performed.summary_payload
+    if payload is not None:
+        return ProcessInstanceSummary.model_validate(payload)
+    return await _read_summary(uow, int(performed.process_id))
+
+
 @router.post("/tasks/{task_id}/approve", dependencies=[_REQUIRE_APPROVE])
 async def approve_task(
     engine: EngineDep,
     uow: UowDep,
     task_id: TaskIdPath,
     req: TaskApproveRequest,
-    idempotency_key: OptionalIdempotencyKeyHeader = None,
+    idempotency_key: IdempotencyKeyHeader,
 ) -> ApiResponse[ProcessInstanceSummary]:
-    """任务审批动作（同意 / 驳回 / 评论；驳回支持三种去向）。
+    """任务审批动作（同意 / 驳回 / 评论；驳回支持三种去向；幂等键必填）。
 
     Args:
         engine: 应用装配的工作流引擎。
         uow: 请求级工作单元。
         task_id: 任务主键。
         req: 审批动作请求。
-        idempotency_key: 可选写接口幂等键。
+        idempotency_key: 写接口幂等键（必填）。
 
     Returns:
         ApiResponse[ProcessInstanceSummary]: 操作后的实例摘要。
@@ -151,7 +167,7 @@ async def approve_task(
         operator_id=operator,
         idempotency_key=idempotency_key,
     )
-    summary = await _read_summary(uow, int(performed.process_id))
+    summary = await _summary_from_result(performed, uow)
     return ApiResponse.ok(summary)
 
 
@@ -161,16 +177,16 @@ async def transfer_task(
     uow: UowDep,
     task_id: TaskIdPath,
     req: TaskTransferRequest,
-    idempotency_key: OptionalIdempotencyKeyHeader = None,
+    idempotency_key: IdempotencyKeyHeader,
 ) -> ApiResponse[ProcessInstanceSummary]:
-    """转办待办任务（旧任务取消、同节点新建目标任务并写转办记录）。
+    """转办待办任务（旧任务取消、同节点新建目标任务并写转办记录；幂等键必填）。
 
     Args:
         engine: 应用装配的工作流引擎。
         uow: 请求级工作单元。
         task_id: 原任务主键。
         req: 转办请求（目标审批人 / 意见）。
-        idempotency_key: 可选写接口幂等键。
+        idempotency_key: 写接口幂等键（必填）。
 
     Returns:
         ApiResponse[ProcessInstanceSummary]: 实例摘要。
@@ -183,5 +199,5 @@ async def transfer_task(
         operator_id=operator,
         idempotency_key=idempotency_key,
     )
-    summary = await _read_summary(uow, int(transferred.process_id))
+    summary = await _summary_from_result(transferred, uow)
     return ApiResponse.ok(summary)

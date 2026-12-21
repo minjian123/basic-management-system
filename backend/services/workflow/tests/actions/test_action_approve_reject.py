@@ -416,7 +416,7 @@ class TestApproveAndComment(_Case):
         )
         assert commented.status == "running" and commented.current_node == "only"
         after = await self._instance(instance_id)
-        assert after is not None and int(after.version) == before_version
+        assert after is not None and int(after.version) == before_version + 1
         assert after.status == "running"
         tasks = await self._pending(instance_id)
         assert len(tasks) == 1 and tasks[0].status == "pending"
@@ -837,11 +837,9 @@ class TestIdempotencyAndTransfer(_Case):
         instance_id = await self._start(service, key, "biz-idem-app")
         task_id = int((await self._pending(instance_id))[0].id)
         idem_key = self.slug("idem_approve_1")
-        await service.complete_task(str(task_id), action=WorkflowAction.APPROVE, idempotency_key=idem_key)
-        with pytest.raises(WorkflowDuplicateSubmissionError) as duplicate:
-            await service.complete_task(str(task_id), action=WorkflowAction.APPROVE, idempotency_key=idem_key)
-        assert duplicate.value.code == 60005
-        assert cast("dict[str, object]", duplicate.value.data).get("reason") == "duplicate_submission"
+        first = await service.complete_task(str(task_id), action=WorkflowAction.APPROVE, idempotency_key=idem_key)
+        replayed = await service.complete_task(str(task_id), action=WorkflowAction.APPROVE, idempotency_key=idem_key)
+        assert replayed.process_id == first.process_id and replayed.status == first.status
         with pytest.raises(WorkflowTaskActionError) as different_key:
             await service.complete_task(
                 str(task_id), action=WorkflowAction.APPROVE, idempotency_key=self.slug("idem_approve_2")
@@ -896,14 +894,15 @@ class TestIdempotencyAndTransfer(_Case):
         assert len(records) == 1
         assert records[0].action == "transfer"
         assert records[0].idempotency_key == self.slug("tr_key_1")
-        with pytest.raises(WorkflowDuplicateSubmissionError) as duplicate:
-            await service.transfer_task(
-                str(task_id),
-                target_user_id=3001,
-                operator_id=self.user_id(),
-                idempotency_key=self.slug("tr_key_1"),
-            )
-        assert duplicate.value.code == 60005
+        replayed = await service.transfer_task(
+            str(task_id),
+            target_user_id=3001,
+            comment="转办给您",
+            operator_id=self.user_id(),
+            idempotency_key=self.slug("tr_key_1"),
+        )
+        assert replayed.status == "running"
+        assert len(await self._records(instance_id)) == 1
 
         rollback_id = await self._start(service, key, "biz-tr-rollback")
         rollback_task = int((await self._pending(rollback_id))[0].id)

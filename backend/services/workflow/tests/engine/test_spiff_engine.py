@@ -154,6 +154,30 @@ class _StubService(BaseFrameworkObject):
         self.calls.add("transfer_task")
         return ProcessInstance(process_id="1", status="running")
 
+    async def abort_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        del instance_id, operator_id, comment, idempotency_key
+        self.calls.add("abort_instance")
+        return ProcessInstance(process_id="1", status="rejected")
+
+    async def resume_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        del instance_id, operator_id, comment, idempotency_key
+        self.calls.add("resume_instance")
+        return ProcessInstance(process_id="1", status="running")
+
 
 class TestOptions(ServiceUnitCase):
     """`WorkflowEngineOptions` 解析与校验。"""
@@ -450,12 +474,18 @@ class TestProviderAndFactory(ServiceUnitCase):
         assert withdrawn.status == "rejected"
         transferred = await provider.transfer_task("t1", target_user_id=22, comment="请处理")
         assert transferred.status == "running"
+        aborted = await provider.abort_instance("1", operator_id=1001, comment="中止")
+        assert aborted.status == "rejected"
+        resumed = await provider.resume_instance("1", operator_id=1001, comment="恢复")
+        assert resumed.status == "running"
         assert stub.calls.to_list() == [
             "deploy",
             "start",
             "complete_task",
             "withdraw_instance",
             "transfer_task",
+            "abort_instance",
+            "resume_instance",
         ]
         assert stub.variables is variables
         await provider.aclose()

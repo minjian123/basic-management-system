@@ -172,6 +172,19 @@ class WfInstanceNodeRepository(BaseDbRepository[WfInstanceNode]):
 
     model = WfInstanceNode
 
+    async def update_if_active(self, node_id: int, *, values: ConcurrentStableDict[str, object]) -> bool:
+        """仅当节点仍为活动态时原子更新（写事务内并发条件更新兜底）。
+
+        Args:
+            node_id: 节点实例主键。
+            values: 待更新业务字段（不含系统保留列）。
+
+        Returns:
+            bool: 命中并更新一行返回 True；节点已非活动态 / 不存在返回 False。
+        """
+        match = ConcurrentStableList((WfInstanceNode.id == node_id, WfInstanceNode.status == "active"))
+        return await self.update_where(match, values=values) == 1
+
     async def list_for_instance(self, instance_id: int) -> ConcurrentStableList[WfInstanceNode]:
         """取实例全部节点行（按进入序列号 / 主键升序）。
 

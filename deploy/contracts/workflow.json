@@ -1618,6 +1618,27 @@
         "title": "ProcessInstanceInternalStartRequest",
         "type": "object"
       },
+      "ProcessInstanceManageRequest": {
+        "additionalProperties": false,
+        "description": "异常实例人工中止 / 恢复请求（可选意见仅入操作日志参数，不写审批记录）。",
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "管理操作意见（可选；不翻译、不裁剪，仅用于操作审计留痕）",
+            "title": "Comment"
+          }
+        },
+        "title": "ProcessInstanceManageRequest",
+        "type": "object"
+      },
       "ProcessInstanceStartRequest": {
         "additionalProperties": false,
         "description": "流程实例启动请求（管理端；发起人取当前登录用户）。",
@@ -3404,12 +3425,12 @@
         "operationId": "start_process_instance_api_v1_wf_instances_post",
         "parameters": [
           {
-            "description": "启动幂等键（必填）",
+            "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
             "schema": {
-              "description": "启动幂等键（必填）",
+              "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
               "maxLength": 128,
               "minLength": 1,
               "title": "Idempotency-Key",
@@ -3601,6 +3622,132 @@
         ]
       }
     },
+    "/api/v1/wf/instances/{instance_id}/abort": {
+      "post": {
+        "description": "人工中止异常实例（仅 abnormal 可中止；取消待办、跳过节点、置 rejected 并保留诊断；幂等键必填）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    instance_id: 实例主键。\n    idempotency_key: 写接口幂等键（必填）。\n    req: 可选管理操作意见（仅入操作日志参数）。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 中止后的实例摘要（`status=\"rejected\"`）。",
+        "operationId": "abort_process_instance_api_v1_wf_instances__instance_id__abort_post",
+        "parameters": [
+          {
+            "description": "流程实例主键（雪花 ID，正整数）",
+            "in": "path",
+            "name": "instance_id",
+            "required": true,
+            "schema": {
+              "description": "流程实例主键（雪花 ID，正整数）",
+              "minimum": 1,
+              "title": "Instance Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ProcessInstanceManageRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessInstanceSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Abort Process Instance",
+        "tags": [
+          "wf-instance"
+        ]
+      }
+    },
     "/api/v1/wf/instances/{instance_id}/records": {
       "get": {
         "description": "实例审批记录分页查询（按推进顺序，支持排序白名单）。\n\nArgs:\n    uow: 请求级工作单元。\n    instance_id: 实例主键。\n    page: 分页与排序参数。\n\nReturns:\n    ApiResponse[BasePageResponse[WorkflowRecordItem]]: 审批记录分页。\n\nRaises:\n    WorkflowDefinitionNotFoundError: 实例不存在（60001）。",
@@ -3763,9 +3910,135 @@
         ]
       }
     },
+    "/api/v1/wf/instances/{instance_id}/resume": {
+      "post": {
+        "description": "人工恢复异常实例（仅 abnormal 可恢复；基于快照重放并对齐待办；幂等键必填）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    instance_id: 实例主键。\n    idempotency_key: 写接口幂等键（必填）。\n    req: 可选管理操作意见（仅入操作日志参数）。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 恢复后的实例摘要（`status=\"running\"` / `\"finished\"`）。",
+        "operationId": "resume_process_instance_api_v1_wf_instances__instance_id__resume_post",
+        "parameters": [
+          {
+            "description": "流程实例主键（雪花 ID，正整数）",
+            "in": "path",
+            "name": "instance_id",
+            "required": true,
+            "schema": {
+              "description": "流程实例主键（雪花 ID，正整数）",
+              "minimum": 1,
+              "title": "Instance Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ProcessInstanceManageRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProcessInstanceSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Resume Process Instance",
+        "tags": [
+          "wf-instance"
+        ]
+      }
+    },
     "/api/v1/wf/instances/{instance_id}/withdraw": {
       "post": {
-        "description": "撤回流程实例（仅发起人且实例运行中；写 withdraw 记录并置 rejected）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    instance_id: 实例主键。\n    req: 撤回请求（意见 / 附件）。\n    idempotency_key: 可选写接口幂等键。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 撤回后的实例摘要。\n\nRaises:\n    WorkflowDefinitionNotFoundError: 撤回后读取不到实例行（数据不一致，60001）。",
+        "description": "撤回流程实例（仅发起人且实例运行中；写 withdraw 记录并置 rejected；幂等键必填）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    instance_id: 实例主键。\n    req: 撤回请求（意见 / 附件）。\n    idempotency_key: 写接口幂等键（必填）。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 撤回后的实例摘要。",
         "operationId": "withdraw_process_instance_api_v1_wf_instances__instance_id__withdraw_post",
         "parameters": [
           {
@@ -3781,23 +4054,16 @@
             }
           },
           {
-            "description": "写接口幂等键（可选；03_04 起强制必填）",
+            "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "写接口幂等键（可选；03_04 起强制必填）",
-              "title": "Idempotency-Key"
+              "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
             }
           }
         ],
@@ -3895,12 +4161,12 @@
         "operationId": "internal_start_process_instance_api_v1_wf_internal_instances_post",
         "parameters": [
           {
-            "description": "启动幂等键（必填）",
+            "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
             "schema": {
-              "description": "启动幂等键（必填）",
+              "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
               "maxLength": 128,
               "minLength": 1,
               "title": "Idempotency-Key",
@@ -5305,7 +5571,7 @@
     },
     "/api/v1/wf/tasks/{task_id}/approve": {
       "post": {
-        "description": "任务审批动作（同意 / 驳回 / 评论；驳回支持三种去向）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    task_id: 任务主键。\n    req: 审批动作请求。\n    idempotency_key: 可选写接口幂等键。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 操作后的实例摘要。",
+        "description": "任务审批动作（同意 / 驳回 / 评论；驳回支持三种去向；幂等键必填）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    task_id: 任务主键。\n    req: 审批动作请求。\n    idempotency_key: 写接口幂等键（必填）。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 操作后的实例摘要。",
         "operationId": "approve_task_api_v1_wf_tasks__task_id__approve_post",
         "parameters": [
           {
@@ -5321,23 +5587,16 @@
             }
           },
           {
-            "description": "写接口幂等键（可选；03_04 起强制必填）",
+            "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "写接口幂等键（可选；03_04 起强制必填）",
-              "title": "Idempotency-Key"
+              "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
             }
           }
         ],
@@ -5431,7 +5690,7 @@
     },
     "/api/v1/wf/tasks/{task_id}/transfer": {
       "post": {
-        "description": "转办待办任务（旧任务取消、同节点新建目标任务并写转办记录）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    task_id: 原任务主键。\n    req: 转办请求（目标审批人 / 意见）。\n    idempotency_key: 可选写接口幂等键。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 实例摘要。",
+        "description": "转办待办任务（旧任务取消、同节点新建目标任务并写转办记录；幂等键必填）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    task_id: 原任务主键。\n    req: 转办请求（目标审批人 / 意见）。\n    idempotency_key: 写接口幂等键（必填）。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 实例摘要。",
         "operationId": "transfer_task_api_v1_wf_tasks__task_id__transfer_post",
         "parameters": [
           {
@@ -5447,23 +5706,16 @@
             }
           },
           {
-            "description": "写接口幂等键（可选；03_04 起强制必填）",
+            "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "写接口幂等键（可选；03_04 起强制必填）",
-              "title": "Idempotency-Key"
+              "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
             }
           }
         ],

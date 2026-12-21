@@ -21,6 +21,7 @@ __all__ = [
     "InstanceNodeItem",
     "ProcessInstanceDetail",
     "ProcessInstanceInternalStartRequest",
+    "ProcessInstanceManageRequest",
     "ProcessInstanceStartRequest",
     "ProcessInstanceSummary",
     "ProcessInstanceWithdrawRequest",
@@ -107,6 +108,16 @@ class ProcessInstanceWithdrawRequest(BaseSchema):
         default=None,
         max_length=ATTACHMENT_MAX_COUNT,
         description=f"附件对象数组（可选，最多 {ATTACHMENT_MAX_COUNT} 个）",
+    )
+
+
+class ProcessInstanceManageRequest(BaseSchema):
+    """异常实例人工中止 / 恢复请求（可选意见仅入操作日志参数，不写审批记录）。"""
+
+    comment: str | None = Field(
+        default=None,
+        max_length=COMMENT_MAX_LENGTH,
+        description="管理操作意见（可选；不翻译、不裁剪，仅用于操作审计留痕）",
     )
 
 

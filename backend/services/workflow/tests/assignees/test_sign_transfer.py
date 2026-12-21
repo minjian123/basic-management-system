@@ -646,7 +646,7 @@ class TestTransferService(_Case):
             assert instance_after.status == "running"
             assert instance_after.current_node_id == instance_before.current_node_id
             assert instance_after.engine_snapshot == snapshot_before
-            assert int(instance_after.version) == version_before
+            assert int(instance_after.version) == version_before + 1
             old_task = await WfTaskRepository(session).get(old_task_id)
             assert old_task is not None and old_task.status == "canceled"
             pending = await WfTaskRepository(session).list_pending_for_node(node_id)

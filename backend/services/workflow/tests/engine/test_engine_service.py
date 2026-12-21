@@ -662,7 +662,7 @@ class TestActions(_EngineCase):
         async with _open_session() as session:
             after = await WfInstanceRepository(session).get(instance_id)
             tasks_after = await WfTaskRepository(session).list_pending_for_instance(instance_id)
-            assert after is not None and int(after.version) == before_version
+            assert after is not None and int(after.version) == before_version + 1
             assert len(tasks_after) == 1 and tasks_after[0].status == "pending"
 
         bad_variables: ConcurrentStableDict[str, object] = ConcurrentStableDict({"bad": object()})

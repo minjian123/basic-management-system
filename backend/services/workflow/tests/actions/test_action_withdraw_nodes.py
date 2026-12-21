@@ -618,17 +618,24 @@ class TestWithdrawInstance(_WithdrawCase):
             assert await WfTaskRepository(session).list_pending_for_instance(instance_id) == []
 
     async def test_withdraw_idempotency_and_empty_current_node(self) -> None:
-        """同幂等键重复撤回 60005；当前节点为空时记录节点字段为空。"""
+        """同幂等键重复撤回回放首次结果；跨实例复用同键报冲突；当前节点为空时记录节点字段为空。"""
         service = self._service()
         instance_id = await self._deploy_start(service, "wd-idem", _seq_xml())
-        await service.withdraw_instance(
+        first = await service.withdraw_instance(
             str(instance_id), operator_id=self.user_id(), idempotency_key=self.slug("wd_key_dup")
         )
+        replayed = await service.withdraw_instance(
+            str(instance_id), operator_id=self.user_id(), idempotency_key=self.slug("wd_key_dup")
+        )
+        assert replayed.process_id == first.process_id and replayed.status == first.status
+        assert len(await self._records(instance_id)) == 1
+        other_id = await self._deploy_start(service, "wd-idem-other", _seq_xml())
         with pytest.raises(WorkflowDuplicateSubmissionError) as duplicate:
             await service.withdraw_instance(
-                str(instance_id), operator_id=self.user_id(), idempotency_key=self.slug("wd_key_dup")
+                str(other_id), operator_id=self.user_id(), idempotency_key=self.slug("wd_key_dup")
             )
         assert duplicate.value.code == 60005
+        assert cast("ConcurrentStableDict[str, object]", duplicate.value.data).get("reason") == "idempotency_conflict"
 
         empty_id = await self._deploy_start(service, "wd-empty", _seq_xml())
         async with _open_session() as session, session.begin():

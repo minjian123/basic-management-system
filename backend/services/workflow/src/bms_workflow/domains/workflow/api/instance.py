@@ -1,4 +1,4 @@
-"""流程实例接口（03_01 / 03_03）：启动、详情节点序列、撤回与审批记录查询。
+"""流程实例接口（03_01 / 03_03 / 03_04）：启动、详情节点序列、撤回、异常中止恢复与审批记录查询。
 
 - 管理端启动 `POST /api/v1/wf/instances`：登录态 + `wf:approve`；`Idempotency-Key` 请求头必填，
   发起人取当前登录用户；
@@ -7,8 +7,11 @@
 - 实例详情 `GET /api/v1/wf/instances/{instance_id}`：登录态 + `wf:query`，摘要 + 固定版本
   `bpmn_xml`（含 DI）+ `abnormal_reason` + 人工节点序列 `nodes` + `withdrawable` / `approvable`；
 - 实例撤回 `POST /api/v1/wf/instances/{instance_id}/withdraw`：登录态 + `wf:approve`，仅发起人；
+- 异常实例人工中止 / 恢复 `POST /api/v1/wf/instances/{instance_id}/abort`、`.../resume`：
+  登录态 + `wf:manage`，仅 `abnormal` 实例可调用，幂等键必填；
 - 审批记录 `GET /api/v1/wf/instances/{instance_id}/records`：登录态 + `wf:query`，分页 / 排序；
-- 统一响应 `ApiResponse`；业务失败 HTTP 200 + 工作流段业务码。
+- 全部写接口 `Idempotency-Key` 必填，响应摘要优先取引擎首次摘要载荷；统一响应 `ApiResponse`；
+  业务失败 HTTP 200 + 工作流段业务码。
 """
 
 from __future__ import annotations
@@ -52,6 +55,7 @@ from bms_workflow.domains.workflow.schemas.instance import (
     InstanceNodeItem,
     ProcessInstanceDetail,
     ProcessInstanceInternalStartRequest,
+    ProcessInstanceManageRequest,
     ProcessInstanceStartRequest,
     ProcessInstanceSummary,
     ProcessInstanceWithdrawRequest,
@@ -77,6 +81,7 @@ internal_router = BaseRouter(
 
 _REQUIRE_APPROVE = Depends(require_permission("wf:approve"))
 _REQUIRE_QUERY = Depends(require_permission("wf:query"))
+_REQUIRE_MANAGE = Depends(require_permission("wf:manage"))
 
 UowDep = Annotated[DbUnitOfWork, Depends(get_uow)]
 EngineDep = Annotated[BaseWorkflowEngine, Depends(get_workflow_engine)]
@@ -84,15 +89,11 @@ PageDep = Annotated[BasePageQuery, Depends(page_query)]
 InstanceIdPath = Annotated[int, Path(ge=1, description="流程实例主键（雪花 ID，正整数）")]
 IdempotencyKeyHeader = Annotated[
     str,
-    Header(alias=IDEMPOTENCY_HEADER, min_length=1, max_length=128, description="启动幂等键（必填）"),
-]
-OptionalIdempotencyKeyHeader = Annotated[
-    str | None,
     Header(
         alias=IDEMPOTENCY_HEADER,
         min_length=1,
         max_length=128,
-        description="写接口幂等键（可选；03_04 起强制必填）",
+        description="写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
     ),
 ]
 
@@ -128,6 +129,30 @@ async def _verify_service_caller(
     service = str(verified.service or "").strip()
     if not service or service == DEFAULT_GATEWAY_SERVICE_IDENTITY:
         raise BizPermissionError("服务身份无效或为网关代发票据，不得调用内部启动接口")
+
+
+async def _summary_from_result(uow: DbUnitOfWork, performed: ProcessInstance) -> ProcessInstanceSummary:
+    """优先从引擎首次摘要载荷还原响应，缺失时回落读库组装。
+
+    Args:
+        uow: 请求级工作单元。
+        performed: 引擎返回的实例投影（幂等回放附带首次摘要）。
+
+    Returns:
+        ProcessInstanceSummary: 实例摘要。
+    """
+    payload = performed.summary_payload
+    if payload is not None:
+        return ProcessInstanceSummary.model_validate(payload)
+    instance_id = int(performed.process_id)
+    async with uow.begin():
+        row = await WfInstanceRepository(uow.session).get(instance_id)
+    if row is None:
+        raise WorkflowDefinitionNotFoundError(
+            "流程实例不存在",
+            data=_error_data("instance_not_found", instance_id=str(instance_id)),
+        )
+    return _to_summary(row)
 
 
 def _to_summary(row: WfInstance) -> ProcessInstanceSummary:
@@ -279,15 +304,7 @@ async def _start_and_read_summary(
         initiator_id=initiator_id,
         initiator_name=proxy.initiator_name,
     )
-    instance_id = int(started.process_id)
-    async with uow.begin():
-        row = await WfInstanceRepository(uow.session).get(instance_id)
-    if row is None:
-        raise WorkflowDefinitionNotFoundError(
-            "流程实例不存在",
-            data=_error_data("instance_not_found", instance_id=str(instance_id)),
-        )
-    return _to_summary(row)
+    return await _summary_from_result(uow, started)
 
 
 @router.post("/instances", dependencies=[_REQUIRE_APPROVE])
@@ -401,22 +418,19 @@ async def withdraw_process_instance(
     uow: UowDep,
     instance_id: InstanceIdPath,
     req: ProcessInstanceWithdrawRequest,
-    idempotency_key: OptionalIdempotencyKeyHeader = None,
+    idempotency_key: IdempotencyKeyHeader,
 ) -> ApiResponse[ProcessInstanceSummary]:
-    """撤回流程实例（仅发起人且实例运行中；写 withdraw 记录并置 rejected）。
+    """撤回流程实例（仅发起人且实例运行中；写 withdraw 记录并置 rejected；幂等键必填）。
 
     Args:
         engine: 应用装配的工作流引擎。
         uow: 请求级工作单元。
         instance_id: 实例主键。
         req: 撤回请求（意见 / 附件）。
-        idempotency_key: 可选写接口幂等键。
+        idempotency_key: 写接口幂等键（必填）。
 
     Returns:
         ApiResponse[ProcessInstanceSummary]: 撤回后的实例摘要。
-
-    Raises:
-        WorkflowDefinitionNotFoundError: 撤回后读取不到实例行（数据不一致，60001）。
     """
     operator = require_operator("not_initiator")
     withdrawn = await engine.withdraw_instance(
@@ -426,15 +440,67 @@ async def withdraw_process_instance(
         attachments=attachment_payload(req.attachments),
         idempotency_key=idempotency_key,
     )
-    instance_id_int = int(withdrawn.process_id)
-    async with uow.begin():
-        row = await WfInstanceRepository(uow.session).get(instance_id_int)
-    if row is None:
-        raise WorkflowDefinitionNotFoundError(
-            "流程实例不存在",
-            data=_error_data("instance_not_found", instance_id=str(instance_id_int)),
-        )
-    return ApiResponse.ok(_to_summary(row))
+    return ApiResponse.ok(await _summary_from_result(uow, withdrawn))
+
+
+@router.post("/instances/{instance_id}/abort", dependencies=[_REQUIRE_MANAGE])
+async def abort_process_instance(
+    engine: EngineDep,
+    uow: UowDep,
+    instance_id: InstanceIdPath,
+    idempotency_key: IdempotencyKeyHeader,
+    req: ProcessInstanceManageRequest | None = None,
+) -> ApiResponse[ProcessInstanceSummary]:
+    """人工中止异常实例（仅 abnormal 可中止；取消待办、跳过节点、置 rejected 并保留诊断；幂等键必填）。
+
+    Args:
+        engine: 应用装配的工作流引擎。
+        uow: 请求级工作单元。
+        instance_id: 实例主键。
+        idempotency_key: 写接口幂等键（必填）。
+        req: 可选管理操作意见（仅入操作日志参数）。
+
+    Returns:
+        ApiResponse[ProcessInstanceSummary]: 中止后的实例摘要（`status="rejected"`）。
+    """
+    operator = require_operator("operator_missing")
+    aborted = await engine.abort_instance(
+        str(instance_id),
+        operator_id=operator,
+        comment=req.comment if req is not None else None,
+        idempotency_key=idempotency_key,
+    )
+    return ApiResponse.ok(await _summary_from_result(uow, aborted))
+
+
+@router.post("/instances/{instance_id}/resume", dependencies=[_REQUIRE_MANAGE])
+async def resume_process_instance(
+    engine: EngineDep,
+    uow: UowDep,
+    instance_id: InstanceIdPath,
+    idempotency_key: IdempotencyKeyHeader,
+    req: ProcessInstanceManageRequest | None = None,
+) -> ApiResponse[ProcessInstanceSummary]:
+    """人工恢复异常实例（仅 abnormal 可恢复；基于快照重放并对齐待办；幂等键必填）。
+
+    Args:
+        engine: 应用装配的工作流引擎。
+        uow: 请求级工作单元。
+        instance_id: 实例主键。
+        idempotency_key: 写接口幂等键（必填）。
+        req: 可选管理操作意见（仅入操作日志参数）。
+
+    Returns:
+        ApiResponse[ProcessInstanceSummary]: 恢复后的实例摘要（`status="running"` / `"finished"`）。
+    """
+    operator = require_operator("operator_missing")
+    resumed = await engine.resume_instance(
+        str(instance_id),
+        operator_id=operator,
+        comment=req.comment if req is not None else None,
+        idempotency_key=idempotency_key,
+    )
+    return ApiResponse.ok(await _summary_from_result(uow, resumed))
 
 
 @router.get("/instances/{instance_id}/records", dependencies=[_REQUIRE_QUERY])

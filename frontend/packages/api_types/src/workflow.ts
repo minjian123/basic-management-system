@@ -329,6 +329,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wf/instances/{instance_id}/abort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abort Process Instance
+         * @description 人工中止异常实例（仅 abnormal 可中止；取消待办、跳过节点、置 rejected 并保留诊断；幂等键必填）。
+         *
+         *     Args:
+         *         engine: 应用装配的工作流引擎。
+         *         uow: 请求级工作单元。
+         *         instance_id: 实例主键。
+         *         idempotency_key: 写接口幂等键（必填）。
+         *         req: 可选管理操作意见（仅入操作日志参数）。
+         *
+         *     Returns:
+         *         ApiResponse[ProcessInstanceSummary]: 中止后的实例摘要（`status="rejected"`）。
+         */
+        post: operations["abort_process_instance_api_v1_wf_instances__instance_id__abort_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wf/instances/{instance_id}/records": {
         parameters: {
             query?: never;
@@ -360,6 +390,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wf/instances/{instance_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Process Instance
+         * @description 人工恢复异常实例（仅 abnormal 可恢复；基于快照重放并对齐待办；幂等键必填）。
+         *
+         *     Args:
+         *         engine: 应用装配的工作流引擎。
+         *         uow: 请求级工作单元。
+         *         instance_id: 实例主键。
+         *         idempotency_key: 写接口幂等键（必填）。
+         *         req: 可选管理操作意见（仅入操作日志参数）。
+         *
+         *     Returns:
+         *         ApiResponse[ProcessInstanceSummary]: 恢复后的实例摘要（`status="running"` / `"finished"`）。
+         */
+        post: operations["resume_process_instance_api_v1_wf_instances__instance_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wf/instances/{instance_id}/withdraw": {
         parameters: {
             query?: never;
@@ -371,20 +431,17 @@ export interface paths {
         put?: never;
         /**
          * Withdraw Process Instance
-         * @description 撤回流程实例（仅发起人且实例运行中；写 withdraw 记录并置 rejected）。
+         * @description 撤回流程实例（仅发起人且实例运行中；写 withdraw 记录并置 rejected；幂等键必填）。
          *
          *     Args:
          *         engine: 应用装配的工作流引擎。
          *         uow: 请求级工作单元。
          *         instance_id: 实例主键。
          *         req: 撤回请求（意见 / 附件）。
-         *         idempotency_key: 可选写接口幂等键。
+         *         idempotency_key: 写接口幂等键（必填）。
          *
          *     Returns:
          *         ApiResponse[ProcessInstanceSummary]: 撤回后的实例摘要。
-         *
-         *     Raises:
-         *         WorkflowDefinitionNotFoundError: 撤回后读取不到实例行（数据不一致，60001）。
          */
         post: operations["withdraw_process_instance_api_v1_wf_instances__instance_id__withdraw_post"];
         delete?: never;
@@ -700,14 +757,14 @@ export interface paths {
         put?: never;
         /**
          * Approve Task
-         * @description 任务审批动作（同意 / 驳回 / 评论；驳回支持三种去向）。
+         * @description 任务审批动作（同意 / 驳回 / 评论；驳回支持三种去向；幂等键必填）。
          *
          *     Args:
          *         engine: 应用装配的工作流引擎。
          *         uow: 请求级工作单元。
          *         task_id: 任务主键。
          *         req: 审批动作请求。
-         *         idempotency_key: 可选写接口幂等键。
+         *         idempotency_key: 写接口幂等键（必填）。
          *
          *     Returns:
          *         ApiResponse[ProcessInstanceSummary]: 操作后的实例摘要。
@@ -730,14 +787,14 @@ export interface paths {
         put?: never;
         /**
          * Transfer Task
-         * @description 转办待办任务（旧任务取消、同节点新建目标任务并写转办记录）。
+         * @description 转办待办任务（旧任务取消、同节点新建目标任务并写转办记录；幂等键必填）。
          *
          *     Args:
          *         engine: 应用装配的工作流引擎。
          *         uow: 请求级工作单元。
          *         task_id: 原任务主键。
          *         req: 转办请求（目标审批人 / 意见）。
-         *         idempotency_key: 可选写接口幂等键。
+         *         idempotency_key: 写接口幂等键（必填）。
          *
          *     Returns:
          *         ApiResponse[ProcessInstanceSummary]: 实例摘要。
@@ -1753,6 +1810,17 @@ export interface components {
             variables?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * ProcessInstanceManageRequest
+         * @description 异常实例人工中止 / 恢复请求（可选意见仅入操作日志参数，不写审批记录）。
+         */
+        ProcessInstanceManageRequest: {
+            /**
+             * Comment
+             * @description 管理操作意见（可选；不翻译、不裁剪，仅用于操作审计留痕）
+             */
+            comment?: string | null;
         };
         /**
          * ProcessInstanceStartRequest
@@ -2967,7 +3035,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description 启动幂等键（必填） */
+                /** @description 写接口幂等键（必填；缺失 / 空白 / 超长 10001） */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -3121,6 +3189,90 @@ export interface operations {
             };
         };
     };
+    abort_process_instance_api_v1_wf_instances__instance_id__abort_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 写接口幂等键（必填；缺失 / 空白 / 超长 10001） */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description 流程实例主键（雪花 ID，正整数） */
+                instance_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ProcessInstanceManageRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ProcessInstanceSummary_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
     list_instance_records_api_v1_wf_instances__instance_id__records_get: {
         parameters: {
             query?: {
@@ -3207,12 +3359,96 @@ export interface operations {
             };
         };
     };
+    resume_process_instance_api_v1_wf_instances__instance_id__resume_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 写接口幂等键（必填；缺失 / 空白 / 超长 10001） */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description 流程实例主键（雪花 ID，正整数） */
+                instance_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ProcessInstanceManageRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ProcessInstanceSummary_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
     withdraw_process_instance_api_v1_wf_instances__instance_id__withdraw_post: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description 写接口幂等键（可选；03_04 起强制必填） */
-                "Idempotency-Key"?: string | null;
+            header: {
+                /** @description 写接口幂等键（必填；缺失 / 空白 / 超长 10001） */
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 流程实例主键（雪花 ID，正整数） */
@@ -3295,7 +3531,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description 启动幂等键（必填） */
+                /** @description 写接口幂等键（必填；缺失 / 空白 / 超长 10001） */
                 "Idempotency-Key": string;
                 Authorization?: string | null;
             };
@@ -4187,9 +4423,9 @@ export interface operations {
     approve_task_api_v1_wf_tasks__task_id__approve_post: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description 写接口幂等键（可选；03_04 起强制必填） */
-                "Idempotency-Key"?: string | null;
+            header: {
+                /** @description 写接口幂等键（必填；缺失 / 空白 / 超长 10001） */
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 审批任务主键（雪花 ID，正整数） */
@@ -4271,9 +4507,9 @@ export interface operations {
     transfer_task_api_v1_wf_tasks__task_id__transfer_post: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description 写接口幂等键（可选；03_04 起强制必填） */
-                "Idempotency-Key"?: string | null;
+            header: {
+                /** @description 写接口幂等键（必填；缺失 / 空白 / 超长 10001） */
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 审批任务主键（雪花 ID，正整数） */

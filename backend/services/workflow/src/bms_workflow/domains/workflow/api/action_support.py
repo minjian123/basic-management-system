@@ -38,7 +38,7 @@ def require_operator(reason: str) -> int:
     """取当前登录用户标识（缺失按 60003 拒绝）。
 
     Args:
-        reason: 缺失原因分类（写入异常 `data.reason`）。
+        reason: 缺失原因分类（写入异常 `data.reason`，如 `task_not_found` / `not_initiator` / `operator_missing`）。
 
     Returns:
         int: 当前用户标识。

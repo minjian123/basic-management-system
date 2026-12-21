@@ -15,7 +15,7 @@ import json
 import time
 from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, cast
 from uuid import uuid4
@@ -24,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
 from bms_core.core.context import get_current_tenant, get_current_trace_id, get_current_user_id
-from bms_core.core.exceptions import ConcurrentConflictError
+from bms_core.core.exceptions import ConcurrentConflictError, ParamError
 from bms_core.core.id import id_generator
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseValueObject
@@ -55,6 +55,7 @@ from bms_core.workflow.errors import (
     WorkflowTaskNotFoundError,
 )
 from bms_workflow.domains.workflow.models.instance import WfInstance, WfInstanceNode
+from bms_workflow.domains.workflow.models.record import WfRecord
 from bms_workflow.domains.workflow.models.task import WfTask
 from bms_workflow.domains.workflow.repositories.instance import (
     WfInstanceNodeRepository,
@@ -108,6 +109,26 @@ from bms_workflow.domains.workflow.services.engine.spiff_runtime import (
 )
 from bms_workflow.domains.workflow.services.expression.schema import validate_variable_values
 from bms_workflow.domains.workflow.services.expression.xml_schema import extract_schema_from_xml
+from bms_workflow.domains.workflow.services.idempotency.envelope import (
+    OP_ABORT,
+    OP_APPROVE,
+    OP_COMMENT,
+    OP_REJECT,
+    OP_RESUME,
+    OP_START,
+    OP_TRANSFER,
+    OP_WITHDRAW,
+    OP_WITHDRAW_TASK,
+    SCOPE_INSTANCE,
+    SCOPE_START,
+    SCOPE_TASK,
+    build_idempotency_envelope,
+    compute_request_fingerprint,
+    envelope_matches,
+    envelope_to_instance,
+    parse_idempotency_envelope,
+    projection_to_payload,
+)
 from bms_workflow.domains.workflow.services.sequence.graph import parse_sequence_graph
 
 __all__ = [
@@ -139,6 +160,15 @@ START_LOCK_TTL = 30
 
 START_LOCK_WAIT = 3.0
 """启动写事务分布式锁等待（秒）。"""
+
+ACTION_LOCK_TTL = 30
+"""动作临界区实例级分布式锁租约（秒；实际取与引擎超时对齐的更大值）。"""
+
+ACTION_LOCK_WAIT = 3.0
+"""动作临界区实例级分布式锁等待（秒）。"""
+
+IDEMPOTENCY_KEY_MAX_LENGTH = 128
+"""写接口幂等键长度上限（与请求头契约一致）。"""
 
 START_EVENT = "wf.instance.started"
 """实例启动事件类型（现有契约 v1.0.0）。"""
@@ -206,6 +236,45 @@ class SyncedTasks(BaseValueObject):
 
     current_node_name: str
     """当前节点名称（无就绪任务为空串）。"""
+
+
+@dataclass(frozen=True)
+class _IdempotencyLease(BaseValueObject):
+    """单次幂等包装的租约（Redis 前置键占用状态 + 请求指纹与范围）。"""
+
+    operation: str
+    """操作类型（`OP_*`）。"""
+
+    scope_kind: str
+    """范围类型（`task` / `instance` / `start`）。"""
+
+    scope_id: str
+    """范围标识（任务 ID / 实例 ID / 启动业务键）。"""
+
+    actor_key: str
+    """操作人用户标识字符串（无上下文为空串）。"""
+
+    actor_id: int | None
+    """操作人用户标识（数据库兜底匹配用；无上下文为 None）。"""
+
+    fingerprint: str
+    """规范化请求指纹。"""
+
+    db_key: str
+    """业务库幂等键（原始请求头或内部生成唯一键）。"""
+
+    redis_key: str | None
+    """Redis 前置幂等键（未注入存储时为 None）。"""
+
+    acquired: bool
+    """本次是否已占用 Redis 前置键（失败时需释放）。"""
+
+    replay: ProcessInstance | None = None
+    """幂等回放结果（非 None 时直接返回，不执行业务）。"""
+
+
+class _RecordIdempotencyCollision(Exception):
+    """审批记录唯一约束碰撞内部信号（由公开包装回滚后按数据库兜底回放或报冲突）。"""
 
 
 def _reason_of(error: WorkflowEngineError) -> str:
@@ -415,18 +484,59 @@ class WorkflowEngineService(BaseFrameworkObject):
             WorkflowDuplicateSubmissionError: 同幂等键处理中或键冲突（60005）。
         """
         started = time.perf_counter()
-        idem_redis_key: str | None = None
+        if idempotency_key is not None:
+            self._validate_idempotency_key(idempotency_key)
+        resolved_initiator = initiator_id if initiator_id is not None else get_current_user_id()
+        actor_key = str(resolved_initiator) if resolved_initiator is not None else ""
+        scope_id = f"{business_type}:{business_id}"
+        fingerprint_fields: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        fingerprint_fields.set("definition_key", definition_key)
+        fingerprint_fields.set("business_type", business_type)
+        fingerprint_fields.set("business_id", business_id)
+        fingerprint_fields.set("variables", normalize_collections(variables) if variables is not None else None)
+        fingerprint_fields.set("initiator_id", resolved_initiator)
+        fingerprint_fields.set("initiator_name", initiator_name)
+        fingerprint = compute_request_fingerprint(fingerprint_fields)
+        redis_key: str | None = None
+        acquired = False
         if idempotency_key is not None and self._idempotency is not None:
-            idem_redis_key = build_idempotency_key(key=idempotency_key, tenant=get_current_tenant())
-            if not await self._idempotency.begin(idem_redis_key):
-                cached = await self._idempotency.load(idem_redis_key)
+            redis_key = build_idempotency_key(key=idempotency_key, tenant=get_current_tenant())
+            if not await self._idempotency.begin(redis_key):
+                cached = await self._idempotency.load(redis_key)
                 if cached is None:
                     raise WorkflowDuplicateSubmissionError(
                         "启动请求正在处理中，请勿重复提交",
                         data=_error_data(reason="duplicate_submission", definition_key=definition_key),
                     )
-                return self._instance_from_cached(cached)
+                envelope = parse_idempotency_envelope(cached)
+                if envelope is None or not envelope_matches(
+                    envelope,
+                    operation=OP_START,
+                    scope_kind=SCOPE_START,
+                    scope_id=scope_id,
+                    actor_id=actor_key,
+                    fingerprint=fingerprint,
+                ):
+                    raise WorkflowDuplicateSubmissionError(
+                        "启动幂等键已被其他请求使用",
+                        data=_error_data(reason="idempotency_conflict", definition_key=definition_key),
+                    )
+                return envelope_to_instance(envelope)
+            acquired = True
+        lease = _IdempotencyLease(
+            operation=OP_START,
+            scope_kind=SCOPE_START,
+            scope_id=scope_id,
+            actor_key=actor_key,
+            actor_id=resolved_initiator,
+            fingerprint=fingerprint,
+            db_key=idempotency_key or "",
+            redis_key=redis_key,
+            acquired=acquired,
+        )
         try:
+            if idempotency_key is not None:
+                await self._ensure_no_record_idempotency_key(idempotency_key)
             instance = await self._start_instance(
                 definition_key,
                 business_type=business_type,
@@ -438,22 +548,9 @@ class WorkflowEngineService(BaseFrameworkObject):
                 started=started,
             )
         except BaseException:
-            if idem_redis_key is not None and self._idempotency is not None:
-                try:
-                    await self._idempotency.release(idem_redis_key)
-                except Exception:
-                    _LOGGER.warning("workflow_engine_idempotency_release_failed", reason="redis_error")
+            await self._abort_idempotency(lease)
             raise
-        if idem_redis_key is not None and self._idempotency is not None:
-            payload = ConcurrentStableDict[str, object]()
-            payload.set("process_id", instance.process_id)
-            payload.set("definition_key", instance.definition_key)
-            payload.set("business_type", instance.business_type)
-            payload.set("business_id", instance.business_id)
-            payload.set("current_node", instance.current_node)
-            payload.set("status", instance.status)
-            await self._idempotency.save(idem_redis_key, cast("dict[str, object]", normalize_collections(payload)))
-        return instance
+        return await self._finish_idempotency(lease, instance)
 
     async def _start_instance(
         self,
@@ -802,29 +899,594 @@ class WorkflowEngineService(BaseFrameworkObject):
         )
 
     @staticmethod
-    def _instance_from_cached(payload: object) -> ProcessInstance:
-        """幂等键首次结果载荷 → 契约投影。
+    def _validate_idempotency_key(raw_key: str) -> None:
+        """校验写接口幂等键语法（空白或超长映射参数错误 10001）。
 
         Args:
-            payload: `IdempotencyStore.load` 返回的首次结果映射。
+            raw_key: 请求头幂等键原文。
+
+        Raises:
+            ParamError: 空白或长度超过 128（10001 `idempotency_key_invalid`）。
+        """
+        if not raw_key.strip() or len(raw_key) > IDEMPOTENCY_KEY_MAX_LENGTH:
+            raise ParamError(
+                "写接口幂等键非法",
+                data=_error_data(reason="idempotency_key_invalid"),
+            )
+
+    @staticmethod
+    def _summary_payload_of_row(row: WfInstance) -> ConcurrentStableDict[str, object]:
+        """ORM 实例行 → 完整实例摘要载荷（HTTP 首次结果与幂等回放同源）。
+
+        Args:
+            row: 实例行。
 
         Returns:
-            ProcessInstance: 首次结果投影。
+            ConcurrentStableDict[str, object]: 与 `ProcessInstanceSummary` 字段对齐的载荷。
         """
-        raw = cast("dict[str, object]", payload) if isinstance(payload, dict) else {}
+        payload: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        payload.set("id", str(int(row.id)))
+        payload.set("definition_key", str(row.definition_key))
+        payload.set("definition_version", int(row.definition_version))
+        payload.set("business_type", str(row.business_type))
+        payload.set("business_id", str(row.business_id))
+        payload.set("initiator_id", str(int(row.initiator_id)))
+        payload.set("initiator_name", str(row.initiator_name))
+        payload.set("status", str(row.status))
+        payload.set("current_node_id", str(row.current_node_id))
+        payload.set("current_node_name", str(row.current_node_name))
+        payload.set("started_at", row.started_at.isoformat())
+        ended_at = row.ended_at
+        payload.set("ended_at", ended_at.isoformat() if ended_at is not None else None)
+        return payload
 
-        def _text(key: str) -> str:
-            value = raw.get(key)
-            return value if isinstance(value, str) else ""
+    @classmethod
+    def _instance_with_summary_of_row(cls, row: WfInstance) -> ProcessInstance:
+        """ORM 实例行 → 附带首次摘要的契约投影（数据库兜底回放用）。
 
-        return ProcessInstance(
-            process_id=_text("process_id"),
-            definition_key=_text("definition_key"),
-            business_type=_text("business_type"),
-            business_id=_text("business_id"),
-            current_node=_text("current_node"),
-            status=_text("status") or "running",
+        Args:
+            row: 实例行。
+
+        Returns:
+            ProcessInstance: 附带 `summary_payload` 的契约投影。
+        """
+        projection = cls._projection_of_row(row)
+        return replace(projection, summary_payload=cls._summary_payload_of_row(row))
+
+    async def _summary_payload_for(self, instance_id: int) -> ConcurrentStableDict[str, object] | None:
+        """短读实例行并构造完整摘要载荷（首次结果回填）。
+
+        Args:
+            instance_id: 实例主键。
+
+        Returns:
+            ConcurrentStableDict[str, object] | None: 摘要载荷；实例行缺失返回 None。
+        """
+        async with self._sessions() as session:
+            row = await WfInstanceRepository(session).get(instance_id)
+        if row is None:
+            return None
+        return self._summary_payload_of_row(row)
+
+    async def _release_redis_key(self, redis_key: str) -> None:
+        """释放 Redis 幂等前置键（失败只告警，不掩盖原始异常）。
+
+        Args:
+            redis_key: Redis 幂等键。
+        """
+        try:
+            store = cast("IdempotencyStore", self._idempotency)
+            await store.release(redis_key)
+        except Exception:
+            _LOGGER.warning("workflow_engine_idempotency_release_failed", reason="redis_error")
+
+    async def _abort_idempotency(self, lease: _IdempotencyLease) -> None:
+        """业务提交前失败时释放已占用 Redis 前置键（允许同键重试）。
+
+        Args:
+            lease: 本次幂等租约。
+        """
+        if lease.acquired and lease.redis_key is not None:
+            await self._release_redis_key(lease.redis_key)
+
+    async def _finish_idempotency(
+        self,
+        lease: _IdempotencyLease,
+        result: ProcessInstance,
+    ) -> ProcessInstance:
+        """补齐首次摘要、写入 Redis 信封并返回附带摘要的投影。
+
+        Args:
+            lease: 本次幂等租约。
+            result: 业务结果投影。
+
+        Returns:
+            ProcessInstance: 附带 `summary_payload` 的投影。
+
+        Raises:
+            RedisUnavailableError: 提交成功后保存首次结果失败（先尽力释放键）。
+        """
+        summary = result.summary_payload
+        if summary is None:
+            try:
+                instance_id_int = int(result.process_id)
+            except ValueError:
+                instance_id_int = None
+            if instance_id_int is not None:
+                summary = await self._summary_payload_for(instance_id_int)
+        enriched = replace(result, summary_payload=summary) if summary is not None else result
+        if lease.redis_key is None or not lease.acquired:
+            return enriched
+        envelope = build_idempotency_envelope(
+            operation=lease.operation,
+            scope_kind=lease.scope_kind,
+            scope_id=lease.scope_id,
+            actor_id=lease.actor_key,
+            fingerprint=lease.fingerprint,
+            result=projection_to_payload(enriched),
+            summary=summary,
         )
+        store = cast("IdempotencyStore", self._idempotency)
+        try:
+            await store.save(lease.redis_key, cast("dict[str, object]", normalize_collections(envelope)))
+        except BaseException:
+            await self._release_redis_key(lease.redis_key)
+            raise
+        return enriched
+
+    async def _ensure_no_record_idempotency_key(self, raw_key: str) -> None:
+        """启动幂等键跨表冲突检查：同键已存在审批记录即拒绝。
+
+        Args:
+            raw_key: 启动幂等键原文。
+
+        Raises:
+            WorkflowDuplicateSubmissionError: 同键已被审批动作记录占用（60005 `idempotency_conflict`）。
+        """
+        async with self._sessions() as session:
+            existing = await WfRecordRepository(session).get_by_idempotency_key(raw_key)
+        if existing is not None:
+            raise WorkflowDuplicateSubmissionError(
+                "启动幂等键已被其他请求使用",
+                data=_error_data(reason="idempotency_conflict"),
+            )
+
+    @staticmethod
+    def _record_action_for_operation(operation: str) -> str | None:
+        """语义操作类型 → `wf_record.action` 期望值（无须记录的动作返回 None）。
+
+        Args:
+            operation: 语义操作类型。
+
+        Returns:
+            str | None: 期望记录动作；中止 / 恢复 / 启动返回 None。
+        """
+        if operation == OP_WITHDRAW_TASK:
+            return "withdraw"
+        if operation == OP_APPROVE:
+            return "approve"
+        if operation == OP_REJECT:
+            return "reject"
+        if operation == OP_COMMENT:
+            return "comment"
+        if operation == OP_TRANSFER:
+            return "transfer"
+        if operation == OP_WITHDRAW:
+            return "withdraw"
+        return None
+
+    @staticmethod
+    def _record_matches(
+        record: WfRecord,
+        *,
+        record_action: str,
+        scope_kind: str,
+        scope_id: str,
+        actor_id: int | None,
+    ) -> bool:
+        """判断既有 `wf_record` 是否对应本次请求（同动作 / 同目标范围 / 同操作人）。
+
+        Args:
+            record: `WfRecord` 行。
+            record_action: 期望记录动作。
+            scope_kind: 范围类型（任务 / 实例）。
+            scope_id: 范围标识。
+            actor_id: 操作人（None 时跳过操作人比对，兼容直调）。
+
+        Returns:
+            bool: 匹配返回 True。
+        """
+        if str(record.action) != record_action:
+            return False
+        if scope_kind == SCOPE_TASK:
+            if record.task_id is None or str(int(record.task_id)) != scope_id:
+                return False
+        else:
+            if record.task_id is not None or str(int(record.instance_id)) != scope_id:
+                return False
+        return not (actor_id is not None and int(record.assignee_id) != actor_id)
+
+    async def _lookup_db_action_replay(
+        self,
+        *,
+        operation: str,
+        scope_kind: str,
+        scope_id: str,
+        actor_id: int | None,
+        record_action: str | None,
+        db_key: str,
+    ) -> ProcessInstance | None:
+        """数据库幂等兜底：按原始键双向查 `wf_instance` 与 `wf_record` 回放或识别冲突。
+
+        Args:
+            operation: 语义操作类型。
+            scope_kind: 范围类型。
+            scope_id: 范围标识。
+            actor_id: 操作人（可空）。
+            record_action: 期望记录动作（中止 / 恢复 / 启动为 None）。
+            db_key: 原始幂等键。
+
+        Returns:
+            ProcessInstance | None: 匹配同动作 / 同目标 / 同操作人的持久化投影（带摘要）；
+            无命中返回 None。
+
+        Raises:
+            WorkflowDuplicateSubmissionError: 同键命中其他操作（60005 `idempotency_conflict`）。
+        """
+        async with self._sessions() as session:
+            instance_by_key = await WfInstanceRepository(session).get_by_idempotency_key(db_key)
+        if instance_by_key is not None:
+            raise WorkflowDuplicateSubmissionError(
+                "幂等键已被其他请求使用",
+                data=_error_data(reason="idempotency_conflict", operation=operation, scope_id=scope_id),
+            )
+        if record_action is None:
+            return None
+        async with self._sessions() as session:
+            record = await WfRecordRepository(session).get_by_idempotency_key(db_key)
+            if record is None:
+                return None
+            if not self._record_matches(
+                record,
+                record_action=record_action,
+                scope_kind=scope_kind,
+                scope_id=scope_id,
+                actor_id=actor_id,
+            ):
+                raise WorkflowDuplicateSubmissionError(
+                    "幂等键已被其他请求使用",
+                    data=_error_data(reason="idempotency_conflict", operation=operation, scope_id=scope_id),
+                )
+            instance = await WfInstanceRepository(session).get(int(record.instance_id))
+        if instance is None:
+            return None
+        return self._instance_with_summary_of_row(instance)
+
+    async def _begin_action_idempotency(
+        self,
+        *,
+        operation: str,
+        scope_kind: str,
+        scope_id: str,
+        actor_id: int | None,
+        actor_key: str,
+        fingerprint: str,
+        raw_key: str | None,
+        record_action: str | None,
+    ) -> _IdempotencyLease:
+        """动作类写接口统一幂等入口（Redis 前置去重 + 数据库兜底 + 回放识别）。
+
+        Args:
+            operation: 语义操作类型。
+            scope_kind: 范围类型。
+            scope_id: 范围标识。
+            actor_id: 操作人用户标识（可空）。
+            actor_key: 操作人字符串（空上下文为空串）。
+            fingerprint: 请求指纹。
+            raw_key: 请求头原始幂等键（None 时内部生成唯一键）。
+            record_action: 期望 `wf_record.action`（中止 / 恢复为 None）。
+
+        Returns:
+            _IdempotencyLease: 租约（`replay` 非空时直接返回回放结果，不执行业务）。
+
+        Raises:
+            ParamError: 幂等键空白或超长（10001）。
+            WorkflowDuplicateSubmissionError: 处理中或冲突（60005）。
+        """
+        if raw_key is not None:
+            self._validate_idempotency_key(raw_key)
+            db_key = raw_key
+        else:
+            db_key = f"{operation}-{uuid4().hex}"
+        redis_key: str | None = None
+        if raw_key is not None and self._idempotency is not None:
+            redis_key = build_idempotency_key(key=raw_key, tenant=get_current_tenant())
+        lease = _IdempotencyLease(
+            operation=operation,
+            scope_kind=scope_kind,
+            scope_id=scope_id,
+            actor_key=actor_key,
+            actor_id=actor_id,
+            fingerprint=fingerprint,
+            db_key=db_key,
+            redis_key=redis_key,
+            acquired=False,
+        )
+        if redis_key is not None:
+            store = cast("IdempotencyStore", self._idempotency)
+            if not await store.begin(redis_key):
+                cached = await store.load(redis_key)
+                if cached is None:
+                    raise WorkflowDuplicateSubmissionError(
+                        "请求正在处理中，请勿重复提交",
+                        data=_error_data(reason="duplicate_submission", operation=operation, scope_id=scope_id),
+                    )
+                envelope = parse_idempotency_envelope(cached)
+                if envelope is None or not envelope_matches(
+                    envelope,
+                    operation=operation,
+                    scope_kind=scope_kind,
+                    scope_id=scope_id,
+                    actor_id=actor_key,
+                    fingerprint=fingerprint,
+                ):
+                    raise WorkflowDuplicateSubmissionError(
+                        "幂等键已被其他请求使用",
+                        data=_error_data(reason="idempotency_conflict", operation=operation, scope_id=scope_id),
+                    )
+                return replace(lease, replay=envelope_to_instance(envelope))
+            lease = replace(lease, acquired=True)
+        try:
+            replay = await self._lookup_db_action_replay(
+                operation=operation,
+                scope_kind=scope_kind,
+                scope_id=scope_id,
+                actor_id=actor_id,
+                record_action=record_action,
+                db_key=db_key,
+            )
+        except BaseException:
+            await self._abort_idempotency(lease)
+            raise
+        if replay is not None:
+            if lease.acquired:
+                return replace(lease, replay=await self._finish_idempotency(lease, replay))
+            return replace(lease, replay=replay)
+        return lease
+
+    async def _replay_after_record_collision(self, lease: _IdempotencyLease) -> ProcessInstance:
+        """审批记录唯一约束碰撞回滚后按数据库兜底回放或报冲突。
+
+        Args:
+            lease: 本次幂等租约。
+
+        Returns:
+            ProcessInstance: 匹配既有记录的持久化投影（带摘要）。
+
+        Raises:
+            WorkflowDuplicateSubmissionError: 无匹配记录或跨目标冲突（60005）。
+        """
+        record_action = self._record_action_for_operation(lease.operation)
+        replay = await self._lookup_db_action_replay(
+            operation=lease.operation,
+            scope_kind=lease.scope_kind,
+            scope_id=lease.scope_id,
+            actor_id=lease.actor_id,
+            record_action=record_action,
+            db_key=lease.db_key,
+        )
+        if replay is None:
+            raise WorkflowDuplicateSubmissionError(
+                "审批重复提交被拦截",
+                data=_error_data(reason="duplicate_submission", operation=lease.operation, scope_id=lease.scope_id),
+            )
+        return replay
+
+    @staticmethod
+    def _resolve_actor(operator_id: int | None) -> tuple[int | None, str]:
+        """解析操作人上下文（传入优先，否则当前登录用户；均无为空）。
+
+        Args:
+            operator_id: 显式操作人用户标识（可空）。
+
+        Returns:
+            tuple[int | None, str]: （操作人整数标识, 字符串键）。
+        """
+        actor = operator_id if operator_id is not None else get_current_user_id()
+        return actor, str(actor) if actor is not None else ""
+
+    async def _instance_id_for_task(self, task_id: str) -> int | None:
+        """短读任务定位所属实例主键（锁定位用；非法 / 不存在返回 None）。
+
+        Args:
+            task_id: 任务主键字符串。
+
+        Returns:
+            int | None: 实例主键；非法或任务不存在返回 None。
+        """
+        try:
+            task_id_int = int(task_id)
+        except ValueError:
+            return None
+        async with self._sessions() as session:
+            task = await WfTaskRepository(session).get(task_id_int)
+        if task is None:
+            return None
+        return int(task.instance_id)
+
+    @staticmethod
+    def _instance_id_for_lock(raw_instance_id: str) -> int | None:
+        """解析实例主键用于加锁（非法 / 非正数返回 None，由主体原校验报 60001）。
+
+        Args:
+            raw_instance_id: 实例主键字符串。
+
+        Returns:
+            int | None: 合法正整数实例主键；非法返回 None。
+        """
+        try:
+            parsed = int(raw_instance_id)
+        except ValueError:
+            return None
+        return parsed if parsed > 0 else None
+
+    @asynccontextmanager
+    async def _instance_lock_scope(self, instance_id: int | None) -> AsyncGenerator[None]:
+        """实例级分布式锁临界区（未注入锁或实例未知时放行，获取失败映射 60004）。
+
+        Args:
+            instance_id: 实例主键（可空）。
+
+        Yields:
+            None: 持锁作用域。
+
+        Raises:
+            WorkflowTaskActionError: 锁竞争超时 / 未取到锁（60004 `concurrent_conflict`）。
+        """
+        if instance_id is None or self._lock is None:
+            yield
+            return
+        lock_key = build_lock_key(
+            tenant=get_current_tenant(),
+            resource=f"workflow:instance:{instance_id}:action",
+        )
+        ttl = max(ACTION_LOCK_TTL, int(self._timeout_seconds) + 5)
+        token = await self._lock.acquire(lock_key, ttl=ttl, wait=ACTION_LOCK_WAIT)
+        if token is None:
+            raise WorkflowTaskActionError(
+                "流程实例正在处理其他操作，请稍后重试",
+                data=_error_data(reason="concurrent_conflict", instance_id=str(instance_id)),
+            )
+        try:
+            yield
+        finally:
+            await self._lock.release(lock_key, token)
+
+    async def _mark_task_pending_exit(
+        self,
+        task_repo: WfTaskRepository,
+        task_id: int,
+        *,
+        status: str,
+        completed_at: datetime | None = None,
+    ) -> None:
+        """写事务内条件完成任务 / 取消待办（仅 pending 可改；未命中映射 60004）。
+
+        Args:
+            task_repo: 任务仓储。
+            task_id: 任务主键。
+            status: 目标状态（`done` / `canceled`）。
+            completed_at: 完成时间（取消可为空）。
+
+        Raises:
+            WorkflowTaskActionError: 任务状态已被并发更新（60004 `concurrent_conflict`）。
+        """
+        values = _values(status=status)
+        if completed_at is not None:
+            values.set("completed_at", completed_at)
+        if not await task_repo.update_if_pending(task_id, values=values):
+            raise WorkflowTaskActionError(
+                "任务状态已被并发更新",
+                data=_error_data(reason="concurrent_conflict", task_id=str(task_id)),
+            )
+
+    async def _mark_node_active_exit(
+        self,
+        node_repo: WfInstanceNodeRepository,
+        node_id: int,
+        *,
+        values: ConcurrentStableDict[str, object],
+    ) -> None:
+        """写事务内条件完成 / 跳过 / 驳回节点（仅 active 可改；未命中映射 60004）。
+
+        Args:
+            node_repo: 节点仓储。
+            node_id: 节点实例主键。
+            values: 待更新字段（状态 / 计数 / 审批人 / 完成时间 / 驳回目标等）。
+
+        Raises:
+            WorkflowTaskActionError: 节点状态已被并发更新（60004 `concurrent_conflict`）。
+        """
+        if not await node_repo.update_if_active(node_id, values=values):
+            raise WorkflowTaskActionError(
+                "节点状态已被并发更新",
+                data=_error_data(reason="concurrent_conflict", node_instance_id=str(node_id)),
+            )
+
+    async def complete_task(
+        self,
+        task_id: str,
+        *,
+        action: WorkflowAction,
+        variables: ConcurrentStableDict[str, object] | None = None,
+        comment: str | None = None,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]] | None = None,
+        reject_mode: str | None = None,
+        target_node_id: str | None = None,
+        operator_id: int | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """完成任务写入口（统一幂等信封 + 实例级锁串行；内部调用 `_complete_task_impl`）。"""
+        action_text = str(getattr(action, "value", action))
+        if action_text == OP_WITHDRAW:
+            operation = OP_WITHDRAW_TASK
+        elif action_text in (OP_APPROVE, OP_REJECT, OP_COMMENT, OP_TRANSFER):
+            operation = action_text
+        else:
+            operation = action_text
+        actor, actor_key = self._resolve_actor(operator_id)
+        fingerprint_fields: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        fingerprint_fields.set("action", action_text)
+        fingerprint_fields.set("task_id", str(task_id))
+        fingerprint_fields.set("actor_id", actor_key)
+        fingerprint_fields.set("comment", comment)
+        fingerprint_fields.set(
+            "attachments",
+            normalize_collections(attachments) if attachments is not None else None,
+        )
+        fingerprint_fields.set(
+            "variables",
+            normalize_collections(variables) if variables is not None else None,
+        )
+        if action_text == OP_REJECT:
+            fingerprint_fields.set("reject_mode", reject_mode or "previous")
+        else:
+            fingerprint_fields.set("reject_mode", reject_mode)
+        fingerprint_fields.set("target_node_id", target_node_id)
+        fingerprint = compute_request_fingerprint(fingerprint_fields)
+        lease = await self._begin_action_idempotency(
+            operation=operation,
+            scope_kind=SCOPE_TASK,
+            scope_id=str(task_id),
+            actor_id=actor,
+            actor_key=actor_key,
+            fingerprint=fingerprint,
+            raw_key=idempotency_key,
+            record_action=self._record_action_for_operation(operation),
+        )
+        if lease.replay is not None:
+            return lease.replay
+        try:
+            try:
+                lock_target = await self._instance_id_for_task(task_id)
+                async with self._instance_lock_scope(lock_target):
+                    result = await self._complete_task_impl(
+                        task_id,
+                        action=action,
+                        variables=variables,
+                        comment=comment,
+                        attachments=attachments,
+                        reject_mode=reject_mode,
+                        target_node_id=target_node_id,
+                        operator_id=operator_id,
+                        idempotency_key=lease.db_key,
+                    )
+            except _RecordIdempotencyCollision:
+                result = await self._replay_after_record_collision(lease)
+        except BaseException:
+            await self._abort_idempotency(lease)
+            raise
+        return await self._finish_idempotency(lease, result)
 
     async def _enqueue_instance_event(
         self,
@@ -857,25 +1519,6 @@ class WorkflowEngineService(BaseFrameworkObject):
                 aggregate_key=aggregate_key,
             ),
         )
-
-    async def _ensure_idempotency_available(self, idempotency_key: str | None) -> None:
-        """可选幂等键前置查重：同键已有未删记录统一映射 60005 重复提交。
-
-        Args:
-            idempotency_key: 请求头幂等键（None 跳过）。
-
-        Raises:
-            WorkflowDuplicateSubmissionError: 同幂等键记录已存在（60005 `duplicate_submission`）。
-        """
-        if idempotency_key is None:
-            return
-        async with self._sessions() as session:
-            existing = await WfRecordRepository(session).get_by_idempotency_key(idempotency_key)
-        if existing is not None:
-            raise WorkflowDuplicateSubmissionError(
-                "审批重复提交被拦截",
-                data=_error_data(reason="duplicate_submission"),
-            )
 
     async def _write_record(
         self,
@@ -934,10 +1577,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                 idempotency_key=key,
             )
         except IntegrityError as exc:
-            raise WorkflowDuplicateSubmissionError(
-                "审批重复提交被拦截",
-                data=_error_data(reason="duplicate_submission"),
-            ) from exc
+            raise _RecordIdempotencyCollision() from exc
 
     async def _enqueue_task_completed(
         self,
@@ -998,7 +1638,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             fields=fields,
         )
 
-    async def complete_task(
+    async def _complete_task_impl(
         self,
         task_id: str,
         *,
@@ -1011,29 +1651,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         operator_id: int | None = None,
         idempotency_key: str | None = None,
     ) -> ProcessInstance:
-        """完成待办任务（同意 / 驳回 / 评论 / 撤回兼容；转办走转办端点）。
-
-        Args:
-            task_id: `wf_task.id` 十进制字符串。
-            action: 审批动作（五类）。
-            variables: 动作携带变量（可选）。
-            comment: 审批意见 / 评论原文（驳回与评论必填）。
-            attachments: 审批附件对象列表（可选，最多 20 个）。
-            reject_mode: 驳回去向（`previous` / `node` / `terminate`，缺省上一节点）。
-            target_node_id: 驳回退回目标节点 ID（`reject_mode=node` 必填）。
-            operator_id: 操作人用户标识（传入时校验任务归属）。
-            idempotency_key: 写接口幂等键（可选；落 `wf_record` 并拦截重复）。
-
-        Returns:
-            ProcessInstance: 操作后的实例投影。
-
-        Raises:
-            ParamError: 参数校验失败（10001）。
-            WorkflowTaskNotFoundError: 任务或实例不存在 / 非当前审批人（60003）。
-            WorkflowTaskActionError: 状态 / 动作 / 驳回目标不允许或并发冲突（60004）。
-            WorkflowDuplicateSubmissionError: 幂等键重复提交（60005）。
-            WorkflowEngineError: 引擎 / 快照 / 超时 / 审批人解析异常（60009，实例置 abnormal）。
-        """
+        """完成待办任务主体（同意 / 驳回 / 评论 / 撤回兼容；转办走转办端点）。"""
         started = time.perf_counter()
         task_id_int = self._parse_task_id(task_id)
         self._validate_variables(variables)
@@ -1046,7 +1664,6 @@ class WorkflowEngineService(BaseFrameworkObject):
         )
         normalized_attachments = validate_attachments(attachments)
         normalized_variables = _stable_variables(variables)
-        await self._ensure_idempotency_available(idempotency_key)
         if action == WorkflowAction.TRANSFER:
             raise WorkflowTaskActionError(
                 "转办动作请使用转办端点",
@@ -1152,6 +1769,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             return await self._complete_comment(
                 task_id=task_id_int,
                 instance_id=instance_id,
+                instance_version=instance_version,
                 task_node_instance_id=task_node_instance_id,
                 task_node_id=task_node_id,
                 task_node_name=task_node_name,
@@ -1321,6 +1939,20 @@ class WorkflowEngineService(BaseFrameworkObject):
                 node_repo = WfInstanceNodeRepository(session)
                 pending_tasks = await task_repo.list_pending_for_instance(instance_id)
                 existing_nodes = await node_repo.list_for_instance(instance_id)
+                node_by_id: ConcurrentStableDict[int, WfInstanceNode] = ConcurrentStableDict()
+                for node_row in existing_nodes:
+                    node_by_id.set(int(node_row.id), node_row)
+                current_node = cast("WfInstanceNode", node_by_id.get(task_node_instance_id))
+                await self._mark_task_pending_exit(task_repo, task_id_int, status="done", completed_at=now)
+                await self._mark_node_active_exit(
+                    node_repo,
+                    task_node_instance_id,
+                    values=_values(
+                        status="done",
+                        signed_done=int(current_node.signed_done) + 1,
+                        completed_at=now,
+                    ),
+                )
                 synced = await self._sync_ready_tasks(
                     session=session,
                     instance_id=instance_id,
@@ -1333,17 +1965,6 @@ class WorkflowEngineService(BaseFrameworkObject):
                     now=now,
                     node_configs=prepared.node_configs,
                     resolved_assignees=resolved_assignees,
-                )
-                node_by_id: ConcurrentStableDict[int, WfInstanceNode] = ConcurrentStableDict()
-                for node_row in existing_nodes:
-                    node_by_id.set(int(node_row.id), node_row)
-                current_node = cast("WfInstanceNode", node_by_id.get(task_node_instance_id))
-                await task_repo.update(task_id_int, status="done", completed_at=now)
-                await node_repo.update(
-                    task_node_instance_id,
-                    status="done",
-                    signed_done=int(current_node.signed_done) + 1,
-                    completed_at=now,
                 )
                 status = "finished" if prepared.completed else "running"
                 if status != instance_status and not is_valid_workflow_transition(instance_status, status):
@@ -1443,6 +2064,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         *,
         task_id: int,
         instance_id: int,
+        instance_version: int,
         task_node_instance_id: int,
         task_node_id: str,
         task_node_name: str,
@@ -1459,8 +2081,18 @@ class WorkflowEngineService(BaseFrameworkObject):
         idempotency_key: str | None,
         started: float,
     ) -> ProcessInstance:
-        """评论动作：仅写审批记录，不推进引擎、不改任务 / 节点 / 实例状态。"""
+        """评论动作：仅写审批记录并递增实例乐观锁版本，不推进引擎、不改任务 / 节点 / 实例业务字段。"""
         async with self._sessions() as session, session.begin():
+            updated = await WfInstanceRepository(session).cas_update(
+                instance_id,
+                instance_version,
+                _values(status=instance_status, current_node_id=current_node_id),
+            )
+            if not updated:
+                raise WorkflowTaskActionError(
+                    "流程实例已被并发更新，评论已回滚",
+                    data=_error_data(reason="concurrent_conflict", task_id=str(task_id), instance_id=str(instance_id)),
+                )
             await self._write_record(
                 session,
                 instance_id=instance_id,
@@ -1528,12 +2160,16 @@ class WorkflowEngineService(BaseFrameworkObject):
             node_repo = WfInstanceNodeRepository(session)
             pending_tasks = await task_repo.list_pending_for_instance(instance_id)
             for pending in pending_tasks:
-                await task_repo.update(int(pending.id), status="canceled")
+                await self._mark_task_pending_exit(task_repo, int(pending.id), status="canceled")
             existing_nodes = await node_repo.list_for_instance(instance_id)
             for node in existing_nodes:
                 if node.status != "active":
                     continue
-                await node_repo.update(int(node.id), status="skipped", completed_at=now)
+                await self._mark_node_active_exit(
+                    node_repo,
+                    int(node.id),
+                    values=_values(status="skipped", completed_at=now),
+                )
             updated = await instance_repo.cas_update(
                 instance_id,
                 instance_version,
@@ -1613,17 +2249,25 @@ class WorkflowEngineService(BaseFrameworkObject):
             pending_tasks = await task_repo.list_pending_for_instance(instance_id)
             for pending in pending_tasks:
                 if int(pending.id) == task_id:
-                    await task_repo.update(task_id, status="done", completed_at=now)
+                    await self._mark_task_pending_exit(task_repo, task_id, status="done", completed_at=now)
                 else:
-                    await task_repo.update(int(pending.id), status="canceled")
+                    await self._mark_task_pending_exit(task_repo, int(pending.id), status="canceled")
             existing_nodes = await node_repo.list_for_instance(instance_id)
             for node in existing_nodes:
                 if node.status != "active":
                     continue
                 if int(node.id) == task_node_instance_id:
-                    await node_repo.update(int(node.id), status="rejected", completed_at=now)
+                    await self._mark_node_active_exit(
+                        node_repo,
+                        int(node.id),
+                        values=_values(status="rejected", completed_at=now),
+                    )
                 else:
-                    await node_repo.update(int(node.id), status="skipped", completed_at=now)
+                    await self._mark_node_active_exit(
+                        node_repo,
+                        int(node.id),
+                        values=_values(status="skipped", completed_at=now),
+                    )
             updated = await instance_repo.cas_update(
                 instance_id,
                 instance_version,
@@ -1758,21 +2402,28 @@ class WorkflowEngineService(BaseFrameworkObject):
                 existing_nodes = await node_repo.list_for_instance(instance_id)
                 for pending in pending_tasks:
                     if int(pending.id) == task_id:
-                        await task_repo.update(task_id, status="done", completed_at=now)
+                        await self._mark_task_pending_exit(task_repo, task_id, status="done", completed_at=now)
                     else:
-                        await task_repo.update(int(pending.id), status="canceled")
+                        await self._mark_task_pending_exit(task_repo, int(pending.id), status="canceled")
                 for node in existing_nodes:
                     if node.status != "active":
                         continue
                     if int(node.id) == task_node_instance_id:
-                        await node_repo.update(
+                        await self._mark_node_active_exit(
+                            node_repo,
                             int(node.id),
-                            status="rejected",
-                            rejected_target_node_id=target,
-                            completed_at=now,
+                            values=_values(
+                                status="rejected",
+                                rejected_target_node_id=target,
+                                completed_at=now,
+                            ),
                         )
                     else:
-                        await node_repo.update(int(node.id), status="skipped", completed_at=now)
+                        await self._mark_node_active_exit(
+                            node_repo,
+                            int(node.id),
+                            values=_values(status="skipped", completed_at=now),
+                        )
                 synced = await self._sync_ready_tasks(
                     session=session,
                     instance_id=instance_id,
@@ -1949,8 +2600,22 @@ class WorkflowEngineService(BaseFrameworkObject):
                         "节点状态不允许会签部分完成",
                         data=_error_data(reason="state_not_allowed", task_id=str(task_id)),
                     )
-                await task_repo.update(task_id, status="done", completed_at=now)
-                await node_repo.update(int(node.id), signed_done=int(node.signed_done) + 1)
+                node_pending_now = await task_repo.list_pending_for_node(task_node_instance_id)
+                if not any(int(item.id) != task_id for item in node_pending_now):
+                    raise WorkflowTaskActionError(
+                        "会签节点已无其他待办，请重试最后一人推进",
+                        data=_error_data(
+                            reason="concurrent_conflict",
+                            task_id=str(task_id),
+                            instance_id=str(instance_id),
+                        ),
+                    )
+                await self._mark_task_pending_exit(task_repo, task_id, status="done", completed_at=now)
+                await self._mark_node_active_exit(
+                    node_repo,
+                    int(node.id),
+                    values=_values(signed_done=int(node.signed_done) + 1),
+                )
                 updated = await WfInstanceRepository(session).cas_update(
                     instance_id,
                     instance_version,
@@ -2019,25 +2684,56 @@ class WorkflowEngineService(BaseFrameworkObject):
         attachments: ConcurrentStableList[ConcurrentStableDict[str, object]] | None = None,
         idempotency_key: str | None = None,
     ) -> ProcessInstance:
-        """撤回流程实例（仅发起人且实例 running；取消待办、节点跳过、写 withdraw 记录）。
+        """撤回实例写入口（统一幂等信封 + 实例级锁串行；内部调用 `_withdraw_instance_impl`）。"""
+        actor, actor_key = self._resolve_actor(operator_id)
+        fingerprint_fields: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        fingerprint_fields.set("instance_id", str(instance_id))
+        fingerprint_fields.set("actor_id", actor_key)
+        fingerprint_fields.set("comment", comment)
+        fingerprint_fields.set(
+            "attachments",
+            normalize_collections(attachments) if attachments is not None else None,
+        )
+        fingerprint = compute_request_fingerprint(fingerprint_fields)
+        lease = await self._begin_action_idempotency(
+            operation=OP_WITHDRAW,
+            scope_kind=SCOPE_INSTANCE,
+            scope_id=str(instance_id),
+            actor_id=actor,
+            actor_key=actor_key,
+            fingerprint=fingerprint,
+            raw_key=idempotency_key,
+            record_action="withdraw",
+        )
+        if lease.replay is not None:
+            return lease.replay
+        try:
+            try:
+                async with self._instance_lock_scope(self._instance_id_for_lock(instance_id)):
+                    result = await self._withdraw_instance_impl(
+                        instance_id,
+                        operator_id=operator_id,
+                        comment=comment,
+                        attachments=attachments,
+                        idempotency_key=lease.db_key,
+                    )
+            except _RecordIdempotencyCollision:
+                result = await self._replay_after_record_collision(lease)
+        except BaseException:
+            await self._abort_idempotency(lease)
+            raise
+        return await self._finish_idempotency(lease, result)
 
-        Args:
-            instance_id: 实例主键字符串。
-            operator_id: 操作人用户标识（须为发起人）。
-            comment: 撤回意见（可选原文）。
-            attachments: 附件对象列表（可选）。
-            idempotency_key: 写接口幂等键（可选）。
-
-        Returns:
-            ProcessInstance: 撤回后的实例投影（`status="rejected"`）。
-
-        Raises:
-            ParamError: 参数校验失败（10001）。
-            WorkflowDefinitionNotFoundError: 实例不存在（60001）。
-            WorkflowTaskNotFoundError: 非发起人 / 操作人缺失（60003）。
-            WorkflowTaskActionError: 实例非运行中 / 并发冲突（60004）。
-            WorkflowDuplicateSubmissionError: 幂等键重复提交（60005）。
-        """
+    async def _withdraw_instance_impl(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        attachments: ConcurrentStableList[ConcurrentStableDict[str, object]] | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """撤回流程实例主体（仅发起人且实例 running；取消待办、节点跳过、写 withdraw 记录）。"""
         started = time.perf_counter()
         try:
             instance_id_int = int(instance_id)
@@ -2053,7 +2749,6 @@ class WorkflowEngineService(BaseFrameworkObject):
             )
         comment_text = validate_comment(comment, required=False)
         normalized_attachments = validate_attachments(attachments)
-        await self._ensure_idempotency_available(idempotency_key)
         async with self._sessions() as session:
             instance = await WfInstanceRepository(session).get(instance_id_int)
             if instance is None:
@@ -2090,12 +2785,16 @@ class WorkflowEngineService(BaseFrameworkObject):
             node_repo = WfInstanceNodeRepository(session)
             pending_tasks = await task_repo.list_pending_for_instance(instance_id_int)
             for pending in pending_tasks:
-                await task_repo.update(int(pending.id), status="canceled")
+                await self._mark_task_pending_exit(task_repo, int(pending.id), status="canceled")
             existing_nodes = await node_repo.list_for_instance(instance_id_int)
             for node in existing_nodes:
                 if node.status != "active":
                     continue
-                await node_repo.update(int(node.id), status="skipped", completed_at=now)
+                await self._mark_node_active_exit(
+                    node_repo,
+                    int(node.id),
+                    values=_values(status="skipped", completed_at=now),
+                )
             updated = await instance_repo.cas_update(
                 instance_id_int,
                 instance_version,
@@ -2147,24 +2846,54 @@ class WorkflowEngineService(BaseFrameworkObject):
         operator_id: int | None = None,
         idempotency_key: str | None = None,
     ) -> ProcessInstance:
-        """转办待办任务：校验归属与目标用户，旧任务取消、同节点新建目标任务并写转办记录。
+        """转办任务写入口（统一幂等信封 + 实例级锁串行；内部调用 `_transfer_task_impl`）。"""
+        actor, actor_key = self._resolve_actor(operator_id)
+        fingerprint_fields: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        fingerprint_fields.set("task_id", str(task_id))
+        fingerprint_fields.set("target_user_id", str(target_user_id))
+        fingerprint_fields.set("comment", comment)
+        fingerprint_fields.set("actor_id", actor_key)
+        fingerprint = compute_request_fingerprint(fingerprint_fields)
+        lease = await self._begin_action_idempotency(
+            operation=OP_TRANSFER,
+            scope_kind=SCOPE_TASK,
+            scope_id=str(task_id),
+            actor_id=actor,
+            actor_key=actor_key,
+            fingerprint=fingerprint,
+            raw_key=idempotency_key,
+            record_action="transfer",
+        )
+        if lease.replay is not None:
+            return lease.replay
+        try:
+            try:
+                lock_target = await self._instance_id_for_task(task_id)
+                async with self._instance_lock_scope(lock_target):
+                    result = await self._transfer_task_impl(
+                        task_id,
+                        target_user_id=target_user_id,
+                        comment=comment,
+                        operator_id=operator_id,
+                        idempotency_key=lease.db_key,
+                    )
+            except _RecordIdempotencyCollision:
+                result = await self._replay_after_record_collision(lease)
+        except BaseException:
+            await self._abort_idempotency(lease)
+            raise
+        return await self._finish_idempotency(lease, result)
 
-        Args:
-            task_id: `wf_task.id` 十进制字符串。
-            target_user_id: 目标审批人用户标识。
-            comment: 转办意见（可选）。
-            operator_id: 操作人用户标识（缺省回落当前用户上下文）。
-            idempotency_key: 写接口幂等键（可选）。
-
-        Returns:
-            ProcessInstance: 实例投影（不推进引擎、不改变实例状态与快照）。
-
-        Raises:
-            WorkflowTaskNotFoundError: 任务不存在或当前用户非该任务审批人（60003）。
-            WorkflowTaskActionError: 状态不允许 / 目标非法 / 目标已在该节点有待办 / 并发冲突（60004）。
-            WorkflowEngineError: 平台用户只读出口不可达或响应非法（60009）。
-            WorkflowDuplicateSubmissionError: 幂等键重复提交（60005）。
-        """
+    async def _transfer_task_impl(
+        self,
+        task_id: str,
+        *,
+        target_user_id: int,
+        comment: str | None = None,
+        operator_id: int | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """转办待办任务主体：校验归属与目标用户，旧任务取消、同节点新建目标任务并写转办记录。"""
         started = time.perf_counter()
         task_id_int = self._parse_task_id(task_id)
         operator = operator_id if operator_id is not None else get_current_user_id()
@@ -2178,7 +2907,6 @@ class WorkflowEngineService(BaseFrameworkObject):
                 "转办目标用户标识非法",
                 data=_error_data(reason="transfer_target_invalid", task_id=str(task_id_int)),
             )
-        await self._ensure_idempotency_available(idempotency_key)
         async with self._sessions() as session:
             task = await WfTaskRepository(session).get(task_id_int)
             if task is None:
@@ -2198,6 +2926,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                     data=_error_data(reason="task_not_found", task_id=str(task_id_int)),
                 )
             instance_id = int(instance.id)
+            instance_version = int(instance.version)
             if task.status != "pending" or instance.status != "running":
                 raise WorkflowTaskActionError(
                     "任务或实例当前状态不允许转办",
@@ -2234,6 +2963,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             business_type = str(instance.business_type)
             business_id = str(instance.business_id)
             current_node_id = str(instance.current_node_id)
+            current_node_name = str(instance.current_node_name)
             task_node_id = str(task.node_id)
             task_node_name = str(task.node_name)
             original_assignee_name = str(task.assignee_name)
@@ -2318,7 +3048,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                                 target_user_id=str(target_user_id),
                             ),
                         )
-                await task_repo.update(task_id_int, status="canceled")
+                await self._mark_task_pending_exit(task_repo, task_id_int, status="canceled")
                 new_task = await task_repo.create(
                     instance_id=instance_id,
                     node_instance_id=task_node_instance_id,
@@ -2331,15 +3061,36 @@ class WorkflowEngineService(BaseFrameworkObject):
                     completed_at=None,
                 )
                 new_task_id = int(new_task.id)
-                await node_repo.update(
+                await self._mark_node_active_exit(
+                    node_repo,
                     int(node.id),
-                    assignees=_replace_node_assignee(
-                        node.assignees,
-                        original_id=original_assignee_id,
-                        target_id=target_user_id,
-                        target_name=target_name[:128],
+                    values=_values(
+                        assignees=_replace_node_assignee(
+                            node.assignees,
+                            original_id=original_assignee_id,
+                            target_id=target_user_id,
+                            target_name=target_name[:128],
+                        )
                     ),
                 )
+                updated = await instance_repo.cas_update(
+                    instance_id,
+                    instance_version,
+                    _values(
+                        status=instance_status,
+                        current_node_id=current_node_id,
+                        current_node_name=current_node_name,
+                    ),
+                )
+                if not updated:
+                    raise WorkflowTaskActionError(
+                        "流程实例已被并发更新，转办已回滚",
+                        data=_error_data(
+                            reason="concurrent_conflict",
+                            task_id=str(task_id_int),
+                            instance_id=str(instance_id),
+                        ),
+                    )
                 record_key = idempotency_key if idempotency_key is not None else f"transfer-{uuid4().hex}"
                 try:
                     await WfRecordRepository(session).record_transfer(
@@ -2357,10 +3108,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                         idempotency_key=record_key,
                     )
                 except IntegrityError as exc:
-                    raise WorkflowDuplicateSubmissionError(
-                        "审批重复提交被拦截",
-                        data=_error_data(reason="duplicate_submission"),
-                    ) from exc
+                    raise _RecordIdempotencyCollision() from exc
         except WorkflowTaskActionError:
             raise
         await self._observe(operation="transfer_task", result="ok", started=started)
@@ -2378,6 +3126,317 @@ class WorkflowEngineService(BaseFrameworkObject):
             business_id=business_id,
             current_node=current_node_id,
             status=instance_status,
+        )
+
+    async def abort_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """人工中止异常实例写入口（统一幂等信封 + 实例级锁串行；内部调用 `_abort_instance_impl`）。"""
+        actor, actor_key = self._resolve_actor(operator_id)
+        fingerprint_fields: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        fingerprint_fields.set("instance_id", str(instance_id))
+        fingerprint_fields.set("actor_id", actor_key)
+        fingerprint_fields.set("comment", comment)
+        fingerprint = compute_request_fingerprint(fingerprint_fields)
+        lease = await self._begin_action_idempotency(
+            operation=OP_ABORT,
+            scope_kind=SCOPE_INSTANCE,
+            scope_id=str(instance_id),
+            actor_id=actor,
+            actor_key=actor_key,
+            fingerprint=fingerprint,
+            raw_key=idempotency_key,
+            record_action=None,
+        )
+        if lease.replay is not None:
+            return lease.replay
+        try:
+            async with self._instance_lock_scope(self._instance_id_for_lock(instance_id)):
+                result = await self._abort_instance_impl(
+                    instance_id,
+                    operator_id=operator_id,
+                    comment=comment,
+                )
+        except BaseException:
+            await self._abort_idempotency(lease)
+            raise
+        return await self._finish_idempotency(lease, result)
+
+    async def _abort_instance_impl(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+    ) -> ProcessInstance:
+        """人工中止异常实例主体：取消待办、跳过 active 节点、置 rejected 并保留节点 / 快照 / 诊断。"""
+        started = time.perf_counter()
+        instance_id_int = self._parse_instance_id(instance_id)
+        validate_comment(comment, required=False)
+        if operator_id is None:
+            raise WorkflowTaskNotFoundError(
+                "缺少当前操作人上下文",
+                data=_error_data(reason="operator_missing", instance_id=str(instance_id_int)),
+            )
+        async with self._sessions() as session:
+            instance = await WfInstanceRepository(session).get(instance_id_int)
+            if instance is None:
+                raise WorkflowDefinitionNotFoundError(
+                    "流程实例不存在",
+                    data=_error_data(reason="instance_not_found", instance_id=str(instance_id_int)),
+                )
+            if str(instance.status) != "abnormal":
+                raise WorkflowTaskActionError(
+                    "流程实例当前状态不允许中止",
+                    data=_error_data(reason="state_not_allowed", instance_id=str(instance_id_int)),
+                )
+            instance_version = int(instance.version)
+            definition_key = str(instance.definition_key)
+            business_type = str(instance.business_type)
+            business_id = str(instance.business_id)
+            current_node_id = str(instance.current_node_id)
+        now = self._clock()
+        async with self._sessions() as session, session.begin():
+            instance_repo = WfInstanceRepository(session)
+            task_repo = WfTaskRepository(session)
+            node_repo = WfInstanceNodeRepository(session)
+            pending_tasks = await task_repo.list_pending_for_instance(instance_id_int)
+            for pending in pending_tasks:
+                await self._mark_task_pending_exit(task_repo, int(pending.id), status="canceled")
+            existing_nodes = await node_repo.list_for_instance(instance_id_int)
+            for node in existing_nodes:
+                if node.status != "active":
+                    continue
+                await self._mark_node_active_exit(
+                    node_repo,
+                    int(node.id),
+                    values=_values(status="skipped", completed_at=now),
+                )
+            updated = await instance_repo.cas_update(
+                instance_id_int,
+                instance_version,
+                _values(status="rejected", ended_at=now),
+            )
+            if not updated:
+                raise WorkflowTaskActionError(
+                    "流程实例已被并发更新，中止已回滚",
+                    data=_error_data(reason="concurrent_conflict", instance_id=str(instance_id_int)),
+                )
+        await self._observe(operation="abort_instance", result="ok", started=started)
+        _LOGGER.info(
+            "workflow_engine_abort",
+            instance_id=instance_id_int,
+            action="abort",
+            result="rejected",
+        )
+        return ProcessInstance(
+            process_id=str(instance_id_int),
+            definition_key=definition_key,
+            business_type=business_type,
+            business_id=business_id,
+            current_node=current_node_id,
+            status="rejected",
+        )
+
+    async def resume_instance(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ProcessInstance:
+        """人工恢复异常实例写入口（统一幂等信封 + 实例级锁串行；内部调用 `_resume_instance_impl`）。"""
+        actor, actor_key = self._resolve_actor(operator_id)
+        fingerprint_fields: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+        fingerprint_fields.set("instance_id", str(instance_id))
+        fingerprint_fields.set("actor_id", actor_key)
+        fingerprint_fields.set("comment", comment)
+        fingerprint = compute_request_fingerprint(fingerprint_fields)
+        lease = await self._begin_action_idempotency(
+            operation=OP_RESUME,
+            scope_kind=SCOPE_INSTANCE,
+            scope_id=str(instance_id),
+            actor_id=actor,
+            actor_key=actor_key,
+            fingerprint=fingerprint,
+            raw_key=idempotency_key,
+            record_action=None,
+        )
+        if lease.replay is not None:
+            return lease.replay
+        try:
+            async with self._instance_lock_scope(self._instance_id_for_lock(instance_id)):
+                result = await self._resume_instance_impl(
+                    instance_id,
+                    operator_id=operator_id,
+                    comment=comment,
+                )
+        except BaseException:
+            await self._abort_idempotency(lease)
+            raise
+        return await self._finish_idempotency(lease, result)
+
+    async def _resume_instance_impl(
+        self,
+        instance_id: str,
+        *,
+        operator_id: int | None = None,
+        comment: str | None = None,
+    ) -> ProcessInstance:
+        """人工恢复异常实例主体：快照重放 + 待办对齐 + 清诊断恢复状态（不重放最后失败动作）。"""
+        started = time.perf_counter()
+        instance_id_int = self._parse_instance_id(instance_id)
+        validate_comment(comment, required=False)
+        if operator_id is None:
+            raise WorkflowTaskNotFoundError(
+                "缺少当前操作人上下文",
+                data=_error_data(reason="operator_missing", instance_id=str(instance_id_int)),
+            )
+        async with self._sessions() as session:
+            instance = await WfInstanceRepository(session).get(instance_id_int)
+            if instance is None:
+                raise WorkflowDefinitionNotFoundError(
+                    "流程实例不存在",
+                    data=_error_data(reason="instance_not_found", instance_id=str(instance_id_int)),
+                )
+            if str(instance.status) != "abnormal":
+                raise WorkflowTaskActionError(
+                    "流程实例当前状态不允许恢复",
+                    data=_error_data(reason="state_not_allowed", instance_id=str(instance_id_int)),
+                )
+            instance_version = int(instance.version)
+            definition_key = str(instance.definition_key)
+            business_type = str(instance.business_type)
+            business_id = str(instance.business_id)
+            initiator_id = int(instance.initiator_id)
+            snapshot_version = int(instance.snapshot_version)
+            raw_snapshot = instance.engine_snapshot
+        try:
+            prepared = await self._run_resume(snapshot_version, raw_snapshot, instance_id=instance_id_int)
+        except WorkflowEngineError as exc:
+            reason = _reason_of(exc)
+            result_label = "timeout" if reason == "timeout" else "error"
+            await self._observe(operation="resume_instance", result=result_label, started=started, reason=reason)
+            await self._mark_abnormal(instance_id_int, instance_version, reason, exc)
+            raise
+        except Exception as exc:
+            reason = classify_expression_error(exc) or "engine_error"
+            error = WorkflowEngineError(
+                "工作流引擎恢复重放异常",
+                data=_error_data(reason=reason, instance_id=str(instance_id_int)),
+            )
+            await self._observe(operation="resume_instance", result="error", started=started, reason=reason)
+            await self._mark_abnormal(instance_id_int, instance_version, reason, error)
+            raise error from exc
+        try:
+            async with self._sessions() as session:
+                pending_now = await WfTaskRepository(session).list_pending_for_instance(instance_id_int)
+            pending_ids: ConcurrentStableSet[str] = ConcurrentStableSet()
+            for item in pending_now:
+                pending_ids.add(str(int(item.id)))
+            matched_spiff_ids: ConcurrentStableSet[str] = ConcurrentStableSet()
+            for task_id_str, spiff_uuid in prepared.previous_task_index.items():
+                if task_id_str in pending_ids:
+                    matched_spiff_ids.add(spiff_uuid)
+            new_ready = ConcurrentStableList(
+                ready for ready in prepared.ready_tasks if ready.spiff_task_id not in matched_spiff_ids
+            )
+            resolved_assignees = await self._resolve_ready_assignees(
+                ready_tasks=new_ready,
+                node_configs=prepared.node_configs,
+                initiator_id=initiator_id,
+            )
+        except AssigneeResolutionError as exc:
+            reason = exc.reason
+            resolution_error = WorkflowEngineError(
+                "用户任务无法解析审批人",
+                data=_error_data(reason=reason, instance_id=str(instance_id_int)),
+            )
+            await self._observe(operation="resume_instance", result="error", started=started, reason=reason)
+            await self._mark_abnormal(instance_id_int, instance_version, reason, resolution_error)
+            raise resolution_error from exc
+        now = self._clock()
+        final_node_id = ""
+        final_node_name = ""
+        final_status = "running"
+        try:
+            async with self._sessions() as session, session.begin():
+                instance_repo = WfInstanceRepository(session)
+                task_repo = WfTaskRepository(session)
+                node_repo = WfInstanceNodeRepository(session)
+                pending_tasks = await task_repo.list_pending_for_instance(instance_id_int)
+                existing_nodes = await node_repo.list_for_instance(instance_id_int)
+                synced = await self._sync_ready_tasks(
+                    session=session,
+                    instance_id=instance_id_int,
+                    ready_tasks=prepared.ready_tasks,
+                    existing_nodes=existing_nodes,
+                    pending_tasks=pending_tasks,
+                    previous_task_index=prepared.previous_task_index,
+                    current_task_id=None,
+                    initiator_id=initiator_id,
+                    now=now,
+                    node_configs=prepared.node_configs,
+                    resolved_assignees=resolved_assignees,
+                )
+                final_status = "finished" if prepared.completed else "running"
+                final_node_id = "" if prepared.completed else synced.current_node_id
+                final_node_name = "" if prepared.completed else synced.current_node_name
+                prepared.snapshot.set("task_index", synced.task_index)
+                updated = await instance_repo.cas_update(
+                    instance_id_int,
+                    instance_version,
+                    _values(
+                        status=final_status,
+                        current_node_id=final_node_id,
+                        current_node_name=final_node_name,
+                        engine_snapshot=prepared.snapshot,
+                        snapshot_version=SNAPSHOT_SCHEMA_VERSION,
+                        ended_at=now if final_status == "finished" else None,
+                        abnormal_reason=None,
+                    ),
+                )
+                if not updated:
+                    raise WorkflowTaskActionError(
+                        "流程实例已被并发更新，恢复已回滚",
+                        data=_error_data(reason="concurrent_conflict", instance_id=str(instance_id_int)),
+                    )
+                if final_status == "finished":
+                    await self._enqueue_instance_event(
+                        session,
+                        FINISHED_EVENT,
+                        aggregate_key=str(instance_id_int),
+                        fields={
+                            "instance_id": str(instance_id_int),
+                            "result": FINISHED_RESULT,
+                        },
+                    )
+        except WorkflowTaskActionError:
+            raise
+        except WorkflowEngineError as exc:
+            reason = _reason_of(exc)
+            await self._observe(operation="resume_instance", result="error", started=started, reason=reason)
+            await self._mark_abnormal(instance_id_int, instance_version, reason, exc)
+            raise
+        await self._observe(operation="resume_instance", result="ok", started=started)
+        _LOGGER.info(
+            "workflow_engine_resume",
+            instance_id=instance_id_int,
+            result=final_status,
+        )
+        return ProcessInstance(
+            process_id=str(instance_id_int),
+            definition_key=definition_key,
+            business_type=business_type,
+            business_id=business_id,
+            current_node=final_node_id,
+            status=final_status,
         )
 
     async def _resolve_ready_assignees(
@@ -2553,6 +3612,38 @@ class WorkflowEngineService(BaseFrameworkObject):
             node_configs=decoded.node_configs,
         )
 
+    async def _run_resume(
+        self,
+        snapshot_version: int,
+        raw_snapshot: ConcurrentStableDict[str, object],
+        *,
+        instance_id: int,
+    ) -> PreparedWorkflow:
+        """在线程池解码快照并重跑确定性引擎步（异常恢复重放）。"""
+        return await self._runner.run(
+            lambda: self._resume_decode(snapshot_version, raw_snapshot, instance_id=instance_id),
+            timeout_seconds=self._timeout_seconds,
+        )
+
+    def _resume_decode(
+        self,
+        snapshot_version: int,
+        raw_snapshot: ConcurrentStableDict[str, object],
+        *,
+        instance_id: int,
+    ) -> PreparedWorkflow:
+        """解码固定版本快照、重跑引擎步并编码新快照（同步纯计算；不重放失败动作）。"""
+        decoded = self._codec.decode(snapshot_version, raw_snapshot)
+        outcome = self._runtime.resume_workflow(decoded.workflow, instance_id=str(instance_id))
+        snapshot = self._codec.encode(decoded.workflow, ConcurrentStableDict(), decoded.node_configs)
+        return PreparedWorkflow(
+            snapshot=snapshot,
+            ready_tasks=outcome.ready_tasks,
+            completed=outcome.completed,
+            previous_task_index=decoded.task_index,
+            node_configs=decoded.node_configs,
+        )
+
     async def _sync_ready_tasks(
         self,
         *,
@@ -2684,9 +3775,9 @@ class WorkflowEngineService(BaseFrameworkObject):
             pending_id = str(int(pending.id))
             if pending_id in kept_ids:
                 continue
-            await task_repo.update(int(pending.id), status="canceled")
+            await self._mark_task_pending_exit(task_repo, int(pending.id), status="canceled")
             node_id = int(pending.node_instance_id)
-            await node_repo.update(node_id, status="skipped", completed_at=now)
+            await node_repo.update_if_active(node_id, values=_values(status="skipped", completed_at=now))
         return SyncedTasks(task_index=new_index, current_node_id=current_node_id, current_node_name=current_node_name)
 
     async def _mark_abnormal(
@@ -2766,6 +3857,33 @@ class WorkflowEngineService(BaseFrameworkObject):
                 await metrics.counter(METRIC_WORKFLOW_SNAPSHOT_ERROR_TOTAL, labels=reason_labels)
         except Exception:
             _LOGGER.warning("workflow_engine_metrics_failed", operation=operation, result=result)
+
+    @staticmethod
+    def _parse_instance_id(instance_id: str) -> int:
+        """解析实例主键（非法 / 非正数映射实例不存在 60001）。
+
+        Args:
+            instance_id: 实例主键字符串。
+
+        Returns:
+            int: 正整数实例主键。
+
+        Raises:
+            WorkflowDefinitionNotFoundError: 主键非法或非正整数（60001 `instance_not_found`）。
+        """
+        try:
+            parsed = int(instance_id)
+        except ValueError as exc:
+            raise WorkflowDefinitionNotFoundError(
+                "流程实例不存在",
+                data=_error_data(reason="instance_not_found", instance_id=instance_id),
+            ) from exc
+        if parsed <= 0:
+            raise WorkflowDefinitionNotFoundError(
+                "流程实例不存在",
+                data=_error_data(reason="instance_not_found", instance_id=instance_id),
+            )
+        return parsed
 
     @staticmethod
     def _parse_task_id(task_id: str) -> int:
