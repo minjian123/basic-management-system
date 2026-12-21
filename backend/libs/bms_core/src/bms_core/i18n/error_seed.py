@@ -267,6 +267,25 @@ ERROR_MESSAGES: ConcurrentStableList[tuple[int, str, str]] = ConcurrentStableLis
         (95002, "恢复失败：唯一键已被占用", "Restore failed: unique key already in use"),
         (95003, "数据已被其他操作恢复，请刷新列表", "Record already restored by another operation"),
         (95004, "该表不在回收站纳管范围，不能恢复或查询", "Table is not supported by the recycle bin"),
+        # ---- 6xxxx 工作流（05_02 登记；顺序与 ErrorCode 同名常量一致）----
+        (60001, "流程定义或流程实例不存在", "Workflow definition or instance not found"),
+        (60002, "流程实例启动失败", "Failed to start the workflow instance"),
+        (60003, "审批任务不存在或无权操作", "Approval task not found or not permitted"),
+        (
+            60004,
+            "当前状态不允许该操作或存在并发冲突",
+            "The current state does not allow this action or a concurrent conflict occurred",
+        ),
+        (60005, "重复提交被拦截", "Duplicate submission intercepted"),
+        (60006, "流程定义校验失败", "Workflow definition validation failed"),
+        (
+            60007,
+            "流程定义已被实例引用，无法删除",
+            "Workflow definition is referenced by instances and cannot be deleted",
+        ),
+        (60008, "会签尚未完成", "Countersign is not yet complete"),
+        (60009, "工作流引擎执行异常", "Workflow engine execution failed"),
+        (60010, "流程定义状态冲突或不允许该操作", "Workflow definition state conflict or action not allowed"),
     )
 )
 """错误码文案种子：`(错误码, 中文, 英文)`，与 `ErrorCode` 业务码一一对应。"""

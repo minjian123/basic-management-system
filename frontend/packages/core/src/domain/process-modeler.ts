@@ -769,7 +769,7 @@ export function resolveModelerErrorCode(error: unknown): number | undefined {
 }
 
 /**
- * 解析错误码定位（60006 定位元素 / 60007 定义级）。
+ * 解析错误码定位（60006 定位元素 / 60007 定义级 / 60001 与 60010 刷新提示）。
  *
  * @param code 错误码。
  * @param structure 结构（可选，用于校正错误元素是否真实存在）。
@@ -781,6 +781,9 @@ export function resolveModelerErrorTarget(
   structure?: BpmnStructure,
   elementId?: string,
 ): ModelerErrorTarget | undefined {
+  if (code === 60001) {
+    return { code, i18nKey: 'error.60001', refresh: true }
+  }
   if (code === 60006) {
     const hit =
       elementId !== undefined &&
@@ -792,6 +795,9 @@ export function resolveModelerErrorTarget(
   }
   if (code === 60007) {
     return { code, i18nKey: 'error.60007', refresh: true }
+  }
+  if (code === 60010) {
+    return { code, i18nKey: 'error.60010', refresh: true }
   }
   return undefined
 }

@@ -233,6 +233,8 @@ describe('版本 / 定义 / 幂等键 / 错误码', () => {
     expect(resolveModelerErrorTarget(60006, structure, 't1')).toMatchObject({ code: 60006, elementId: 't1' })
     expect(resolveModelerErrorTarget(60006, structure, 'absent')?.elementId).toBeUndefined()
     expect(resolveModelerErrorTarget(60007, structure)).toMatchObject({ code: 60007, refresh: true })
+    expect(resolveModelerErrorTarget(60001, structure)).toMatchObject({ code: 60001, refresh: true })
+    expect(resolveModelerErrorTarget(60010, structure)).toMatchObject({ code: 60010, refresh: true })
     expect(resolveModelerErrorTarget(99999, structure)).toBeUndefined()
   })
 })

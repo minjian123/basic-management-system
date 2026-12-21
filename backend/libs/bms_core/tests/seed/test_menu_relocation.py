@@ -25,6 +25,7 @@ from bms_core.models.platform.menu_form import (
     SysMenuForm,
 )
 from bms_core.models.platform.permission_meta import SysAction, SysBusiness, SysPermission
+from bms_core.registry.products import load_product_manifests
 from bms_core.seed.datafile import DataPackage, DataRef, DataRow, data_seed_path
 from bms_core.seed.executor import run_data_package
 from bms_core.services.module_registry import seed_catalog_view
@@ -43,14 +44,14 @@ _EXPECTED_TABLES: ConcurrentStableFrozenDict[str, int] = ConcurrentStableFrozenD
         "sys_action_i18n": 72,
         "sys_business": 44,
         "sys_business_i18n": 88,
-        "sys_button": 43,
+        "sys_button": 47,
         "sys_field": 32,
         "sys_field_i18n": 64,
-        "sys_form": 13,
-        "sys_menu": 21,
-        "sys_menu_form": 18,
-        "sys_menu_i18n": 42,
-        "sys_permission": 123,
+        "sys_form": 14,
+        "sys_menu": 26,
+        "sys_menu_form": 22,
+        "sys_menu_i18n": 52,
+        "sys_permission": 124,
     }
 )
 """迁移后各表行数（与迁移前代码播种结果一致；表单 / 按钮 / 字段按自然键去重后计数）。"""
@@ -96,6 +97,9 @@ class TestMenuDataFile(UnitCase):
 
     def test_declared_as_data_insert_only(self) -> None:
         """声明切为数据载体：只增不改、入口由装载器填通用执行器。"""
+        # 本工程单独运行时由 `libs/bms_core/pyproject.toml` 启动（不含仓根 `bms_testing_plugin` 的清单装载），
+        # 显式按生产同源入口装载本仓声明，保证视图与根工程运行一致（幂等）。
+        load_product_manifests(ConcurrentStableList())
         record = next(item for item in seed_catalog_view() if item.name == "seed-menu")
 
         assert record.kind == "data"
@@ -192,7 +196,7 @@ class TestMenuDataFile(UnitCase):
         """期望行只覆盖有稳定自然键的三类（业务码 / 动作码 / 菜单）。"""
         rows = menu_seed.expected_rows()
 
-        assert len(rows) == 44 + 36 + 21
+        assert len(rows) == 44 + 36 + 26
         assert {row.table for row in rows} == {"sys_business", "sys_action", "sys_menu"}
         menu = next(row for row in rows if row.table == "sys_menu" and row.key["path"] == "/sys")
         assert menu.values["name"] == "系统管理"

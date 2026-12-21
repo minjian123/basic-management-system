@@ -1363,6 +1363,7 @@ export {
   type ModelerValidateResult,
   type ModelerValidateSource,
 } from './domain/process-modeler'
+export { WORKFLOW_ERROR_I18N_KEYS, resolveWorkflowErrorI18nKey } from './domain/workflow-errors'
 export { fnv1aHex, stableStringify, stringifyIntegerIds } from './domain/serialize'
 export {
   AUTO_WIDTH_SAMPLE_ROWS,

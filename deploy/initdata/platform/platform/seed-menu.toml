@@ -1586,6 +1586,11 @@ values = { status = "enabled" }
 
 [[rows]]
 table = "sys_permission"
+key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "manage" }, column = "id" } } }
+values = { status = "enabled" }
+
+[[rows]]
+table = "sys_permission"
 key = { business_id = { "$ref" = { table = "sys_business", key = { code = "mail" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "query" }, column = "id" } } }
 values = { status = "enabled" }
 
@@ -2146,6 +2151,81 @@ table = "sys_menu_i18n"
 key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/platform/recycle" }, column = "id" } }, locale = "en-US" }
 values = { name = "Recycle bin" }
 
+[[rows]]
+table = "sys_menu"
+key = { path = "/wf" }
+values = { parent_id = 0, name = "工作流", icon = "el:connection", sort = 15, hidden = false, status = "enabled" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/wf" }, column = "id" } }, locale = "zh-CN" }
+values = { name = "工作流" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/wf" }, column = "id" } }, locale = "en-US" }
+values = { name = "Workflow" }
+
+[[rows]]
+table = "sys_menu"
+key = { path = "/wf/processes" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/wf" }, column = "id" } }, name = "流程建模", component = "wf/processes", icon = "el:edit", sort = 1, hidden = false, status = "enabled", help_key = "platform:wf_processes:::" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/wf/processes" }, column = "id" } }, locale = "zh-CN" }
+values = { name = "流程建模" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/wf/processes" }, column = "id" } }, locale = "en-US" }
+values = { name = "Process modeling" }
+
+[[rows]]
+table = "sys_menu"
+key = { path = "/wf/instances" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/wf" }, column = "id" } }, name = "流程实例", component = "wf/instances", icon = "el:list", sort = 2, hidden = false, status = "enabled", help_key = "platform:wf_instances:::" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/wf/instances" }, column = "id" } }, locale = "zh-CN" }
+values = { name = "流程实例" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/wf/instances" }, column = "id" } }, locale = "en-US" }
+values = { name = "Process instances" }
+
+[[rows]]
+table = "sys_menu"
+key = { path = "/wf/tasks" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/wf" }, column = "id" } }, name = "我的待办/已办", component = "wf/tasks", icon = "el:check", sort = 3, hidden = false, status = "enabled", help_key = "platform:wf_tasks:::" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/wf/tasks" }, column = "id" } }, locale = "zh-CN" }
+values = { name = "我的待办/已办" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/wf/tasks" }, column = "id" } }, locale = "en-US" }
+values = { name = "My tasks" }
+
+[[rows]]
+table = "sys_menu"
+key = { path = "/wf/records" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/wf" }, column = "id" } }, name = "审批记录", component = "wf/records", icon = "el:document", sort = 4, hidden = false, status = "enabled", help_key = "platform:wf_records:::" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/wf/records" }, column = "id" } }, locale = "zh-CN" }
+values = { name = "审批记录" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/wf/records" }, column = "id" } }, locale = "en-US" }
+values = { name = "Approval records" }
+
 # ---- 表单与菜单关联（sys_form / sys_menu_form；表单键为业务码主键，关联键内嵌套引用）----
 
 [[rows]]
@@ -2301,6 +2381,31 @@ values = { component = "platform/recycle", status = "enabled" }
 [[rows]]
 table = "sys_menu_form"
 key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/platform/recycle" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "recycle" }, column = "id" } } }, column = "id" } } }
+values = {}
+
+[[rows]]
+table = "sys_form"
+key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } } }
+values = { component = "wf/processes", status = "enabled" }
+
+[[rows]]
+table = "sys_menu_form"
+key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/wf/processes" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } } }, column = "id" } } }
+values = {}
+
+[[rows]]
+table = "sys_menu_form"
+key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/wf/instances" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } } }, column = "id" } } }
+values = {}
+
+[[rows]]
+table = "sys_menu_form"
+key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/wf/tasks" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } } }, column = "id" } } }
+values = {}
+
+[[rows]]
+table = "sys_menu_form"
+key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/wf/records" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } } }, column = "id" } } }
 values = {}
 
 # ---- 按钮（sys_button；权限码缺失的组合按 0 落库，与迁移前一致）----
@@ -2519,6 +2624,26 @@ values = { name = "查询", type = "toolbar", sort = 1, status = "enabled", help
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "recycle" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "recycle" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "restore" }, column = "id" } } }, column = "id" } } }
 values = { name = "恢复", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:recycle:recycle::restore" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "define" }, column = "id" } } }, column = "id" } } }
+values = { name = "流程建模与发布", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:wf:wf::define" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "approve" }, column = "id" } } }, column = "id" } } }
+values = { name = "审批办理", type = "interface", sort = 2, status = "enabled", help_key = "platform:wf:wf::approve" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "query" }, column = "id" } } }, column = "id" } } }
+values = { name = "查询", type = "toolbar", sort = 3, status = "enabled", help_key = "platform:wf:wf::query" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "manage" }, column = "id" } } }, column = "id" } } }
+values = { name = "异常实例处置", type = "interface", sort = 4, status = "enabled", help_key = "platform:wf:wf::manage" }
 
 # ---- 字段（sys_field + 文案附表；字段键为表单主键 + 字段键，含两层嵌套引用）----
 

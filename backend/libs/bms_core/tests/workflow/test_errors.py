@@ -74,12 +74,14 @@ class TestCodesAndInheritance(UnitCase):
             assert issubclass(error_cls, WorkflowError)
             assert issubclass(error_cls, BizError)
 
-    async def test_global_error_code_enum_untouched(self) -> None:
-        """全局 `ErrorCode` 枚举尚未收录工作流码位（统一登记归 05_02）。"""
+    async def test_global_error_code_enum_registered(self) -> None:
+        """05_02 起全局 `ErrorCode` 已登记工作流码位，与常量同值。"""
         declared = {int(member) for member in ErrorCode}
 
-        assert WORKFLOW_ENGINE_ERROR not in declared
-        assert all(code not in declared for _cls, code in _LEAVES)
+        assert WORKFLOW_ENGINE_ERROR in declared
+        assert all(code in declared for _cls, code in _LEAVES)
+        assert ErrorCode(60003) is ErrorCode.WORKFLOW_TASK_NOT_FOUND
+        assert ErrorCode(60009) is ErrorCode.WORKFLOW_ENGINE_ERROR
 
     async def test_leaf_default_message_and_code(self) -> None:
         """无消息时 `str` 为 `error.<code>`，默认业务失败 HTTP 200、data 为空。"""

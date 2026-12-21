@@ -47,12 +47,14 @@ class TestDefinitionErrorCodes(UnitCase):
             assert issubclass(error_cls, WorkflowError)
             assert issubclass(error_cls, BizError)
 
-    async def test_global_enum_not_modified(self) -> None:
-        """全局 `ErrorCode` 枚举暂不收录（统一登记归 05_02）。"""
+    async def test_global_enum_registered(self) -> None:
+        """05_02 起全局 `ErrorCode` 枚举已登记 60007 / 60010，与常量同值。"""
         declared = {int(member) for member in ErrorCode}
 
-        assert WORKFLOW_DEFINITION_REFERENCED not in declared
-        assert WORKFLOW_DEFINITION_STATE_INVALID not in declared
+        assert WORKFLOW_DEFINITION_REFERENCED == ErrorCode.WORKFLOW_DEFINITION_REFERENCED == 60007
+        assert WORKFLOW_DEFINITION_STATE_INVALID == ErrorCode.WORKFLOW_DEFINITION_STATE_INVALID == 60010
+        assert WORKFLOW_DEFINITION_REFERENCED in declared
+        assert WORKFLOW_DEFINITION_STATE_INVALID in declared
 
     async def test_default_message_and_status(self) -> None:
         """无消息时 `str` 为 `error.<code>`、默认 HTTP 200、data 为空。"""

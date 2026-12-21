@@ -288,7 +288,7 @@ describe('只读图形态与错误码', () => {
     expect(resolveErrorHandling(60005)).toMatchObject({ handling: 'duplicated', refresh: true })
     expect(resolveErrorHandling(60009)).toMatchObject({ handling: 'abnormal', refresh: true, readOnly: true })
     expect(resolveErrorHandling(99999)).toBeUndefined()
-    expect(Object.keys(APPROVAL_ERROR_HANDLERS)).toHaveLength(5)
+    expect(Object.keys(APPROVAL_ERROR_HANDLERS)).toHaveLength(8)
   })
 
   it('只读图降级文案已定', () => {

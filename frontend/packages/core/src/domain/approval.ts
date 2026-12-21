@@ -368,11 +368,14 @@ export const APPROVAL_ACTION_LABELS: Readonly<Record<ApprovalAction, string>> = 
 
 /** 错误码 → 处置映射表（文案走 i18n `error.{code}`）。 */
 export const APPROVAL_ERROR_HANDLERS: Readonly<Record<number, ApprovalErrorHandlingItem>> = {
+  60001: { handling: 'stale', refresh: true, i18nKey: 'error.60001' },
+  60002: { handling: 'stale', refresh: true, i18nKey: 'error.60002' },
   60003: { handling: 'denied', refresh: true, i18nKey: 'error.60003' },
   60004: { handling: 'stale', refresh: true, i18nKey: 'error.60004' },
   60005: { handling: 'duplicated', refresh: true, i18nKey: 'error.60005' },
   60008: { handling: 'signed-pending', refresh: true, i18nKey: 'error.60008' },
   60009: { handling: 'abnormal', refresh: true, i18nKey: 'error.60009', readOnly: true },
+  60010: { handling: 'stale', refresh: true, i18nKey: 'error.60010' },
 }
 
 /** 校验通过结果。 */
