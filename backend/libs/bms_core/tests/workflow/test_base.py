@@ -29,6 +29,8 @@ from bms_core.workflow.base import (
     ProcessDefinition,
     ProcessInstance,
     WorkflowAction,
+    WorkflowEventInstanceResult,
+    WorkflowEventTriggerResult,
     WorkflowTask,
     get_workflow_engine,
     is_valid_workflow_transition,
@@ -140,10 +142,15 @@ class TestValueObjects(UnitCase):
         assert task.status == "pending"
 
     def test_contracts_are_frozen(self) -> None:
-        """数据契约不可变（跨层传参不被就地改写）。"""
+        """契约值对象冻结且事件触发结果默认空列表 / 零计数。"""
+        result = WorkflowEventTriggerResult(event_type="message", event_name="m", status="unmatched")
+        assert result.matched == 0 and result.truncated is False and list(result.instances) == []
+        item = WorkflowEventInstanceResult(wait_id="1", instance_id="2", node_id="n", outcome="triggered")
+        assert item.instance_status == "" and item.current_node_id == ""
+        with pytest.raises(AttributeError):
+            result.status = "triggered"  # type: ignore[misc]
         instance = ProcessInstance(process_id="p-1")
-
-        with pytest.raises(Exception):  # noqa: B017 - frozen dataclass 的写保护异常类型由 dataclasses 给定
+        with pytest.raises(Exception):  # noqa: B017 - frozen dataclass 写保护异常类型由 dataclasses 给定
             cast("Any", instance).status = "finished"
 
 
@@ -174,7 +181,7 @@ class TestContractShape(UnitCase):
             assert parameters[name].default is None
 
     def test_abnormal_management_methods_are_abstract(self) -> None:
-        """中止 / 恢复为抽象契约方法，新增关键字参数均为可选以保持旧调用兼容。"""
+        """中止 / 恢复 / 事件触发为抽象契约方法，可选关键字参数以保持旧调用兼容。"""
         for method_name in ("abort_instance", "resume_instance"):
             method = getattr(BaseWorkflowEngine, method_name)
             assert getattr(method, "__isabstractmethod__", False) is True
@@ -183,6 +190,21 @@ class TestContractShape(UnitCase):
             for name in ("operator_id", "comment", "idempotency_key"):
                 assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
                 assert parameters[name].default is None
+        trigger = BaseWorkflowEngine.trigger_event
+        assert getattr(trigger, "__isabstractmethod__", False) is True
+        trigger_params = inspect.signature(trigger).parameters
+        assert trigger_params["event_type"].default is inspect.Parameter.empty
+        assert trigger_params["event_name"].default is inspect.Parameter.empty
+        for name in (
+            "correlation_key",
+            "business_type",
+            "business_id",
+            "payload",
+            "trigger_ref",
+            "idempotency_key",
+        ):
+            assert trigger_params[name].kind is inspect.Parameter.KEYWORD_ONLY
+            assert trigger_params[name].default is None
 
 
 class TestProvider(UnitCase):

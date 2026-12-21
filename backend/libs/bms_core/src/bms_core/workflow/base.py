@@ -12,7 +12,7 @@
 """
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import cast
 
@@ -37,6 +37,8 @@ __all__ = [
     "ProcessDefinition",
     "ProcessInstance",
     "WorkflowAction",
+    "WorkflowEventInstanceResult",
+    "WorkflowEventTriggerResult",
     "WorkflowTask",
     "get_workflow_engine",
     "is_valid_workflow_transition",
@@ -136,6 +138,76 @@ class ProcessInstance(BaseProcessContract):
 
     summary_payload: ConcurrentStableDict[str, object] | None = None
     """首次完整实例摘要载荷（幂等回放与 HTTP 首结果一致；缺省 None 由调用方回落读库）。"""
+
+
+def _empty_event_instance_results() -> ConcurrentStableList[WorkflowEventInstanceResult]:
+    """构造空的逐等待行触发结果列表（供 dataclass 默认工厂类型推断）。
+
+    Returns:
+        ConcurrentStableList[WorkflowEventInstanceResult]: 空结果列表。
+    """
+    return ConcurrentStableList()
+
+
+@dataclass(frozen=True)
+class WorkflowEventInstanceResult(BaseValueObject):
+    """内部事件触发的逐等待行结果（消息 / 信号触发摘要条目）。"""
+
+    wait_id: str
+    """等待记录主键（`wf_event_wait.id` 字符串）。"""
+
+    instance_id: str
+    """所属流程实例主键字符串。"""
+
+    node_id: str
+    """等待 BPMN 节点标识。"""
+
+    outcome: str
+    """结果分类（`triggered` / `expired` / `canceled` / `skipped` / `failed`）。"""
+
+    instance_status: str = ""
+    """处理后的实例状态（未知为空串）。"""
+
+    current_node_id: str = ""
+    """处理后的当前节点标识（未知为空串）。"""
+
+
+@dataclass(frozen=True)
+class WorkflowEventTriggerResult(BaseValueObject):
+    """内部事件触发结果（逐等待行摘要与计数汇总）。"""
+
+    event_type: str
+    """事件类型（`message` / `signal`）。"""
+
+    event_name: str
+    """事件名（BPMN 顶层消息 / 信号声明 name）。"""
+
+    status: str
+    """结果分类（`triggered` / `unmatched` / `expired` / `canceled` / `failed` / `skipped`）。"""
+
+    matched: int = 0
+    """命中的等待行总数（含后续判定过期 / 取消 / 跳过的行）。"""
+
+    triggered: int = 0
+    """条件更新为 `triggered` 并推进的等待行数。"""
+
+    skipped: int = 0
+    """锁内复判已被并发处理 / 无需推进的等待行数。"""
+
+    expired: int = 0
+    """条件置 `expired` 的等待行数。"""
+
+    canceled: int = 0
+    """锁内复判已为 `canceled` 的等待行数。"""
+
+    failed: int = 0
+    """引擎 / 快照 / 审批人解析失败导致实例置 `abnormal` 的等待行数。"""
+
+    truncated: bool = False
+    """候选数超过匹配上限时为 True（剩余等待行保留待下次触发）。"""
+
+    instances: ConcurrentStableList[WorkflowEventInstanceResult] = field(default_factory=_empty_event_instance_results)
+    """逐等待行结果（按等待行主键升序）。"""
 
 
 @dataclass(frozen=True)
@@ -318,6 +390,35 @@ class BaseWorkflowEngine(BasePluggable, ABC):
 
         Returns:
             ProcessInstance: 恢复后的实例投影（`status="running"` / `"finished"`）。
+        """
+
+    @abstractmethod
+    async def trigger_event(
+        self,
+        event_type: str,
+        event_name: str,
+        *,
+        correlation_key: str | None = None,
+        business_type: str | None = None,
+        business_id: str | None = None,
+        payload: ConcurrentStableDict[str, object] | None = None,
+        trigger_ref: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> WorkflowEventTriggerResult:
+        """内部事件触发（消息定向匹配 / 信号广播唤醒等待中的捕获事件）。
+
+        Args:
+            event_type: 事件类型（`message` / `signal`）。
+            event_name: 事件名（BPMN 顶层消息 / 信号声明 name）。
+            correlation_key: 关联键（消息自定义关联键 / 业务关联键；可空）。
+            business_type: 业务类型（与 business_id 成对时按业务绑定匹配消息）。
+            business_id: 业务单据标识（与 business_type 成对时按业务绑定匹配消息）。
+            payload: 事件负载（JSON 对象；可空）。
+            trigger_ref: 外部触发引用（可空；缺省取幂等键）。
+            idempotency_key: 幂等键（可选；HTTP 入口必填）。
+
+        Returns:
+            WorkflowEventTriggerResult: 逐等待行结果与计数汇总（未匹配返回 `status="unmatched"`）。
         """
 
 

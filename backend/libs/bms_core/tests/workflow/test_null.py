@@ -158,6 +158,33 @@ class TestAbnormalManagement(UnitCase):
         assert instance.process_id == NULL_INSTANCE_ID
         assert instance.status == "rejected"
 
+    async def test_trigger_event_returns_unmatched_placeholder(self) -> None:
+        """事件触发占位返回 unmatched 结果，接受并忽略新参数。"""
+        engine = NullWorkflowEngine()
+
+        result = await engine.trigger_event(
+            "message",
+            "approve_msg",
+            correlation_key="biz-1",
+            business_type="test_bill",
+            business_id="biz-1",
+            payload=ConcurrentStableDict({"approved": True}),
+            trigger_ref="ref-1",
+            idempotency_key="idem-5",
+        )
+
+        assert (result.event_type, result.event_name, result.status) == ("message", "approve_msg", "unmatched")
+        assert (result.matched, result.triggered, result.skipped, result.expired, result.canceled, result.failed) == (
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        )
+        assert result.truncated is False
+        assert list(result.instances) == []
+
     async def test_resume_instance_returns_running_placeholder(self) -> None:
         """恢复占位返回运行中态占位实例，接受并忽略新参数。"""
         engine = NullWorkflowEngine()

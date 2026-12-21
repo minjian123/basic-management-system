@@ -8,6 +8,7 @@ from bms_core.workflow.base import (
     ProcessDefinition,
     ProcessInstance,
     WorkflowAction,
+    WorkflowEventTriggerResult,
 )
 
 __all__ = [
@@ -183,3 +184,33 @@ class NullWorkflowEngine(BaseWorkflowEngine, BaseNullObject):
         """
         del instance_id, operator_id, comment, idempotency_key
         return ProcessInstance(process_id=NULL_INSTANCE_ID, status="running")
+
+    async def trigger_event(
+        self,
+        event_type: str,
+        event_name: str,
+        *,
+        correlation_key: str | None = None,
+        business_type: str | None = None,
+        business_id: str | None = None,
+        payload: ConcurrentStableDict[str, object] | None = None,
+        trigger_ref: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> WorkflowEventTriggerResult:
+        """固定返回未匹配占位结果（不连引擎、无副作用）。
+
+        Args:
+            event_type: 事件类型（占位回显）。
+            event_name: 事件名（占位回显）。
+            correlation_key: 关联键（占位忽略）。
+            business_type: 业务类型（占位忽略）。
+            business_id: 业务单据标识（占位忽略）。
+            payload: 事件负载（占位忽略）。
+            trigger_ref: 外部触发引用（占位忽略）。
+            idempotency_key: 幂等键（占位忽略）。
+
+        Returns:
+            WorkflowEventTriggerResult: `status="unmatched"`、各项计数 0 的占位结果。
+        """
+        del correlation_key, business_type, business_id, payload, trigger_ref, idempotency_key
+        return WorkflowEventTriggerResult(event_type=event_type, event_name=event_name, status="unmatched")
