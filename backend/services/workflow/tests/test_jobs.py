@@ -18,18 +18,22 @@ pytestmark = pytest.mark.kiwi_id(3562)
 
 
 class TestJobDeclarations(ServiceUnitCase):
-    """处理器与作业类型声明（含 03_05 流程定时事件扫描）且每次返回新副本。"""
+    """处理器与作业类型声明（含 03_05 流程定时事件扫描与 04_02 待办超时扫描）且每次返回新副本。"""
 
     def test_handlers_and_specs_include_event_scan(self) -> None:
-        """处理器与类型声明登记 `workflow.event.scan` 且声明与 `[[jobs]]` 口径一致。"""
+        """处理器与类型声明登记事件扫描与待办扫描且声明与 `[[jobs]]` 口径一致。"""
         handlers = job_handlers()
         specs = job_specs()
-        assert list(handlers) == ["workflow.event.scan"]
-        assert list(specs) == ["workflow.event.scan"]
+        assert list(handlers) == ["workflow.event.scan", "workflow.task.scan"]
+        assert list(specs) == ["workflow.event.scan", "workflow.task.scan"]
         assert handlers["workflow.event.scan"].job_type == "workflow.event.scan"
         spec = specs["workflow.event.scan"]
         assert (spec.service_key, spec.domain_key, spec.concurrency) == ("workflow", "workflow", 1)
         assert (spec.timeout_seconds, spec.max_attempts, spec.backoff_seconds) == (600, 3, 30)
+        assert handlers["workflow.task.scan"].job_type == "workflow.task.scan"
+        task_spec = specs["workflow.task.scan"]
+        assert (task_spec.service_key, task_spec.domain_key, task_spec.concurrency) == ("workflow", "workflow", 1)
+        assert (task_spec.timeout_seconds, task_spec.max_attempts, task_spec.backoff_seconds) == (600, 3, 30)
 
     def test_returns_fresh_copies(self) -> None:
         """每次调用返回新字典（调用方可改工作副本而不污染下一次调用）。"""

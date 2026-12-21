@@ -947,6 +947,7 @@ class WorkflowEventService(BaseFrameworkObject):
         )
         final_status = instance_status
         final_node_id = current_node_id
+        global_timeout_days = await self._engine.resolve_global_timeout_days()
         try:
             async with self._engine._sessions() as session, session.begin():
                 instance_repo = WfInstanceRepository(session)
@@ -1009,6 +1010,7 @@ class WorkflowEventService(BaseFrameworkObject):
                     now=now,
                     node_configs=prepared.node_configs,
                     resolved_assignees=resolved_assignees,
+                    global_timeout_days=global_timeout_days,
                 )
                 completed_node_ids: ConcurrentStableSet[int] = ConcurrentStableSet()
                 for row in triggered_rows:

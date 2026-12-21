@@ -53,6 +53,7 @@ __all__ = [
     "run_purge_deleted_tenants",
     "run_purge_soft_deleted",
     "run_scan_workflow_events",
+    "run_scan_workflow_task_timeouts",
     "run_verify_audit_chain",
 ]
 
@@ -79,6 +80,9 @@ WORKFLOW_SERVICE_KEY = "workflow"
 
 WORKFLOW_EVENT_SCAN_JOB_TYPE = "workflow.event.scan"
 """流程定时事件扫描作业类型（与 `deploy/registry/platform.toml` `[[jobs]]` 一致）。"""
+
+WORKFLOW_TASK_SCAN_JOB_TYPE = "workflow.task.scan"
+"""待办超时提醒扫描作业类型（与 `deploy/registry/platform.toml` `[[jobs]]` 一致）。"""
 
 NOTICE_EXPIRE_PATH = "/api/v1/notices/internal/expire"
 """公告过期下线内部端点（07_02，通知服务）。"""
@@ -132,6 +136,7 @@ _TASK_OWNERS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "purge_deleted_tenants": "04_03（经 tenant.purge.scan 作业执行）",
         "expire_notices": "07_02（公告管理，经通知服务内部端点执行）",
         "scan_workflow_events": "03_05（经 workflow.event.scan 作业执行）",
+        "scan_workflow_task_timeouts": "04_02（经 workflow.task.scan 作业执行）",
     }
 )
 """任务代码 → 归口任务（追溯元数据，不进 `sys_task`、不进数据文件）。"""
@@ -502,6 +507,34 @@ async def run_scan_workflow_events(ctx: TaskContext) -> TaskResult:
     except ServiceUnavailableError as exc:
         return TaskResult.failed(f"流程事件扫描作业提交失败：{exc}")
     return TaskResult.success(f"已提交流程事件扫描作业 {job_id}", output=f"job_id={job_id}")
+
+
+async def run_scan_workflow_task_timeouts(ctx: TaskContext) -> TaskResult:
+    """待办超时提醒扫描（提交型：向 workflow 服务提交 `workflow.task.scan` 作业）。
+
+    扫描到期未处理待办、登记提醒记录并发送通知全在 workflow 域；
+    本执行体只负责按分钟窗口幂等提交一次作业，失败由调度器按策略重试提交。
+
+    Args:
+        ctx: 执行上下文（取租户主键）。
+
+    Returns:
+        TaskResult: 成功带作业标识；下游不可用为失败。
+    """
+    tenant_part = str(ctx.run.tenant_id) if ctx.run.tenant_id is not None else "platform"
+    minute_window = datetime.now(UTC).strftime("%Y%m%d%H%M")
+    try:
+        client = JobInternalClient(build_service_client())
+        job_id = await client.submit(
+            service_key=WORKFLOW_SERVICE_KEY,
+            job_type=WORKFLOW_TASK_SCAN_JOB_TYPE,
+            payload=ConcurrentStableDict[str, object](),
+            idempotency_key=f"{WORKFLOW_TASK_SCAN_JOB_TYPE}:{tenant_part}:{minute_window}",
+            tenant_id=ctx.run.tenant_id,
+        )
+    except ServiceUnavailableError as exc:
+        return TaskResult.failed(f"待办超时提醒扫描作业提交失败：{exc}")
+    return TaskResult.success(f"已提交待办超时提醒扫描作业 {job_id}", output=f"job_id={job_id}")
 
 
 async def run_expire_notices(ctx: TaskContext) -> TaskResult:

@@ -518,6 +518,7 @@ class TestProviderAndFactory(ServiceUnitCase):
             ("idempotency", settings.idempotency.provider),
             ("distributed_lock", settings.distributed_lock.provider),
             ("service_client", settings.service_client.provider),
+            ("config_source", settings.config_source.provider),
         ]
 
         bad_settings = Settings.model_validate({"workflow_engine": {"options": {"timeout_seconds": -1}}})

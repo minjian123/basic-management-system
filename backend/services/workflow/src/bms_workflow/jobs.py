@@ -1,6 +1,6 @@
 """工作流服务作业 worker 入口：`python -m bms_workflow.jobs`。
 
-- 01_01 仅提供 worker 骨架：`job_handlers()` / `job_specs()` 当前为空映射（具体作业声明由 03_05 / 04_02 增补）；
+- 作业处理器：流程定时事件扫描（`workflow.event.scan`，03_05）与待办超时提醒扫描（`workflow.task.scan`，04_02）；
 - 扫描本服务工作流平台链 + 租户链，抢占并执行本服务声明的作业；
 - `--once` 只跑一轮（诊断 / 冒烟）；长驻由容器命令承载（compose `workflow-jobs`）。
 """
@@ -26,6 +26,7 @@ from bms_core.jobs.spec import JobTypeSpec
 from bms_core.jobs.worker import JobWorker
 from bms_core.workerid.lease import worker_id_lease_sync
 from bms_workflow.domains.workflow.services.event.jobs import WorkflowEventScanJob
+from bms_workflow.domains.workflow.services.reminder.jobs import WorkflowTaskScanJob
 
 __all__ = ["build_runner", "build_worker", "job_handlers", "job_specs", "main"]
 
@@ -39,7 +40,12 @@ def job_handlers() -> ConcurrentStableDict[str, BaseJobHandler]:
     Returns:
         ConcurrentStableDict[str, BaseJobHandler]: 作业类型 → 处理器。
     """
-    return ConcurrentStableDict({WorkflowEventScanJob.job_type: WorkflowEventScanJob()})
+    return ConcurrentStableDict(
+        {
+            WorkflowEventScanJob.job_type: WorkflowEventScanJob(),
+            WorkflowTaskScanJob.job_type: WorkflowTaskScanJob(),
+        }
+    )
 
 
 def job_specs() -> ConcurrentStableDict[str, JobTypeSpec]:
@@ -60,7 +66,18 @@ def job_specs() -> ConcurrentStableDict[str, JobTypeSpec]:
                 max_attempts=3,
                 backoff_seconds=30,
                 concurrency=1,
-            )
+            ),
+            "workflow.task.scan": JobTypeSpec(
+                job_type="workflow.task.scan",
+                service_key=SERVICE_KEY,
+                domain_key="workflow",
+                handler="bms_workflow.domains.workflow.services.reminder.jobs:WorkflowTaskScanJob",
+                description="扫描到期未处理待办并发送超时提醒（workflow 域）",
+                timeout_seconds=600,
+                max_attempts=3,
+                backoff_seconds=30,
+                concurrency=1,
+            ),
         }
     )
 

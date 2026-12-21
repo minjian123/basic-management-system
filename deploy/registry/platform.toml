@@ -415,7 +415,7 @@ kind = "read"
 path = "/api/v1/platform/internal/configs/resolve"
 frontend_prefix = "platform"
 contract_version = "0.3.0"
-default_consumers = ["mdm"]
+default_consumers = ["mdm", "workflow"]
 
 # 权限数据只读出口（`04_01` 下沉后 identity 经契约取原始数据、在本地跑同一引擎）。
 # 消费方只有 identity（平台内部服务）：这里按能力分配登记，不再走平台内部白名单。
@@ -825,6 +825,19 @@ service = "workflow"
 domain = "workflow"
 handler = "bms_workflow.domains.workflow.services.event.jobs:WorkflowEventScanJob"
 description = "扫描到期流程定时事件并推进等待中的流程实例（workflow 域）"
+timeout_seconds = 600
+max_attempts = 3
+backoff_seconds = 30
+concurrency = 1
+payload_version = "1.0.0"
+status = "enabled"
+
+[[jobs]]
+job_type = "workflow.task.scan"
+service = "workflow"
+domain = "workflow"
+handler = "bms_workflow.domains.workflow.services.reminder.jobs:WorkflowTaskScanJob"
+description = "扫描到期未处理待办并发送超时提醒（workflow 域）"
 timeout_seconds = 600
 max_attempts = 3
 backoff_seconds = 30

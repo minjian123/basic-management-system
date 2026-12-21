@@ -93,6 +93,9 @@ class InstanceNodeItem(BaseSchema):
     signed_done: int = Field(default=0, ge=0, description="已签人数（会签聚合）")
     signed_total: int = Field(default=0, ge=0, description="应签人数（会签聚合）")
     time: datetime | None = Field(default=None, description="处理时间 / 进入时间（UTC；未进入为空）")
+    deadline: datetime | None = Field(
+        default=None, description="节点待办截止时间（UTC；取该节点最新进入任务中最早的非空截止时间，空表示未启用）"
+    )
     rejected_target: str | None = Field(default=None, description="被驳回节点指向的退回目标节点 ID")
 
 

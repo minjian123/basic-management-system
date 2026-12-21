@@ -414,5 +414,5 @@ update_when = { is_overridden = false }
 [[rows]]
 table = "sys_config"
 key = { code = "wf.task_timeout_days" }
-values = { form_key = "config", name = "", status = "enabled", value = "0", is_overridden = false, remark = "待办超时提醒天数（0=不启用；04_02 细化）" }
+values = { form_key = "config", name = "", status = "enabled", value = "0", is_overridden = false, remark = "待办超时提醒天数（0=不启用）" }
 update_when = { is_overridden = false }

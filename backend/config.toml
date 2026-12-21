@@ -326,11 +326,13 @@ provider = ""
 options = {}
 
 [workflow]
-# 工作流事件驱动运行参数（03_05）：定时扫描批大小 / 触发匹配上限 / 终态等待记录保留期；
-# 扫描周期由内置任务种子 scan_workflow_events 的 cron 表达（默认每分钟）
+# 工作流运行参数（03_05 事件驱动 + 04_02 待办超时提醒）：定时扫描批大小 / 触发匹配上限 / 保留期；
+# 扫描周期由内置任务种子 cron 表达（scan_workflow_events / scan_workflow_task_timeouts 默认每分钟）
 event_scan_batch_size = 200       # 单次定时扫描作业最多处理到期等待行数
 event_trigger_max_matches = 200   # 单次内部消息/信号触发最多匹配等待行数（超出截断）
 event_retention_days = 30         # 终态（triggered/expired/canceled）等待记录保留天数
+task_scan_batch_size = 200        # 单次待办超时扫描作业最多处理到期候选数（兼单轮清理上限）
+task_reminder_retention_days = 30 # 终态提醒记录（wf_task_reminder）保留天数
 
 [archive]
 # 归档管理运行参数（14_01）：执行 / 冷化 / 查询 / 清理；策略自身字段见 sys_archive_policy

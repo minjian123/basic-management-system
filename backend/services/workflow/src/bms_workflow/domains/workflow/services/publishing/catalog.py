@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import cast
 
 from bms_core.core.concurrent import ConcurrentStableDict
@@ -29,6 +30,7 @@ __all__ = [
     "PROCESS_DEPLOYED_EVENT",
     "TASK_COMPLETED_EVENT",
     "TASK_CREATED_EVENT",
+    "TASK_TIMEOUT_TITLE_PREFIX",
     "InstanceEventContext",
     "build_instance_finished_payload",
     "build_instance_rejected_payload",
@@ -40,6 +42,9 @@ __all__ = [
     "build_task_notification",
     "build_task_notification_content",
     "build_task_notification_title",
+    "build_task_timeout_notification",
+    "build_task_timeout_notification_content",
+    "build_task_timeout_notification_title",
     "node_notify_enabled",
     "sanitize_event_comment",
 ]
@@ -73,6 +78,9 @@ NOTIFICATION_BIZ_TYPE = "wf_task"
 
 NOTIFICATION_TITLE_PREFIX = "待办审批："
 """待办通知标题前缀（后接节点名称）。"""
+
+TASK_TIMEOUT_TITLE_PREFIX = "待办超时提醒："
+"""待办超时提醒标题前缀（后接节点名称）。"""
 
 
 @dataclass(frozen=True)
@@ -378,6 +386,71 @@ def build_task_notification(
         title=build_task_notification_title(node_name),
         type=NOTIFICATION_TYPE_APPROVAL,
         content=build_task_notification_content(context, node_name=node_name),
+        biz_type=NOTIFICATION_BIZ_TYPE,
+        biz_id=str(task_id),
+    )
+
+
+def build_task_timeout_notification_title(node_name: str) -> str:
+    """待办超时提醒标题：`待办超时提醒：{节点名称}`。
+
+    Args:
+        node_name: 节点名称。
+
+    Returns:
+        str: 标题（≤256 码点）。
+    """
+    return f"{TASK_TIMEOUT_TITLE_PREFIX}{node_name[:128]}"
+
+
+def build_task_timeout_notification_content(
+    context: InstanceEventContext,
+    *,
+    node_name: str,
+    deadline: datetime,
+) -> str:
+    """待办超时提醒正文（固定中文模板，截止时间按 UTC 展示）。
+
+    Args:
+        context: 实例事件上下文。
+        node_name: 节点名称。
+        deadline: 截止时间（UTC naive）。
+
+    Returns:
+        str: 正文。
+    """
+    deadline_text = deadline.strftime("%Y-%m-%d %H:%M")
+    return (
+        f"流程 {context.definition_key} 的业务单据 {context.business_type}/{context.business_id} "
+        f"在审批节点「{node_name[:128]}」的待办已超过截止时间 {deadline_text} UTC，请尽快处理。"
+    )
+
+
+def build_task_timeout_notification(
+    context: InstanceEventContext,
+    *,
+    task_id: int,
+    node_name: str,
+    assignee_id: int,
+    deadline: datetime,
+) -> NotificationRequest:
+    """构造待办超时提醒请求（复用 `notification.requested` 载体与审批类型）。
+
+    Args:
+        context: 实例事件上下文。
+        task_id: 待办任务主键（`biz_id`）。
+        node_name: 节点名称。
+        assignee_id: 收件审批人用户主键。
+        deadline: 截止时间（UTC naive）。
+
+    Returns:
+        NotificationRequest: 通知请求。
+    """
+    return NotificationRequest(
+        user_id=assignee_id,
+        title=build_task_timeout_notification_title(node_name),
+        type=NOTIFICATION_TYPE_APPROVAL,
+        content=build_task_timeout_notification_content(context, node_name=node_name, deadline=deadline),
         biz_type=NOTIFICATION_BIZ_TYPE,
         biz_id=str(task_id),
     )

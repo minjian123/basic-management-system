@@ -13,6 +13,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any, cast
 
+from bms_core.config.http import HttpConfigSource
 from bms_core.core.concurrent import ConcurrentStableDict
 from bms_core.core.config import Settings, get_settings
 from bms_core.core.exceptions import ServiceUnavailableError
@@ -36,6 +37,7 @@ from bms_workflow.domains.workflow.services.engine.executor import AsyncThreadRu
 from bms_workflow.domains.workflow.services.engine.options import WorkflowEngineOptions
 from bms_workflow.domains.workflow.services.engine.snapshot import SnapshotCodec
 from bms_workflow.domains.workflow.services.engine.spiff_runtime import SpiffRuntime
+from bms_workflow.domains.workflow.services.engine.timeout import WorkflowTimeoutPolicy
 from bms_workflow.domains.workflow.services.event.service import WorkflowEventService
 from bms_workflow.domains.workflow.services.service_task.builtin import default_service_task_registry
 from bms_workflow.domains.workflow.services.service_task.executor import ServiceTaskExecutor
@@ -118,6 +120,7 @@ async def _open_built_service(ctx: JobContext, settings: Settings) -> AsyncGener
             idempotency=None,
             lock=lock,
             service_tasks=service_tasks,
+            timeout_policy=WorkflowTimeoutPolicy(HttpConfigSource(client=service_client)),
         )
         event_service = WorkflowEventService(
             engine=engine,

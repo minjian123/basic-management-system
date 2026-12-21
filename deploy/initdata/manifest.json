@@ -149,7 +149,7 @@
   {
     "code_reason": "",
     "data_file": "tenant/platform/seed-config.toml",
-    "data_sha256": "c9af9753c438b90f21a479b6fe5d9d0a0a7f00942d5ab0d902c1f6ee907424ba",
+    "data_sha256": "9e619ed534794708d7f5e54c65dcc19678757175c34bc1f25f58320df6493a53",
     "db_kind": "tenant",
     "declared_version": 1,
     "environments": [
@@ -302,7 +302,7 @@
   {
     "code_reason": "",
     "data_file": "tenant/platform/seed-tasks.toml",
-    "data_sha256": "8eeaffd93bdf8424b7f93cd19b0a8d40066621d766d8b02245815e1a5a019961",
+    "data_sha256": "f72092d2b01697e374e24009bedfca96984006ff35577a150ae964ad0756e4eb",
     "db_kind": "tenant",
     "declared_version": 1,
     "environments": [

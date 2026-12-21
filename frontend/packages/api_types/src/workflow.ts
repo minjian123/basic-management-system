@@ -1810,6 +1810,11 @@ export interface components {
              */
             assignees: components["schemas"]["InstanceAssignee"][];
             /**
+             * Deadline
+             * @description 节点待办截止时间（UTC；取该节点最新进入任务中最早的非空截止时间，空表示未启用）
+             */
+            deadline?: string | null;
+            /**
              * Name
              * @description 节点名称
              * @default

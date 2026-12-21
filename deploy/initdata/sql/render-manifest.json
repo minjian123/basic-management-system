@@ -209,7 +209,7 @@
   },
   {
     "code_reason": "",
-    "content_hash": "32eda00a2407bbc6bfabae5f93cb427a760b71751b7a3cb702f4e1224eaa4a1d",
+    "content_hash": "151fc651e9e33b86c6646b8108d8f3073e438bbcaa58ce68bfb54e185b66e9ca",
     "db_kind": "tenant",
     "declared_version": 1,
     "dialect": "postgres",
@@ -218,7 +218,7 @@
     "policy": "correct",
     "renderable": true,
     "sql_file": "sql/postgres/tenant/platform/seed-config.sql",
-    "sql_sha256": "6c45ec6d8f2b21d4c364e68680920a20ca3338f91c93e0be2bc21ece2b01dc01"
+    "sql_sha256": "2a6e6f6cbcc009792963bdff861a7a8f52cb969a54a9ff7c9b22a214a329a74f"
   },
   {
     "code_reason": "",
@@ -235,7 +235,7 @@
   },
   {
     "code_reason": "",
-    "content_hash": "aa194b270399018b818cd405ab4a38f7eff025800523de88bf38b27375bed261",
+    "content_hash": "56717c74e75101bb2c30eca999370e55430672fa9007d909fa2cbbcf7914348d",
     "db_kind": "tenant",
     "declared_version": 1,
     "dialect": "postgres",
@@ -244,7 +244,7 @@
     "policy": "correct",
     "renderable": true,
     "sql_file": "sql/postgres/tenant/platform/seed-tasks.sql",
-    "sql_sha256": "be96ceb9c94bf6cf5fe3467298c439b034a7875a0a841cebe835c8ec39eb6712"
+    "sql_sha256": "9c844c30e21c9325979ed50f011e63b8fddc02025e82ff3ceac0b79bbab826b7"
   },
   {
     "code_reason": "",
@@ -274,7 +274,7 @@
   },
   {
     "code_reason": "",
-    "content_hash": "32eda00a2407bbc6bfabae5f93cb427a760b71751b7a3cb702f4e1224eaa4a1d",
+    "content_hash": "151fc651e9e33b86c6646b8108d8f3073e438bbcaa58ce68bfb54e185b66e9ca",
     "db_kind": "tenant",
     "declared_version": 1,
     "dialect": "sqlite",
@@ -283,7 +283,7 @@
     "policy": "correct",
     "renderable": true,
     "sql_file": "sql/sqlite/tenant/platform/seed-config.sql",
-    "sql_sha256": "9ff45e2e6f980efb21a60cb007b066966cda7f555e80532d9a18e338f030baff"
+    "sql_sha256": "7bf33c382aecb521cf6f3b161471fe27b319e4f6da7775c6d2afdeae730a9ab4"
   },
   {
     "code_reason": "",
@@ -300,7 +300,7 @@
   },
   {
     "code_reason": "",
-    "content_hash": "aa194b270399018b818cd405ab4a38f7eff025800523de88bf38b27375bed261",
+    "content_hash": "56717c74e75101bb2c30eca999370e55430672fa9007d909fa2cbbcf7914348d",
     "db_kind": "tenant",
     "declared_version": 1,
     "dialect": "sqlite",
@@ -309,6 +309,6 @@
     "policy": "correct",
     "renderable": true,
     "sql_file": "sql/sqlite/tenant/platform/seed-tasks.sql",
-    "sql_sha256": "c7f17087f4fddffb0e00b9938166c3c4862057b9214dac5aff267792fb19cfcc"
+    "sql_sha256": "779b7e739c05698f1c5321b67fc7e56d528a4a4ae3c6a43d784e5fc96ba35fe9"
   }
 ]

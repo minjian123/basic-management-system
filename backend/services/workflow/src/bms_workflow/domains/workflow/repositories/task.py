@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import cast
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, and_, func, or_, select
 
 from bms_core.core.concurrent import (
     ConcurrentStableDict,
@@ -15,7 +16,7 @@ from bms_core.repositories.base_db_repository import BaseDbRepository
 from bms_core.schemas.pagination import BasePageQuery
 from bms_core.schemas.sorting import SortDirection, SortSpec
 from bms_workflow.domains.workflow.models.instance import WfInstance
-from bms_workflow.domains.workflow.models.task import WfTask
+from bms_workflow.domains.workflow.models.task import WfTask, WfTaskReminder
 
 __all__ = ["WfTaskRepository"]
 
@@ -270,3 +271,84 @@ class WfTaskRepository(BaseDbRepository[WfTask]):
         for task, instance in rows:
             pairs.add((task, instance))
         return pairs, total
+
+    async def get_for_update(self, task_id: int) -> WfTask | None:
+        """按主键取任务并加行锁（写事务内复查用；SQLite 忽略锁、PostgreSQL 生效）。
+
+        Args:
+            task_id: 任务主键。
+
+        Returns:
+            WfTask | None: 未软删任务行；不存在返回 None。
+        """
+        statement = self._select().where(WfTask.id == task_id).with_for_update()
+        return (await self._session.execute(statement)).scalars().first()
+
+    async def list_due_for_reminder(
+        self,
+        now: datetime,
+        *,
+        limit: int,
+        reminder_key: str,
+    ) -> ConcurrentStableList[_TASK_INSTANCE_ROW]:
+        """查询到期待提醒的待办与所属实例（按截止时间、主键升序）。
+
+        条件：任务未软删、实例未软删、任务 `pending`、实例 `running`、`deadline <= now`，
+        且同待办同提醒键的提醒记录不存在或为 `failed`（已 `sent` 排除）。
+
+        Args:
+            now: 当前 UTC naive 时刻。
+            limit: 单轮最多返回条数（≥1）。
+            reminder_key: 提醒键（同一待办同一阈值只提醒一次）。
+
+        Returns:
+            ConcurrentStableList[_TASK_INSTANCE_ROW]: 候选（任务 + 实例行对）。
+        """
+        statement: Select[tuple[WfTask, WfInstance]] = (
+            select(WfTask, WfInstance)
+            .join(WfInstance, WfTask.instance_id == WfInstance.id)
+            .outerjoin(
+                WfTaskReminder,
+                and_(
+                    WfTaskReminder.task_id == WfTask.id,
+                    WfTaskReminder.reminder_key == reminder_key,
+                    WfTaskReminder.deleted_at.is_(None),
+                ),
+            )
+            .where(
+                *self._scope_where(),
+                WfInstance.deleted_at.is_(None),
+                WfTask.status == "pending",
+                WfInstance.status == "running",
+                WfTask.deadline.is_not(None),
+                WfTask.deadline <= now,
+                or_(WfTaskReminder.id.is_(None), WfTaskReminder.status == "failed"),
+            )
+            .order_by(WfTask.deadline.asc(), WfTask.id.asc())
+            .limit(max(1, int(limit)))
+        )
+        rows = (await self._session.execute(statement)).all()
+        pairs: ConcurrentStableList[_TASK_INSTANCE_ROW] = ConcurrentStableList()
+        for task, instance in rows:
+            pairs.add((task, instance))
+        return pairs
+
+    async def deadlines_by_node_instance(self, instance_id: int) -> ConcurrentStableDict[int, datetime]:
+        """聚合实例各节点实例的待办截止时间（非空最小值）。
+
+        Args:
+            instance_id: 流程实例主键。
+
+        Returns:
+            ConcurrentStableDict[int, datetime]: 节点实例主键 → 最早的非空截止时间。
+        """
+        statement = (
+            select(WfTask.node_instance_id, func.min(WfTask.deadline))
+            .where(*self._scope_where(), WfTask.instance_id == instance_id, WfTask.deadline.is_not(None))
+            .group_by(WfTask.node_instance_id)
+        )
+        rows = (await self._session.execute(statement)).all()
+        result: ConcurrentStableDict[int, datetime] = ConcurrentStableDict()
+        for node_instance_id, deadline in rows:
+            result.set(int(node_instance_id), cast("datetime", deadline))
+        return result

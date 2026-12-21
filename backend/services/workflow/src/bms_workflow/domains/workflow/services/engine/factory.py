@@ -15,6 +15,9 @@ from typing import Any, cast
 
 from fastapi import FastAPI
 
+from bms_core.config.base import BaseConfigSource
+from bms_core.config.http import HttpConfigSource
+from bms_core.config.null import NullConfigSource
 from bms_core.core.config import Settings
 from bms_core.core.factory import BasePluginFactory
 from bms_core.core.logging import get_logger
@@ -42,6 +45,7 @@ from bms_workflow.domains.workflow.services.engine.executor import AsyncThreadRu
 from bms_workflow.domains.workflow.services.engine.options import WorkflowEngineOptions
 from bms_workflow.domains.workflow.services.engine.snapshot import SnapshotCodec
 from bms_workflow.domains.workflow.services.engine.spiff_runtime import SpiffRuntime
+from bms_workflow.domains.workflow.services.engine.timeout import WorkflowTimeoutPolicy
 from bms_workflow.domains.workflow.services.event.service import WorkflowEventService
 from bms_workflow.domains.workflow.services.service_task.builtin import default_service_task_registry
 from bms_workflow.domains.workflow.services.service_task.executor import ServiceTaskExecutor
@@ -341,6 +345,36 @@ class SpiffWorkflowEngine(BaseWorkflowEngine):
         )
 
 
+def _resolve_config_source(settings: Settings, service_client: BaseServiceClient) -> BaseConfigSource:
+    """解析系统参数来源（供待办超时阈值读取）。
+
+    provider 为空时回落 `HttpConfigSource`（平台配置内部契约）；插件解析失败回落 `NullConfigSource`
+    （不启用超时，不阻断装配）；`HttpConfigSource` 自身不可达已降级空映射。
+
+    Args:
+        settings: 应用配置（取 `[config_source].provider`）。
+        service_client: 服务间调用客户端。
+
+    Returns:
+        BaseConfigSource: 系统参数取数源。
+    """
+    provider = settings.config_source.provider
+    if not provider:
+        return HttpConfigSource(client=service_client)
+    try:
+        return cast(
+            "BaseConfigSource",
+            resolve_plugin(
+                "config_source",
+                provider,
+                expected_version=BaseConfigSource.contract_version,
+            ),
+        )
+    except Exception:
+        _LOGGER.warning("workflow_config_source_unavailable", provider=provider)
+        return NullConfigSource()
+
+
 class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):
     """真实工作流引擎插件工厂（`workflow_engine` × `spiff`）。"""
 
@@ -410,6 +444,7 @@ class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):
             client=service_client,
             metrics=metrics,
         )
+        timeout_policy = WorkflowTimeoutPolicy(_resolve_config_source(self._settings, service_client))
         service = WorkflowEngineService(
             sessions=_session_opener(self._app),
             runtime=SpiffRuntime(),
@@ -423,6 +458,7 @@ class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):
             idempotency=idempotency,
             lock=lock,
             service_tasks=service_tasks,
+            timeout_policy=timeout_policy,
         )
         event_service = WorkflowEventService(
             engine=service,

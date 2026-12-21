@@ -108,6 +108,7 @@ from bms_workflow.domains.workflow.services.engine.spiff_runtime import (
     WaitingEvent,
     classify_expression_error,
 )
+from bms_workflow.domains.workflow.services.engine.timeout import WorkflowTimeoutPolicy, compute_task_deadline
 from bms_workflow.domains.workflow.services.event.waits import cancel_event_waits, sync_event_waits
 from bms_workflow.domains.workflow.services.expression.schema import validate_variable_values
 from bms_workflow.domains.workflow.services.expression.xml_schema import extract_schema_from_xml
@@ -356,6 +357,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         idempotency: IdempotencyStore | None = None,
         lock: BaseDistributedLock | None = None,
         service_tasks: ServiceTaskExecutor | None = None,
+        timeout_policy: WorkflowTimeoutPolicy | None = None,
     ) -> None:
         """初始化编排服务。
 
@@ -373,6 +375,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             idempotency: 平台幂等存储（可选；None 跳过 Redis 前置去重）。
             lock: 分布式锁（可选；None 不加锁）。
             service_tasks: 服务任务执行器（缺省默认注册表 + 无客户端；能力调用按不可用失败）。
+            timeout_policy: 待办超时阈值策略（可选；None 表示不启用超时计算）。
         """
         self._sessions = sessions
         self._runtime = runtime
@@ -393,6 +396,18 @@ class WorkflowEngineService(BaseFrameworkObject):
             if service_tasks is not None
             else ServiceTaskExecutor(registry=default_service_task_registry())
         )
+        self._timeout_policy = timeout_policy
+
+    async def resolve_global_timeout_days(self) -> int:
+        """解析全局待办超时阈值天数（未装配策略返回 0，不启用超时计算）。
+
+        Returns:
+            int: 正整数天数；未配置 / 降级返回 0。
+        """
+        policy = self._timeout_policy
+        if policy is None:
+            return 0
+        return await policy.global_timeout_days()
 
     async def deploy(self, definition: ProcessDefinition) -> None:
         """部署流程定义：解析校验后幂等写 `wf_process`（不发事件）。
@@ -724,6 +739,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                 data=_error_data(reason=exc.reason, definition_key=definition_key),
             ) from exc
         now = self._clock()
+        global_timeout_days = await self.resolve_global_timeout_days()
         status = "finished" if prepared.completed else "running"
         result_instance: ProcessInstance | None = None
         try:
@@ -811,6 +827,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                             now=now,
                             node_configs=prepared.node_configs,
                             resolved_assignees=resolved_assignees,
+                            global_timeout_days=global_timeout_days,
                         )
                         final_snapshot = ConcurrentStableDict(prepared.snapshot)
                         final_snapshot.set("task_index", synced.task_index)
@@ -2067,6 +2084,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             await self._mark_abnormal(instance_id, instance_version, reason, resolution_error)
             raise resolution_error from exc
         now = self._clock()
+        global_timeout_days = await self.resolve_global_timeout_days()
         final_node_id = ""
         final_status = "running"
         try:
@@ -2112,6 +2130,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                     now=now,
                     node_configs=prepared.node_configs,
                     resolved_assignees=resolved_assignees,
+                    global_timeout_days=global_timeout_days,
                 )
                 await sync_event_waits(
                     session,
@@ -2578,6 +2597,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             await self._mark_abnormal(instance_id, instance_version, reason, resolution_error)
             raise resolution_error from exc
         now = self._clock()
+        global_timeout_days = await self.resolve_global_timeout_days()
         try:
             async with self._sessions() as session, session.begin():
                 instance_repo = WfInstanceRepository(session)
@@ -2631,6 +2651,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                     now=now,
                     node_configs=prepared.node_configs,
                     resolved_assignees=resolved_assignees,
+                    global_timeout_days=global_timeout_days,
                 )
                 await sync_event_waits(
                     session,
@@ -3614,6 +3635,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             await self._mark_abnormal(instance_id_int, instance_version, reason, resolution_error)
             raise resolution_error from exc
         now = self._clock()
+        global_timeout_days = await self.resolve_global_timeout_days()
         final_node_id = ""
         final_node_name = ""
         final_status = "running"
@@ -3636,6 +3658,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                     now=now,
                     node_configs=prepared.node_configs,
                     resolved_assignees=resolved_assignees,
+                    global_timeout_days=global_timeout_days,
                 )
                 await sync_event_waits(
                     session,
@@ -4045,6 +4068,7 @@ class WorkflowEngineService(BaseFrameworkObject):
         now: datetime,
         node_configs: ConcurrentStableDict[str, ConcurrentStableDict[str, object]],
         resolved_assignees: ConcurrentStableDict[str, ConcurrentStableList[TaskAssignee]],
+        global_timeout_days: int = 0,
     ) -> SyncedTasks:
         """把引擎就绪用户任务与既有任务 / 节点对齐（复用、取消、新建）。
 
@@ -4060,6 +4084,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             now: 当前 UTC 时间。
             node_configs: 运行态节点配置（快照 `node_configs` 原文映射）。
             resolved_assignees: 写事务外已解析的审批人（`spiff_task_id → 审批人清单`）。
+            global_timeout_days: 全局待办超时阈值天数（≤0 不启用；缺省 0 兼容既有直调；节点级优先）。
 
         Returns:
             SyncedTasks: 新任务索引与当前节点快照。
@@ -4143,6 +4168,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                 entered_at=now,
                 completed_at=None,
             )
+            node_deadline = compute_task_deadline(config, now=now, global_timeout_days=global_timeout_days)
             for assignee in normalized_assignees:
                 task = await task_repo.create(
                     instance_id=instance_id,
@@ -4152,7 +4178,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                     assignee_id=assignee.user_id,
                     assignee_name=assignee.name[:128],
                     status="pending",
-                    deadline=None,
+                    deadline=node_deadline,
                     completed_at=None,
                 )
                 new_index.set(str(int(task.id)), ready.spiff_task_id)

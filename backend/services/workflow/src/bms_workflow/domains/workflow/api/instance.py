@@ -407,7 +407,8 @@ async def get_process_instance(
             )
         rows = await WfInstanceNodeRepository(uow.session).list_for_instance(instance_id)
         graph = parse_sequence_graph(str(process.bpmn_xml))
-        nodes = build_instance_nodes(graph, rows, instance.engine_snapshot)
+        task_deadlines = await WfTaskRepository(uow.session).deadlines_by_node_instance(instance_id)
+        nodes = build_instance_nodes(graph, rows, instance.engine_snapshot, task_deadlines=task_deadlines)
         current_user = get_current_user_id()
         detail = _to_detail(
             instance,

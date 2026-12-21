@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime
 from typing import cast
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
@@ -67,11 +68,12 @@ def _snapshot_signed(raw_snapshot: object, node_id: str) -> bool:
     return cast("Mapping[str, object]", raw_config).get("multi_rule") == "all"
 
 
-def _item_from_row(row: WfInstanceNode) -> InstanceNodeItem:
+def _item_from_row(row: WfInstanceNode, deadline: datetime | None) -> InstanceNodeItem:
     """运行态节点行 → 节点序列条目。
 
     Args:
         row: 节点实例行。
+        deadline: 该节点待办截止时间（无 / 未启用为空）。
 
     Returns:
         InstanceNodeItem: 节点序列条目。
@@ -87,6 +89,7 @@ def _item_from_row(row: WfInstanceNode) -> InstanceNodeItem:
         signed_done=int(row.signed_done),
         signed_total=int(row.signed_total),
         time=row.completed_at if row.completed_at is not None else row.entered_at,
+        deadline=deadline,
         rejected_target=str(rejected_target) if rejected_target is not None else None,
     )
 
@@ -95,6 +98,8 @@ def build_instance_nodes(
     graph: BpmnSequenceGraph,
     node_rows: ConcurrentStableList[WfInstanceNode],
     engine_snapshot: object,
+    *,
+    task_deadlines: ConcurrentStableDict[int, datetime] | None = None,
 ) -> ConcurrentStableList[InstanceNodeItem]:
     """合并定义人工节点顺序与运行态节点行，生成实例详情节点序列。
 
@@ -102,6 +107,7 @@ def build_instance_nodes(
         graph: 固定版本 BPMN 人工节点序列图。
         node_rows: 实例节点行（按进入顺序升序）。
         engine_snapshot: 实例运行态快照（读取 `node_configs` 会签配置）。
+        task_deadlines: 节点实例主键 → 待办截止时间映射（缺省无截止时间）。
 
     Returns:
         ConcurrentStableList[InstanceNodeItem]: 节点序列条目清单。
@@ -113,7 +119,7 @@ def build_instance_nodes(
     for human in graph.human_tasks:
         row = latest_by_node.get(human.node_id)
         if row is not None:
-            items.add(_item_from_row(row))
+            items.add(_item_from_row(row, task_deadlines.get(int(row.id)) if task_deadlines is not None else None))
             continue
         items.add(
             InstanceNodeItem(
@@ -126,6 +132,7 @@ def build_instance_nodes(
                 signed_done=0,
                 signed_total=0,
                 time=None,
+                deadline=None,
                 rejected_target=None,
             )
         )
@@ -136,5 +143,5 @@ def build_instance_nodes(
     )
     ordered_leftovers = sorted(leftovers, key=lambda row: int(row.sequence_no))
     for row in ordered_leftovers:
-        items.add(_item_from_row(row))
+        items.add(_item_from_row(row, task_deadlines.get(int(row.id)) if task_deadlines is not None else None))
     return items

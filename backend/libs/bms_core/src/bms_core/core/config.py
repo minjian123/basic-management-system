@@ -1522,9 +1522,9 @@ class RecycleSettings(BaseSettings):
 
 
 class WorkflowSettings(BaseSettings):
-    """工作流事件驱动运行参数（`[workflow]`；03_05）。
+    """工作流运行参数（`[workflow]`；03_05 / 04_02）。
 
-    与能力选择段 `[workflow_engine]`（插件 provider）分工：本段只放**事件驱动运行参数**，
+    与能力选择段 `[workflow_engine]`（插件 provider）分工：本段只放**工作流运行参数**，
     不参与插件装配；扫描周期由内置任务种子 cron 表达，批大小 / 触发匹配上限 / 保留期走本配置节。
     """
 
@@ -1536,6 +1536,12 @@ class WorkflowSettings(BaseSettings):
 
     event_retention_days: int = Field(default=30, ge=1)
     """终态（triggered / expired / canceled）等待记录保留天数（到期软删除清理）。"""
+
+    task_scan_batch_size: int = Field(default=200, ge=1)
+    """单次待办超时扫描作业最多处理到期候选数（同时作为单轮清理上限）。"""
+
+    task_reminder_retention_days: int = Field(default=30, ge=1)
+    """终态（已提醒且关联任务非 pending / 实例终态）提醒记录保留天数。"""
 
 
 class AuditCaptureSettings(BaseSettings):

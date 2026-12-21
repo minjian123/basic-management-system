@@ -1397,6 +1397,19 @@
             "title": "Assignees",
             "type": "array"
           },
+          "deadline": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "节点待办截止时间（UTC；取该节点最新进入任务中最早的非空截止时间，空表示未启用）",
+            "title": "Deadline"
+          },
           "name": {
             "default": "",
             "description": "节点名称",
