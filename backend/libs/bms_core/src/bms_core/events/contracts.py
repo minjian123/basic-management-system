@@ -19,9 +19,11 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import cast
 
 from bms_core.core.concurrent import (
@@ -65,6 +67,7 @@ __all__ = [
     "resolve_event_contract",
     "resolve_event_version",
     "validate_event_contract",
+    "validate_event_payload",
     "validate_event_registry",
 ]
 
@@ -470,6 +473,73 @@ def validate_event_contract(
         if spec.type not in EVENT_FIELD_TYPES:
             errors.add(f"字段类型非法：{contract.event_type}.{name}（{spec.type}）")
     return ConcurrentStableList(errors)
+
+
+def _matches_event_field(value: object, field_type: str) -> bool:
+    """判定载荷值是否符合事件字段类型规格。
+
+    Args:
+        value: 载荷字段值。
+        field_type: 字段类型（`EVENT_FIELD_TYPES` 之一）。
+
+    Returns:
+        bool: 匹配 True；未知类型规格或类型不符 False。
+    """
+    if field_type == "string":
+        return isinstance(value, str)
+    if field_type == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if field_type == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if field_type == "boolean":
+        return isinstance(value, bool)
+    if field_type == "datetime":
+        if not isinstance(value, str):
+            return False
+        text = f"{value[:-1]}+00:00" if value.endswith("Z") else value
+        try:
+            datetime.fromisoformat(text)
+        except ValueError:
+            return False
+        return True
+    if field_type == "object":
+        return isinstance(value, Mapping)
+    if field_type == "array":
+        return isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray))
+    return False  # pragma: no cover - 不可达：validate_event_payload 已先校验字段类型规格
+
+
+def validate_event_payload(
+    contract: EventContract,
+    payload: ConcurrentStableDict[str, object] | ConcurrentStableFrozenDict[str, object],
+) -> ConcurrentStableList[str]:
+    """按事件契约字段规格校验载荷字段（保留键 / 必填 / 未登记字段 / 类型）。
+
+    Args:
+        contract: 事件契约。
+        payload: 事件载荷映射。
+
+    Returns:
+        ConcurrentStableList[str]: 违规明细（插入序）；空列表通过。
+    """
+    errors: ConcurrentStableList[str] = ConcurrentStableList()
+    for key in payload:
+        name = str(key)
+        if name in RESERVED_PAYLOAD_KEYS:
+            errors.add(f"载荷占用信封保留键：{name}")
+        elif name not in contract.fields:
+            errors.add(f"未登记字段：{name}")
+    for name, spec in contract.fields.items():
+        value = payload.get(name)
+        if spec.required and value is None:
+            errors.add(f"缺少必填字段：{name}")
+        if value is None:
+            continue
+        if spec.type not in EVENT_FIELD_TYPES:
+            errors.add(f"字段类型规格非法：{name}（{spec.type}）")
+        elif not _matches_event_field(value, spec.type):
+            errors.add(f"字段类型不符：{name}（期望 {spec.type}）")
+    return errors
 
 
 def validate_event_registry(

@@ -142,17 +142,41 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="wf.instance.started",
+            version="1.1.0",
             description="流程实例启动",
             fields=ConcurrentStableFrozenDict(
                 {
                     "instance_id": _STRING_REQUIRED,
                     "business_type": _STRING_REQUIRED,
                     "business_id": _STRING_REQUIRED,
+                    "definition_key": _STRING_OPTIONAL,
+                    "version": _STRING_OPTIONAL,
+                    "initiator": _STRING_OPTIONAL,
+                    "node_id": _STRING_OPTIONAL,
+                    "node_name": _STRING_OPTIONAL,
+                }
+            ),
+        ),
+        EventContract(
+            event_type="wf.task.created",
+            description="待办任务生成",
+            fields=ConcurrentStableFrozenDict(
+                {
+                    "instance_id": _STRING_REQUIRED,
+                    "task_id": _STRING_REQUIRED,
+                    "node_id": _STRING_REQUIRED,
+                    "approver": _STRING_REQUIRED,
+                    "definition_key": _STRING_REQUIRED,
+                    "version": _STRING_REQUIRED,
+                    "business_type": _STRING_REQUIRED,
+                    "business_id": _STRING_REQUIRED,
+                    "node_name": _STRING_OPTIONAL,
                 }
             ),
         ),
         EventContract(
             event_type="wf.task.completed",
+            version="1.1.0",
             description="审批节点通过",
             fields=ConcurrentStableFrozenDict(
                 {
@@ -160,20 +184,66 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
                     "instance_id": _STRING_REQUIRED,
                     "approver": _STRING_REQUIRED,
                     "action": _STRING_REQUIRED,
+                    "node_id": _STRING_OPTIONAL,
+                    "node_name": _STRING_OPTIONAL,
+                    "definition_key": _STRING_OPTIONAL,
+                    "version": _STRING_OPTIONAL,
+                    "business_type": _STRING_OPTIONAL,
+                    "business_id": _STRING_OPTIONAL,
+                    "comment": _STRING_OPTIONAL,
                 }
             ),
         ),
         EventContract(
             event_type="wf.instance.rejected",
+            version="1.1.0",
             description="流程被驳回",
             fields=ConcurrentStableFrozenDict(
-                {"instance_id": _STRING_REQUIRED, "node_id": _STRING_REQUIRED, "comment": _STRING_OPTIONAL}
+                {
+                    "instance_id": _STRING_REQUIRED,
+                    "node_id": _STRING_REQUIRED,
+                    "comment": _STRING_OPTIONAL,
+                    "task_id": _STRING_OPTIONAL,
+                    "definition_key": _STRING_OPTIONAL,
+                    "version": _STRING_OPTIONAL,
+                    "business_type": _STRING_OPTIONAL,
+                    "business_id": _STRING_OPTIONAL,
+                    "action": _STRING_OPTIONAL,
+                    "approver": _STRING_OPTIONAL,
+                }
             ),
         ),
         EventContract(
             event_type="wf.instance.finished",
+            version="1.1.0",
             description="流程实例结束",
-            fields=ConcurrentStableFrozenDict({"instance_id": _STRING_REQUIRED, "result": _STRING_REQUIRED}),
+            fields=ConcurrentStableFrozenDict(
+                {
+                    "instance_id": _STRING_REQUIRED,
+                    "result": _STRING_REQUIRED,
+                    "definition_key": _STRING_OPTIONAL,
+                    "version": _STRING_OPTIONAL,
+                    "business_type": _STRING_OPTIONAL,
+                    "business_id": _STRING_OPTIONAL,
+                }
+            ),
+        ),
+        EventContract(
+            event_type="wf.instance.withdrawn",
+            description="流程实例撤回",
+            fields=ConcurrentStableFrozenDict(
+                {
+                    "instance_id": _STRING_REQUIRED,
+                    "operator": _STRING_REQUIRED,
+                    "definition_key": _STRING_REQUIRED,
+                    "version": _STRING_REQUIRED,
+                    "business_type": _STRING_REQUIRED,
+                    "business_id": _STRING_REQUIRED,
+                    "node_id": _STRING_OPTIONAL,
+                    "node_name": _STRING_OPTIONAL,
+                    "comment": _STRING_OPTIONAL,
+                }
+            ),
         ),
         EventContract(
             event_type="file.uploaded",
@@ -416,7 +486,8 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
     )
 )
-"""平台默认事件契约（35 条；租户事件族 `2.2.0`、`tenant.purged` `1.0.0`，其余 `1.0.0`）。
+"""平台默认事件契约（37 条；租户事件族 `2.2.0`、`tenant.purged` `1.0.0`、`wf` 实例 / 任务事件族 `1.1.0`、
+其余 `1.0.0`）。
 
 字段规格为对外契约，变更走兼容规则（主版本内只增不删、新增必须可选）；见 `bms_core/events/contracts.py`。
 """

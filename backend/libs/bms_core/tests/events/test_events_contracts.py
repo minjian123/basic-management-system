@@ -46,6 +46,7 @@ from bms_core.events.contracts import (
     resolve_event_contract,
     resolve_event_version,
     validate_event_contract,
+    validate_event_payload,
     validate_event_registry,
 )
 from bms_core.testing.case import UnitCase
@@ -538,6 +539,87 @@ class TestFieldSpecSnapshotShape(UnitCase):
 
     def test_snapshot_has_exactly_type_and_required(self) -> None:
         assert EventFieldSpec().to_snapshot().to_list() == [("type", "string"), ("required", False)]
+
+
+class TestValidateEventPayload(UnitCase):
+    """事件载荷契约校验（保留键 / 必填 / 未登记字段 / 类型规格，05_01）。"""
+
+    def test_valid_payload_passes(self) -> None:
+        contract = _contract(
+            "wf.demo.created",
+            name=("string", True),
+            count=("integer", False),
+            ratio=("number", False),
+            flag=("boolean", False),
+            occurred=("datetime", False),
+            extra=("object", False),
+            tags=("array", False),
+        )
+        payload = ConcurrentStableDict(
+            {
+                "name": "demo",
+                "count": 1,
+                "ratio": 1.5,
+                "flag": True,
+                "occurred": "2026-12-21T10:00:00Z",
+                "extra": ConcurrentStableDict({"k": "v"}),
+                "tags": ConcurrentStableList(["a"]),
+            }
+        )
+
+        assert validate_event_payload(contract, payload) == []
+
+    def test_required_missing_and_none(self) -> None:
+        contract = _contract("wf.demo.created", name=("string", True))
+
+        assert list(validate_event_payload(contract, ConcurrentStableDict())) == ["缺少必填字段：name"]
+        assert list(validate_event_payload(contract, ConcurrentStableDict({"name": None}))) == ["缺少必填字段：name"]
+
+    def test_reserved_and_unregistered_keys(self) -> None:
+        contract = _contract("wf.demo.created", name=("string", True))
+        payload = ConcurrentStableDict({"name": "demo", "event_id": "e1", "unknown": "x"})
+
+        errors = validate_event_payload(contract, payload)
+
+        assert list(errors) == ["载荷占用信封保留键：event_id", "未登记字段：unknown"]
+
+    @pytest.mark.parametrize(
+        ("field_type", "value", "expected"),
+        [
+            ("string", "ok", True),
+            ("string", 1, False),
+            ("integer", 2, True),
+            ("integer", True, False),
+            ("integer", "2", False),
+            ("number", 2, True),
+            ("number", 2.5, True),
+            ("number", True, False),
+            ("number", float("nan"), False),
+            ("number", "2.5", False),
+            ("boolean", False, True),
+            ("boolean", "false", False),
+            ("datetime", "2026-12-21T10:00:00", True),
+            ("datetime", "2026-12-21T10:00:00Z", True),
+            ("datetime", 123, False),
+            ("datetime", "not-a-date", False),
+            ("object", {"a": 1}, True),
+            ("object", [1], False),
+            ("array", [1, 2], True),
+            ("array", "not-array", False),
+            ("array", 1, False),
+        ],
+    )
+    def test_field_type_matrix(self, field_type: str, value: object, expected: bool) -> None:
+        contract = _contract("wf.demo.created", value=field_type)
+        payload = ConcurrentStableDict({"value": value})
+
+        assert (validate_event_payload(contract, payload) == []) is expected
+
+    def test_unknown_field_type_spec(self) -> None:
+        contract = _contract("wf.demo.created", value="any")
+        payload = ConcurrentStableDict({"value": "x"})
+
+        assert list(validate_event_payload(contract, payload)) == ["字段类型规格非法：value（any）"]
 
 
 class TestMajorUpgradeAllowsBreakingChanges(UnitCase):

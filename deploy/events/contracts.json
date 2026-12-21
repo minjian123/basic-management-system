@@ -769,6 +769,18 @@
       "description": "流程实例结束",
       "event_type": "wf.instance.finished",
       "fields": {
+        "business_id": {
+          "required": false,
+          "type": "string"
+        },
+        "business_type": {
+          "required": false,
+          "type": "string"
+        },
+        "definition_key": {
+          "required": false,
+          "type": "string"
+        },
         "instance_id": {
           "required": true,
           "type": "string"
@@ -776,16 +788,40 @@
         "result": {
           "required": true,
           "type": "string"
+        },
+        "version": {
+          "required": false,
+          "type": "string"
         }
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "deprecated": false,
       "description": "流程被驳回",
       "event_type": "wf.instance.rejected",
       "fields": {
+        "action": {
+          "required": false,
+          "type": "string"
+        },
+        "approver": {
+          "required": false,
+          "type": "string"
+        },
+        "business_id": {
+          "required": false,
+          "type": "string"
+        },
+        "business_type": {
+          "required": false,
+          "type": "string"
+        },
         "comment": {
+          "required": false,
+          "type": "string"
+        },
+        "definition_key": {
           "required": false,
           "type": "string"
         },
@@ -796,9 +832,17 @@
         "node_id": {
           "required": true,
           "type": "string"
+        },
+        "task_id": {
+          "required": false,
+          "type": "string"
+        },
+        "version": {
+          "required": false,
+          "type": "string"
         }
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "deprecated": false,
@@ -813,7 +857,71 @@
           "required": true,
           "type": "string"
         },
+        "definition_key": {
+          "required": false,
+          "type": "string"
+        },
+        "initiator": {
+          "required": false,
+          "type": "string"
+        },
         "instance_id": {
+          "required": true,
+          "type": "string"
+        },
+        "node_id": {
+          "required": false,
+          "type": "string"
+        },
+        "node_name": {
+          "required": false,
+          "type": "string"
+        },
+        "version": {
+          "required": false,
+          "type": "string"
+        }
+      },
+      "version": "1.1.0"
+    },
+    {
+      "deprecated": false,
+      "description": "流程实例撤回",
+      "event_type": "wf.instance.withdrawn",
+      "fields": {
+        "business_id": {
+          "required": true,
+          "type": "string"
+        },
+        "business_type": {
+          "required": true,
+          "type": "string"
+        },
+        "comment": {
+          "required": false,
+          "type": "string"
+        },
+        "definition_key": {
+          "required": true,
+          "type": "string"
+        },
+        "instance_id": {
+          "required": true,
+          "type": "string"
+        },
+        "node_id": {
+          "required": false,
+          "type": "string"
+        },
+        "node_name": {
+          "required": false,
+          "type": "string"
+        },
+        "operator": {
+          "required": true,
+          "type": "string"
+        },
+        "version": {
           "required": true,
           "type": "string"
         }
@@ -849,11 +957,83 @@
           "required": true,
           "type": "string"
         },
+        "business_id": {
+          "required": false,
+          "type": "string"
+        },
+        "business_type": {
+          "required": false,
+          "type": "string"
+        },
+        "comment": {
+          "required": false,
+          "type": "string"
+        },
+        "definition_key": {
+          "required": false,
+          "type": "string"
+        },
         "instance_id": {
           "required": true,
           "type": "string"
         },
+        "node_id": {
+          "required": false,
+          "type": "string"
+        },
+        "node_name": {
+          "required": false,
+          "type": "string"
+        },
         "task_id": {
+          "required": true,
+          "type": "string"
+        },
+        "version": {
+          "required": false,
+          "type": "string"
+        }
+      },
+      "version": "1.1.0"
+    },
+    {
+      "deprecated": false,
+      "description": "待办任务生成",
+      "event_type": "wf.task.created",
+      "fields": {
+        "approver": {
+          "required": true,
+          "type": "string"
+        },
+        "business_id": {
+          "required": true,
+          "type": "string"
+        },
+        "business_type": {
+          "required": true,
+          "type": "string"
+        },
+        "definition_key": {
+          "required": true,
+          "type": "string"
+        },
+        "instance_id": {
+          "required": true,
+          "type": "string"
+        },
+        "node_id": {
+          "required": true,
+          "type": "string"
+        },
+        "node_name": {
+          "required": false,
+          "type": "string"
+        },
+        "task_id": {
+          "required": true,
+          "type": "string"
+        },
+        "version": {
           "required": true,
           "type": "string"
         }

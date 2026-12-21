@@ -48,7 +48,7 @@ class TestPlatformCatalog(UnitCase):
     """平台契约清单的形态与命名。"""
 
     def test_contract_count(self) -> None:
-        assert len(PLATFORM_EVENT_CONTRACTS) == 35
+        assert len(PLATFORM_EVENT_CONTRACTS) == 37
 
     def test_event_types_are_unique(self) -> None:
         types = [item.event_type for item in PLATFORM_EVENT_CONTRACTS]
@@ -87,6 +87,82 @@ class TestVersionFamilies(UnitCase):
     def test_notice_and_notification_versions(self) -> None:
         assert _contract("notification.requested").version == "1.1.0"
         assert _contract("sys.notice.published").version == "1.1.0"
+
+    def test_workflow_event_family_versions_and_fields(self) -> None:
+        assert _contract("wf.process.deployed").version == "1.0.0"
+        for event_type in (
+            "wf.instance.started",
+            "wf.task.completed",
+            "wf.instance.rejected",
+            "wf.instance.finished",
+        ):
+            assert _contract(event_type).version == "1.1.0"
+        assert _contract("wf.task.created").version == "1.0.0"
+        assert _contract("wf.instance.withdrawn").version == "1.0.0"
+
+    def test_workflow_task_created_and_withdrawn_fields(self) -> None:
+        created = _contract("wf.task.created").fields
+        assert {
+            "instance_id",
+            "task_id",
+            "node_id",
+            "approver",
+            "definition_key",
+            "version",
+            "business_type",
+            "business_id",
+        } <= set(created.keys())
+        assert created["task_id"].required is True
+        assert created["node_name"].required is False
+        withdrawn = _contract("wf.instance.withdrawn").fields
+        assert {"instance_id", "operator", "definition_key", "version", "business_type", "business_id"} <= set(
+            withdrawn.keys()
+        )
+        assert withdrawn["operator"].required is True
+        assert withdrawn["comment"].required is False
+
+    def test_workflow_existing_events_added_optional_fields(self) -> None:
+        for event_type, expected in (
+            (
+                "wf.instance.started",
+                {"definition_key", "version", "initiator", "node_id", "node_name"},
+            ),
+            (
+                "wf.task.completed",
+                {"node_id", "node_name", "definition_key", "version", "business_type", "business_id", "comment"},
+            ),
+            (
+                "wf.instance.rejected",
+                {
+                    "comment",
+                    "task_id",
+                    "definition_key",
+                    "version",
+                    "business_type",
+                    "business_id",
+                    "action",
+                    "approver",
+                },
+            ),
+            (
+                "wf.instance.finished",
+                {"definition_key", "version", "business_type", "business_id"},
+            ),
+        ):
+            fields = _contract(event_type).fields
+            for name in expected:
+                assert name in fields, f"{event_type}.{name}"
+                assert fields[name].required is False
+        # 既有核心必填字段保持必填
+        assert _contract("wf.instance.started").fields["instance_id"].required is True
+        assert _contract("wf.task.completed").fields["task_id"].required is True
+        assert _contract("wf.instance.rejected").fields["node_id"].required is True
+        assert _contract("wf.instance.finished").fields["result"].required is True
+        # 升级新增字段必须可选（所有非原有核心字段均 required=False）
+        assert _contract("wf.instance.started").fields["definition_key"].required is False
+        assert _contract("wf.task.completed").fields["node_id"].required is False
+        assert _contract("wf.instance.rejected").fields["task_id"].required is False
+        assert _contract("wf.instance.finished").fields["definition_key"].required is False
 
     def test_default_version_for_rest(self) -> None:
         assert _contract("sys.dept.changed").version == "1.0.0"
