@@ -59,6 +59,14 @@ export type ApprovalLoadRecordsHandler = (input: {
 /** 取只读图图片地址处理函数（宿主注入；未注入即降级）。 */
 export type ApprovalLoadDiagramHandler = () => Promise<PresignedResult | undefined>
 
+/** 取当前待办任务处理函数（宿主注入；未注入即不取待办）。 */
+export type ApprovalLoadTaskHandler = (input: {
+  /** 实例标识。 */
+  instanceId: string
+  /** 已装载实例（实例取数成功后提供，供业务键筛选）。 */
+  instance?: ApprovalInstance
+}) => Promise<ApprovalTaskInput | undefined>
+
 /** 提交处理函数（单入口，宿主按动作路由端点；未注入即占位）。 */
 export type ApprovalSubmitHandler = (payload: ApprovalSubmitPayload) => Promise<ApprovalSubmitResult | undefined>
 
@@ -68,6 +76,8 @@ export interface ApprovalJobs {
   loadInstance?: ApprovalLoadInstanceHandler
   /** 取审批记录。 */
   loadRecords?: ApprovalLoadRecordsHandler
+  /** 取当前待办任务。 */
+  loadTask?: ApprovalLoadTaskHandler
   /** 取只读图图片地址（预签名通路）。 */
   loadDiagramUrl?: ApprovalLoadDiagramHandler
   /** 审批提交（单入口，载荷含动作）。 */
@@ -117,6 +127,8 @@ export abstract class BaseApprovalFlow extends BasePlaceholderState {
   instanceState: ApprovalPartState = 'idle'
   /** 记录取数分部状态。 */
   recordsState: ApprovalPartState = 'idle'
+  /** 待办取数分部状态（失败不阻断实例与记录）。 */
+  taskState: ApprovalPartState = 'idle'
   /** 失败文案。 */
   errorMessage = ''
   /** 失败处置（按错误码解析）。 */
@@ -228,6 +240,7 @@ export abstract class BaseApprovalFlow extends BasePlaceholderState {
     this.currentTask = undefined
     this.instanceState = 'idle'
     this.recordsState = 'idle'
+    this.taskState = 'idle'
     this.errorMessage = ''
     this.errorHandling = undefined
     this.diagramFailed = false
@@ -288,6 +301,12 @@ export abstract class BaseApprovalFlow extends BasePlaceholderState {
       this.instanceId = instance.id
     }
     this.instance = instance
+    if (typeof input.withdrawable === 'boolean') {
+      this.withdrawable = input.withdrawable
+    }
+    if (typeof input.approvable === 'boolean') {
+      this.approvable = input.approvable
+    }
     this.instanceState = instance.nodes.length === 0 ? 'empty' : 'ready'
     this.diagramXml = instance.bpmnXml
     this.diagramFailed = false
@@ -326,6 +345,7 @@ export abstract class BaseApprovalFlow extends BasePlaceholderState {
     }
     const instanceHandler = this.jobs.loadInstance
     const recordsHandler = this.jobs.loadRecords
+    const taskHandler = this.jobs.loadTask
     this.#loading = true
     this.phase = 'loading'
     this.errorMessage = ''
@@ -336,27 +356,30 @@ export abstract class BaseApprovalFlow extends BasePlaceholderState {
     if (recordsHandler !== undefined) {
       this.recordsState = 'loading'
     }
+    if (taskHandler !== undefined) {
+      this.taskState = 'loading'
+    }
     this.touch()
 
     const tasks: Promise<void>[] = []
+    let instanceTask: Promise<void> | undefined
     if (instanceHandler !== undefined) {
       this.requestCount += 1
-      tasks.push(
-        instanceHandler({ instanceId: this.instanceId })
-          .then((input) => {
-            if (this.isDisposed) {
-              return
-            }
-            if (input === undefined) {
-              this.instanceState = 'empty'
-              return
-            }
-            this.applyInstance(input)
-          })
-          .catch((error: unknown) => {
-            this.failPart('instance', error)
-          }),
-      )
+      instanceTask = instanceHandler({ instanceId: this.instanceId })
+        .then((input) => {
+          if (this.isDisposed) {
+            return
+          }
+          if (input === undefined) {
+            this.instanceState = 'empty'
+            return
+          }
+          this.applyInstance(input)
+        })
+        .catch((error: unknown) => {
+          this.failPart('instance', error)
+        })
+      tasks.push(instanceTask)
     }
     if (recordsHandler !== undefined) {
       this.requestCount += 1
@@ -375,6 +398,40 @@ export abstract class BaseApprovalFlow extends BasePlaceholderState {
           .catch((error: unknown) => {
             this.failPart('records', error)
           }),
+      )
+    }
+    if (taskHandler !== undefined) {
+      // 待办依赖实例业务键：等实例取数结算后调用（记录仍并行）；失败只记分部错误，不阻断整体。
+      tasks.push(
+        (async () => {
+          if (instanceTask !== undefined) {
+            await instanceTask
+          }
+          if (this.isDisposed) {
+            return
+          }
+          this.requestCount += 1
+          try {
+            const input = await taskHandler({ instanceId: this.instanceId, instance: this.instance })
+            if (this.isDisposed) {
+              return
+            }
+            if (input === undefined) {
+              this.currentTask = undefined
+              this.taskState = 'empty'
+              this.touch()
+              return
+            }
+            this.taskState = 'ready'
+            this.applyTask(input)
+          } catch {
+            if (this.isDisposed) {
+              return
+            }
+            this.taskState = 'error'
+            this.touch()
+          }
+        })(),
       )
     }
 
@@ -483,6 +540,7 @@ export abstract class BaseApprovalFlow extends BasePlaceholderState {
     const payload: ApprovalSubmitPayload = {
       action,
       taskId: this.currentTask?.taskId,
+      instanceId: this.instanceId !== '' ? this.instanceId : this.instance?.id,
       comment: input.comment,
       target: input.target,
       idempotencyKey: this.idempotencyKey(action, input.comment, input.target),

@@ -282,4 +282,79 @@ describe('错误码与重试', () => {
     expect(modeler.phase).toBe('idle')
     expect(await modeler.retry()).toBeUndefined()
   })
+
+  it('60006 保留全部校验明细并在装载 / 修改 / 重置时清空', async () => {
+    const modeler = readyModeler({
+      deploy: async () => {
+        throw Object.assign(new Error('BPMN 校验未通过'), {
+          code: 60006,
+          elementId: 't1',
+          errors: [
+            null,
+            { message: '' },
+            {
+              code: 'MISSING_REQUIRED_ATTRIBUTE',
+              message: '缺少审批人',
+              elementId: 't1',
+              elementType: 'userTask',
+              property: 'bms:assigneeSource',
+            },
+            { message: '仅有文案' },
+            { code: '', message: '空码忽略', elementId: '', elementType: '', property: '' },
+          ],
+        })
+      },
+    })
+    await modeler.deploy()
+    expect(modeler.errorTarget).toMatchObject({ code: 60006, elementId: 't1' })
+    expect(modeler.errorDetails).toHaveLength(3)
+    expect(modeler.errorDetails[0]).toEqual({
+      message: '缺少审批人',
+      elementId: 't1',
+      code: 'MISSING_REQUIRED_ATTRIBUTE',
+      elementType: 'userTask',
+      property: 'bms:assigneeSource',
+    })
+    expect(modeler.errorDetails[1]).toEqual({ message: '仅有文案' })
+    expect(modeler.errorDetails[2]).toEqual({ message: '空码忽略' })
+
+    modeler.updateXml(VALID_XML)
+    expect(modeler.errorDetails).toEqual([])
+
+    await modeler.deploy()
+    expect(modeler.errorDetails).toHaveLength(3)
+    modeler.reset()
+    expect(modeler.errorDetails).toEqual([])
+
+    await modeler.deploy()
+    expect(modeler.errorDetails).toHaveLength(3)
+    modeler.applyDefinition({ definitionKey: 'leave', xml: VALID_XML })
+    expect(modeler.errorDetails).toEqual([])
+  })
+
+  it('错误对象无明细数组 / 非对象时明细置空', async () => {
+    const noDetails = readyModeler({
+      deploy: async () => {
+        throw Object.assign(new Error('无明细'), { code: 60006, elementId: 't1' })
+      },
+    })
+    await noDetails.deploy()
+    expect(noDetails.errorDetails).toEqual([])
+
+    const primitive = readyModeler({
+      deploy: async () => {
+        throw 'plain-error'
+      },
+    })
+    await primitive.deploy()
+    expect(primitive.errorDetails).toEqual([])
+
+    const nullError = readyModeler({
+      deploy: async () => {
+        throw null
+      },
+    })
+    await nullError.deploy()
+    expect(nullError.errorDetails).toEqual([])
+  })
 })

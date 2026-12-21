@@ -76,6 +76,12 @@ export interface ModelerValidateError {
   elementId?: string
   /** 错误文案。 */
   message: string
+  /** 稳定错误码（后端 60006 明细码，可选）。 */
+  code?: string
+  /** 元素类型（可选）。 */
+  elementType?: string
+  /** 出错属性名（可选）。 */
+  property?: string
 }
 
 /** 校验结果。 */
@@ -200,7 +206,11 @@ export const MODELER_SUBSET: readonly ModelerElementType[] = [
 /** 空流程模板（最小合法结构：开始 → 用户任务 → 结束）。 */
 export const MODELER_BLANK_XML = [
   '<?xml version="1.0" encoding="UTF-8"?>',
-  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Definitions_blank" targetNamespace="http://bms.local/bpmn">',
+  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"',
+  '  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"',
+  '  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"',
+  '  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"',
+  '  id="Definitions_blank" targetNamespace="http://bms.local/bpmn">',
   '  <bpmn:process id="Process_blank" isExecutable="true">',
   '    <bpmn:startEvent id="start_1" name="发起" />',
   '    <bpmn:userTask id="task_1" name="审批" />',
@@ -208,6 +218,15 @@ export const MODELER_BLANK_XML = [
   '    <bpmn:sequenceFlow id="flow_1" sourceRef="start_1" targetRef="task_1" />',
   '    <bpmn:sequenceFlow id="flow_2" sourceRef="task_1" targetRef="end_1" />',
   '  </bpmn:process>',
+  '  <bpmndi:BPMNDiagram id="Diagram_blank">',
+  '    <bpmndi:BPMNPlane id="Plane_blank" bpmnElement="Process_blank">',
+  '      <bpmndi:BPMNShape id="start_1_di" bpmnElement="start_1"><dc:Bounds x="160" y="80" width="36" height="36" /></bpmndi:BPMNShape>',
+  '      <bpmndi:BPMNShape id="task_1_di" bpmnElement="task_1"><dc:Bounds x="250" y="58" width="100" height="80" /></bpmndi:BPMNShape>',
+  '      <bpmndi:BPMNShape id="end_1_di" bpmnElement="end_1"><dc:Bounds x="410" y="80" width="36" height="36" /></bpmndi:BPMNShape>',
+  '      <bpmndi:BPMNEdge id="flow_1_di" bpmnElement="flow_1"><di:waypoint x="196" y="98" /><di:waypoint x="250" y="98" /></bpmndi:BPMNEdge>',
+  '      <bpmndi:BPMNEdge id="flow_2_di" bpmnElement="flow_2"><di:waypoint x="350" y="98" /><di:waypoint x="410" y="98" /></bpmndi:BPMNEdge>',
+  '    </bpmndi:BPMNPlane>',
+  '  </bpmndi:BPMNDiagram>',
   '</bpmn:definitions>',
 ].join('\n')
 

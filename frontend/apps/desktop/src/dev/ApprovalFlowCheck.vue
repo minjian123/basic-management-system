@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// 开发态核对页（08_8_1）：审批流展示（进度 / 时间线 / 操作面板 / 只读 BPMN 图）+ 12 项自检上屏（本页不进构建产物）。
+// 开发态核对页（08_8_1）：审批流展示（进度 / 时间线 / 操作面板 / 只读 BPMN 图）+ 12 项自检上屏
+// + 06_01 真实适配器联调区（宿主默认适配器 + 本地 fetch 契约桩）；本页不进构建产物。
 import {
   BaseAccess,
   BaseApprovalFlow,
@@ -10,7 +11,14 @@ import {
 } from '@bms/core'
 import { ApprovalFlow } from '@bms/ui_ep'
 import { ElButton } from 'element-plus'
-import { nextTick, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+
+import { installAppCapabilities } from '@/capabilities'
+
+import {
+  createWorkflowCheckStub,
+  WORKFLOW_CHECK_INSTANCE_ID,
+} from './workflowCheckStub'
 
 /** 权限上下文（含审批权限）。 */
 class DemoAccess extends BaseAccess {}
@@ -25,6 +33,17 @@ const access = new DemoAccess()
 access.setCodes(['wf:approve'])
 const notice = new DemoNotice()
 const presigned = new DemoPresigned()
+
+/** 真实适配器联调：本地 fetch 契约桩（页面 setup 期安装，早于子件自动取数）。 */
+const httpStub = createWorkflowCheckStub()
+const originalFetch = globalThis.fetch
+globalThis.fetch = httpStub.fetch
+const capabilities = installAppCapabilities()
+onBeforeUnmount(() => {
+  if (globalThis.fetch === httpStub.fetch) {
+    globalThis.fetch = originalFetch
+  }
+})
 
 /**
  * 合法最小 BPMN 快照（只读图数据源）。
@@ -137,6 +156,8 @@ const imageInstance: ApprovalInstanceInput = { ...INSTANCE, bpmnXml: '' }
 const flowRef = ref<{ approval: BaseApprovalFlow }>()
 /** 占位件实例引用（验证占位零请求）。 */
 const placeholderRef = ref<{ approval: BaseApprovalFlow }>()
+/** 真实适配器联调实例引用。 */
+const httpFlowRef = ref<{ approval: BaseApprovalFlow }>()
 
 /** 自检结果。 */
 const checks = ref<{ label: string; pass: boolean }[]>([])
@@ -322,7 +343,168 @@ async function runChecks(): Promise<void> {
       (placeholderRef.value?.approval.requestCount ?? -1) === 0,
   })
 
+  await runHttpChecks(result)
   checks.value = result
+}
+
+/**
+ * 真实适配器联调自检（宿主默认审批 jobs + 本地 fetch 契约桩；不改核心判定，只验真实适配器路径）。
+ *
+ * @param result 自检结果集合（追加）。
+ */
+async function runHttpChecks(result: { label: string; pass: boolean }[]): Promise<void> {
+  httpStub.reset()
+  const approval = httpFlowRef.value?.approval
+  if (approval === undefined) {
+    result.push({ label: '真实适配 · 区块未就绪', pass: false })
+    return
+  }
+  approval.setInstanceId('')
+  approval.setInstanceId(WORKFLOW_CHECK_INSTANCE_ID)
+  approval.reset()
+  await approval.load()
+  await settle()
+  await waitFor('http', '[data-test="approval-progress"]')
+
+  const detailCall = httpStub.calls.find(
+    (call) => call.method === 'GET' && call.path === `/wf/instances/${WORKFLOW_CHECK_INSTANCE_ID}`,
+  )
+  const recordsCall = httpStub.calls.find(
+    (call) => call.method === 'GET' && call.path === `/wf/instances/${WORKFLOW_CHECK_INSTANCE_ID}/records`,
+  )
+  const todoCall = httpStub.calls.find((call) => call.method === 'GET' && call.path === '/wf/tasks/todo')
+  result.push({
+    label: '真实适配 · ① 经宿主默认适配器加载详情 / 记录 / 待办并回填操作标记',
+    pass:
+      detailCall !== undefined &&
+      detailCall.url.includes('/api/workflow/v1/wf/instances/wf-check-1') &&
+      recordsCall !== undefined &&
+      todoCall !== undefined &&
+      todoCall.query.business_type === 'generic_doc' &&
+      todoCall.query.business_id === 'doc-1' &&
+      approval.instance?.status === 'running' &&
+      approval.instance?.currentNodeId === 'n2' &&
+      (approval.instance?.bpmnXml ?? '').includes('BPMNDiagram') &&
+      approval.instance?.nodes.length === 3 &&
+      approval.records.length === 2 &&
+      approval.currentTask?.taskId === 't-check-1' &&
+      approval.taskState === 'ready' &&
+      approval.withdrawable === true &&
+      approval.approvable === true &&
+      (q('http', '[data-test="node-n2"]')?.getAttribute('data-active') ?? '') === 'true' &&
+      textOf('http', '[data-test="sign-progress"]').includes('已完成 1 / 共 2'),
+  })
+
+  const beforeApprove = httpStub.calls.length
+  const approveResult = await approval.submit('approve', { comment: '同意' })
+  await settle()
+  const approveCall = httpStub.calls
+    .slice(beforeApprove)
+    .find((call) => call.method === 'POST' && call.path === '/wf/tasks/t-check-1/approve')
+  const approveBody = (approveCall?.body ?? {}) as Record<string, unknown>
+  result.push({
+    label: '真实适配 · ② 同意提交带内容派生幂等键并自动刷新记录',
+    pass:
+      approveResult !== undefined &&
+      approveCall !== undefined &&
+      /^wf:[0-9a-f]{8}$/.test(approveCall.headers['Idempotency-Key'] ?? '') &&
+      approveBody.action === 'approve' &&
+      approveBody.comment === '同意' &&
+      httpStub.calls
+        .slice(beforeApprove)
+        .some((call) => call.method === 'GET' && call.path.endsWith('/records')) &&
+      textOf('http', '[data-test="record-r3"]').includes('同意'),
+  })
+
+  const beforeRejects = httpStub.calls.length
+  await approval.submit('reject', { comment: '退回复核' })
+  await approval.submit('reject', { comment: '退回指定节点', target: 'n1' })
+  await approval.submit('reject', { comment: '终止流程', target: '__terminate__' })
+  await settle()
+  const rejectCalls = httpStub.calls
+    .slice(beforeRejects)
+    .filter((call) => call.method === 'POST' && call.path === '/wf/tasks/t-check-1/approve')
+  const rejectBodies = rejectCalls.map((call) => call.body as Record<string, unknown>)
+  result.push({
+    label: '真实适配 · ③ 驳回三去向载荷映射（上一节点 / 指定节点 / 保留终止哨兵）',
+    pass:
+      rejectBodies.length === 3 &&
+      rejectBodies[0].reject_mode === 'previous' &&
+      rejectBodies[0].target_node_id === undefined &&
+      rejectBodies[1].reject_mode === 'node' &&
+      rejectBodies[1].target_node_id === 'n1' &&
+      rejectBodies[2].reject_mode === 'terminate' &&
+      rejectBodies[2].target_node_id === undefined &&
+      rejectCalls.every((call) => /^wf:[0-9a-f]{8}$/.test(call.headers['Idempotency-Key'] ?? '')),
+  })
+
+  const beforeTransfer = httpStub.calls.length
+  await approval.submit('transfer', { comment: '请复核', target: 'u3' })
+  await approval.submit('comment', { comment: '补充备注' })
+  await settle()
+  const transferCall = httpStub.calls
+    .slice(beforeTransfer)
+    .find((call) => call.method === 'POST' && call.path === '/wf/tasks/t-check-1/transfer')
+  const commentCall = httpStub.calls
+    .slice(beforeTransfer)
+    .find((call) => call.method === 'POST' && call.path === '/wf/tasks/t-check-1/approve')
+  const transferBody = (transferCall?.body ?? {}) as Record<string, unknown>
+  const commentBody = (commentCall?.body ?? {}) as Record<string, unknown>
+  result.push({
+    label: '真实适配 · ④ 转办 / 评论路径与载荷及幂等头',
+    pass:
+      transferCall !== undefined &&
+      transferBody.target_user_id === 'u3' &&
+      transferBody.comment === '请复核' &&
+      /^wf:[0-9a-f]{8}$/.test(transferCall.headers['Idempotency-Key'] ?? '') &&
+      commentCall !== undefined &&
+      commentBody.action === 'comment' &&
+      commentBody.comment === '补充备注' &&
+      /^wf:[0-9a-f]{8}$/.test(commentCall.headers['Idempotency-Key'] ?? ''),
+  })
+
+  httpStub.state.nextApprovalError = { code: 60003, message: '非当前审批人' }
+  const failed = await approval.submit('approve', { comment: '再次同意' })
+  const errorMapped =
+    approval.phase === 'failed' &&
+    approval.errorHandling?.handling === 'denied' &&
+    approval.errorMessage.includes('非当前审批人')
+  httpStub.state.nextApprovalError = { code: 60005, message: '重复提交处理中' }
+  const beforeRetry = httpStub.calls.length
+  const duplicate = await approval.retry()
+  await settle()
+  result.push({
+    label: '真实适配 · ⑤ 60003 / 60005 经适配器透传并按冻结语义处置',
+    pass:
+      failed === undefined &&
+      errorMapped &&
+      duplicate !== undefined &&
+      duplicate.duplicate === true &&
+      approval.phase === 'done' &&
+      approval.readonly === false &&
+      httpStub.calls
+        .slice(beforeRetry)
+        .some((call) => call.method === 'GET' && call.path.endsWith('/records')),
+  })
+
+  const beforeWithdraw = httpStub.calls.length
+  const withdrawResult = await approval.submit('withdraw', { comment: '撤回申请' })
+  await settle()
+  const withdrawCall = httpStub.calls
+    .slice(beforeWithdraw)
+    .find((call) => call.method === 'POST' && call.path === `/wf/instances/${WORKFLOW_CHECK_INSTANCE_ID}/withdraw`)
+  const withdrawBody = (withdrawCall?.body ?? {}) as Record<string, unknown>
+  result.push({
+    label: '真实适配 · ⑥ 撤回使用载荷实例标识并刷新为只读',
+    pass:
+      withdrawResult !== undefined &&
+      withdrawCall !== undefined &&
+      /^wf:[0-9a-f]{8}$/.test(withdrawCall.headers['Idempotency-Key'] ?? '') &&
+      withdrawBody.comment === '撤回申请' &&
+      approval.instance?.status === 'rejected' &&
+      approval.readonly === true &&
+      approval.actions.withdraw === false,
+  })
 }
 
 onMounted(async () => {
@@ -373,13 +555,31 @@ onMounted(async () => {
       />
     </section>
 
+    <section class="approval-flow-check__section" data-check-scope="http">
+      <h2>审批流展示（真实适配器联调：宿主默认 HTTP jobs + 本地 fetch 契约桩）</h2>
+      <ApprovalFlow
+        ref="httpFlowRef"
+        :ready="true"
+        :instance-id="WORKFLOW_CHECK_INSTANCE_ID"
+        :jobs="capabilities.workflowApprovalJobs"
+        :show-diagram="true"
+        :returnable-nodes="[
+          { nodeId: 'n1', name: '发起' },
+          { nodeId: 'n2', name: '主管审批' },
+        ]"
+        :transfer-candidates="[{ id: 'u3', name: '赵六' }]"
+        :access="access"
+        :notice="notice"
+      />
+    </section>
+
     <section class="approval-flow-check__section" data-check-scope="placeholder">
       <h2>审批流展示（占位：未注入处理 → 降级零请求）</h2>
       <ApprovalFlow ref="placeholderRef" />
     </section>
 
     <section class="approval-flow-check__section">
-      <h2>自检（12 项）</h2>
+      <h2>自检（12 项演示 + 6 项真实适配器联调）</h2>
       <el-button data-test="rerun" @click="runChecks">重新自检</el-button>
       <ol class="approval-flow-check__list">
         <li v-for="item in checks" :key="item.label" :data-pass="item.pass ? 'true' : 'false'" :data-check="item.label">

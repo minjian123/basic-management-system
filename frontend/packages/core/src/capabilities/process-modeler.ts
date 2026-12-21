@@ -26,6 +26,7 @@ import {
   type ModelerErrorTarget,
   type ModelerPhase,
   type ModelerSubmitResult,
+  type ModelerValidateError,
   type ModelerValidateResult,
 } from '../domain/process-modeler'
 import type { BaseAccess } from './access'
@@ -86,6 +87,48 @@ export interface ModelerJobs {
 /** 提交种类（保存草稿 / 发布）。 */
 export type ModelerSubmitKind = 'draft' | 'deploy'
 
+/**
+ * 从错误对象读取校验明细列表（后端 `60006` 的 `errors` 数组；非法项忽略）。
+ *
+ * @param error 错误对象。
+ * @returns 校验明细列表；无有效明细返回空数组。
+ */
+function readErrorDetails(error: unknown): ModelerValidateError[] {
+  if (typeof error !== 'object' || error === null) {
+    return []
+  }
+  const raw = (error as { errors?: unknown }).errors
+  if (!Array.isArray(raw)) {
+    return []
+  }
+  const details: ModelerValidateError[] = []
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) {
+      continue
+    }
+    const record = item as Record<string, unknown>
+    const message = typeof record.message === 'string' ? record.message : ''
+    if (message === '') {
+      continue
+    }
+    const detail: ModelerValidateError = { message }
+    if (typeof record.elementId === 'string' && record.elementId !== '') {
+      detail.elementId = record.elementId
+    }
+    if (typeof record.code === 'string' && record.code !== '') {
+      detail.code = record.code
+    }
+    if (typeof record.elementType === 'string' && record.elementType !== '') {
+      detail.elementType = record.elementType
+    }
+    if (typeof record.property === 'string' && record.property !== '') {
+      detail.property = record.property
+    }
+    details.push(detail)
+  }
+  return details
+}
+
 /** 流程建模编排能力基类（抽象）。 */
 export abstract class BaseProcessModeler extends BasePlaceholderState {
   /** 能力键。 */
@@ -121,6 +164,8 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
   errorMessage = ''
   /** 失败定位（按错误码解析）。 */
   errorTarget: ModelerErrorTarget | undefined
+  /** 校验错误全部明细（后端 `60006` 的 `errors` 列表，供多元素高亮消费）。 */
+  errorDetails: ModelerValidateError[] = []
   /** 待确认覆盖的导入 XML（空串表示无待确认导入）。 */
   importPending = ''
   /** 最近一次校验结果。 */
@@ -250,6 +295,7 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
     this.validateResult = undefined
     this.errorMessage = ''
     this.errorTarget = undefined
+    this.errorDetails = []
     this.importPending = ''
     this.touch()
   }
@@ -299,6 +345,7 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
     this.validateResult = undefined
     this.errorMessage = ''
     this.errorTarget = undefined
+    this.errorDetails = []
     this.touch()
   }
 
@@ -490,6 +537,7 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
     this.phase = 'idle'
     this.errorMessage = ''
     this.errorTarget = undefined
+    this.errorDetails = []
     this.importPending = ''
     this.#retryKind = undefined
     this.touch()
@@ -585,6 +633,7 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
       this.structure,
       typeof elementId === 'string' ? elementId : undefined,
     )
+    this.errorDetails = readErrorDetails(error)
     this.notice?.enqueue(this.errorMessage, 'error')
     this.touch()
   }

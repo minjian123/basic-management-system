@@ -125,6 +125,10 @@ export interface ApprovalInstanceInput {
   startedAt?: string
   /** 结束时间。 */
   finishedAt?: string
+  /** 当前登录用户可撤回（后端详情下发，可缺省）。 */
+  withdrawable?: boolean
+  /** 当前登录用户可审批（后端详情下发，可缺省）。 */
+  approvable?: boolean
 }
 
 /** 流程实例运行态。 */
@@ -243,6 +247,8 @@ export interface ApprovalSubmitPayload {
   action: ApprovalAction
   /** 任务标识。 */
   taskId?: string
+  /** 实例标识（撤回动作定位实例端点）。 */
+  instanceId?: string
   /** 意见。 */
   comment?: string
   /** 驳回目标 / 转办对象。 */
@@ -329,6 +335,9 @@ export const APPROVAL_COMMENT_MAX = 4000
 
 /** 长意见折叠阈值（Unicode 码点）。 */
 export const APPROVAL_COMMENT_FOLD = 200
+
+/** 驳回终止实例保留目标值（适配器映射为 `reject_mode=terminate`）。 */
+export const APPROVAL_REJECT_TERMINATE_TARGET = '__terminate__'
 
 /** 占位文案（数据通路未就绪）。 */
 export const APPROVAL_PLACEHOLDER_TEXT = '审批数据未就绪（占位）'

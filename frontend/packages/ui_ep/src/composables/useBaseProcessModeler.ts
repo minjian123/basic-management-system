@@ -13,6 +13,7 @@ import {
   type ModelerPhase,
   type ModelerSubmitKind,
   type ModelerSubmitResult,
+  type ModelerValidateError,
   type ModelerValidateResult,
 } from '@bms/core'
 import { computed, markRaw, onScopeDispose, ref, toRaw, type ComputedRef, type Ref } from 'vue'
@@ -78,6 +79,8 @@ export interface UseBaseProcessModelerResult {
   errorMessage: Ref<string>
   /** 失败定位（响应式）。 */
   errorTarget: Ref<ModelerErrorTarget | undefined>
+  /** 校验错误全部明细（响应式）。 */
+  errorDetails: Ref<ModelerValidateError[]>
   /** 请求计数（响应式）。 */
   requestCount: Ref<number>
   /** 当前结构（函数式读取）。 */
@@ -166,6 +169,7 @@ export function useBaseProcessModeler(options: UseBaseProcessModelerOptions = {}
   const validateResult = ref<ModelerValidateResult | undefined>(modeler.validateResult)
   const errorMessage = ref(modeler.errorMessage)
   const errorTarget = ref<ModelerErrorTarget | undefined>(modeler.errorTarget)
+  const errorDetails = ref<ModelerValidateError[]>(modeler.errorDetails)
   const requestCount = ref(modeler.requestCount)
 
   /** 定义标识（响应式派生）。 */
@@ -192,6 +196,7 @@ export function useBaseProcessModeler(options: UseBaseProcessModelerOptions = {}
     validateResult.value = modeler.validateResult
     errorMessage.value = modeler.errorMessage
     errorTarget.value = modeler.errorTarget
+    errorDetails.value = modeler.errorDetails
     requestCount.value = modeler.requestCount
   }
 
@@ -221,6 +226,7 @@ export function useBaseProcessModeler(options: UseBaseProcessModelerOptions = {}
     validateResult,
     errorMessage,
     errorTarget,
+    errorDetails,
     requestCount,
     structure: () => modeler.structure,
     setReady: (value) => {

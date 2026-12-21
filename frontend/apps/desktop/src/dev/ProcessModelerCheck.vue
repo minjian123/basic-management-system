@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// 开发态核对页（08_8_2）：流程建模器（画布 / 调板 / 属性 / XML 往返 / 校验 / 发布 / 只读 / 分包）+ 12 项自检上屏（本页不进构建产物）。
+// 开发态核对页（08_8_2）：流程建模器（画布 / 调板 / 属性 / XML 往返 / 校验 / 发布 / 只读 / 分包）+ 12 项自检上屏
+// + 06_01 真实适配器联调区（宿主默认适配器 + 本地 fetch 契约桩）；本页不进构建产物。
 import {
   BaseAccess,
   BaseNotice,
@@ -9,7 +10,14 @@ import {
 } from '@bms/core'
 import { ProcessModeler, equivalentBpmnStrong } from '@bms/ui_ep'
 import { ElButton } from 'element-plus'
-import { nextTick, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+
+import { installAppCapabilities } from '@/capabilities'
+
+import {
+  createWorkflowCheckStub,
+  WORKFLOW_CHECK_DEFINITION_KEY,
+} from './workflowCheckStub'
 
 /** 权限上下文（含定义权限）。 */
 class DemoAccess extends BaseAccess {}
@@ -20,6 +28,17 @@ class DemoNotice extends BaseNotice {}
 const access = new DemoAccess()
 access.setCodes(['wf:define'])
 const notice = new DemoNotice()
+
+/** 真实适配器联调：本地 fetch 契约桩（页面 setup 期安装，早于子件自动取数）。 */
+const httpStub = createWorkflowCheckStub()
+const originalFetch = globalThis.fetch
+globalThis.fetch = httpStub.fetch
+const capabilities = installAppCapabilities()
+onBeforeUnmount(() => {
+  if (globalThis.fetch === httpStub.fetch) {
+    globalThis.fetch = originalFetch
+  }
+})
 
 /** 合法最小流程（开始 → 用户任务 → 结束）。 */
 const VALID_XML = [
@@ -75,6 +94,10 @@ const jobs: ModelerJobs = {
 const modelerRef = ref<{ modeler: BaseProcessModeler }>()
 /** 占位件实例引用（验证占位零请求）。 */
 const placeholderRef = ref<{ modeler: BaseProcessModeler }>()
+/** 真实适配器联调实例引用。 */
+const httpModelerRef = ref<{ modeler: BaseProcessModeler }>()
+/** 真实适配器版本历史清单（由适配器 loadVersions 填充 Prop）。 */
+const httpHistory = ref<{ version: number; status: 'draft' | 'published'; createdAt?: string }[]>([])
 
 /** 自检结果。 */
 const checks = ref<{ label: string; pass: boolean }[]>([])
@@ -241,7 +264,139 @@ async function runChecks(): Promise<void> {
       (placeholderRef.value?.modeler.requestCount ?? -1) === 0,
   })
 
+  await runHttpChecks(result)
   checks.value = result
+}
+
+/**
+ * 真实适配器联调自检（宿主默认建模器 jobs + 本地 fetch 契约桩）。
+ *
+ * @param result 自检结果集合（追加）。
+ */
+async function runHttpChecks(result: { label: string; pass: boolean }[]): Promise<void> {
+  httpStub.reset()
+  const modeler = httpModelerRef.value?.modeler
+  if (modeler === undefined) {
+    result.push({ label: '真实适配 · 区块未就绪', pass: false })
+    return
+  }
+  httpHistory.value = await capabilities.workflowModelerJobs.loadVersions(WORKFLOW_CHECK_DEFINITION_KEY)
+  modeler.setReadOnly(false)
+  modeler.reset()
+  await modeler.load(WORKFLOW_CHECK_DEFINITION_KEY)
+  await settle()
+  await waitFor('http', '[data-test="process-canvas"] svg')
+
+  const detailCall = httpStub.calls.find(
+    (call) => call.method === 'GET' && call.path === `/wf/processes/${WORKFLOW_CHECK_DEFINITION_KEY}`,
+  )
+  const versionsCall = httpStub.calls.find(
+    (call) => call.method === 'GET' && call.path === `/wf/processes/${WORKFLOW_CHECK_DEFINITION_KEY}/versions`,
+  )
+  result.push({
+    label: '真实适配 · ① 经宿主默认适配器加载定义与版本历史并映射（offline 归已发布）',
+    pass:
+      detailCall !== undefined &&
+      detailCall.url.includes('/api/workflow/v1/wf/processes/leave_check') &&
+      versionsCall !== undefined &&
+      modeler.definition.definitionKey === WORKFLOW_CHECK_DEFINITION_KEY &&
+      modeler.definition.name === '请假流程' &&
+      modeler.definition.version === 2 &&
+      modeler.definition.xml.includes('主管审批') &&
+      httpHistory.value.length === 2 &&
+      httpHistory.value[0].version === 2 &&
+      httpHistory.value[0].status === 'published' &&
+      httpHistory.value[1].version === 1 &&
+      httpHistory.value[1].status === 'published' &&
+      httpHistory.value[1].createdAt === '2026-12-20T08:00:00Z',
+  })
+
+  await click('http', '[data-test="validate"]')
+  result.push({
+    label: '真实适配 · ② 校验按钮仅跑前端结构校验（无只读后端校验端点不伪造调用）',
+    pass:
+      modeler.validateResult?.valid === true &&
+      modeler.validateResult?.source === 'structure' &&
+      !httpStub.calls.some((call) => call.path.includes('/validate')),
+  })
+
+  const beforeSave = httpStub.calls.length
+  await click('http', '[data-test="save-draft"]')
+  const saveCall = httpStub.calls
+    .slice(beforeSave)
+    .find((call) => call.method === 'POST' && call.path === '/wf/processes')
+  const saveBody = (saveCall?.body ?? {}) as Record<string, unknown>
+  result.push({
+    label: '真实适配 · ③ 保存草稿走 POST /wf/processes 并携带内容派生幂等键',
+    pass:
+      saveCall !== undefined &&
+      /^wfd:[0-9a-f]{8}$/.test(saveCall.headers['Idempotency-Key'] ?? '') &&
+      saveBody.definition_key === WORKFLOW_CHECK_DEFINITION_KEY &&
+      saveBody.name === '请假流程' &&
+      typeof saveBody.bpmn_xml === 'string' &&
+      saveBody.bpmn_xml.includes('process') &&
+      modeler.phase === 'done',
+  })
+
+  const beforeDeploy = httpStub.calls.length
+  await click('http', '[data-test="deploy"]')
+  const deployCallsFirst = httpStub.calls
+    .slice(beforeDeploy)
+    .filter((call) => call.method === 'POST' && call.path === `/wf/processes/${WORKFLOW_CHECK_DEFINITION_KEY}/deploy`)
+  const deployCall = deployCallsFirst[0]
+  result.push({
+    label: '真实适配 · ④ 发布命中 60006 透传元素定位与全部 errors 明细',
+    pass:
+      deployCall !== undefined &&
+      /^wfd:[0-9a-f]{8}$/.test(deployCall.headers['Idempotency-Key'] ?? '') &&
+      modeler.phase === 'failed' &&
+      modeler.errorTarget?.code === 60006 &&
+      modeler.errorTarget?.elementId === 'n2' &&
+      modeler.errorDetails.length === 2 &&
+      modeler.errorDetails[0].code === 'MISSING_REQUIRED_ATTRIBUTE' &&
+      modeler.errorDetails[0].elementType === 'userTask' &&
+      modeler.errorDetails[0].property === 'bms:assigneeValue' &&
+      modeler.errorDetails[1].elementId === 'n3' &&
+      q('http', '[data-test="validate-error-n2"]') !== null,
+  })
+
+  const beforeRetry = httpStub.calls.length
+  await click('http', '[data-test="retry"]')
+  const retryCall = httpStub.calls
+    .slice(beforeRetry)
+    .find((call) => call.method === 'POST' && call.path === `/wf/processes/${WORKFLOW_CHECK_DEFINITION_KEY}/deploy`)
+  result.push({
+    label: '真实适配 · ⑤ 重试复用同幂等键发布成功并推进版本',
+    pass:
+      retryCall !== undefined &&
+      retryCall.headers['Idempotency-Key'] !== undefined &&
+      retryCall.headers['Idempotency-Key'] === deployCall?.headers['Idempotency-Key'] &&
+      modeler.phase === 'done' &&
+      modeler.definition.version === 3 &&
+      httpStub.state.deployCount === 2,
+  })
+
+  const beforeHistory = httpStub.calls.length
+  if (q('http', '[data-test="history-1"]') === null) {
+    await click('http', '[data-test="history-toggle"]')
+  }
+  await click('http', '[data-test="history-1"]')
+  const historyCall = httpStub.calls
+    .slice(beforeHistory)
+    .find(
+      (call) =>
+        call.method === 'GET' &&
+        call.path === `/wf/processes/${WORKFLOW_CHECK_DEFINITION_KEY}` &&
+        call.query.definition_version === '1',
+    )
+  result.push({
+    label: '真实适配 · ⑥ 历史版本按 definition_version 只读载入',
+    pass:
+      historyCall !== undefined &&
+      modeler.readOnly === true &&
+      modeler.definition.version === 1 &&
+      q('http', '[data-test="readonly-tip"]') !== null,
+  })
 }
 
 onMounted(async () => {
@@ -279,13 +434,26 @@ onMounted(async () => {
       />
     </section>
 
+    <section class="process-modeler-check__section" data-check-scope="http">
+      <h2>流程建模器（真实适配器联调：宿主默认 HTTP jobs + 本地 fetch 契约桩）</h2>
+      <ProcessModeler
+        ref="httpModelerRef"
+        :ready="true"
+        :definition-key="WORKFLOW_CHECK_DEFINITION_KEY"
+        :jobs="capabilities.workflowModelerJobs"
+        :history-versions="httpHistory"
+        :access="access"
+        :notice="notice"
+      />
+    </section>
+
     <section class="process-modeler-check__section" data-check-scope="placeholder">
       <h2>流程建模器（占位：未注入处理 → 降级零请求）</h2>
       <ProcessModeler ref="placeholderRef" />
     </section>
 
     <section class="process-modeler-check__section">
-      <h2>自检（12 项）</h2>
+      <h2>自检（12 项演示 + 6 项真实适配器联调）</h2>
       <el-button data-test="rerun" @click="runChecks">重新自检</el-button>
       <ol class="process-modeler-check__list">
         <li v-for="item in checks" :key="item.label" :data-pass="item.pass ? 'true' : 'false'" :data-check="item.label">

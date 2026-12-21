@@ -69,6 +69,11 @@ export function auditOptions(): SourceEndpointOptions {
   return sourceEndpoint('platform')
 }
 
+/** 工作流 HTTP 适配器选项（`workflow`：审批流展示与流程建模器共用）。 */
+export function workflowOptions(): SourceEndpointOptions {
+  return sourceEndpoint('workflow')
+}
+
 /** 页面内帮助取数选项（`platform`：五级解析同服务）。 */
 export function helpOptions(): SourceEndpointOptions {
   return sourceEndpoint('platform')

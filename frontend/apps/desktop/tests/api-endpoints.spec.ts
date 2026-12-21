@@ -16,6 +16,7 @@ import {
   searchEngineOptions,
   sourceEndpoint,
   uploadTransportOptions,
+  workflowOptions,
 } from '@/api/endpoints'
 import { setAccessToken } from '@/api/token'
 
@@ -28,6 +29,7 @@ const DICT_DATA_CATALOG = {
     { serviceKey: 'file', serviceGroup: 'capability', status: 'enabled' },
     { serviceKey: 'search', serviceGroup: 'capability', status: 'enabled' },
     { serviceKey: 'notification', serviceGroup: 'capability', status: 'enabled' },
+    { serviceKey: 'workflow', serviceGroup: 'capability', status: 'enabled' },
   ],
   collaborations: [
     { name: 'demo.mdm.dept-data', domain: DICT_SOURCE_DOMAIN, kind: 'dataset', productKey: 'demo', frontendPrefix: 'demo' },
@@ -49,6 +51,7 @@ describe('能力源端点按服务分流（Kiwi 2191）', () => {
     expect(uploadTransportOptions().endpoint).toBe('/api/file/v1')
     expect(searchEngineOptions().endpoint).toBe('/api/search/v1')
     expect(sourceEndpoint('notification').endpoint).toBe('/api/notification/v1')
+    expect(workflowOptions().endpoint).toBe('/api/workflow/v1')
   })
 
   it('字典数据源端点按目录取址：目录不可用时不给端点（消费方降级、不发起请求）', () => {

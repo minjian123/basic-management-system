@@ -312,3 +312,120 @@ describe('实例切换与重置', () => {
     expect(input).toEqual({ comment: '不通过', target: 'n1' })
   })
 })
+
+describe('待办装载与操作标记（06_01 向后兼容扩展）', () => {
+  it('详情操作标记回填并显式关闭不可用入口', () => {
+    const flow = readyFlow()
+    flow.applyInstance({ ...INSTANCE_INPUT, withdrawable: true, approvable: false })
+    expect(flow.withdrawable).toBe(true)
+    expect(flow.approvable).toBe(false)
+    expect(flow.canApprove).toBe(false)
+    expect(flow.canWithdraw).toBe(true)
+    expect(flow.actions.approve).toBe(false)
+    expect(flow.actions.withdraw).toBe(true)
+
+    // 未下发操作标记时不覆盖既有值。
+    flow.applyInstance(INSTANCE_INPUT)
+    expect(flow.approvable).toBe(false)
+    flow.approvable = true
+    flow.applyInstance(INSTANCE_INPUT)
+    expect(flow.approvable).toBe(true)
+  })
+
+  it('待办成功 / 空 / 失败降级：失败不阻断详情与记录', async () => {
+    const flow = readyFlow({
+      loadInstance: async () => INSTANCE_INPUT,
+      loadRecords: async () => [{ id: 'r1', action: 'approve' }],
+      loadTask: async ({ instance }) => {
+        expect(instance?.id).toBe('wf-1')
+        return { taskId: 'task-new', nodeId: 'n2', nodeName: '主管审批' }
+      },
+    })
+    await expect(flow.load()).resolves.toBe(true)
+    expect(flow.taskState).toBe('ready')
+    expect(flow.currentTask?.taskId).toBe('task-new')
+    expect(flow.requestCount).toBe(3)
+
+    flow.setJobs({
+      loadInstance: async () => INSTANCE_INPUT,
+      loadRecords: async () => [],
+      loadTask: async () => undefined,
+    })
+    await expect(flow.load()).resolves.toBe(true)
+    expect(flow.taskState).toBe('empty')
+    expect(flow.currentTask).toBeUndefined()
+
+    flow.setJobs({
+      loadInstance: async () => INSTANCE_INPUT,
+      loadRecords: async () => [],
+      loadTask: async () => {
+        throw new Error('待办接口异常')
+      },
+    })
+    await expect(flow.load()).resolves.toBe(true)
+    expect(flow.taskState).toBe('error')
+    expect(flow.instanceState).toBe('ready')
+    expect(flow.recordsState).toBe('empty')
+    expect(flow.phase).toBe('done')
+  })
+
+  it('实例取数失败时待办仍以无实例入参调用并置错误态', async () => {
+    let receivedInstance: unknown = 'unset'
+    const flow = new ApprovalFlowState()
+    flow.setJobs({
+      loadInstance: async () => {
+        throw new Error('详情异常')
+      },
+      loadRecords: async () => [],
+      loadTask: async ({ instance }) => {
+        receivedInstance = instance
+        throw new Error('待办异常')
+      },
+    })
+    flow.setReady(true)
+    flow.setInstanceId('wf-1')
+    await expect(flow.load()).resolves.toBe(false)
+    expect(receivedInstance).toBeUndefined()
+    expect(flow.instanceState).toBe('error')
+    expect(flow.taskState).toBe('error')
+    expect(flow.recordsState).toBe('empty')
+  })
+
+  it('切换实例标识重置待办状态；提交载荷携带实例标识', async () => {
+    const payloads: { instanceId?: string }[] = []
+    const flow = readyFlow({
+      loadInstance: async () => INSTANCE_INPUT,
+      loadRecords: async () => [],
+      loadTask: async () => ({ taskId: 'task-1', nodeId: 'n2', nodeName: '主管审批' }),
+      submit: async (payload) => {
+        payloads.push(payload)
+        return { recordVersion: 1 }
+      },
+    })
+    await flow.load()
+    expect(flow.taskState).toBe('ready')
+    flow.setInstanceId('wf-2')
+    expect(flow.taskState).toBe('idle')
+    flow.setInstanceId('wf-1')
+    await flow.load()
+    await flow.submit('approve', { comment: '同意' })
+    expect(payloads[0].instanceId).toBe('wf-1')
+  })
+
+  it('提交载荷实例标识回落已装载实例 id（未设置 instanceId 时）', async () => {
+    const payloads: { instanceId?: string }[] = []
+    const flow = new ApprovalFlowState()
+    flow.setJobs({
+      submit: async (payload) => {
+        payloads.push(payload)
+        return { recordVersion: 1 }
+      },
+    })
+    flow.setReady(true)
+    flow.applyInstance(INSTANCE_INPUT)
+    flow.applyTask({ taskId: 'task-1', nodeId: 'n2', nodeName: '主管审批' })
+    flow.instanceId = ''
+    await flow.submit('approve', { comment: '同意' })
+    expect(payloads[0].instanceId).toBe('wf-1')
+  })
+})

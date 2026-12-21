@@ -1,5 +1,5 @@
 /**
- * 宿主能力装配：字典 / 远程字典 / 上传 / 验证码 / 通知 / 审计的默认数据源（单一落点）。
+ * 宿主能力装配：字典 / 远程字典 / 上传 / 验证码 / 通知 / 审计 / 工作流的默认数据源（单一落点）。
  *
  * 组件仍以 Props 注入（`source` / `transport` / `jobs` / `query`），不读全局单例；
  * 页面与核对页经 `useAppCapabilities()` 取默认实例。未装配即抛 `19001`，不静默降级。
@@ -7,6 +7,7 @@
 
 import {
   BaseError,
+  type ApprovalJobs,
   type BaseCaptchaSource,
   type BaseDictRemoteSource,
   type BaseDictSource,
@@ -15,14 +16,17 @@ import {
   type NotificationJobs,
 } from '@bms/core'
 import {
+  createHttpApprovalJobs,
   createHttpAuditQuery,
   createHttpCaptchaSource,
   createHttpDictRemoteSource,
   createHttpDictSource,
   createHttpHelpFetcher,
   createHttpNotificationJobs,
+  createHttpProcessModelerJobs,
   createHttpUploadTransport,
   type AuditQueryAdapter,
+  type HttpProcessModelerJobs,
 } from '@bms/ui_ep'
 
 import {
@@ -33,6 +37,7 @@ import {
   helpOptions,
   notificationOptions,
   uploadTransportOptions,
+  workflowOptions,
 } from './api/endpoints'
 
 /** 宿主能力集合（默认实现）。 */
@@ -51,6 +56,10 @@ export interface AppCapabilities {
   auditQuery: AuditQueryAdapter
   /** 页面内帮助取数器（平台服务）。 */
   helpFetcher: HelpContextFetcher
+  /** 审批流展示处理函数（工作流服务）。 */
+  workflowApprovalJobs: ApprovalJobs
+  /** 流程建模器处理函数（工作流服务，含版本历史清单）。 */
+  workflowModelerJobs: HttpProcessModelerJobs
 }
 
 /** 已装配能力（单例；未装配为 `undefined`）。 */
@@ -73,6 +82,8 @@ export function installAppCapabilities(): AppCapabilities {
     notificationJobs: createHttpNotificationJobs(notificationOptions()),
     auditQuery: createHttpAuditQuery(auditOptions()),
     helpFetcher: createHttpHelpFetcher(helpOptions()),
+    workflowApprovalJobs: createHttpApprovalJobs(workflowOptions()),
+    workflowModelerJobs: createHttpProcessModelerJobs(workflowOptions()),
   }
   return installed
 }

@@ -46,6 +46,8 @@ describe('宿主能力装配（09_01）', () => {
     expect(first.notificationJobs).toBeDefined()
     expect(first.auditQuery).toBeDefined()
     expect(first.helpFetcher).toBeDefined()
+    expect(first.workflowApprovalJobs).toBeDefined()
+    expect(first.workflowModelerJobs).toBeDefined()
     expect(installAppCapabilities()).toBe(first)
     expect(getAppCapabilities()).toBe(first)
 

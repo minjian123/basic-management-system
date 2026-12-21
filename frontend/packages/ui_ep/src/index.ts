@@ -744,3 +744,28 @@ export {
 } from './composables/useBaseReportDesigner'
 export { APPROVAL_ACTION_METAS, approvalActionMeta, type ApprovalActionMeta } from './utils/approvalActions'
 export { equivalentBpmnStrong, parseBpmnStrongStructure, type BpmnStrongStructure } from './utils/bpmnRoundTrip'
+export {
+  createWorkflowHttpClient,
+  WorkflowHttpError,
+  type WorkflowErrorDetail,
+  type WorkflowHttpClient,
+  type WorkflowHttpErrorOptions,
+  type WorkflowHttpOptions,
+  type WorkflowHttpRequestOptions,
+} from './utils/workflowHttp'
+export {
+  buildApprovalRequest,
+  createHttpApprovalJobs,
+  mapInstanceDetail,
+  mapRecordItem,
+  mapTaskItem,
+  type ApprovalHttpOptions,
+  type ApprovalHttpRequest,
+} from './utils/approvalFlowHttp'
+export {
+  createHttpProcessModelerJobs,
+  mapDefinitionDetail,
+  mapDefinitionVersionItem,
+  type HttpProcessModelerJobs,
+  type ModelerHistoryVersion,
+} from './utils/processModelerHttp'

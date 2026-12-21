@@ -238,6 +238,7 @@ export {
   type ApprovalLoadDiagramHandler,
   type ApprovalLoadInstanceHandler,
   type ApprovalLoadRecordsHandler,
+  type ApprovalLoadTaskHandler,
   type ApprovalSubmitHandler,
   type ApprovalSubmitInput,
 } from './capabilities/approval-flow'
@@ -1269,6 +1270,7 @@ export {
   APPROVAL_PLACEHOLDER_TEXT,
   APPROVAL_QUERY_PERM,
   APPROVAL_READONLY_TEXT,
+  APPROVAL_REJECT_TERMINATE_TARGET,
   APPROVAL_TARGET_REQUIRED_TEXT,
   APPROVAL_UNGROUPED,
   countCodePoints,

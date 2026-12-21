@@ -43,7 +43,7 @@ applyInitialTheme()
 // → 模块路由作用域 → 路由安装（触发初始导航）→ 应用挂载。
 installPlatformRegistrations()
 installObservability()
-// 宿主能力默认源（字典 / 远程字典 / 上传 / 验证码 / 通知 / 审计）：启动期装配一次，端点随令牌动态取值。
+// 宿主能力默认源（字典 / 远程字典 / 上传 / 验证码 / 通知 / 审计 / 工作流）：启动期装配一次，端点随令牌动态取值。
 installAppCapabilities()
 
 const app = createApp(App)
