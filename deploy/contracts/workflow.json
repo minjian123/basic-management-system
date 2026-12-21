@@ -400,6 +400,33 @@
         "title": "ApiResponse[ProcessTemplateRecord]",
         "type": "object"
       },
+      "ApiResponse_WorkflowEventTriggerResult_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowEventTriggerResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[WorkflowEventTriggerResult]",
+        "type": "object"
+      },
       "ApiResponse_list_ProcessDefinitionListItem__": {
         "additionalProperties": false,
         "properties": {
@@ -669,6 +696,100 @@
           "state"
         ],
         "title": "BranchStateView",
+        "type": "object"
+      },
+      "EventTriggerRequest": {
+        "additionalProperties": false,
+        "description": "内部事件触发请求（消息定向 / 信号广播）。",
+        "properties": {
+          "business_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "业务单据标识（与 business_type 成对时按实例业务绑定匹配消息）",
+            "title": "Business Id"
+          },
+          "business_type": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "业务类型（与 business_id 成对时按实例业务绑定匹配消息）",
+            "title": "Business Type"
+          },
+          "correlation_key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "消息关联键（自定义 / 业务关联键；消息时与业务绑定至少提供其一）",
+            "title": "Correlation Key"
+          },
+          "event_name": {
+            "description": "事件名（BPMN 顶层消息 / 信号声明 name）",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Event Name",
+            "type": "string"
+          },
+          "event_type": {
+            "description": "事件类型（message 定向消息 / signal 广播信号）",
+            "pattern": "^(message|signal)$",
+            "title": "Event Type",
+            "type": "string"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "事件负载（可选 JSON 对象；合并到捕获任务数据）",
+            "title": "Payload"
+          },
+          "trigger_ref": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "外部触发引用（可选；落等待行 trigger_ref，缺省取幂等键）",
+            "title": "Trigger Ref"
+          }
+        },
+        "required": [
+          "event_type",
+          "event_name"
+        ],
+        "title": "EventTriggerRequest",
         "type": "object"
       },
       "ExpressionContextRequest": {
@@ -2307,6 +2428,136 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WorkflowEventInstanceResult": {
+        "additionalProperties": false,
+        "description": "单条等待行的触发结果。",
+        "properties": {
+          "current_node_id": {
+            "default": "",
+            "description": "处理后的当前节点标识（未知为空串）",
+            "title": "Current Node Id",
+            "type": "string"
+          },
+          "instance_id": {
+            "description": "流程实例主键（雪花 ID，字符串输出）",
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "instance_status": {
+            "default": "",
+            "description": "处理后的实例状态（未知为空串）",
+            "title": "Instance Status",
+            "type": "string"
+          },
+          "node_id": {
+            "default": "",
+            "description": "等待 BPMN 节点标识",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "结果分类（triggered / expired / canceled / skipped / failed）",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "wait_id": {
+            "description": "等待记录主键（雪花 ID，字符串输出）",
+            "title": "Wait Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "wait_id",
+          "instance_id",
+          "outcome"
+        ],
+        "title": "WorkflowEventInstanceResult",
+        "type": "object"
+      },
+      "WorkflowEventTriggerResult": {
+        "additionalProperties": false,
+        "description": "内部事件触发结果摘要（逐等待行结果 + 计数汇总）。",
+        "properties": {
+          "canceled": {
+            "default": 0,
+            "description": "已取消的等待行数",
+            "minimum": 0.0,
+            "title": "Canceled",
+            "type": "integer"
+          },
+          "event_name": {
+            "description": "事件名",
+            "title": "Event Name",
+            "type": "string"
+          },
+          "event_type": {
+            "description": "事件类型（message / signal）",
+            "title": "Event Type",
+            "type": "string"
+          },
+          "expired": {
+            "default": 0,
+            "description": "条件置 expired 的等待行数",
+            "minimum": 0.0,
+            "title": "Expired",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "description": "推进失败置实例 abnormal 的等待行数",
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "instances": {
+            "description": "逐等待行结果（按等待行主键升序）",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowEventInstanceResult"
+            },
+            "title": "Instances",
+            "type": "array"
+          },
+          "matched": {
+            "default": 0,
+            "description": "命中的等待行总数（受上限保护）",
+            "minimum": 0.0,
+            "title": "Matched",
+            "type": "integer"
+          },
+          "skipped": {
+            "default": 0,
+            "description": "锁内复判跳过 / 无需推进的等待行数",
+            "minimum": 0.0,
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "status": {
+            "description": "结果分类（triggered / unmatched / expired / canceled / failed / skipped）",
+            "title": "Status",
+            "type": "string"
+          },
+          "triggered": {
+            "default": 0,
+            "description": "条件置 triggered 并推进的等待行数",
+            "minimum": 0.0,
+            "title": "Triggered",
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "description": "候选数超过匹配上限（剩余等待行保留待下次触发）",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "event_type",
+          "event_name",
+          "status"
+        ],
+        "title": "WorkflowEventTriggerResult",
         "type": "object"
       },
       "WorkflowRecordItem": {
@@ -4152,6 +4403,129 @@
         "summary": "Withdraw Process Instance",
         "tags": [
           "wf-instance"
+        ]
+      }
+    },
+    "/api/v1/wf/internal/events/trigger": {
+      "post": {
+        "description": "内部事件触发（消息定向匹配 / 信号广播；纯服务身份 + 必填幂等键）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    req: 触发请求（事件类型 / 名称 / 关联键 / 业务绑定 / 负载 / 触发引用）。\n    idempotency_key: 写接口幂等键请求头（必填）。\n\nReturns:\n    ApiResponse[WorkflowEventTriggerResult]: 逐等待行触发结果摘要。",
+        "operationId": "trigger_workflow_event_api_v1_wf_internal_events_trigger_post",
+        "parameters": [
+          {
+            "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "写接口幂等键（必填；缺失 / 空白 / 超长 10001）",
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventTriggerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkflowEventTriggerResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Trigger Workflow Event",
+        "tags": [
+          "wf-event-internal"
         ]
       }
     },

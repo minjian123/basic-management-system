@@ -25,6 +25,7 @@ from bms_core.jobs.signal import JobChangeSignal
 from bms_core.jobs.spec import JobTypeSpec
 from bms_core.jobs.worker import JobWorker
 from bms_core.workerid.lease import worker_id_lease_sync
+from bms_workflow.domains.workflow.services.event.jobs import WorkflowEventScanJob
 
 __all__ = ["build_runner", "build_worker", "job_handlers", "job_specs", "main"]
 
@@ -33,21 +34,35 @@ SERVICE_KEY = "workflow"
 
 
 def job_handlers() -> ConcurrentStableDict[str, BaseJobHandler]:
-    """本服务作业处理器（代码侧唯一登记点；01_01 为空骨架）。
+    """本服务作业处理器（代码侧唯一登记点）。
 
     Returns:
-        ConcurrentStableDict[str, BaseJobHandler]: 作业类型 → 处理器（空映射）。
+        ConcurrentStableDict[str, BaseJobHandler]: 作业类型 → 处理器。
     """
-    return ConcurrentStableDict()
+    return ConcurrentStableDict({WorkflowEventScanJob.job_type: WorkflowEventScanJob()})
 
 
 def job_specs() -> ConcurrentStableDict[str, JobTypeSpec]:
-    """本服务作业类型声明（01_01 为空骨架，与 `deploy/registry/platform.toml` 的 `[[jobs]]` 一致）。
+    """本服务作业类型声明（与 `deploy/registry/platform.toml` 的 `[[jobs]]` 一致）。
 
     Returns:
-        ConcurrentStableDict[str, JobTypeSpec]: 作业类型 → 声明（空映射）。
+        ConcurrentStableDict[str, JobTypeSpec]: 作业类型 → 声明。
     """
-    return ConcurrentStableDict()
+    return ConcurrentStableDict(
+        {
+            "workflow.event.scan": JobTypeSpec(
+                job_type="workflow.event.scan",
+                service_key=SERVICE_KEY,
+                domain_key="workflow",
+                handler="bms_workflow.domains.workflow.services.event.jobs:WorkflowEventScanJob",
+                description="扫描到期流程定时事件并推进等待中的流程实例（workflow 域）",
+                timeout_seconds=600,
+                max_attempts=3,
+                backoff_seconds=30,
+                concurrency=1,
+            )
+        }
+    )
 
 
 def _registry() -> JobHandlerRegistry:

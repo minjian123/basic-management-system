@@ -1521,6 +1521,23 @@ class RecycleSettings(BaseSettings):
     """`running` 清理批次超时回收阈值（分钟）。"""
 
 
+class WorkflowSettings(BaseSettings):
+    """工作流事件驱动运行参数（`[workflow]`；03_05）。
+
+    与能力选择段 `[workflow_engine]`（插件 provider）分工：本段只放**事件驱动运行参数**，
+    不参与插件装配；扫描周期由内置任务种子 cron 表达，批大小 / 触发匹配上限 / 保留期走本配置节。
+    """
+
+    event_scan_batch_size: int = Field(default=200, ge=1)
+    """单次工作流定时扫描作业最多处理到期等待行数。"""
+
+    event_trigger_max_matches: int = Field(default=200, ge=1)
+    """单次内部事件触发最多匹配等待行数（超出截断并标记 truncated）。"""
+
+    event_retention_days: int = Field(default=30, ge=1)
+    """终态（triggered / expired / canceled）等待记录保留天数（到期软删除清理）。"""
+
+
 class AuditCaptureSettings(BaseSettings):
     """字段级变更审计捕获参数（`[audit_capture]`；06_02）。
 
@@ -2006,6 +2023,8 @@ class Settings(PydanticBaseSettings, BaseSettings):  # pyright: ignore[reportInc
     """归档执行与查询参数（TOML 段 `[archive]`；字段名不叫 `archive` 以免与插件名混淆）。"""
     recycle_options: RecycleSettings = Field(default_factory=RecycleSettings, validation_alias="recycle")
     """回收站清理参数（TOML 段 `[recycle]`；字段名不叫 `recycle` 以免与插件名混淆）。"""
+    workflow_options: WorkflowSettings = Field(default_factory=WorkflowSettings, validation_alias="workflow")
+    """工作流事件驱动运行参数（TOML 段 `[workflow]`；字段名不叫 `workflow` 以免与插件名混淆）。"""
     audit: PluginSelection = Field(default_factory=PluginSelection)
     audit_log: AuditLogSettings = Field(default_factory=AuditLogSettings)
     audit_capture: AuditCaptureSettings = Field(default_factory=AuditCaptureSettings)

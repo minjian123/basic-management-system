@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Annotated, cast
 
+from fastapi import Depends
+
+from bms_core.api.base import DEFAULT_GATEWAY_SERVICE_IDENTITY, require_service
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.context import get_current_user_id
+from bms_core.core.exceptions import PermissionError as BizPermissionError
 from bms_core.core.serialization import normalize_collections
+from bms_core.oauth.verify import VerifiedToken
 from bms_core.workflow.errors import WorkflowTaskNotFoundError
 from bms_workflow.domains.workflow.schemas.record import ApprovalAttachment
 
@@ -14,7 +19,24 @@ __all__ = [
     "attachment_payload",
     "error_payload",
     "require_operator",
+    "verify_internal_service_caller",
 ]
+
+
+async def verify_internal_service_caller(
+    verified: Annotated[VerifiedToken, Depends(require_service())],
+) -> None:
+    """校验内部调用方为纯服务身份（拒绝用户令牌 / 网关代发票据 / 空主体）。
+
+    Args:
+        verified: 服务身份声明（`require_service()` 仅接受 `aud=service` 服务 JWT）。
+
+    Raises:
+        BizPermissionError: 服务身份缺少服务标识，或为网关代发票据（30001 / 403）。
+    """
+    service = str(verified.service or "").strip()
+    if not service or service == DEFAULT_GATEWAY_SERVICE_IDENTITY:
+        raise BizPermissionError("服务身份无效或为网关代发票据，不得调用内部服务接口")
 
 
 def error_payload(reason: str, **extra: object) -> object:

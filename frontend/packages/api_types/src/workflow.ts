@@ -450,6 +450,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wf/internal/events/trigger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trigger Workflow Event
+         * @description 内部事件触发（消息定向匹配 / 信号广播；纯服务身份 + 必填幂等键）。
+         *
+         *     Args:
+         *         engine: 应用装配的工作流引擎。
+         *         req: 触发请求（事件类型 / 名称 / 关联键 / 业务绑定 / 负载 / 触发引用）。
+         *         idempotency_key: 写接口幂等键请求头（必填）。
+         *
+         *     Returns:
+         *         ApiResponse[WorkflowEventTriggerResult]: 逐等待行触发结果摘要。
+         */
+        post: operations["trigger_workflow_event_api_v1_wf_internal_events_trigger_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wf/internal/instances": {
         parameters: {
             query?: never;
@@ -1085,6 +1113,20 @@ export interface components {
              */
             message: string;
         };
+        /** ApiResponse[WorkflowEventTriggerResult] */
+        ApiResponse_WorkflowEventTriggerResult_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["WorkflowEventTriggerResult"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
         /** ApiResponse[list[ProcessDefinitionListItem]] */
         ApiResponse_list_ProcessDefinitionListItem__: {
             /**
@@ -1214,6 +1256,49 @@ export interface components {
             state: string;
             /** Xid */
             xid: string;
+        };
+        /**
+         * EventTriggerRequest
+         * @description 内部事件触发请求（消息定向 / 信号广播）。
+         */
+        EventTriggerRequest: {
+            /**
+             * Business Id
+             * @description 业务单据标识（与 business_type 成对时按实例业务绑定匹配消息）
+             */
+            business_id?: string | null;
+            /**
+             * Business Type
+             * @description 业务类型（与 business_id 成对时按实例业务绑定匹配消息）
+             */
+            business_type?: string | null;
+            /**
+             * Correlation Key
+             * @description 消息关联键（自定义 / 业务关联键；消息时与业务绑定至少提供其一）
+             */
+            correlation_key?: string | null;
+            /**
+             * Event Name
+             * @description 事件名（BPMN 顶层消息 / 信号声明 name）
+             */
+            event_name: string;
+            /**
+             * Event Type
+             * @description 事件类型（message 定向消息 / signal 广播信号）
+             */
+            event_type: string;
+            /**
+             * Payload
+             * @description 事件负载（可选 JSON 对象；合并到捕获任务数据）
+             */
+            payload?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Trigger Ref
+             * @description 外部触发引用（可选；落等待行 trigger_ref，缺省取幂等键）
+             */
+            trigger_ref?: string | null;
         };
         /**
          * ExpressionContextRequest
@@ -2211,6 +2296,113 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * WorkflowEventInstanceResult
+         * @description 单条等待行的触发结果。
+         */
+        WorkflowEventInstanceResult: {
+            /**
+             * Current Node Id
+             * @description 处理后的当前节点标识（未知为空串）
+             * @default
+             */
+            current_node_id: string;
+            /**
+             * Instance Id
+             * @description 流程实例主键（雪花 ID，字符串输出）
+             */
+            instance_id: string;
+            /**
+             * Instance Status
+             * @description 处理后的实例状态（未知为空串）
+             * @default
+             */
+            instance_status: string;
+            /**
+             * Node Id
+             * @description 等待 BPMN 节点标识
+             * @default
+             */
+            node_id: string;
+            /**
+             * Outcome
+             * @description 结果分类（triggered / expired / canceled / skipped / failed）
+             */
+            outcome: string;
+            /**
+             * Wait Id
+             * @description 等待记录主键（雪花 ID，字符串输出）
+             */
+            wait_id: string;
+        };
+        /**
+         * WorkflowEventTriggerResult
+         * @description 内部事件触发结果摘要（逐等待行结果 + 计数汇总）。
+         */
+        WorkflowEventTriggerResult: {
+            /**
+             * Canceled
+             * @description 已取消的等待行数
+             * @default 0
+             */
+            canceled: number;
+            /**
+             * Event Name
+             * @description 事件名
+             */
+            event_name: string;
+            /**
+             * Event Type
+             * @description 事件类型（message / signal）
+             */
+            event_type: string;
+            /**
+             * Expired
+             * @description 条件置 expired 的等待行数
+             * @default 0
+             */
+            expired: number;
+            /**
+             * Failed
+             * @description 推进失败置实例 abnormal 的等待行数
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Instances
+             * @description 逐等待行结果（按等待行主键升序）
+             */
+            instances?: components["schemas"]["WorkflowEventInstanceResult"][];
+            /**
+             * Matched
+             * @description 命中的等待行总数（受上限保护）
+             * @default 0
+             */
+            matched: number;
+            /**
+             * Skipped
+             * @description 锁内复判跳过 / 无需推进的等待行数
+             * @default 0
+             */
+            skipped: number;
+            /**
+             * Status
+             * @description 结果分类（triggered / unmatched / expired / canceled / failed / skipped）
+             */
+            status: string;
+            /**
+             * Triggered
+             * @description 条件置 triggered 并推进的等待行数
+             * @default 0
+             */
+            triggered: number;
+            /**
+             * Truncated
+             * @description 候选数超过匹配上限（剩余等待行保留待下次触发）
+             * @default false
+             */
+            truncated: boolean;
         };
         /**
          * WorkflowRecordItem
@@ -3469,6 +3661,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_ProcessInstanceSummary_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    trigger_workflow_event_api_v1_wf_internal_events_trigger_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 写接口幂等键（必填；缺失 / 空白 / 超长 10001） */
+                "Idempotency-Key": string;
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventTriggerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_WorkflowEventTriggerResult_"];
                 };
             };
             /** @description 未认证 */

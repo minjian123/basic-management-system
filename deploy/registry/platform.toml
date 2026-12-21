@@ -820,6 +820,19 @@ payload_version = "1.0.0"
 status = "enabled"
 
 [[jobs]]
+job_type = "workflow.event.scan"
+service = "workflow"
+domain = "workflow"
+handler = "bms_workflow.domains.workflow.services.event.jobs:WorkflowEventScanJob"
+description = "扫描到期流程定时事件并推进等待中的流程实例（workflow 域）"
+timeout_seconds = 600
+max_attempts = 3
+backoff_seconds = 30
+concurrency = 1
+payload_version = "1.0.0"
+status = "enabled"
+
+[[jobs]]
 job_type = "file.cleanup_orphans"
 service = "file"
 domain = "file"

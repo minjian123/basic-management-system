@@ -15,7 +15,7 @@ import json
 import time
 from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, cast
 from uuid import uuid4
@@ -105,8 +105,10 @@ from bms_workflow.domains.workflow.services.engine.snapshot import (
 from bms_workflow.domains.workflow.services.engine.spiff_runtime import (
     ReadyUserTask,
     SpiffRuntime,
+    WaitingEvent,
     classify_expression_error,
 )
+from bms_workflow.domains.workflow.services.event.waits import cancel_event_waits, sync_event_waits
 from bms_workflow.domains.workflow.services.expression.schema import validate_variable_values
 from bms_workflow.domains.workflow.services.expression.xml_schema import extract_schema_from_xml
 from bms_workflow.domains.workflow.services.idempotency.envelope import (
@@ -204,6 +206,15 @@ async def _maybe_lock(lock: BaseDistributedLock | None, lock_key: str) -> AsyncG
         yield
 
 
+def _empty_waiting_events() -> ConcurrentStableList[WaitingEvent]:
+    """构造空的等待事件描述列表（dataclass 默认工厂类型推断）。
+
+    Returns:
+        ConcurrentStableList[WaitingEvent]: 空列表。
+    """
+    return ConcurrentStableList()
+
+
 @dataclass(frozen=True)
 class PreparedWorkflow(BaseValueObject):
     """线程池计算产物（纯数据，写回前不触碰数据库）。"""
@@ -222,6 +233,12 @@ class PreparedWorkflow(BaseValueObject):
 
     node_configs: ConcurrentStableDict[str, ConcurrentStableDict[str, object]]
     """运行态节点配置（快照 schema v2 `node_configs` 原文映射）。"""
+
+    waiting_events: ConcurrentStableList[WaitingEvent] = field(default_factory=_empty_waiting_events)
+    """推进后等待中的定时 / 消息 / 信号事件描述（03_05）。"""
+
+    delivered: int = 0
+    """本次事件投递实际命中的等待任务数（事件推进专用；常规推进为 0）。"""
 
 
 @dataclass(frozen=True)
@@ -768,6 +785,14 @@ class WorkflowEngineService(BaseFrameworkObject):
                             current_node_id=current_node_id,
                             current_node_name=current_node_name,
                             engine_snapshot=final_snapshot,
+                        )
+                    if prepared.waiting_events:
+                        await sync_event_waits(
+                            session,
+                            instance_id=new_instance_id,
+                            descriptors=prepared.waiting_events,
+                            business_id=business_id,
+                            now=now,
                         )
                     await self._enqueue_instance_event(
                         session,
@@ -1966,6 +1991,13 @@ class WorkflowEngineService(BaseFrameworkObject):
                     node_configs=prepared.node_configs,
                     resolved_assignees=resolved_assignees,
                 )
+                await sync_event_waits(
+                    session,
+                    instance_id=instance_id,
+                    descriptors=prepared.waiting_events,
+                    business_id=business_id,
+                    now=now,
+                )
                 status = "finished" if prepared.completed else "running"
                 if status != instance_status and not is_valid_workflow_transition(instance_status, status):
                     raise WorkflowTaskActionError(
@@ -2170,6 +2202,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                     int(node.id),
                     values=_values(status="skipped", completed_at=now),
                 )
+            await cancel_event_waits(session, instance_id=instance_id, now=now)
             updated = await instance_repo.cas_update(
                 instance_id,
                 instance_version,
@@ -2268,6 +2301,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                         int(node.id),
                         values=_values(status="skipped", completed_at=now),
                     )
+            await cancel_event_waits(session, instance_id=instance_id, now=now)
             updated = await instance_repo.cas_update(
                 instance_id,
                 instance_version,
@@ -2437,6 +2471,13 @@ class WorkflowEngineService(BaseFrameworkObject):
                     node_configs=prepared.node_configs,
                     resolved_assignees=resolved_assignees,
                 )
+                await sync_event_waits(
+                    session,
+                    instance_id=instance_id,
+                    descriptors=prepared.waiting_events,
+                    business_id=business_id,
+                    now=now,
+                )
                 prepared.snapshot.set("task_index", synced.task_index)
                 updated = await instance_repo.cas_update(
                     instance_id,
@@ -2558,6 +2599,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             completed=completed,
             previous_task_index=ConcurrentStableDict(),
             node_configs=decoded.node_configs,
+            waiting_events=self._runtime.waiting_events(decoded.workflow),
         )
 
     async def _complete_partial_countersign(
@@ -2795,6 +2837,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                     int(node.id),
                     values=_values(status="skipped", completed_at=now),
                 )
+            await cancel_event_waits(session, instance_id=instance_id_int, now=now)
             updated = await instance_repo.cas_update(
                 instance_id_int,
                 instance_version,
@@ -3217,6 +3260,7 @@ class WorkflowEngineService(BaseFrameworkObject):
                     int(node.id),
                     values=_values(status="skipped", completed_at=now),
                 )
+            await cancel_event_waits(session, instance_id=instance_id_int, now=now)
             updated = await instance_repo.cas_update(
                 instance_id_int,
                 instance_version,
@@ -3385,6 +3429,13 @@ class WorkflowEngineService(BaseFrameworkObject):
                     node_configs=prepared.node_configs,
                     resolved_assignees=resolved_assignees,
                 )
+                await sync_event_waits(
+                    session,
+                    instance_id=instance_id_int,
+                    descriptors=prepared.waiting_events,
+                    business_id=business_id,
+                    now=now,
+                )
                 final_status = "finished" if prepared.completed else "running"
                 final_node_id = "" if prepared.completed else synced.current_node_id
                 final_node_name = "" if prepared.completed else synced.current_node_name
@@ -3437,6 +3488,100 @@ class WorkflowEngineService(BaseFrameworkObject):
             business_id=business_id,
             current_node=final_node_id,
             status=final_status,
+        )
+
+    async def _run_wait_event(
+        self,
+        snapshot_version: int,
+        raw_snapshot: ConcurrentStableDict[str, object],
+        *,
+        event_type: str,
+        event_name: str = "",
+        node_id: str | None = None,
+        payload: ConcurrentStableDict[str, object] | None = None,
+        instance_id: int,
+    ) -> PreparedWorkflow:
+        """在线程池解码快照、投递等待事件并编码新快照（03_05）。
+
+        Args:
+            snapshot_version: 列快照版本。
+            raw_snapshot: 快照 JSON 映射。
+            event_type: 事件类型（timer / message / signal）。
+            event_name: 消息 / 信号名。
+            node_id: 定时等待节点标识（可空）。
+            payload: 触发负载（可空）。
+            instance_id: 流程实例主键（补充内置上下文）。
+
+        Returns:
+            PreparedWorkflow: 推进后的快照、就绪任务、新等待描述与命中数。
+        """
+        return await self._runner.run(
+            lambda: self._event_advance(
+                snapshot_version,
+                raw_snapshot,
+                event_type=event_type,
+                event_name=event_name,
+                node_id=node_id,
+                payload=payload,
+                instance_id=instance_id,
+            ),
+            timeout_seconds=self._timeout_seconds,
+        )
+
+    def _event_advance(
+        self,
+        snapshot_version: int,
+        raw_snapshot: ConcurrentStableDict[str, object],
+        *,
+        event_type: str,
+        event_name: str,
+        node_id: str | None,
+        payload: ConcurrentStableDict[str, object] | None,
+        instance_id: int,
+    ) -> PreparedWorkflow:
+        """解码快照、投递事件并推进引擎步（同步纯计算）。
+
+        Args:
+            snapshot_version: 列快照版本。
+            raw_snapshot: 快照 JSON 映射。
+            event_type: 事件类型。
+            event_name: 事件名。
+            node_id: 定时等待节点标识。
+            payload: 触发负载。
+            instance_id: 流程实例主键。
+
+        Returns:
+            PreparedWorkflow: 推进结果（`delivered` 为实际命中任务数）。
+        """
+        decoded = self._codec.decode(snapshot_version, raw_snapshot)
+        delivered = self._runtime.deliver_wait_event(
+            decoded.workflow,
+            event_type=event_type,
+            event_name=event_name,
+            node_id=node_id,
+            payload=payload,
+        )
+        ready_tasks = self._runtime.ready_user_tasks(decoded.workflow)
+        completed = self._runtime.is_completed(decoded.workflow)
+        current_node_id = "" if completed or not ready_tasks else ready_tasks[0].node_id
+        current_node_name = "" if completed or not ready_tasks else ready_tasks[0].node_name[:128]
+        context = ConcurrentStableDict[str, object]()
+        context.set("instance_id", str(instance_id))
+        context.set("current_node_id", current_node_id)
+        context.set("current_node_name", current_node_name)
+        self._runtime.apply_context(decoded.workflow, context)
+        snapshot = self._codec.encode(decoded.workflow, ConcurrentStableDict(), decoded.node_configs)
+        waiting_events: ConcurrentStableList[WaitingEvent] = (
+            self._runtime.waiting_events(decoded.workflow) if delivered > 0 else _empty_waiting_events()
+        )
+        return PreparedWorkflow(
+            snapshot=snapshot,
+            ready_tasks=ready_tasks,
+            completed=completed,
+            previous_task_index=decoded.task_index,
+            node_configs=decoded.node_configs,
+            waiting_events=waiting_events,
+            delivered=delivered,
         )
 
     async def _resolve_ready_assignees(
@@ -3534,6 +3679,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             completed=completed,
             previous_task_index=ConcurrentStableDict(),
             node_configs=node_configs,
+            waiting_events=self._runtime.waiting_events(workflow),
         )
 
     async def _run_advance(
@@ -3610,6 +3756,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             completed=completed,
             previous_task_index=decoded.task_index,
             node_configs=decoded.node_configs,
+            waiting_events=self._runtime.waiting_events(decoded.workflow),
         )
 
     async def _run_resume(
@@ -3642,6 +3789,7 @@ class WorkflowEngineService(BaseFrameworkObject):
             completed=outcome.completed,
             previous_task_index=decoded.task_index,
             node_configs=decoded.node_configs,
+            waiting_events=self._runtime.waiting_events(decoded.workflow),
         )
 
     async def _sync_ready_tasks(

@@ -45,6 +45,7 @@ from bms_core.tasks.builtin import (
     run_precreate_shard_tables,
     run_purge_deleted_tenants,
     run_purge_soft_deleted,
+    run_scan_workflow_events,
     run_verify_audit_chain,
 )
 from bms_core.tasks.spec import TaskContext, TaskRunSpec
@@ -178,10 +179,10 @@ class TestCatalog(UnitCase):
     """内置清单：唯一来源、按代码取定义、执行体指向本模块。"""
 
     def test_catalog_is_complete_and_unique(self) -> None:
-        """清单十条、任务代码唯一。"""
+        """清单十一条、任务代码唯一。"""
         codes = [spec.code for spec in BUILTIN_TASK_SPECS]
 
-        assert len(codes) == 10
+        assert len(codes) == 11
         assert len(set(codes)) == len(codes)
 
     def test_each_spec_has_handler_in_own_module(self) -> None:
@@ -339,6 +340,39 @@ class TestSubmitCleanup(_BuiltinCase):
 
         assert result.status == "failed"
         assert "作业提交失败" in result.message
+
+    async def test_workflow_event_scan_submits_job(self) -> None:
+        """流程定时事件扫描向 workflow 服务提交作业并按分钟窗口幂等（带租户位）。"""
+        client = self.install(_ok({"code": 0, "data": {"job_id": 99}}))
+
+        result = await run_scan_workflow_events(_context(tenant_id=9))
+
+        assert result.status == "success"
+        assert "99" in (result.output or "")
+        request = client.calls[0]
+        assert request.service == "workflow"
+        assert request.path == "/api/v1/jobs/internal"
+        body = _body(request)
+        assert body.get("job_type") == "workflow.event.scan"
+        key = str(body.get("idempotency_key", ""))
+        assert key.startswith("workflow.event.scan:9:")
+        assert len(key.rsplit(":", 1)[-1]) == 12
+
+    async def test_workflow_event_scan_platform_scope_and_failure(self) -> None:
+        """无租户时幂等键带 platform；下游不可用返回失败。"""
+        client = self.install(_ok({"code": 0, "data": {"job_id": 100}}))
+        ok = await run_scan_workflow_events(_context())
+        assert ok.status == "success"
+        assert str(_body(client.calls[0]).get("idempotency_key", "")).startswith("workflow.event.scan:platform:")
+
+        async def _fail(request: ServiceRequest) -> ServiceResponse:
+            del request
+            raise ServiceUnavailableError("down")
+
+        self.install(_fail)
+        failed = await run_scan_workflow_events(_context())
+        assert failed.status == "failed"
+        assert "作业提交失败" in failed.message
 
     async def test_missing_job_id_is_failure(self) -> None:
         """响应缺少 job_id 视为下游异常（按失败处理）。"""

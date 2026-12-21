@@ -31,6 +31,7 @@ from bms_core.workflow.base import (
     ProcessDefinition,
     ProcessInstance,
     WorkflowAction,
+    WorkflowEventTriggerResult,
 )
 from bms_workflow.domains.workflow.services.assignee.clients import AssigneeCapabilityGateway
 from bms_workflow.domains.workflow.services.engine.engine_service import (
@@ -41,6 +42,7 @@ from bms_workflow.domains.workflow.services.engine.executor import AsyncThreadRu
 from bms_workflow.domains.workflow.services.engine.options import WorkflowEngineOptions
 from bms_workflow.domains.workflow.services.engine.snapshot import SnapshotCodec
 from bms_workflow.domains.workflow.services.engine.spiff_runtime import SpiffRuntime
+from bms_workflow.domains.workflow.services.event.service import WorkflowEventService
 
 __all__ = [
     "SPIFF_PROVIDER_NAME",
@@ -78,15 +80,23 @@ class SpiffWorkflowEngine(BaseWorkflowEngine):
 
     plugin_name: str = SPIFF_PROVIDER_NAME
 
-    def __init__(self, *, service: WorkflowEngineService, runner: AsyncThreadRunner) -> None:
+    def __init__(
+        self,
+        *,
+        service: WorkflowEngineService,
+        runner: AsyncThreadRunner,
+        event_service: WorkflowEventService | None = None,
+    ) -> None:
         """初始化提供者。
 
         Args:
             service: 工作流引擎编排服务。
             runner: 专用线程池执行器（生命周期随提供者 `setup` / `aclose`）。
+            event_service: 事件驱动编排服务（缺省按编排服务构造无 Redis 回执实例）。
         """
         self._service = service
         self._runner = runner
+        self._event_service = event_service if event_service is not None else WorkflowEventService(engine=service)
 
     async def setup(self) -> None:
         """创建专用线程池（插件装配期调用，幂等）。"""
@@ -290,6 +300,44 @@ class SpiffWorkflowEngine(BaseWorkflowEngine):
             idempotency_key=idempotency_key,
         )
 
+    async def trigger_event(
+        self,
+        event_type: str,
+        event_name: str,
+        *,
+        correlation_key: str | None = None,
+        business_type: str | None = None,
+        business_id: str | None = None,
+        payload: Any = None,
+        trigger_ref: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> WorkflowEventTriggerResult:
+        """内部事件触发（消息定向匹配 / 信号广播唤醒等待中的捕获事件）。
+
+        Args:
+            event_type: 事件类型（`message` / `signal`）。
+            event_name: 事件名（BPMN 顶层消息 / 信号声明 name）。
+            correlation_key: 关联键（消息自定义 / 业务关联键；可空）。
+            business_type: 业务类型（与 business_id 成对时按业务绑定匹配消息）。
+            business_id: 业务单据标识（与 business_type 成对时按业务绑定匹配消息）。
+            payload: 事件负载（JSON 对象；可空）。
+            trigger_ref: 外部触发引用（可空）。
+            idempotency_key: 幂等键（可选）。
+
+        Returns:
+            WorkflowEventTriggerResult: 逐等待行结果摘要。
+        """
+        return await self._event_service.trigger_event(
+            event_type,
+            event_name,
+            correlation_key=correlation_key,
+            business_type=business_type,
+            business_id=business_id,
+            payload=payload,
+            trigger_ref=trigger_ref,
+            idempotency_key=idempotency_key,
+        )
+
 
 class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):
     """真实工作流引擎插件工厂（`workflow_engine` × `spiff`）。"""
@@ -368,7 +416,12 @@ class SpiffWorkflowEngineFactory(BasePluginFactory[SpiffWorkflowEngine]):
             idempotency=idempotency,
             lock=lock,
         )
-        return SpiffWorkflowEngine(service=service, runner=runner)
+        event_service = WorkflowEventService(
+            engine=service,
+            idempotency=idempotency,
+            max_matches=self._settings.workflow_options.event_trigger_max_matches,
+        )
+        return SpiffWorkflowEngine(service=service, runner=runner, event_service=event_service)
 
 
 def register_spiff_workflow_engine(settings: Settings, app: FastAPI) -> None:

@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID
 
@@ -26,6 +27,11 @@ from SpiffWorkflow.bpmn.parser.TaskParser import TaskParser
 from SpiffWorkflow.bpmn.parser.util import full_tag
 from SpiffWorkflow.bpmn.script_engine.python_engine import PythonScriptEngine
 from SpiffWorkflow.bpmn.specs.defaults import ServiceTask as SpiffServiceTask
+from SpiffWorkflow.bpmn.specs.event_definitions.item_aware_event import SignalEventDefinition
+from SpiffWorkflow.bpmn.specs.event_definitions.message import MessageEventDefinition
+from SpiffWorkflow.bpmn.specs.event_definitions.multiple import MultipleEventDefinition
+from SpiffWorkflow.bpmn.specs.event_definitions.timer import CycleTimerEventDefinition, TimerEventDefinition
+from SpiffWorkflow.bpmn.util import BpmnEvent
 from SpiffWorkflow.util.task import TaskState
 
 from bms_core.core.concurrent import (
@@ -36,7 +42,7 @@ from bms_core.core.concurrent import (
 from bms_core.core.objects import BaseValueObject
 from bms_core.core.roots import BaseFrameworkObject
 from bms_core.core.serialization import normalize_collections
-from bms_core.workflow.errors import WorkflowTaskActionError
+from bms_core.workflow.errors import WorkflowEngineError, WorkflowTaskActionError
 from bms_workflow.domains.workflow.services.engine.gateway_specs import (
     ExclusiveGateway,
     GatewayRoutingError,
@@ -47,14 +53,106 @@ from bms_workflow.domains.workflow.services.expression.issues import ExpressionE
 from bms_workflow.domains.workflow.services.expression.limits import EXPRESSION_TIMEOUT
 
 __all__ = [
+    "WAIT_TYPE_MESSAGE",
+    "WAIT_TYPE_SIGNAL",
+    "WAIT_TYPE_TIMER",
     "DeniedServiceTask",
     "ParsedDefinition",
     "ReadyUserTask",
     "ResumeOutcome",
     "SafeWorkflowScriptEnvironment",
     "SpiffRuntime",
+    "WaitingEvent",
     "classify_expression_error",
 ]
+
+WAIT_TYPE_TIMER = "timer"
+"""等待事件类型：定时。"""
+
+WAIT_TYPE_MESSAGE = "message"
+"""等待事件类型：消息。"""
+
+WAIT_TYPE_SIGNAL = "signal"
+"""等待事件类型：信号。"""
+
+_NODE_TYPES_BY_SPEC_CLASS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
+    {
+        "StartEvent": "startEvent",
+        "IntermediateCatchEvent": "intermediateCatchEvent",
+        "BoundaryEvent": "boundaryEvent",
+        "ReceiveTask": "receiveTask",
+        "EventBasedGateway": "eventBasedGateway",
+    }
+)
+"""等待任务规格类名 → 事件节点本地类型（未命中回落 intermediateCatchEvent）。"""
+
+
+def _timer_invalid_error(detail: str) -> WorkflowEngineError:
+    """构造定时到期解析异常（60009，`reason="timer_invalid"`）。
+
+    Args:
+        detail: 失败描述。
+
+    Returns:
+        WorkflowEngineError: 60009 引擎异常。
+    """
+    data: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+    data.set("reason", "timer_invalid")
+    data.set("detail", detail[:256])
+    return WorkflowEngineError("流程定时事件到期解析失败", data=data)
+
+
+def _parse_due_at(value: object) -> datetime:
+    """把 Spiff 定时值解析为 UTC naive 到期时刻。
+
+    Args:
+        value: 定时到期值（datetime / ISO8601 字符串）。
+
+    Returns:
+        datetime: UTC naive 到期时刻。
+
+    Raises:
+        WorkflowEngineError: 值缺失 / 类型非法 / 格式非法（60009 `timer_invalid`）。
+    """
+    if isinstance(value, datetime):
+        parsed = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC).replace(tzinfo=None)
+    if not isinstance(value, str) or not value.strip():
+        raise _timer_invalid_error("定时到期值为空或类型非法")
+    raw = value.strip().replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError as exc:
+        raise _timer_invalid_error(f"定时到期值格式非法：{raw[:64]}") from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC).replace(tzinfo=None)
+
+
+@dataclass(frozen=True)
+class WaitingEvent(BaseValueObject):
+    """等待中的事件描述（定时 / 消息 / 信号；运行态同步到 `wf_event_wait`）。"""
+
+    node_id: str
+    """等待 BPMN 节点标识（事件网关为网关 ID）。"""
+
+    node_name: str
+    """等待节点展示名（BPMN 名称，缺失回落节点 ID，≤128）。"""
+
+    node_type: str
+    """事件节点类型（startEvent / intermediateCatchEvent / boundaryEvent / receiveTask / eventBasedGateway）。"""
+
+    event_type: str
+    """事件类型（timer / message / signal）。"""
+
+    event_name: str = ""
+    """消息 / 信号名（定时为空串）。"""
+
+    due_at: datetime | None = None
+    """定时到期时刻（UTC naive；非定时为空）。"""
+
+    correlation_value: str | None = None
+    """流程变量自定义关联键（`correlation_key` 非空字符串 ≤128；缺省 None）。"""
 
 
 class SafeWorkflowScriptEnvironment(BaseFrameworkObject):
@@ -371,6 +469,259 @@ class SpiffRuntime(BaseFrameworkObject):
                 )
             )
         return ready
+
+    def waiting_events(self, workflow: BpmnWorkflow) -> ConcurrentStableList[WaitingEvent]:
+        """枚举当前等待中的定时 / 消息 / 信号事件描述。
+
+        Args:
+            workflow: 已推进的工作流（任意引擎步完成后调用）。
+
+        Returns:
+            ConcurrentStableList[WaitingEvent]: 等待事件描述（等待任务遍历序）。
+
+        Raises:
+            WorkflowEngineError: 定时到期值无法解析（60009 `timer_invalid`）。
+        """
+        correlation_value: str | None = None
+        root_data = getattr(workflow, "data", None)
+        raw_correlation = root_data.get("correlation_key") if isinstance(root_data, Mapping) else None
+        if isinstance(raw_correlation, str):
+            stripped = raw_correlation.strip()
+            if stripped and len(stripped) <= 128:
+                correlation_value = stripped
+        waiting: ConcurrentStableList[WaitingEvent] = ConcurrentStableList()
+        for task in self._active_waiting_tasks(workflow):
+            if bool(task.internal_data.get("event_fired", False)):
+                continue
+            task_spec = task.task_spec
+            event_definition = getattr(task_spec, "event_definition", None)
+            if event_definition is None:
+                continue
+            node_id = str(task_spec.name)
+            node_name = _node_name(task_spec)[:128]
+            node_type = _NODE_TYPES_BY_SPEC_CLASS.get(type(task_spec).__name__, "intermediateCatchEvent")
+            if isinstance(event_definition, MultipleEventDefinition):
+                for inner in event_definition.event_definitions:
+                    descriptor = self._waiting_event_of_definition(
+                        inner,
+                        task=task,
+                        node_id=node_id,
+                        node_name=node_name,
+                        node_type=node_type,
+                        correlation_value=correlation_value,
+                    )
+                    if descriptor is not None:
+                        waiting.add(descriptor)
+                continue
+            descriptor = self._waiting_event_of_definition(
+                event_definition,
+                task=task,
+                node_id=node_id,
+                node_name=node_name,
+                node_type=node_type,
+                correlation_value=correlation_value,
+            )
+            if descriptor is not None:
+                waiting.add(descriptor)
+        return waiting
+
+    def _active_waiting_tasks(self, workflow: BpmnWorkflow) -> ConcurrentStableList[Any]:
+        """取当前有效等待任务（过滤重置后残留在事件管理器中的失效任务）。
+
+        Args:
+            workflow: 工作流对象。
+
+        Returns:
+            ConcurrentStableList[Any]: 有效等待任务清单。
+        """
+        active: ConcurrentStableList[Any] = ConcurrentStableList()
+        for task in list(workflow.event_manager.tasks.values()):
+            if task.state != TaskState.WAITING:
+                continue
+            owner_tasks = getattr(getattr(task, "workflow", None), "tasks", None)
+            if isinstance(owner_tasks, Mapping) and task.id not in owner_tasks:
+                continue
+            active.add(task)
+        return active
+
+    def _waiting_event_of_definition(
+        self,
+        definition: object,
+        *,
+        task: object,
+        node_id: str,
+        node_name: str,
+        node_type: str,
+        correlation_value: str | None,
+    ) -> WaitingEvent | None:
+        """单个事件定义 → 等待描述（非定时 / 消息 / 信号返回 None）。
+
+        Args:
+            definition: Spiff 事件定义对象。
+            task: 等待任务对象。
+            node_id: 等待 BPMN 节点标识。
+            node_name: 等待节点名称快照。
+            node_type: 事件节点类型。
+            correlation_value: 流程变量自定义关联键（可空）。
+
+        Returns:
+            WaitingEvent | None: 等待描述；非支持事件返回 None。
+        """
+        if isinstance(definition, TimerEventDefinition):
+            details = definition.details(cast("Any", task))
+            raw_value = getattr(details, "value", None)
+            if isinstance(raw_value, Mapping):
+                raw_value = cast("Mapping[str, object]", raw_value).get("next")
+            due_at = _parse_due_at(raw_value)
+            return WaitingEvent(
+                node_id=node_id,
+                node_name=node_name,
+                node_type=node_type,
+                event_type=WAIT_TYPE_TIMER,
+                event_name="",
+                due_at=due_at,
+                correlation_value=None,
+            )
+        if isinstance(definition, MessageEventDefinition):
+            return WaitingEvent(
+                node_id=node_id,
+                node_name=node_name,
+                node_type=node_type,
+                event_type=WAIT_TYPE_MESSAGE,
+                event_name=str(definition.name or ""),
+                due_at=None,
+                correlation_value=correlation_value,
+            )
+        if isinstance(definition, SignalEventDefinition):
+            return WaitingEvent(
+                node_id=node_id,
+                node_name=node_name,
+                node_type=node_type,
+                event_type=WAIT_TYPE_SIGNAL,
+                event_name=str(definition.name or ""),
+                due_at=None,
+                correlation_value=correlation_value,
+            )
+        return None
+
+    def deliver_wait_event(
+        self,
+        workflow: BpmnWorkflow,
+        *,
+        event_type: str,
+        event_name: str = "",
+        node_id: str | None = None,
+        payload: ConcurrentStableDict[str, object] | None = None,
+    ) -> int:
+        """向等待中的工作流投递一个事件（定时 / 消息 / 信号）并推进引擎步。
+
+        Args:
+            workflow: 解码后的工作流对象。
+            event_type: 事件类型（`timer` / `message` / `signal`）。
+            event_name: 消息 / 信号名（定时忽略）。
+            node_id: 定时等待节点标识（定位等待任务；消息 / 信号忽略）。
+            payload: 触发负载（消息 / 信号合并到任务数据；可空）。
+
+        Returns:
+            int: 实际命中的等待任务数（0 表示快照内无匹配等待）。
+        """
+        if event_type == WAIT_TYPE_TIMER:
+            return self._deliver_timer(workflow, node_id=node_id)
+        if event_type not in (WAIT_TYPE_MESSAGE, WAIT_TYPE_SIGNAL):
+            return 0
+        if not event_name:
+            return 0
+        definition: object = (
+            MessageEventDefinition(event_name) if event_type == WAIT_TYPE_MESSAGE else SignalEventDefinition(event_name)
+        )
+        event_payload: object = normalize_collections(payload) if payload is not None else None
+        event = BpmnEvent(cast("Any", definition), payload=event_payload)
+        event_manager = cast("Any", workflow.event_manager)
+        matched = int(event_manager.catch(event))
+        if matched > 0:
+            workflow.do_engine_steps()
+        return matched
+
+    def _deliver_timer(self, workflow: BpmnWorkflow, *, node_id: str | None) -> int:
+        """向等待中的定时任务投递一次到期事件（周期定时按周期语义推进一次）。
+
+        Args:
+            workflow: 解码后的工作流对象。
+            node_id: 等待节点标识（None 取首个等待定时任务）。
+
+        Returns:
+            int: 命中返回 1；未找到等待定时任务返回 0。
+        """
+        target_task: Any = None
+        target_definition: object = None
+        for task in self._active_waiting_tasks(workflow):
+            if node_id is not None and str(task.task_spec.name) != node_id:
+                continue
+            event_definition = getattr(task.task_spec, "event_definition", None)
+            if isinstance(event_definition, MultipleEventDefinition):
+                for inner in event_definition.event_definitions:
+                    if isinstance(inner, TimerEventDefinition):
+                        target_task = task
+                        target_definition = inner
+                        break
+            elif isinstance(event_definition, TimerEventDefinition):
+                target_task = task
+                target_definition = event_definition
+            if target_definition is not None:
+                break
+        if target_task is None or target_definition is None:
+            return 0
+        if isinstance(target_definition, CycleTimerEventDefinition) and not isinstance(
+            target_task.task_spec.event_definition, MultipleEventDefinition
+        ):
+            self._fire_cycle_timer(workflow, target_task)
+            return 1
+        workflow.catch(BpmnEvent(cast("Any", target_definition)))
+        workflow.do_engine_steps()
+        return 1
+
+    def _fire_cycle_timer(self, workflow: BpmnWorkflow, task: Any) -> None:
+        """按周期定时语义推进一次（从快照记录的下一到期推进，不依赖系统实时钟）。
+
+        Args:
+            workflow: 解码后的工作流对象。
+            task: 周期定时等待任务对象。
+        """
+        raw_value = task.internal_data.get("event_value")
+        if not isinstance(raw_value, Mapping):
+            workflow.refresh_timers()
+            workflow.do_engine_steps()
+            return
+        raw_mapping = cast("Mapping[str, object]", raw_value)
+        try:
+            cycles = int(str(raw_mapping.get("cycles", 0)))
+            duration = float(str(raw_mapping.get("duration", 0.0)))
+        except ValueError:
+            cycles = 0
+            duration = 0.0
+        if cycles <= 0:
+            workflow.refresh_timers()
+            workflow.do_engine_steps()
+            return
+        old_next = _parse_due_at(raw_mapping.get("next"))
+        forced: Any = normalize_collections(raw_mapping)
+        forced_map = cast("dict[str, object]", forced)
+        forced_map["next"] = (datetime.now(UTC) - timedelta(microseconds=1)).isoformat()
+        task._set_internal_data(event_value=forced_map)
+        workflow.refresh_timers()
+        new_raw = task.internal_data.get("event_value")
+        if isinstance(new_raw, Mapping):
+            fixed: Any = normalize_collections(new_raw)
+            fixed_map = cast("dict[str, object]", fixed)
+            fixed_map["cycles"] = cycles - 1
+            fixed_map["next"] = (old_next + timedelta(seconds=duration)).isoformat() + "+00:00"
+            task._set_internal_data(event_value=fixed_map)
+        if cycles - 1 == 0:
+            for _attempt in range(3):
+                workflow.refresh_timers()
+                if task.id not in workflow.event_manager.tasks:
+                    break
+        workflow.do_engine_steps()
 
     def complete_user_task(
         self,

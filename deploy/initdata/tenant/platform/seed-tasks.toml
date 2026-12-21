@@ -53,3 +53,8 @@ values = { form_key = "task", name = "注销租户清理", handler = "bms_core.t
 table = "sys_task"
 key = { code = "expire_notices" }
 values = { form_key = "task", name = "公告过期下线", handler = "bms_core.tasks.builtin:run_expire_notices", cron = "0 * * * *", status = "enabled", enabled = true, remark = "扫描到期公告并置为下线，发布 sys.notice.published（action=offline）" }
+
+[[rows]]
+table = "sys_task"
+key = { code = "scan_workflow_events" }
+values = { form_key = "task", name = "流程定时事件扫描", handler = "bms_core.tasks.builtin:run_scan_workflow_events", cron = "* * * * *", status = "enabled", enabled = true, remark = "扫描到期流程定时事件并推进等待中的流程实例（经 workflow.event.scan 作业执行）" }
