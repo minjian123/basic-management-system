@@ -41,7 +41,11 @@ from bms_core.schemas.common import ApiResponse
 from bms_core.schemas.pagination import BasePageQuery, BasePageResponse
 from bms_core.workflow.base import BaseWorkflowEngine, ProcessInstance
 from bms_core.workflow.errors import WorkflowDefinitionNotFoundError
-from bms_workflow.domains.workflow.api.action_support import attachment_payload, require_operator
+from bms_workflow.domains.workflow.api.action_support import (
+    attachment_payload,
+    mark_approve_audit_action,
+    require_operator,
+)
 from bms_workflow.domains.workflow.models.instance import WfInstance
 from bms_workflow.domains.workflow.models.record import WfRecord
 from bms_workflow.domains.workflow.repositories.instance import (
@@ -335,7 +339,10 @@ async def start_process_instance(
     return ApiResponse.ok(summary)
 
 
-@internal_router.post("/internal/instances", dependencies=[Depends(_verify_service_caller)])
+@internal_router.post(
+    "/internal/instances",
+    dependencies=[Depends(mark_approve_audit_action), Depends(_verify_service_caller)],
+)
 async def internal_start_process_instance(
     engine: EngineDep,
     uow: UowDep,

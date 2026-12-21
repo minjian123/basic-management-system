@@ -16,8 +16,10 @@ from bms_workflow.domains.workflow.services.engine.factory import (
     register_spiff_workflow_engine,
 )
 
-AUDITED_TABLES_WORKFLOW: ConcurrentStableList[str] = ConcurrentStableList(("wf_process",))
-"""本服务库纳入字段级审计的关键表（06_02 / 05_02 接续；定义变更须可追溯）。"""
+AUDITED_TABLES_WORKFLOW: ConcurrentStableList[str] = ConcurrentStableList(
+    ("wf_process", "wf_process_template", "wf_instance", "wf_task", "wf_record")
+)
+"""本服务库纳入字段级审计的关键表（05_02 扩展为五表：定义 / 模板 / 实例 / 待办 / 审批记录）。"""
 
 
 class ApplicationFactory(BaseServiceApplicationFactory):
@@ -30,7 +32,7 @@ class ApplicationFactory(BaseServiceApplicationFactory):
     contract_version: str = CONTRACT_VERSION
 
     def prepare_settings(self, settings: Settings) -> None:
-        """登记本服务库的字段级审计表（06_02）：`wf_process` 归属本服务。
+        """登记本服务库的字段级审计表（06_02 / 05_02）：核心五表归属本服务。
 
         基座常量不得引用他人服务库的表名（跨服务库访问门禁），故在本服务装载期经
         `register_audited_tables()` 注册。

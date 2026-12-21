@@ -30,6 +30,7 @@ from bms_core.outbox.base import BaseOutboxStore
 from bms_core.permission.base import require_permission
 from bms_core.schemas.common import ApiResponse
 from bms_core.schemas.pagination import BasePageQuery, BasePageResponse
+from bms_workflow.domains.workflow.api.action_support import mark_define_audit_action
 from bms_workflow.domains.workflow.schemas.template import (
     PROCESS_TEMPLATE_KEY_PATTERN,
     PROCESS_TEMPLATE_VERSION_PATTERN,
@@ -133,7 +134,10 @@ ServiceDep = Annotated[ProcessTemplateService, Depends(_service)]
 ProductKeyDep = Annotated[str, Depends(_caller_service)]
 
 
-@internal_router.post("/internal/process-templates/import")
+@internal_router.post(
+    "/internal/process-templates/import",
+    dependencies=[Depends(mark_define_audit_action)],
+)
 async def import_process_template(
     service: ServiceDep,
     product_key: ProductKeyDep,

@@ -18,7 +18,10 @@ from bms_core.idempotency.base import IDEMPOTENCY_HEADER
 from bms_core.schemas.common import ApiResponse
 from bms_core.workflow.base import BaseWorkflowEngine
 from bms_core.workflow.base import WorkflowEventTriggerResult as CoreTriggerResult
-from bms_workflow.domains.workflow.api.action_support import verify_internal_service_caller
+from bms_workflow.domains.workflow.api.action_support import (
+    mark_approve_audit_action,
+    verify_internal_service_caller,
+)
 from bms_workflow.domains.workflow.schemas.event import (
     EventTriggerRequest,
     WorkflowEventInstanceResult,
@@ -81,7 +84,10 @@ def _to_result_schema(result: CoreTriggerResult) -> WorkflowEventTriggerResult:
     )
 
 
-@internal_router.post("/internal/events/trigger", dependencies=[Depends(verify_internal_service_caller)])
+@internal_router.post(
+    "/internal/events/trigger",
+    dependencies=[Depends(mark_approve_audit_action), Depends(verify_internal_service_caller)],
+)
 async def trigger_workflow_event(
     engine: EngineDep,
     req: EventTriggerRequest,

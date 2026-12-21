@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, cast
 
-from fastapi import Depends
+from fastapi import Depends, Request
 
 from bms_core.api.base import DEFAULT_GATEWAY_SERVICE_IDENTITY, require_service
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
@@ -18,9 +18,34 @@ from bms_workflow.domains.workflow.schemas.record import ApprovalAttachment
 __all__ = [
     "attachment_payload",
     "error_payload",
+    "mark_approve_audit_action",
+    "mark_define_audit_action",
     "require_operator",
     "verify_internal_service_caller",
 ]
+
+
+def _mark_audit_action(request: Request, code: str) -> None:
+    """为当前请求登记操作审计动作（与 `require_permission` 写入位置同源）。
+
+    仅设置 `scope["state"]["audit_action"]`，不做任何鉴权 / 校验；供纯服务身份内部写路由在
+    无权限依赖时显式标注权限码动作。
+
+    Args:
+        request: 当前请求对象。
+        code: 权限码动作（如 `wf:approve` / `wf:define`）。
+    """
+    request.scope.setdefault("state", {}).setdefault("audit_action", code)
+
+
+def mark_approve_audit_action(request: Request) -> None:
+    """内部写路由审计动作：标注为 `wf:approve`（实例启动 / 事件触发）。"""
+    _mark_audit_action(request, "wf:approve")
+
+
+def mark_define_audit_action(request: Request) -> None:
+    """内部写路由审计动作：标注为 `wf:define`（业务流程模板导入）。"""
+    _mark_audit_action(request, "wf:define")
 
 
 async def verify_internal_service_caller(
