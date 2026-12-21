@@ -115,7 +115,9 @@ _INTERNAL_AUDIT_MARKERS: ConcurrentStableDict[tuple[str, str], str] = Concurrent
 )
 """内部服务身份写路由的显式审计动作标注依赖。"""
 
-_INTERNAL_READ_ROUTES: ConcurrentStableSet[tuple[str, str]] = ConcurrentStableSet({("GET", "/wf/internal/todo-count")})
+_INTERNAL_READ_ROUTES: ConcurrentStableSet[tuple[str, str]] = ConcurrentStableSet(
+    {("GET", "/wf/internal/todo-count"), ("GET", "/wf/internal/instances")}
+)
 """内部只读路由（无权限码、无操作审计动作标注）。"""
 
 
@@ -176,6 +178,7 @@ class TestWorkflowPermissionWiring(ServiceUnitCase):
             instance_api.router,
             instance_api.internal_router,
             query_api.router,
+            query_api.business_router,
             query_api.internal_router,
             task_api.router,
             expression_api.router,
@@ -349,9 +352,9 @@ class TestWorkflowAudit(WorkflowCase):
         )
         assert oversized.json()["code"] == 60006
 
-        provider = self.slug("provider")
+        provider = "biz"
         tpl_key = self.slug("audit_tpl")
-        async with service_http("workflow", provider) as client:
+        async with service_http("workflow", provider, domains=("workflow",)) as client:
             imported = await client.post(
                 "/api/v1/wf/internal/process-templates/import",
                 json={

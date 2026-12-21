@@ -5433,7 +5433,7 @@
     },
     "/api/v1/wf/internal/events/trigger": {
       "post": {
-        "description": "内部事件触发（消息定向匹配 / 信号广播；纯服务身份 + 必填幂等键）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    req: 触发请求（事件类型 / 名称 / 关联键 / 业务绑定 / 负载 / 触发引用）。\n    idempotency_key: 写接口幂等键请求头（必填）。\n\nReturns:\n    ApiResponse[WorkflowEventTriggerResult]: 逐等待行触发结果摘要。",
+        "description": "内部事件触发（消息定向匹配 / 信号广播；能力分配鉴权 + 必填幂等键）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    req: 触发请求（事件类型 / 名称 / 关联键 / 业务绑定 / 负载 / 触发引用）。\n    idempotency_key: 写接口幂等键请求头（必填）。\n\nReturns:\n    ApiResponse[WorkflowEventTriggerResult]: 逐等待行触发结果摘要。",
         "operationId": "trigger_workflow_event_api_v1_wf_internal_events_trigger_post",
         "parameters": [
           {
@@ -5555,8 +5555,237 @@
       }
     },
     "/api/v1/wf/internal/instances": {
+      "get": {
+        "description": "按业务单据反查流程实例分页（产品能力契约：业务键必填，状态 / 流程标识可选筛选）。\n\nArgs:\n    uow: 请求级工作单元。\n    page: 分页与排序参数。\n    business_type: 业务类型（必填，精确匹配）。\n    business_id: 业务单据标识（必填，精确匹配）。\n    status: 实例状态（逗号分隔多值 IN）。\n    definition_key: 流程标识精确筛选。\n\nReturns:\n    ApiResponse[BasePageResponse[ProcessInstanceSummary]]: 实例摘要分页（结果 = status + ended_at）。",
+        "operationId": "query_business_instances_api_v1_wf_internal_instances_get",
+        "parameters": [
+          {
+            "description": "业务类型（必填，精确匹配）",
+            "in": "query",
+            "name": "business_type",
+            "required": true,
+            "schema": {
+              "description": "业务类型（必填，精确匹配）",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Business Type",
+              "type": "string"
+            }
+          },
+          {
+            "description": "业务单据标识（必填，精确匹配）",
+            "in": "query",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "description": "业务单据标识（必填，精确匹配）",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "实例状态（逗号分隔多值 IN：running / finished / rejected / abnormal）",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "实例状态（逗号分隔多值 IN：running / finished / rejected / abnormal）",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "流程标识（精确筛选）",
+            "in": "query",
+            "name": "definition_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "流程标识（精确筛选）",
+              "title": "Definition Key"
+            }
+          },
+          {
+            "description": "页码（从 1 起）",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码（从 1 起）",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数（默认 20，上限 200）",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "每页条数（默认 20，上限 200）",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "排序字段，逗号分隔多值（如 status,created_at）",
+            "in": "query",
+            "name": "order_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序字段，逗号分隔多值（如 status,created_at）",
+              "title": "Order By"
+            }
+          },
+          {
+            "description": "排序方向数组，与 order_by 位置一一对应",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序方向数组，与 order_by 位置一一对应",
+              "title": "Order"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BasePageResponse_ProcessInstanceSummary__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Query Business Instances",
+        "tags": [
+          "wf-business-internal"
+        ]
+      },
       "post": {
-        "description": "内部服务身份启动流程实例（发起人由请求体提供；幂等键必填）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    req: 内部启动请求。\n    idempotency_key: 启动幂等键请求头。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 实例摘要。",
+        "description": "内部按能力契约启动流程实例（发起人由请求体提供；幂等键必填）。\n\nArgs:\n    engine: 应用装配的工作流引擎。\n    uow: 请求级工作单元。\n    req: 内部启动请求。\n    idempotency_key: 启动幂等键请求头。\n\nReturns:\n    ApiResponse[ProcessInstanceSummary]: 实例摘要。",
         "operationId": "internal_start_process_instance_api_v1_wf_internal_instances_post",
         "parameters": [
           {

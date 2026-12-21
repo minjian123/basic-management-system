@@ -1,7 +1,7 @@
 """业务流程模板登记导入接口：内部导入 + 管理端可追溯查询（02_04）。
 
-- 内部导入 `POST /api/v1/wf/internal/process-templates/import`：纯服务身份 JWT
-  （`require_service()` + 拒绝网关代发票据 / 空主体），`product_key` 取自服务身份；
+- 内部导入 `POST /api/v1/wf/internal/process-templates/import`：能力分配鉴权
+  （`workflow.workflow.template-import`；拒绝用户令牌 / 网关代发票据 / 空主体），`product_key` 取自服务身份；
 - 管理端查询 `GET /api/v1/wf/process-templates` 与 `GET /api/v1/wf/process-templates/{template_id}`：
   登录态 + 权限码 `wf:query`；
 - 统一响应 `ApiResponse`、分页 `BasePageResponse`；业务失败 HTTP 200 + 工作流段业务码。
@@ -14,15 +14,13 @@ from typing import Annotated
 from fastapi import Depends, Path, Query
 
 from bms_core.api.base import (
-    DEFAULT_GATEWAY_SERVICE_IDENTITY,
     BaseRouter,
     page_query,
     require_auth,
-    require_service,
 )
+from bms_core.api.capability import require_capability
 from bms_core.api.deps import get_distributed_lock, get_outbox_store, get_uow
 from bms_core.core.context import current_tenant
-from bms_core.core.exceptions import PermissionError as BizPermissionError
 from bms_core.db.unit_of_work import DbUnitOfWork
 from bms_core.lock.base import BaseDistributedLock
 from bms_core.oauth.verify import VerifiedToken
@@ -30,6 +28,7 @@ from bms_core.outbox.base import BaseOutboxStore
 from bms_core.permission.base import require_permission
 from bms_core.schemas.common import ApiResponse
 from bms_core.schemas.pagination import BasePageQuery, BasePageResponse
+from bms_workflow.capabilities import CAPABILITY_WORKFLOW_TEMPLATE_IMPORT
 from bms_workflow.domains.workflow.api.action_support import mark_define_audit_action
 from bms_workflow.domains.workflow.schemas.template import (
     PROCESS_TEMPLATE_KEY_PATTERN,
@@ -85,23 +84,18 @@ TemplateIdPath = Annotated[int, Path(ge=1, description="模板登记行主键")]
 
 
 async def _caller_service(
-    verified: Annotated[VerifiedToken, Depends(require_service())],
+    verified: Annotated[VerifiedToken, Depends(require_capability(CAPABILITY_WORKFLOW_TEMPLATE_IMPORT))],
 ) -> str:
-    """取并校验模板登记调用方的服务身份（拒绝网关代发票据 / 空主体）。
+    """取模板登记调用方的服务身份作为来源产品键（能力分配判定已通过）。
 
     Args:
-        verified: 校验通过的服务身份声明（`require_service()` 仅接受 `aud=service` 服务 JWT）。
+        verified: 能力依赖校验通过的服务身份声明（`require_capability` 已拒绝用户令牌 /
+            网关代发票据 / 空主体）。
 
     Returns:
         str: 调用方服务标识（作为来源 `product_key`）。
-
-    Raises:
-        PermissionError: 服务身份缺少服务标识，或网关代发的服务票据不得作为模板登记来源。
     """
-    service = str(verified.service or "").strip()
-    if not service or service == DEFAULT_GATEWAY_SERVICE_IDENTITY:
-        raise BizPermissionError("服务身份无效或为网关代发票据，不得登记业务流程模板")
-    return service
+    return str(verified.service or "").strip()
 
 
 def _service(

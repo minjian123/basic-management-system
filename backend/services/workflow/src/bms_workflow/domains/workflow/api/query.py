@@ -1,10 +1,12 @@
-"""工作流查询接口（04_01）：个人任务中心、实例列表与内部待办计数。
+"""工作流查询接口（04_01 / 05_03）：个人任务中心、实例列表、内部待办计数与产品按业务反查。
 
 - 个人任务中心 `GET /api/v1/wf/tasks/todo`、`GET /api/v1/wf/tasks/done`、`GET /api/v1/wf/instances/mine`：
   登录态 + `wf:query`，按当前登录用户固有过滤；
 - 实例列表 `GET /api/v1/wf/instances`：登录态 + `wf:query`，支持状态多值 IN 与多条件精确筛选；
 - 内部待办计数 `GET /api/v1/wf/internal/todo-count`：能力或 `platform` 服务白名单，按显式 `user_id`
   返回 `{count}`（与待办列表可见集合同口径）；
+- 产品按业务反查 `GET /api/v1/wf/internal/instances`：能力分配鉴权 `workflow.workflow.instance-query`，
+  必填 `business_type` / `business_id`，可选状态多值 / 流程标识 / 分页，返回实例摘要分页；
 - 统一响应 `ApiResponse`、分页 `BasePageResponse`；参数非法 `10001`；本模块查询路由须先于详情路由登记。
 """
 
@@ -16,7 +18,7 @@ from typing import Annotated
 from fastapi import Depends, Query
 
 from bms_core.api.base import BaseRouter, page_query, require_auth
-from bms_core.api.capability import require_capability_or_service
+from bms_core.api.capability import require_capability, require_capability_or_service
 from bms_core.api.deps import get_uow
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.exceptions import ParamError
@@ -25,7 +27,7 @@ from bms_core.permission.base import require_permission
 from bms_core.schemas.common import ApiResponse
 from bms_core.schemas.pagination import BasePageQuery, BasePageResponse
 from bms_core.workflow.base import WORKFLOW_STATUS
-from bms_workflow.capabilities import CAPABILITY_WORKFLOW_TODO_COUNT
+from bms_workflow.capabilities import CAPABILITY_WORKFLOW_INSTANCE_QUERY, CAPABILITY_WORKFLOW_TODO_COUNT
 from bms_workflow.domains.workflow.api.action_support import require_operator
 from bms_workflow.domains.workflow.models.instance import WfInstance
 from bms_workflow.domains.workflow.models.task import WfTask
@@ -35,7 +37,7 @@ from bms_workflow.domains.workflow.schemas.instance import ProcessInstanceSummar
 from bms_workflow.domains.workflow.schemas.process import PROCESS_DEFINITION_KEY_PATTERN
 from bms_workflow.domains.workflow.schemas.query import TodoCountResponse, WorkflowTaskItem
 
-__all__ = ["internal_router", "router"]
+__all__ = ["business_router", "internal_router", "router"]
 
 router = BaseRouter(
     key="wf_query",
@@ -51,6 +53,13 @@ internal_router = BaseRouter(
     dependencies=[Depends(require_capability_or_service(CAPABILITY_WORKFLOW_TODO_COUNT, "platform"))],
 )
 
+business_router = BaseRouter(
+    key="wf_business_internal",
+    prefix="/wf",
+    tags=["wf-business-internal"],
+    dependencies=[Depends(require_capability(CAPABILITY_WORKFLOW_INSTANCE_QUERY))],
+)
+
 _REQUIRE_QUERY = Depends(require_permission("wf:query"))
 
 UowDep = Annotated[DbUnitOfWork, Depends(get_uow)]
@@ -58,6 +67,10 @@ PageDep = Annotated[BasePageQuery, Depends(page_query)]
 
 BusinessTypeQuery = Annotated[str | None, Query(min_length=1, max_length=64, description="业务类型（精确筛选）")]
 BusinessIdQuery = Annotated[str | None, Query(min_length=1, max_length=64, description="业务单据标识（精确筛选）")]
+RequiredBusinessTypeQuery = Annotated[str, Query(min_length=1, max_length=64, description="业务类型（必填，精确匹配）")]
+RequiredBusinessIdQuery = Annotated[
+    str, Query(min_length=1, max_length=64, description="业务单据标识（必填，精确匹配）")
+]
 DefinitionKeyQuery = Annotated[
     str | None,
     Query(pattern=PROCESS_DEFINITION_KEY_PATTERN, max_length=64, description="流程标识（精确筛选）"),
@@ -355,6 +368,43 @@ async def list_process_instances(
             definition_key=definition_key,
             start_at=start,
             end_at=end,
+        )
+        items = ConcurrentStableList(_to_summary(row) for row in rows)
+    return ApiResponse.ok(
+        BasePageResponse[ProcessInstanceSummary](list=items, total=total, page=page.page, size=page.size)
+    )
+
+
+@business_router.get("/internal/instances")
+async def query_business_instances(
+    uow: UowDep,
+    page: PageDep,
+    business_type: RequiredBusinessTypeQuery,
+    business_id: RequiredBusinessIdQuery,
+    status: StatusQuery = None,
+    definition_key: DefinitionKeyQuery = None,
+) -> ApiResponse[BasePageResponse[ProcessInstanceSummary]]:
+    """按业务单据反查流程实例分页（产品能力契约：业务键必填，状态 / 流程标识可选筛选）。
+
+    Args:
+        uow: 请求级工作单元。
+        page: 分页与排序参数。
+        business_type: 业务类型（必填，精确匹配）。
+        business_id: 业务单据标识（必填，精确匹配）。
+        status: 实例状态（逗号分隔多值 IN）。
+        definition_key: 流程标识精确筛选。
+
+    Returns:
+        ApiResponse[BasePageResponse[ProcessInstanceSummary]]: 实例摘要分页（结果 = status + ended_at）。
+    """
+    statuses = _parse_statuses(status)
+    async with uow.begin():
+        rows, total = await WfInstanceRepository(uow.session).page_filtered(
+            page,
+            statuses=statuses,
+            business_type=business_type,
+            business_id=business_id,
+            definition_key=definition_key,
         )
         items = ConcurrentStableList(_to_summary(row) for row in rows)
     return ApiResponse.ok(

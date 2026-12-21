@@ -20,6 +20,7 @@ api_router = mount_service_routers(
             template.internal_router,
             query.router,
             instance.router,
+            query.business_router,
             query.internal_router,
             instance.internal_router,
             event.internal_router,

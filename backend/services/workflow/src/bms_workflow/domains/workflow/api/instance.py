@@ -2,8 +2,8 @@
 
 - 管理端启动 `POST /api/v1/wf/instances`：登录态 + `wf:approve`；`Idempotency-Key` 请求头必填，
   发起人取当前登录用户；
-- 内部启动 `POST /api/v1/wf/internal/instances`：纯服务身份 JWT（拒绝用户令牌 / 网关代发票据 /
-  空主体），发起人由请求体 `initiator_id` 指定；
+- 内部启动 `POST /api/v1/wf/internal/instances`：能力分配鉴权（`workflow.workflow.instance-start`；
+  拒绝用户令牌 / 网关代发票据 / 空主体），发起人由请求体 `initiator_id` 指定；
 - 实例详情 `GET /api/v1/wf/instances/{instance_id}`：登录态 + `wf:query`，摘要 + 固定版本
   `bpmn_xml`（含 DI）+ `abnormal_reason` + 人工节点序列 `nodes` + `withdrawable` / `approvable`；
 - 实例撤回 `POST /api/v1/wf/instances/{instance_id}/withdraw`：登录态 + `wf:approve`，仅发起人；
@@ -21,26 +21,24 @@ from typing import Annotated
 from fastapi import Depends, Header, Path
 
 from bms_core.api.base import (
-    DEFAULT_GATEWAY_SERVICE_IDENTITY,
     BaseRouter,
     page_query,
     require_auth,
-    require_service,
 )
+from bms_core.api.capability import require_capability
 from bms_core.api.deps import get_uow, get_workflow_engine
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.context import get_current_user_id
-from bms_core.core.exceptions import PermissionError as BizPermissionError
 from bms_core.core.serialization import normalize_collections
 from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import DbUnitOfWork
 from bms_core.idempotency.base import IDEMPOTENCY_HEADER
-from bms_core.oauth.verify import VerifiedToken
 from bms_core.permission.base import require_permission
 from bms_core.schemas.common import ApiResponse
 from bms_core.schemas.pagination import BasePageQuery, BasePageResponse
 from bms_core.workflow.base import BaseWorkflowEngine, ProcessInstance
 from bms_core.workflow.errors import WorkflowDefinitionNotFoundError
+from bms_workflow.capabilities import CAPABILITY_WORKFLOW_INSTANCE_START
 from bms_workflow.domains.workflow.api.action_support import (
     attachment_payload,
     mark_approve_audit_action,
@@ -117,22 +115,6 @@ def _error_data(reason: str, **extra: object) -> object:
     for key, value in extra.items():
         data.set(key, value)
     return normalize_collections(data)
-
-
-async def _verify_service_caller(
-    verified: Annotated[VerifiedToken, Depends(require_service())],
-) -> None:
-    """校验内部启动调用方为纯服务身份（拒绝网关代发票据与空主体）。
-
-    Args:
-        verified: 服务身份声明（`require_service()` 仅接受 `aud=service` 服务 JWT）。
-
-    Raises:
-        PermissionError: 服务身份缺少服务标识，或为网关代发票据。
-    """
-    service = str(verified.service or "").strip()
-    if not service or service == DEFAULT_GATEWAY_SERVICE_IDENTITY:
-        raise BizPermissionError("服务身份无效或为网关代发票据，不得调用内部启动接口")
 
 
 async def _summary_from_result(uow: DbUnitOfWork, performed: ProcessInstance) -> ProcessInstanceSummary:
@@ -341,7 +323,10 @@ async def start_process_instance(
 
 @internal_router.post(
     "/internal/instances",
-    dependencies=[Depends(mark_approve_audit_action), Depends(_verify_service_caller)],
+    dependencies=[
+        Depends(mark_approve_audit_action),
+        Depends(require_capability(CAPABILITY_WORKFLOW_INSTANCE_START)),
+    ],
 )
 async def internal_start_process_instance(
     engine: EngineDep,
@@ -349,7 +334,7 @@ async def internal_start_process_instance(
     req: ProcessInstanceInternalStartRequest,
     idempotency_key: IdempotencyKeyHeader,
 ) -> ApiResponse[ProcessInstanceSummary]:
-    """内部服务身份启动流程实例（发起人由请求体提供；幂等键必填）。
+    """内部按能力契约启动流程实例（发起人由请求体提供；幂等键必填）。
 
     Args:
         engine: 应用装配的工作流引擎。

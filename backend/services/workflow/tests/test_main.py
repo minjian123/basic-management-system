@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from bms_core.collaboration.bootstrap import bootstrap_remote_capability_grants
 from bms_core.core.config import Settings
 from bms_core.workflow.base import BaseWorkflowEngine
 from bms_core.workflow.null import NullWorkflowEngine
@@ -35,7 +36,7 @@ class TestFactoryDeclaration(ServiceUnitCase):
         routers = ApplicationFactory().service_routers()
 
         assert list(routers) == [api_router]
-        assert not list(ApplicationFactory().startup_hooks())
+        assert list(ApplicationFactory().startup_hooks()) == [bootstrap_remote_capability_grants]
 
     def test_prepare_settings_defaults_provider_to_spiff_and_keeps_null(self) -> None:
         """缺省 provider 置 spiff（真实实现），显式 null 保留占位实现配置。"""

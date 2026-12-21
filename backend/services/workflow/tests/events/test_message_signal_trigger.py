@@ -1862,7 +1862,7 @@ class TestTriggerConcurrencyAndApi(_MessageCase):
         routes = [route for route in event_internal_router.routes if isinstance(route, APIRoute)]
         assert [route.path for route in routes] == ["/wf/internal/events/trigger"]
         assert routes[0].methods == {"POST"}
-        assert callable(event_api.verify_internal_service_caller)
+        assert event_api.CAPABILITY_WORKFLOW_EVENT_TRIGGER == "workflow.workflow.event-trigger"
         default_schema = SchemaResult(event_type="message", event_name="x", status="unmatched")
         assert list(default_schema.instances) == []
         schema = SchemaResult(
@@ -1932,10 +1932,10 @@ class TestTriggerApiHttp(WorkflowCase):
         assert gateway.json()["code"] == 30001
         async with service_http("workflow", "") as empty_client:
             empty = await empty_client.post(path, json=payload, headers=headers)
-        assert empty.status_code == 403
-        assert empty.json()["code"] == 30001
+        assert empty.status_code == 401
+        assert empty.json()["code"] == 20001
         # 请求头缺失 / 空 / 超长
-        async with service_http("workflow", "identity") as client:
+        async with service_http("workflow", "biz", domains=("workflow",)) as client:
             missing = await client.post(path, json=payload)
             assert missing.json()["code"] == 10001
             blank = await client.post(path, json=payload, headers={"Idempotency-Key": ""})

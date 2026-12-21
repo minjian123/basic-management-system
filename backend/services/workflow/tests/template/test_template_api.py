@@ -52,14 +52,14 @@ class TestTemplateApi(WorkflowCase):
 
     async def test_import_query_skip_failure_and_errors(self) -> None:
         """服务身份导入发布 → 幂等跳过 → 查询筛选 / 详情 → 失败 60006 / 参数 10001。"""
-        provider = self.slug("provider")
+        provider = "biz"
         key = self.slug("tpl")
         payload = {
             "template_key": key,
             "template_version": "1.0.0",
             "bpmn_xml": _valid_xml("接口样例"),
         }
-        async with service_http("workflow", provider) as client:
+        async with service_http("workflow", provider, domains=("workflow",)) as client:
             first = await client.post(_IMPORT, json=payload)
             self.assert_no_error(first)
             data = first.json()["data"]
@@ -135,7 +135,9 @@ class TestTemplateApi(WorkflowCase):
         assert detail.json()["data"]["id"] == record_id
         assert detail.json()["data"]["definition_key"] == key
 
-        failed_list = await self.http.get(_LIST, params={"product_key": provider, "import_status": "failed"})
+        failed_list = await self.http.get(
+            _LIST, params={"product_key": provider, "template_key": bad_xml_key, "import_status": "failed"}
+        )
         self.assert_no_error(failed_list)
         assert failed_list.json()["data"]["total"] == 1
         assert failed_list.json()["data"]["list"][0]["error_message"]
@@ -169,8 +171,8 @@ class TestTemplateApi(WorkflowCase):
 
         async with service_http("workflow", "") as empty_client:
             empty_resp = await empty_client.post(_IMPORT, json=payload)
-        assert empty_resp.status_code == 403
-        assert empty_resp.json()["code"] == 30001
+        assert empty_resp.status_code == 401
+        assert empty_resp.json()["code"] == 20001
 
     async def test_management_endpoints_require_auth(self) -> None:
         """管理端列表 / 详情接口无凭证返回 401。"""

@@ -3,8 +3,8 @@
 覆盖：
 - 管理端 `POST /api/v1/wf/instances`：登录态 + `wf:approve`、`Idempotency-Key` 必填、参数校验、
   启动摘要字段、同键幂等回放、参数 / 业务错误码（60001 / 60002 / 10001）；
-- 内部 `POST /api/v1/wf/internal/instances`：纯服务身份（无令牌 / 用户令牌 401、网关票据 / 空主体
-  403 + 30001、正常服务身份成功、`initiator_id` 必填）；
+- 内部 `POST /api/v1/wf/internal/instances`：能力分配鉴权（无令牌 / 用户令牌 / 空服务主体 401、
+  网关票据 403 + 30001、已授权产品服务身份成功、`initiator_id` 必填）；
 - 实例详情 `GET /api/v1/wf/instances/{instance_id}`：`wf:query`、摘要 + 固定版本 `bpmn_xml`（含 DI）
   + `abnormal_reason`、不存在 60001、非法 ID 10001、不返回 `nodes`；
 - 操作日志自动留痕与权限码绑定。
@@ -228,10 +228,10 @@ class TestInstanceApi(WorkflowCase):
         assert bad_id.json()["code"] == 10001
 
     async def test_internal_start_service_identity(self) -> None:
-        """内部启动：纯服务身份成功并回显发起人；无 / 用户令牌 401，网关 / 空主体 403。"""
+        """内部启动：能力分配鉴权成功并回显发起人；无 / 用户令牌 / 空主体 401，网关 403。"""
         key = self.slug("apiinternal")
         await self._publish(key, _seq_xml("内部启动流程"))
-        provider = self.slug("provider")
+        provider = "biz"
         initiator_id = self.user_id()
         payload = {
             "definition_key": key,
@@ -242,7 +242,7 @@ class TestInstanceApi(WorkflowCase):
             "initiator_name": "产品服务发起",
         }
         headers = {"Idempotency-Key": self.slug("idem_internal")}
-        async with service_http("workflow", provider) as client:
+        async with service_http("workflow", provider, domains=("workflow",)) as client:
             started = await client.post(_INTERNAL, json=payload, headers=headers)
         self.assert_no_error(started)
         data = started.json()["data"]
@@ -250,7 +250,7 @@ class TestInstanceApi(WorkflowCase):
         assert data["initiator_name"] == "产品服务发起"
         assert data["status"] == "running"
 
-        async with service_http("workflow", provider) as client:
+        async with service_http("workflow", provider, domains=("workflow",)) as client:
             missing_initiator = await client.post(
                 _INTERNAL,
                 json={k: v for k, v in payload.items() if k != "initiator_id"},
@@ -276,8 +276,8 @@ class TestInstanceApi(WorkflowCase):
             empty_resp = await empty_client.post(
                 _INTERNAL, json=empty_payload, headers={"Idempotency-Key": self.slug("idem_empty")}
             )
-        assert empty_resp.status_code == 403
-        assert empty_resp.json()["code"] == 30001
+        assert empty_resp.status_code == 401
+        assert empty_resp.json()["code"] == 20001
 
     async def test_instance_endpoints_require_auth_and_operation_log(self) -> None:
         """管理端启动 / 详情无凭证 401；启动成功自动落操作日志（wf:approve）。"""

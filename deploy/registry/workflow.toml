@@ -1,0 +1,70 @@
+# 工作流服务自持声明（阶段九 05_03 产品接入契约与工作流能力声明）
+#
+# 与 `platform.toml` / `notification.toml` / 产品清单同一形态、同一解析器、同一合并视图。
+# 本文件只声明工作流服务作为**提供方**的跨产品能力（入站按能力分配 + 业务域归属判定，
+# 不再走纯服务身份白名单）；工作流作为**消费方**的三条使用声明仍由代码
+# `bms_workflow.capabilities.WORKFLOW_CAPABILITY_USAGES` 在装配期登记，不在此重复声明。
+#
+# 口径（《架构设计 · 跨产品协同》§4 / §5）：
+# - 能力名 `{产品}.{业务域}.{能力}`，沿用既有连字符小写风格；
+# - 访问面须能在本服务公开契约 `deploy/contracts/workflow.json` 的 paths 中定位（参数名归一化比较）；
+# - `frontend_prefix` 必填：工作流无产品路由段，前端命名空间显式声明；
+# - `default_consumers` 即声明基线（平台装载后落 `sys_capability_grant` 分配记录，运营期可调 / 撤销）；
+# - 出站 / 入站判定另需调用方服务令牌 `domains` claim 含业务域 `workflow`。
+
+product_key = "workflow"
+
+[[domains]]
+domain_key = "workflow"
+service_key = "workflow"
+paths = [
+  "backend/services/workflow/src/bms_workflow/domains/workflow/**/*.py",
+]
+public_api = [
+  "bms_workflow.domains.workflow.public",
+]
+
+[[collaborations]]
+name = "workflow.workflow.instance-start"
+domain = "workflow"
+kind = "write"
+path = "/api/v1/wf/internal/instances"
+frontend_prefix = "workflow"
+contract_version = "0.1.0"
+default_consumers = ["biz"]
+
+[[collaborations]]
+name = "workflow.workflow.instance-query"
+domain = "workflow"
+kind = "read"
+path = "/api/v1/wf/internal/instances"
+frontend_prefix = "workflow"
+contract_version = "0.1.0"
+default_consumers = ["biz"]
+
+[[collaborations]]
+name = "workflow.workflow.template-import"
+domain = "workflow"
+kind = "write"
+path = "/api/v1/wf/internal/process-templates/import"
+frontend_prefix = "workflow"
+contract_version = "0.1.0"
+default_consumers = ["biz"]
+
+[[collaborations]]
+name = "workflow.workflow.event-trigger"
+domain = "workflow"
+kind = "write"
+path = "/api/v1/wf/internal/events/trigger"
+frontend_prefix = "workflow"
+contract_version = "0.1.0"
+default_consumers = ["biz"]
+
+[[collaborations]]
+name = "workflow.workflow.todo-count"
+domain = "workflow"
+kind = "read"
+path = "/api/v1/wf/internal/todo-count"
+frontend_prefix = "workflow"
+contract_version = "0.1.0"
+default_consumers = ["platform"]

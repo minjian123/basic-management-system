@@ -1,7 +1,8 @@
 """内部事件触发接口（03_05）：纯服务身份 + 必填 `Idempotency-Key`。
 
 - `POST /api/v1/wf/internal/events/trigger`：消息定向匹配 / 信号广播唤醒等待中的捕获事件；
-- 鉴权 `verify_internal_service_caller`（拒绝用户令牌 / 网关代发票据 / 空主体）；
+- 鉴权 `require_capability("workflow.workflow.event-trigger")`（能力分配 + 域归属；拒绝用户令牌 /
+  网关代发票据 / 空主体）；
 - 统一响应 `ApiResponse[WorkflowEventTriggerResult]`；业务失败 HTTP 200 + 工作流段业务码。
 """
 
@@ -12,16 +13,15 @@ from typing import Annotated
 from fastapi import Depends, Header
 
 from bms_core.api.base import BaseRouter
+from bms_core.api.capability import require_capability
 from bms_core.api.deps import get_workflow_engine
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.idempotency.base import IDEMPOTENCY_HEADER
 from bms_core.schemas.common import ApiResponse
 from bms_core.workflow.base import BaseWorkflowEngine
 from bms_core.workflow.base import WorkflowEventTriggerResult as CoreTriggerResult
-from bms_workflow.domains.workflow.api.action_support import (
-    mark_approve_audit_action,
-    verify_internal_service_caller,
-)
+from bms_workflow.capabilities import CAPABILITY_WORKFLOW_EVENT_TRIGGER
+from bms_workflow.domains.workflow.api.action_support import mark_approve_audit_action
 from bms_workflow.domains.workflow.schemas.event import (
     EventTriggerRequest,
     WorkflowEventInstanceResult,
@@ -86,14 +86,17 @@ def _to_result_schema(result: CoreTriggerResult) -> WorkflowEventTriggerResult:
 
 @internal_router.post(
     "/internal/events/trigger",
-    dependencies=[Depends(mark_approve_audit_action), Depends(verify_internal_service_caller)],
+    dependencies=[
+        Depends(mark_approve_audit_action),
+        Depends(require_capability(CAPABILITY_WORKFLOW_EVENT_TRIGGER)),
+    ],
 )
 async def trigger_workflow_event(
     engine: EngineDep,
     req: EventTriggerRequest,
     idempotency_key: IdempotencyKeyHeader,
 ) -> ApiResponse[WorkflowEventTriggerResult]:
-    """内部事件触发（消息定向匹配 / 信号广播；纯服务身份 + 必填幂等键）。
+    """内部事件触发（消息定向匹配 / 信号广播；能力分配鉴权 + 必填幂等键）。
 
     Args:
         engine: 应用装配的工作流引擎。

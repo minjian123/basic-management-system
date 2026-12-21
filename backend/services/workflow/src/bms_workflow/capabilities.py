@@ -1,9 +1,10 @@
-"""工作流服务作为消费方的跨产品能力名常量与使用声明。
+"""工作流服务的跨产品能力常量：作为提供方的能力名与作为消费方的使用声明。
 
-能力名与提供方自持清单 `[[collaborations]].name` 同名同值（三段式 `{产品}.{业务域}.{能力}`）；
-本服务对以下能力声明 `degrade=none`（不可用时按解析 / 转办失败语义映射 `60002` / `60009`，不降级）：
-- `mdm.mdm.approver-resolve`：组织审批人候选解析（岗位 / 部门 / 角色组织链 / 部门负责人 / 发起人主管）；
-- `platform.user.query`：平台用户只读查询（批量校验存在性 / 启用状态 / 展示名 / 直接角色过滤）。
+- 作为**提供方**：五条内部能力名（`workflow.workflow.*`）与 `deploy/registry/workflow.toml` 的
+  `[[collaborations]]` 同名同值，供内部端点能力分配鉴权引用；
+- 作为**消费方**：以下能力声明 `degrade=none`（不可用时按解析 / 转办失败语义映射 `60002` / `60009`，不降级）：
+  - `mdm.mdm.approver-resolve`：组织审批人候选解析（岗位 / 部门 / 角色组织链 / 部门负责人 / 发起人主管）；
+  - `platform.user.query`：平台用户只读查询（批量校验存在性 / 启用状态 / 展示名 / 直接角色过滤）。
 
 待办超时全局阈值 `wf.task_timeout_days` 经平台内部配置读取能力 `platform.platform_config.snapshot`
 读取，声明 `degrade=empty`：不可达 / 超时回落 0（不启用超时提醒），不阻断业务。
@@ -18,12 +19,28 @@ __all__ = [
     "CAPABILITY_MDM_APPROVER_RESOLVE",
     "CAPABILITY_PLATFORM_CONFIG_SNAPSHOT",
     "CAPABILITY_PLATFORM_USER_QUERY",
+    "CAPABILITY_WORKFLOW_EVENT_TRIGGER",
+    "CAPABILITY_WORKFLOW_INSTANCE_QUERY",
+    "CAPABILITY_WORKFLOW_INSTANCE_START",
+    "CAPABILITY_WORKFLOW_TEMPLATE_IMPORT",
     "CAPABILITY_WORKFLOW_TODO_COUNT",
     "WORKFLOW_CAPABILITY_USAGES",
 ]
 
+CAPABILITY_WORKFLOW_INSTANCE_START = "workflow.workflow.instance-start"
+"""内部实例启动能力名（`kind=write`；提供方 workflow；默认消费方 biz）。"""
+
+CAPABILITY_WORKFLOW_INSTANCE_QUERY = "workflow.workflow.instance-query"
+"""内部按业务单据反查实例能力名（`kind=read`；提供方 workflow；默认消费方 biz）。"""
+
+CAPABILITY_WORKFLOW_TEMPLATE_IMPORT = "workflow.workflow.template-import"
+"""业务流程模板内部登记导入能力名（`kind=write`；提供方 workflow；默认消费方 biz）。"""
+
+CAPABILITY_WORKFLOW_EVENT_TRIGGER = "workflow.workflow.event-trigger"
+"""内部消息 / 信号事件触发能力名（`kind=write`；提供方 workflow；默认消费方 biz）。"""
+
 CAPABILITY_WORKFLOW_TODO_COUNT = "workflow.workflow.todo-count"
-"""内部待办计数端点能力名（`kind=read`；提供方 workflow；平台消费方白名单放行）。"""
+"""内部待办计数端点能力名（`kind=read`；提供方 workflow；默认消费方 platform）。"""
 
 CAPABILITY_MDM_APPROVER_RESOLVE = "mdm.mdm.approver-resolve"
 """组织审批人候选解析只读出口（`kind=read`；提供方 mdm）。"""

@@ -512,7 +512,7 @@ export interface paths {
         put?: never;
         /**
          * Trigger Workflow Event
-         * @description 内部事件触发（消息定向匹配 / 信号广播；纯服务身份 + 必填幂等键）。
+         * @description 内部事件触发（消息定向匹配 / 信号广播；能力分配鉴权 + 必填幂等键）。
          *
          *     Args:
          *         engine: 应用装配的工作流引擎。
@@ -536,11 +536,26 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Query Business Instances
+         * @description 按业务单据反查流程实例分页（产品能力契约：业务键必填，状态 / 流程标识可选筛选）。
+         *
+         *     Args:
+         *         uow: 请求级工作单元。
+         *         page: 分页与排序参数。
+         *         business_type: 业务类型（必填，精确匹配）。
+         *         business_id: 业务单据标识（必填，精确匹配）。
+         *         status: 实例状态（逗号分隔多值 IN）。
+         *         definition_key: 流程标识精确筛选。
+         *
+         *     Returns:
+         *         ApiResponse[BasePageResponse[ProcessInstanceSummary]]: 实例摘要分页（结果 = status + ended_at）。
+         */
+        get: operations["query_business_instances_api_v1_wf_internal_instances_get"];
         put?: never;
         /**
          * Internal Start Process Instance
-         * @description 内部服务身份启动流程实例（发起人由请求体提供；幂等键必填）。
+         * @description 内部按能力契约启动流程实例（发起人由请求体提供；幂等键必填）。
          *
          *     Args:
          *         engine: 应用装配的工作流引擎。
@@ -4385,6 +4400,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_WorkflowEventTriggerResult_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    query_business_instances_api_v1_wf_internal_instances_get: {
+        parameters: {
+            query: {
+                /** @description 业务类型（必填，精确匹配） */
+                business_type: string;
+                /** @description 业务单据标识（必填，精确匹配） */
+                business_id: string;
+                /** @description 实例状态（逗号分隔多值 IN：running / finished / rejected / abnormal） */
+                status?: string | null;
+                /** @description 流程标识（精确筛选） */
+                definition_key?: string | null;
+                /** @description 页码（从 1 起） */
+                page?: number;
+                /** @description 每页条数（默认 20，上限 200） */
+                size?: number;
+                /** @description 排序字段，逗号分隔多值（如 status,created_at） */
+                order_by?: string | null;
+                /** @description 排序方向数组，与 order_by 位置一一对应 */
+                order?: string[] | null;
+            };
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BasePageResponse_ProcessInstanceSummary__"];
                 };
             };
             /** @description 未认证 */
