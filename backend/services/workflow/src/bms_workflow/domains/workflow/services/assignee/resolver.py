@@ -2,7 +2,7 @@
 
 解析流程（03_02 详细设计 §6.2）：
 1. 节点配置两属性均缺失时走兼容占位（当前用户 / 发起人，不调用跨服务、不校验用户）；
-2. 按来源解析候选用户 ID（组织类经 mdm 能力，`subject-chain` 角色并集平台直接角色）；
+2. 按来源解析候选用户 ID（组织类经组织主数据能力，`subject-chain` 角色并集平台直接角色）；
 3. 候选去重、上限保护、经平台用户只读查询按启用状态过滤并回带展示名；
 4. 结果按用户主键升序去重为 `TaskAssignee` 列表。
 """
@@ -129,7 +129,7 @@ class WorkflowAssigneeResolver(BaseFrameworkObject):
         return await self._enabled_assignees(ids)
 
     async def _resolve_subject_chain(self, value: str) -> ConcurrentStableList[TaskAssignee]:
-        """主体链来源：mdm 组织解析；角色另并集平台直接角色用户。"""
+        """主体链来源：组织主数据解析；角色另并集平台直接角色用户。"""
         kind, key = parse_subject_chain(value)
         gateway = self._require_gateway()
         ids = await gateway.resolve_organization(kind=kind, key=key)
@@ -153,7 +153,7 @@ class WorkflowAssigneeResolver(BaseFrameworkObject):
         return await self._enabled_assignees(unique)
 
     async def _resolve_dept(self, value: str) -> ConcurrentStableList[TaskAssignee]:
-        """指定部门来源：mdm 按部门直属 / 启用子树成员解析。"""
+        """指定部门来源：按部门直属 / 启用子树成员解析。"""
         key, include_children = parse_dept_value(value)
         gateway = self._require_gateway()
         ids = await gateway.resolve_organization(kind="dept", key=key, include_children=include_children)
@@ -166,7 +166,7 @@ class WorkflowAssigneeResolver(BaseFrameworkObject):
     async def _resolve_initiator_manager(
         self, context: AssignmentContext, value: str
     ) -> ConcurrentStableList[TaskAssignee]:
-        """发起人主管来源：mdm 按发起人 ID 与策略（primary / all）解析。"""
+        """发起人主管来源：按发起人 ID 与策略（primary / all）解析。"""
         mode = parse_initiator_mode(value)
         if context.initiator_id is None:
             raise AssigneeResolutionError(ASSIGNEE_REASON_INVALID_CONFIG, "缺少发起人标识，无法解析发起人主管")

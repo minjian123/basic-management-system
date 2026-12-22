@@ -117,7 +117,7 @@ def parse_subject_chain(value: str) -> tuple[str, str]:
         value: 主体链取值原文。
 
     Returns:
-        tuple[str, str]: (mdm 解析 kind, 键值)；`role` 键已校验为正整数。
+        tuple[str, str]: (组织主数据解析 kind, 键值)；`role` 键已校验为正整数。
 
     Raises:
         AssigneeResolutionError: 缺少冒号 / 前缀未知 / 键为空或超长（配置非法）。

@@ -3,7 +3,7 @@
 - 作为**提供方**：五条内部能力名（`workflow.workflow.*`）与 `deploy/registry/workflow.toml` 的
   `[[collaborations]]` 同名同值，供内部端点能力分配鉴权引用；
 - 作为**消费方**：以下能力声明 `degrade=none`（不可用时按解析 / 转办失败语义映射 `60002` / `60009`，不降级）：
-  - `mdm.mdm.approver-resolve`：组织审批人候选解析（岗位 / 部门 / 角色组织链 / 部门负责人 / 发起人主管）；
+  - 组织审批人候选解析能力：组织审批人候选解析（岗位 / 部门 / 角色组织链 / 部门负责人 / 发起人主管）；
   - `platform.user.query`：平台用户只读查询（批量校验存在性 / 启用状态 / 展示名 / 直接角色过滤）。
 
 待办超时全局阈值 `wf.task_timeout_days` 经平台内部配置读取能力 `platform.platform_config.snapshot`
@@ -42,8 +42,10 @@ CAPABILITY_WORKFLOW_EVENT_TRIGGER = "workflow.workflow.event-trigger"
 CAPABILITY_WORKFLOW_TODO_COUNT = "workflow.workflow.todo-count"
 """内部待办计数端点能力名（`kind=read`；提供方 workflow；默认消费方 platform）。"""
 
-CAPABILITY_MDM_APPROVER_RESOLVE = "mdm.mdm.approver-resolve"
-"""组织审批人候选解析只读出口（`kind=read`；提供方 mdm）。"""
+CAPABILITY_MDM_APPROVER_RESOLVE = (
+    "mdm.mdm.approver-resolve"  # product-literal:allow:按能力名消费组织主数据只读能力（提供方为组织主数据产品）
+)
+"""组织审批人候选解析只读出口（`kind=read`；提供方为组织主数据产品）。"""
 
 CAPABILITY_PLATFORM_USER_QUERY = "platform.user.query"
 """平台用户只读查询出口（`kind=read`；提供方 platform）。"""

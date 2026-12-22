@@ -1,4 +1,4 @@
-"""审批人解析跨服务能力客户端（mdm 组织解析 + 平台用户只读查询）。
+"""审批人解析跨服务能力客户端（组织主数据解析 + 平台用户只读查询）。
 
 所有取用一律经 `resolve_capability(<能力名>)` + `build_capability_request(...)` 构造请求，
 不手写服务标识 / 路径 / 参数名；取用失败、调用异常、非 2xx、统一响应 `code != 0` 或响应
@@ -124,7 +124,7 @@ class AssigneeCapabilityGateway(BaseFrameworkObject):
         include_children: bool = False,
         mode: str = "primary",
     ) -> ConcurrentStableList[int]:
-        """调用 mdm 统一审批人解析只读能力（返回候选用户 ID，去重升序）。
+        """调用组织主数据统一审批人解析只读能力（返回候选用户 ID，去重升序）。
 
         Args:
             kind: 解析主体类型（`post` / `dept` / `role` / `dept-manager` / `initiator-manager`）。
