@@ -79,6 +79,9 @@ async def warm_capability_grant_views(service_key: str, *, consumer: bool = True
 async def bootstrap_remote_capability_grants(app: FastAPI) -> None:
     """产品进程引导：登记远端授权视图来源并预热本服务承载域视图。
 
+    开关语义：**开关关闭**（`[topology].distribute = false`，单测与契约冒烟等单服务环境）跳过并记
+    INFO，与 `bootstrap_remote_topologies` 同口径（无平台对端时不发起远端预热）。
+
     失败语义：**装配缺失**（`app.state.service_client` 未登记）与**来源不可达**（平台未就绪 /
     出口异常）一律抛 `CatalogError` **拒启**——平台没就绪属部署顺序问题，不带病启动。
 
@@ -90,6 +93,10 @@ async def bootstrap_remote_capability_grants(app: FastAPI) -> None:
     Raises:
         CatalogError: 应用装配缺服务间调用客户端（配置漂移）。
     """
+    settings = cast("Settings", app.state.settings)
+    if not settings.topology.distribute:
+        _LOGGER.info("capability_grant_distribute_skipped", reason="topology.distribute=false")
+        return
     client = cast("BaseServiceClient | None", getattr(app.state, "service_client", None))
     if client is None:
         raise CatalogError("授权视图远端来源缺少服务间调用客户端（应用装配未登记 app.state.service_client）")

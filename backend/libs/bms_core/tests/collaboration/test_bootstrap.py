@@ -260,6 +260,15 @@ class TestWarmGrantViews(_BootstrapCase):
 class TestBootstrapRemoteGrants(_BootstrapCase):
     """产品进程引导：登记远端来源并预热。"""
 
+    async def test_distribute_off_is_skipped(self) -> None:
+        """分发开关关闭（无平台对端）：跳过，不发起远端调用也不抛错。"""
+        client = _StubClient(raises=True)
+        app = _app(settings=_settings(distribute=False), client=client)
+
+        await bootstrap_remote_capability_grants(app)
+
+        assert not client.requests
+
     async def test_missing_client_is_rejected(self) -> None:
         """装配缺服务间调用客户端：拒启（配置漂移）。"""
         with pytest.raises(CatalogError) as exc:
