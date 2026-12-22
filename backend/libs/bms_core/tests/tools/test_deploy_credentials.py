@@ -151,22 +151,26 @@ class TestOutputTables(UnitCase):
     """输出表：巡检状态分级与「绝不回显凭据值」。"""
 
     def test_expiry_table_marks_expiring_and_expired(self) -> None:
-        """巡检表状态：正常 / 临期 / 已过期 / 失效。"""
+        """巡检表状态：正常 / 临期 / 已过期 / 失效（固定基准日期，不随运行时钟漂移）。"""
         rows = ConcurrentStableList(
             [
                 check_credentials.TokenStatus("A", "ok", "有效", ConcurrentStableList(["api"]), "2027-12-10"),
-                check_credentials.TokenStatus("B", "ok", "有效", ConcurrentStableList(["api"]), "2026-12-20"),
-                check_credentials.TokenStatus("C", "ok", "有效", ConcurrentStableList(["api"]), "2020-01-01"),
+                check_credentials.TokenStatus("B", "ok", "有效", ConcurrentStableList(["api"]), "2026-12-31"),
+                check_credentials.TokenStatus("C", "ok", "有效", ConcurrentStableList(["api"]), "2026-12-01"),
                 check_credentials.TokenStatus("D", "invalid", "失效", ConcurrentStableList(), ""),
             ]
         )
 
-        table = check_credentials.format_expiry_table(rows, 30)
+        table = check_credentials.format_expiry_table(rows, 30, date(2026, 12, 11))
 
         assert "正常" in table
         assert "临期" in table
         assert "已过期" in table
         assert "失效" in table
+        assert "A | 2027-12-10 | 364 | 正常" in table
+        assert "B | 2026-12-31 | 20 | 临期" in table
+        assert "C | 2026-12-01 | -10 | 已过期" in table
+        assert "D | - | - | 失效" in table
 
     def test_status_table_never_leaks_token_value(self) -> None:
         """自检表只输出来源 / 状态 / scope / 到期日，绝不回显凭据值。"""

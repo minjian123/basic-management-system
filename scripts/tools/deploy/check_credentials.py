@@ -336,19 +336,24 @@ def format_status_table(rows: ConcurrentStableList[TokenStatus], sources: Concur
     return "\n".join(lines)
 
 
-def format_expiry_table(rows: ConcurrentStableList[TokenStatus], threshold: int) -> str:
+def format_expiry_table(
+    rows: ConcurrentStableList[TokenStatus],
+    threshold: int,
+    today: date | None = None,
+) -> str:
     """渲染到期巡检表（键 / 到期日 / 剩余天数 / 状态）。
 
     Args:
         rows: 逐凭据判定结果。
         threshold: 临期阈值（天）。
+        today: 基准日期（缺省当天）。
 
     Returns:
         str: 多行文本表。
     """
     lines = ConcurrentStableList(["键 | 到期日 | 剩余天数 | 状态"])
     for row in rows:
-        remaining = days_left(row.expires_at)
+        remaining = days_left(row.expires_at, today)
         if row.state in ("missing", "invalid"):
             status = "失效"
             remaining_text = "-"
