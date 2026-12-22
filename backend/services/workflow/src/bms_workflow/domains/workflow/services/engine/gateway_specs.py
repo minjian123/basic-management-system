@@ -28,6 +28,7 @@ from SpiffWorkflow.bpmn.specs.mixins.unstructured_join import UnstructuredJoin
 from SpiffWorkflow.util.task import TaskState
 
 from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.core.roots import BaseFrameworkObject
 from bms_workflow.domains.workflow.services.expression.issues import ExpressionError
 from bms_workflow.domains.workflow.services.expression.limits import EXPRESSION_TYPE_MISMATCH
 
@@ -39,7 +40,7 @@ __all__ = [
 ]
 
 
-class GatewayRoutingError(ValueError):
+class GatewayRoutingError(ValueError, BaseFrameworkObject):
     """网关路由失败（无命中 / 排他多命中）。"""
 
     def __init__(self, reason: str, gateway_id: str, message: str) -> None:

@@ -30,8 +30,8 @@ from bms_core.core.serialization import normalize_collections
 from bms_core.idempotency.base import IdempotencyStore, build_idempotency_key
 from bms_core.models.base import utc_now
 from bms_core.workflow.base import (
-    WorkflowEventInstanceResult,
-    WorkflowEventTriggerResult,
+    WorkflowEventInstanceResultValue,
+    WorkflowEventTriggerResultValue,
 )
 from bms_core.workflow.errors import (
     WorkflowDuplicateSubmissionError,
@@ -143,7 +143,7 @@ class _EventRequest(BaseValueObject):
         return self.trigger_ref if self.trigger_ref is not None else self.idempotency_key
 
 
-class _EventWaitConsumed(Exception):
+class _EventWaitConsumed(Exception, BaseFrameworkObject):
     """内部信号：写事务内候选等待行均已被并发处理（回滚并按当前状态回报）。"""
 
 
@@ -276,7 +276,7 @@ class WorkflowEventService(BaseFrameworkObject):
         payload: ConcurrentStableDict[str, object] | None = None,
         trigger_ref: str | None = None,
         idempotency_key: str | None = None,
-    ) -> WorkflowEventTriggerResult:
+    ) -> WorkflowEventTriggerResultValue:
         """内部事件触发入口（消息定向匹配 / 信号广播；强制幂等回执 + 等待状态幂等兜底）。
 
         Args:
@@ -290,7 +290,7 @@ class WorkflowEventService(BaseFrameworkObject):
             idempotency_key: 幂等键（HTTP 必填；服务直调可空）。
 
         Returns:
-            WorkflowEventTriggerResult: 逐等待行结果与计数汇总。
+            WorkflowEventTriggerResultValue: 逐等待行结果与计数汇总。
 
         Raises:
             ParamError: 参数 / 幂等键非法（10001）。
@@ -333,7 +333,7 @@ class WorkflowEventService(BaseFrameworkObject):
                             event_name=request.event_name,
                         ),
                     )
-                replayed = cast("WorkflowEventTriggerResult", event_envelope_to_result(envelope))
+                replayed = cast("WorkflowEventTriggerResultValue", event_envelope_to_result(envelope))
                 return replayed
             acquired = True
         try:
@@ -544,18 +544,18 @@ class WorkflowEventService(BaseFrameworkObject):
             idempotency_key=idempotency_key.strip() if idempotency_key is not None else None,
         )
 
-    async def _execute_trigger(self, request: _EventRequest) -> WorkflowEventTriggerResult:
+    async def _execute_trigger(self, request: _EventRequest) -> WorkflowEventTriggerResultValue:
         """执行触发主体（候选匹配 → 逐实例串行处理 → 汇总）。
 
         Args:
             request: 规范化触发请求。
 
         Returns:
-            WorkflowEventTriggerResult: 逐等待行结果摘要。
+            WorkflowEventTriggerResultValue: 逐等待行结果摘要。
         """
         candidates, truncated = await self._find_candidates(request)
         if not candidates:
-            result = WorkflowEventTriggerResult(
+            result = WorkflowEventTriggerResultValue(
                 event_type=request.event_type,
                 event_name=request.event_name,
                 status="unmatched",
@@ -583,7 +583,7 @@ class WorkflowEventService(BaseFrameworkObject):
                 bucket = ConcurrentStableList()
                 grouped.set(key, bucket)
             bucket.add(row)
-        results: ConcurrentStableList[WorkflowEventInstanceResult] = ConcurrentStableList()
+        results: ConcurrentStableList[WorkflowEventInstanceResultValue] = ConcurrentStableList()
         counts: ConcurrentStableDict[str, int] = ConcurrentStableDict()
         for _key, outcome in (
             ("triggered", 0),
@@ -613,7 +613,7 @@ class WorkflowEventService(BaseFrameworkObject):
             status = "failed"
         else:
             status = "skipped"
-        result = WorkflowEventTriggerResult(
+        result = WorkflowEventTriggerResultValue(
             event_type=request.event_type,
             event_name=request.event_name,
             status=status,
@@ -676,7 +676,7 @@ class WorkflowEventService(BaseFrameworkObject):
         self,
         request: _EventRequest,
         candidates: ConcurrentStableList[WfEventWait],
-    ) -> ConcurrentStableList[WorkflowEventInstanceResult]:
+    ) -> ConcurrentStableList[WorkflowEventInstanceResultValue]:
         """在实例锁内处理同一实例的候选等待行（并发串行与状态复判）。
 
         Args:
@@ -684,7 +684,7 @@ class WorkflowEventService(BaseFrameworkObject):
             candidates: 同一实例的候选等待行（按主键升序）。
 
         Returns:
-            ConcurrentStableList[WorkflowEventInstanceResult]: 逐等待行结果。
+            ConcurrentStableList[WorkflowEventInstanceResultValue]: 逐等待行结果。
         """
         instance_id = int(candidates[0].instance_id)
         async with self._engine._instance_lock_scope(instance_id):
@@ -697,12 +697,12 @@ class WorkflowEventService(BaseFrameworkObject):
                 payload=request.payload,
                 trigger_ref=request.effective_trigger_ref,
             )
-        results: ConcurrentStableList[WorkflowEventInstanceResult] = ConcurrentStableList()
+        results: ConcurrentStableList[WorkflowEventInstanceResultValue] = ConcurrentStableList()
         for wait in candidates:
             wait_id = int(wait.id)
             outcome = delivery.outcomes.get(wait_id, "skipped")
             results.add(
-                WorkflowEventInstanceResult(
+                WorkflowEventInstanceResultValue(
                     wait_id=str(wait_id),
                     instance_id=str(instance_id),
                     node_id=str(wait.node_id),
@@ -1246,7 +1246,7 @@ class WorkflowEventService(BaseFrameworkObject):
         except Exception:
             _LOGGER.warning("workflow_event_idempotency_release_failed", reason="redis_error")
 
-    async def _observe_trigger(self, *, started: float, result: WorkflowEventTriggerResult) -> None:
+    async def _observe_trigger(self, *, started: float, result: WorkflowEventTriggerResultValue) -> None:
         """记录触发指标（复用引擎操作指标，旁路失败只告警）。
 
         Args:

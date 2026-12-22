@@ -73,6 +73,17 @@ class RoleAssignmentService(BaseFrameworkObject):
         """
         return await self._user_roles.count_by_user(user_id)
 
+    async def list_user_ids_of_role(self, role_id: int) -> ConcurrentStableList[int]:
+        """取角色直接分配的用户主键（不含软删除，按主键升序）。
+
+        Args:
+            role_id: 角色主键。
+
+        Returns:
+            ConcurrentStableList[int]: 用户主键列表。
+        """
+        return await self._user_roles.list_user_ids_by_role(role_id)
+
     async def list_roles_of_user(self, user_id: int) -> ConcurrentStableList[RoleSummary]:
         """取用户持有的角色绑定。
 

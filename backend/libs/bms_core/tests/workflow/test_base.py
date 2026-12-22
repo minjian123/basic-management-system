@@ -29,8 +29,8 @@ from bms_core.workflow.base import (
     ProcessDefinition,
     ProcessInstance,
     WorkflowAction,
-    WorkflowEventInstanceResult,
-    WorkflowEventTriggerResult,
+    WorkflowEventInstanceResultValue,
+    WorkflowEventTriggerResultValue,
     WorkflowTask,
     get_workflow_engine,
     is_valid_workflow_transition,
@@ -143,9 +143,9 @@ class TestValueObjects(UnitCase):
 
     def test_contracts_are_frozen(self) -> None:
         """契约值对象冻结且事件触发结果默认空列表 / 零计数。"""
-        result = WorkflowEventTriggerResult(event_type="message", event_name="m", status="unmatched")
+        result = WorkflowEventTriggerResultValue(event_type="message", event_name="m", status="unmatched")
         assert result.matched == 0 and result.truncated is False and list(result.instances) == []
-        item = WorkflowEventInstanceResult(wait_id="1", instance_id="2", node_id="n", outcome="triggered")
+        item = WorkflowEventInstanceResultValue(wait_id="1", instance_id="2", node_id="n", outcome="triggered")
         assert item.instance_status == "" and item.current_node_id == ""
         with pytest.raises(AttributeError):
             result.status = "triggered"  # type: ignore[misc]

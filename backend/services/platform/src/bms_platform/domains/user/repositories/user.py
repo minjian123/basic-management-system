@@ -5,7 +5,6 @@ from datetime import datetime
 from sqlalchemy import ColumnElement, and_, func, or_, select
 
 from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
-from bms_core.models.platform.role import SysUserRole
 from bms_core.models.platform.user import SysUser
 from bms_core.repositories.base_db_repository import BaseDbRepository
 from bms_core.schemas.pagination import BasePageQuery
@@ -110,7 +109,6 @@ class UserRepository(BaseDbRepository[SysUser]):
         keyword: str | None = None,
         status: str | None = None,
         ids: ConcurrentStableList[int] | None = None,
-        role_id: int | None = None,
     ) -> ConcurrentStableList[SysUser]:
         """按筛选条件分页查询用户（页码分页；排序经白名单）。
 
@@ -119,14 +117,13 @@ class UserRepository(BaseDbRepository[SysUser]):
             keyword: 关键字（匹配账号 / 姓名 / 邮箱 / 手机号，大小写不敏感）。
             status: 状态（精确）。
             ids: 限定集合（非空时只在该集合内筛选）。
-            role_id: 角色主键（非空时仅保留该角色直接分配的用户）。
 
         Returns:
             ConcurrentStableList[SysUser]: 当前页记录。
         """
         statement = (
             self._apply_sort(self._select(), self._resolve_sort(query))
-            .where(*self._filter_conditions(keyword=keyword, status=status, ids=ids, role_id=role_id))
+            .where(*self._filter_conditions(keyword=keyword, status=status, ids=ids))
             .limit(query.size)
             .offset((query.page - 1) * query.size)
         )
@@ -138,7 +135,6 @@ class UserRepository(BaseDbRepository[SysUser]):
         keyword: str | None = None,
         status: str | None = None,
         ids: ConcurrentStableList[int] | None = None,
-        role_id: int | None = None,
     ) -> int:
         """按筛选条件统计用户数（与 `list_filtered` 同口径）。
 
@@ -146,7 +142,6 @@ class UserRepository(BaseDbRepository[SysUser]):
             keyword: 关键字（匹配账号 / 姓名）。
             status: 状态（精确）。
             ids: 限定集合（非空时只在该集合内筛选）。
-            role_id: 角色主键（非空时仅保留该角色直接分配的用户）。
 
         Returns:
             int: 记录条数。
@@ -156,7 +151,7 @@ class UserRepository(BaseDbRepository[SysUser]):
             .select_from(self.model)
             .where(
                 *self._scope_where(),
-                *self._filter_conditions(keyword=keyword, status=status, ids=ids, role_id=role_id),
+                *self._filter_conditions(keyword=keyword, status=status, ids=ids),
             )
         )
         return int((await self._session.execute(statement)).scalar_one())
@@ -167,7 +162,6 @@ class UserRepository(BaseDbRepository[SysUser]):
         keyword: str | None = None,
         status: str | None = None,
         ids: ConcurrentStableList[int] | None = None,
-        role_id: int | None = None,
         order_by: str | None = None,
         order: str = "asc",
         offset: int = 0,
@@ -183,7 +177,6 @@ class UserRepository(BaseDbRepository[SysUser]):
             keyword: 关键字（匹配账号 / 姓名 / 邮箱 / 手机号）。
             status: 状态（精确）。
             ids: 限定集合（非空时只在该集合内筛选）。
-            role_id: 角色主键（非空时仅保留该角色直接分配的用户）。
             order_by: 排序字段（白名单外忽略）。
             order: 排序方向（asc / desc）。
             offset: 起始偏移（自 0 起）。
@@ -198,7 +191,7 @@ class UserRepository(BaseDbRepository[SysUser]):
         )
         statement = (
             self._apply_sort(self._select(), self._resolve_sort(sort_query))
-            .where(*self._filter_conditions(keyword=keyword, status=status, ids=ids, role_id=role_id))
+            .where(*self._filter_conditions(keyword=keyword, status=status, ids=ids))
             .order_by(self._column("id").asc())
             .offset(offset)
             .limit(limit)
@@ -211,7 +204,6 @@ class UserRepository(BaseDbRepository[SysUser]):
         keyword: str | None,
         status: str | None,
         ids: ConcurrentStableList[int] | None = None,
-        role_id: int | None = None,
     ) -> ConcurrentStableList[ColumnElement[bool]]:
         """组装列表 / 统计筛选条件。
 
@@ -219,7 +211,6 @@ class UserRepository(BaseDbRepository[SysUser]):
             keyword: 关键字（账号 / 姓名 / 邮箱 / 手机号模糊，大小写不敏感）。
             status: 状态（精确）。
             ids: 限定集合（非空时只在该集合内筛选；空 / None 不限定）。
-            role_id: 角色主键（非空时仅保留该角色直接分配的用户）。
 
         Returns:
             ConcurrentStableList[ColumnElement[bool]]: SQL 条件列表。
@@ -239,12 +230,6 @@ class UserRepository(BaseDbRepository[SysUser]):
             conditions.add(self._column("status") == status)
         if ids:
             conditions.add(self._column("id").in_(tuple(ids)))
-        if role_id is not None:
-            role_users = select(SysUserRole.user_id).where(
-                SysUserRole.role_id == role_id,
-                SysUserRole.deleted_at.is_(None),
-            )
-            conditions.add(self._column("id").in_(role_users))
         return conditions
 
     async def list_inactive(

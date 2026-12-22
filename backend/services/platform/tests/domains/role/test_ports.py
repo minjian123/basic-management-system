@@ -32,7 +32,13 @@ _EXPECTED: ConcurrentStableFrozenList[tuple[type, ConcurrentStableFrozenList[str
         (
             ports.RoleAssignmentPort,
             ConcurrentStableFrozenList(
-                ("list_role_ids_of_user", "count_by_user", "list_roles_of_user", "set_user_roles")
+                (
+                    "list_role_ids_of_user",
+                    "count_by_user",
+                    "list_roles_of_user",
+                    "set_user_roles",
+                    "list_user_ids_of_role",
+                )
             ),
         ),
         (

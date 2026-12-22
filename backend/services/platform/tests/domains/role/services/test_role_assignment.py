@@ -66,6 +66,23 @@ class TestRoleAssignmentService(PlatformTenantDbCase):
         assert await service.list_role_ids_of_user(int(user.id)) == [int(role.id)]
         assert await service.count_by_user(int(user.id)) == 1
 
+    async def test_list_user_ids_of_role(self) -> None:
+        """按角色读直接用户主键（不含软删除、按主键升序）。"""
+        role = await self.create_role(suffix="p-role-users")
+        other_role = await self.create_role(suffix="p-role-users-other")
+        first = await self.create_user(suffix="p-role-users-a")
+        second = await self.create_user(suffix="p-role-users-b")
+        outsider = await self.create_user(suffix="p-role-users-c")
+        await self.create_user_role(role_id=int(role.id), user_id=int(first.id))
+        await self.create_user_role(role_id=int(role.id), user_id=int(second.id))
+        await self.create_user_role(role_id=int(other_role.id), user_id=int(outsider.id))
+        service = self._service()
+
+        user_ids = await service.list_user_ids_of_role(int(role.id))
+
+        assert sorted(user_ids) == sorted((int(first.id), int(second.id)))
+        assert await service.list_user_ids_of_role(_ABSENT_ID) == []
+
     async def test_list_roles_of_user_empty_then_filled(self) -> None:
         """无绑定时回空（不查角色表），有绑定时按主键升序回摘要。"""
         user = await self.create_user(suffix="p2")

@@ -14,7 +14,7 @@ from typing import cast
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.objects import BaseValueObject
 from bms_core.core.serialization import normalize_collections
-from bms_core.workflow.base import WorkflowEventInstanceResult, WorkflowEventTriggerResult
+from bms_core.workflow.base import WorkflowEventInstanceResultValue, WorkflowEventTriggerResultValue
 
 __all__ = [
     "EVENT_TRIGGER_ENVELOPE_SCHEMA",
@@ -39,7 +39,7 @@ class EventTriggerEnvelope(BaseValueObject):
     """规范化请求指纹（SHA-256 十六进制）。"""
 
     result: ConcurrentStableDict[str, object]
-    """首次触发结果载荷（与 `WorkflowEventTriggerResult` 字段对齐）。"""
+    """首次触发结果载荷（与 `WorkflowEventTriggerResultValue` 字段对齐）。"""
 
 
 def compute_event_fingerprint(fields: ConcurrentStableDict[str, object]) -> str:
@@ -56,7 +56,7 @@ def compute_event_fingerprint(fields: ConcurrentStableDict[str, object]) -> str:
     return compute_request_fingerprint(fields)
 
 
-def event_result_to_payload(result: WorkflowEventTriggerResult) -> ConcurrentStableDict[str, object]:
+def event_result_to_payload(result: WorkflowEventTriggerResultValue) -> ConcurrentStableDict[str, object]:
     """触发结果值对象 → JSON 纯数据载荷。
 
     Args:
@@ -126,14 +126,14 @@ def _int_of(value: object) -> int | None:
     return int(value)
 
 
-def result_from_payload(payload: object) -> WorkflowEventTriggerResult | None:
+def result_from_payload(payload: object) -> WorkflowEventTriggerResultValue | None:
     """把结果载荷还原为触发结果值对象（非法结构返回 None）。
 
     Args:
         payload: 结果载荷映射（object；非映射按非法处理）。
 
     Returns:
-        WorkflowEventTriggerResult | None: 合法结果；结构非法返回 None。
+        WorkflowEventTriggerResultValue | None: 合法结果；结构非法返回 None。
     """
     if not isinstance(payload, Mapping):
         return None
@@ -158,7 +158,7 @@ def result_from_payload(payload: object) -> WorkflowEventTriggerResult | None:
     raw_instances = mapping.get("instances")
     if not isinstance(raw_instances, list | tuple | ConcurrentStableList):
         return None
-    instances: ConcurrentStableList[WorkflowEventInstanceResult] = ConcurrentStableList()
+    instances: ConcurrentStableList[WorkflowEventInstanceResultValue] = ConcurrentStableList()
     for raw in cast("list[object] | tuple[object, ...] | ConcurrentStableList[object]", raw_instances):
         if not isinstance(raw, Mapping):
             return None
@@ -175,7 +175,7 @@ def result_from_payload(payload: object) -> WorkflowEventTriggerResult | None:
         ):
             return None
         instances.add(
-            WorkflowEventInstanceResult(
+            WorkflowEventInstanceResultValue(
                 wait_id=cast("str", wait_id),
                 instance_id=cast("str", instance_id),
                 node_id=cast("str", node_id),
@@ -184,7 +184,7 @@ def result_from_payload(payload: object) -> WorkflowEventTriggerResult | None:
                 current_node_id=cast("str", current_node_id),
             )
         )
-    return WorkflowEventTriggerResult(
+    return WorkflowEventTriggerResultValue(
         event_type=event_type,
         event_name=event_name,
         status=status,
@@ -224,13 +224,13 @@ def parse_event_trigger_envelope(payload: object) -> EventTriggerEnvelope | None
     return EventTriggerEnvelope(fingerprint=fingerprint, result=result)
 
 
-def event_envelope_to_result(envelope: EventTriggerEnvelope) -> WorkflowEventTriggerResult | None:
+def event_envelope_to_result(envelope: EventTriggerEnvelope) -> WorkflowEventTriggerResultValue | None:
     """回执信封还原为触发结果（非法结果返回 None）。
 
     Args:
         envelope: 已解析信封。
 
     Returns:
-        WorkflowEventTriggerResult | None: 触发结果；结果非法返回 None。
+        WorkflowEventTriggerResultValue | None: 触发结果；结果非法返回 None。
     """
     return result_from_payload(envelope.result)

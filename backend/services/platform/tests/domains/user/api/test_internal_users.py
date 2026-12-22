@@ -66,6 +66,19 @@ class TestInternalUserApi(PlatformTenantSessionCase):
         assert [item["username"] for item in data["list"]] == [user.username]
         assert data["total"] == 1
 
+    async def test_query_role_filter(self) -> None:
+        """角色直接分配过滤经角色域公共端口生效。"""
+        role = await self.create_role(suffix="int-query-role")
+        member = await self.create_user(suffix="int-query-role-member")
+        await self.create_user_role(role_id=int(role.id), user_id=int(member.id))
+
+        async with service_http("platform", "notification") as client:
+            response = await client.post(f"{_API}/query", json={"role_id": int(role.id), "size": 10})
+
+        data = response.json()["data"]
+        assert [item["username"] for item in data["list"]] == [member.username]
+        assert data["total"] == 1
+
     async def test_query_rejects_invalid_status(self) -> None:
         """状态取值非法（10001）。"""
         async with service_http("platform", "notification") as client:

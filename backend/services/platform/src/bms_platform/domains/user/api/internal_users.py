@@ -45,6 +45,7 @@ from bms_platform.domains.user.services.users import (
     UserProfileService,
     UserResetTargetService,
 )
+from bms_platform.wiring import role_assignment
 
 router = BaseRouter(
     key="platform_internal_users",
@@ -181,7 +182,8 @@ async def query_users(req: InternalUserQueryRequest, uow: UowDep) -> ApiResponse
         ApiResponse: 统一响应，data 为分页用户只读行（主键升序）。
     """
     _require_status(req.status)
-    service = InternalUserQueryService(UserRepository(cast("DbSession", uow.session)))
+    session = cast("DbSession", uow.session)
+    service = InternalUserQueryService(UserRepository(session), role_assignment(session))
     rows, total = await service.query(
         keyword=req.keyword,
         status=req.status,

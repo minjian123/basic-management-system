@@ -21,6 +21,7 @@ from bms_platform.domains.user.services.users import (
     UserQueryService,
     UserResetTargetService,
 )
+from bms_platform.wiring import role_assignment
 from tests_support.cases import PlatformTenantDbCase
 
 pytestmark = pytest.mark.kiwi_id(3106)
@@ -111,7 +112,7 @@ class TestInternalUserQueryService(PlatformTenantDbCase):
         """按页取数与总数同口径。"""
         first = await self.create_user(suffix="internal-a")
         second = await self.create_user(suffix="internal-b")
-        service = InternalUserQueryService(UserRepository(self.session))
+        service = InternalUserQueryService(UserRepository(self.session), role_assignment(self.session))
 
         rows, total = await service.query(ids=ConcurrentStableList((int(first.id), int(second.id))), page=1, size=1)
 
@@ -121,7 +122,7 @@ class TestInternalUserQueryService(PlatformTenantDbCase):
     async def test_query_status_filter(self) -> None:
         """状态筛选（enabled / disabled）。"""
         disabled = await self.create_user(suffix="internal-disabled", status="disabled")
-        service = InternalUserQueryService(UserRepository(self.session))
+        service = InternalUserQueryService(UserRepository(self.session), role_assignment(self.session))
 
         rows, total = await service.query(status="disabled", ids=ConcurrentStableList((int(disabled.id),)))
 
@@ -136,7 +137,7 @@ class TestInternalUserQueryService(PlatformTenantDbCase):
         carol = await self.create_user(suffix="internal-role-c")
         await self.create_user_role(role_id=int(role.id), user_id=int(alice.id))
         await self.create_user_role(role_id=int(role.id), user_id=int(bob.id))
-        service = InternalUserQueryService(UserRepository(self.session))
+        service = InternalUserQueryService(UserRepository(self.session), role_assignment(self.session))
 
         rows, total = await service.query(role_id=int(role.id))
         assert {int(row.id) for row in rows} == {int(alice.id), int(bob.id)}
@@ -151,6 +152,25 @@ class TestInternalUserQueryService(PlatformTenantDbCase):
         )
         assert [int(row.id) for row in ids_rows] == [int(bob.id)]
         assert ids_total == 1
+
+    async def test_query_role_filter_empty_and_disjoint(self) -> None:
+        """角色无直接用户或与限定集合无交集时回空（不误查全量）。"""
+        empty_role = await self.create_role(suffix="internal-role-empty")
+        role = await self.create_role(suffix="internal-role-disjoint")
+        member = await self.create_user(suffix="internal-role-disjoint-member")
+        outsider = await self.create_user(suffix="internal-role-disjoint-outsider")
+        await self.create_user_role(role_id=int(role.id), user_id=int(member.id))
+        service = InternalUserQueryService(UserRepository(self.session), role_assignment(self.session))
+
+        empty_rows, empty_total = await service.query(role_id=int(empty_role.id))
+        assert not empty_rows
+        assert empty_total == 0
+
+        disjoint_rows, disjoint_total = await service.query(
+            role_id=int(role.id), ids=ConcurrentStableList((int(outsider.id),))
+        )
+        assert not disjoint_rows
+        assert disjoint_total == 0
 
 
 class TestUserProfileService(PlatformTenantDbCase):

@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from bms_core.core.objects import BaseValueObject
+from bms_core.core.roots import BaseFrameworkObject
 
 __all__ = ["ExpressionError", "ExpressionIssue"]
 
@@ -40,7 +41,7 @@ class ExpressionIssue(BaseValueObject):
     """相关变量 / 函数名（适用时）。"""
 
 
-class ExpressionError(ValueError):
+class ExpressionError(ValueError, BaseFrameworkObject):
     """表达式运行期求值 / 脚本执行异常（继承 ValueError）。"""
 
     def __init__(

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from bms_core.core.roots import BaseFrameworkObject
+
 __all__ = [
     "ASSIGNEE_REASON_INVALID_CONFIG",
     "ASSIGNEE_REASON_LIMIT_EXCEEDED",
@@ -23,7 +25,7 @@ ASSIGNEE_REASON_SOURCE_UNAVAILABLE = "assignee_source_unavailable"
 """跨服务能力取用失败 / 调用异常 / 非 2xx / 统一响应 code != 0 / 响应契约非法。"""
 
 
-class AssigneeResolutionError(Exception):
+class AssigneeResolutionError(Exception, BaseFrameworkObject):
     """审批人解析异常（携带原因分类，由服务层映射 60002 / 60009）。"""
 
     def __init__(self, reason: str, message: str = "") -> None:

@@ -43,7 +43,7 @@ def _empty_inputs() -> ConcurrentStableDict[str, object]:
     return ConcurrentStableDict()
 
 
-class ServiceTaskExecutionFailure(Exception):
+class ServiceTaskExecutionFailure(Exception, BaseFrameworkObject):
     """服务任务执行期失败（供执行器统一重试 / 映射 reason）。"""
 
     def __init__(self, reason: str, detail: str, *, retryable: bool) -> None:

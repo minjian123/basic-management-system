@@ -6,7 +6,7 @@ import re
 
 from sqlalchemy.exc import IntegrityError
 
-from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
 from bms_core.core.exceptions import ServiceUnavailableError
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseFrameworkObject
@@ -15,6 +15,7 @@ from bms_core.models.platform.user import SysUser
 from bms_core.schemas.pagination import BasePageQuery
 from bms_core.services.base_service import BaseService
 from bms_core.tenant.membership import TenantMembershipStore
+from bms_platform.domains.role.public import RoleAssignmentPort
 from bms_platform.domains.user.repositories.user import UserRepository
 from bms_platform.domains.user.schemas.users import (
     UserCreateResult,
@@ -96,13 +97,15 @@ class InternalUserQueryService(BaseFrameworkObject):
     **不返回**口令哈希与锁定字段。只读：不写库、不开写事务、不产事件；完整用户域 CRUD 归 `02_01`。
     """
 
-    def __init__(self, users: UserRepository) -> None:
+    def __init__(self, users: UserRepository, role_assignment: RoleAssignmentPort) -> None:
         """初始化。
 
         Args:
             users: 用户仓储（租户库 `sys_user`）。
+            role_assignment: 角色分配只读端口（角色域公共出口，按角色取直接用户）。
         """
         self._users = users
+        self._role_assignment = role_assignment
 
     async def query(
         self,
@@ -128,9 +131,20 @@ class InternalUserQueryService(BaseFrameworkObject):
             tuple[ConcurrentStableList[SysUser], int]: 当前页用户与总条数（主键升序）。
         """
         scoped_ids = ids if ids else None
+        if role_id is not None:
+            role_user_ids = await self._role_assignment.list_user_ids_of_role(role_id)
+            if not role_user_ids:
+                return ConcurrentStableList(), 0
+            if scoped_ids is None:
+                scoped_ids = role_user_ids
+            else:
+                role_user_set = ConcurrentStableSet(role_user_ids)
+                scoped_ids = ConcurrentStableList(value for value in scoped_ids if value in role_user_set)
+                if not scoped_ids:
+                    return ConcurrentStableList(), 0
         query = BasePageQuery(page=page, size=size)
-        rows = await self._users.list_filtered(query, keyword=keyword, status=status, ids=scoped_ids, role_id=role_id)
-        total = await self._users.count_filtered(keyword=keyword, status=status, ids=scoped_ids, role_id=role_id)
+        rows = await self._users.list_filtered(query, keyword=keyword, status=status, ids=scoped_ids)
+        total = await self._users.count_filtered(keyword=keyword, status=status, ids=scoped_ids)
         return rows, total
 
 

@@ -300,7 +300,7 @@ class _IdempotencyLease(BaseValueObject):
     """幂等回放结果（非 None 时直接返回，不执行业务）。"""
 
 
-class _RecordIdempotencyCollision(Exception):
+class _RecordIdempotencyCollision(Exception, BaseFrameworkObject):
     """审批记录唯一约束碰撞内部信号（由公开包装回滚后按数据库兜底回放或报冲突）。"""
 
 

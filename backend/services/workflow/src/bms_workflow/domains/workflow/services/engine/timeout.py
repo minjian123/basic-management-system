@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from bms_core.config.base import BaseConfigSource
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.logging import get_logger
-from bms_core.core.roots import BaseFrameworkObject
+from bms_core.core.roots import BaseFrameworkObject, BaseValueObject
 from bms_core.models.base import utc_now
 from bms_workflow.domains.workflow.services.assignee.config import NodeConfig
 
@@ -45,7 +45,7 @@ _LOGGER = get_logger("bms.workflow.engine")
 
 
 @dataclass(frozen=True)
-class _CachedTimeout:
+class _CachedTimeout(BaseValueObject):
     """全局超时天数缓存项。"""
 
     expires_at: datetime

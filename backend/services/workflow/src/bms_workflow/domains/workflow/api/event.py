@@ -19,7 +19,7 @@ from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.idempotency.base import IDEMPOTENCY_HEADER
 from bms_core.schemas.common import ApiResponse
 from bms_core.workflow.base import BaseWorkflowEngine
-from bms_core.workflow.base import WorkflowEventTriggerResult as CoreTriggerResult
+from bms_core.workflow.base import WorkflowEventTriggerResultValue as CoreTriggerResult
 from bms_workflow.capabilities import CAPABILITY_WORKFLOW_EVENT_TRIGGER
 from bms_workflow.domains.workflow.api.action_support import mark_approve_audit_action
 from bms_workflow.domains.workflow.schemas.event import (

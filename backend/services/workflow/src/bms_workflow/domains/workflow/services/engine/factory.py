@@ -34,7 +34,7 @@ from bms_core.workflow.base import (
     ProcessDefinition,
     ProcessInstance,
     WorkflowAction,
-    WorkflowEventTriggerResult,
+    WorkflowEventTriggerResultValue,
 )
 from bms_workflow.domains.workflow.services.assignee.clients import AssigneeCapabilityGateway
 from bms_workflow.domains.workflow.services.engine.engine_service import (
@@ -317,7 +317,7 @@ class SpiffWorkflowEngine(BaseWorkflowEngine):
         payload: Any = None,
         trigger_ref: str | None = None,
         idempotency_key: str | None = None,
-    ) -> WorkflowEventTriggerResult:
+    ) -> WorkflowEventTriggerResultValue:
         """内部事件触发（消息定向匹配 / 信号广播唤醒等待中的捕获事件）。
 
         Args:
@@ -331,7 +331,7 @@ class SpiffWorkflowEngine(BaseWorkflowEngine):
             idempotency_key: 幂等键（可选）。
 
         Returns:
-            WorkflowEventTriggerResult: 逐等待行结果摘要。
+            WorkflowEventTriggerResultValue: 逐等待行结果摘要。
         """
         return await self._event_service.trigger_event(
             event_type,

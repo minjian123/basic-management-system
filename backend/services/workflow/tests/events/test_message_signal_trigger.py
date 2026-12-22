@@ -44,8 +44,8 @@ from bms_core.workflow.base import (
     ProcessDefinition,
     ProcessInstance,
     WorkflowAction,
-    WorkflowEventInstanceResult,
-    WorkflowEventTriggerResult,
+    WorkflowEventInstanceResultValue,
+    WorkflowEventTriggerResultValue,
 )
 from bms_core.workflow.errors import (
     WorkflowDuplicateSubmissionError,
@@ -1141,7 +1141,7 @@ class TestTriggerErrorsAndIdempotency(_MessageCase):
         fields: ConcurrentStableDict[str, object] = ConcurrentStableDict({"event_type": "message", "event_name": "x"})
         fingerprint = compute_event_fingerprint(fields)
         assert len(fingerprint) == 64
-        result = WorkflowEventTriggerResult(
+        result = WorkflowEventTriggerResultValue(
             event_type="message",
             event_name="x",
             status="triggered",
@@ -1149,7 +1149,7 @@ class TestTriggerErrorsAndIdempotency(_MessageCase):
             triggered=1,
             instances=ConcurrentStableList(
                 (
-                    WorkflowEventInstanceResult(
+                    WorkflowEventInstanceResultValue(
                         wait_id="1",
                         instance_id="2",
                         node_id="n",
@@ -1286,7 +1286,7 @@ class TestTriggerErrorsAndIdempotency(_MessageCase):
     async def test_envelope_invalid_item_and_execute_failure_release(self) -> None:
         """信封含非映射条目返回 None；执行体抛出时按占用状态释放或不释放幂等键。"""
         payload = event_result_to_payload(
-            WorkflowEventTriggerResult(
+            WorkflowEventTriggerResultValue(
                 event_type="message",
                 event_name="x",
                 status="triggered",
@@ -1294,7 +1294,7 @@ class TestTriggerErrorsAndIdempotency(_MessageCase):
                 triggered=1,
                 instances=ConcurrentStableList(
                     (
-                        WorkflowEventInstanceResult(
+                        WorkflowEventInstanceResultValue(
                             wait_id="1",
                             instance_id="2",
                             node_id="n",
@@ -1314,7 +1314,7 @@ class TestTriggerErrorsAndIdempotency(_MessageCase):
         store = _MemoryIdempotency()
         events = self._event_service(engine, idempotency=store)
 
-        async def explode(_request: object) -> WorkflowEventTriggerResult:
+        async def explode(_request: object) -> WorkflowEventTriggerResultValue:
             raise RuntimeError("execute boom")
 
         self.monkeypatch.setattr(events, "_execute_trigger", explode)
@@ -1835,7 +1835,7 @@ class TestTriggerConcurrencyAndApi(_MessageCase):
             assert isinstance(approve_result, WorkflowTaskActionError)
         else:
             assert isinstance(approve_result, ProcessInstance)
-        assert isinstance(trigger_result, WorkflowEventTriggerResult)
+        assert isinstance(trigger_result, WorkflowEventTriggerResultValue)
         assert trigger_result.status in ("triggered", "canceled", "skipped")
         row = await self._row(instance_id)
         assert row is not None and row.status in ("running", "finished")

@@ -37,8 +37,8 @@ __all__ = [
     "ProcessDefinition",
     "ProcessInstance",
     "WorkflowAction",
-    "WorkflowEventInstanceResult",
-    "WorkflowEventTriggerResult",
+    "WorkflowEventInstanceResultValue",
+    "WorkflowEventTriggerResultValue",
     "WorkflowTask",
     "get_workflow_engine",
     "is_valid_workflow_transition",
@@ -140,17 +140,17 @@ class ProcessInstance(BaseProcessContract):
     """首次完整实例摘要载荷（幂等回放与 HTTP 首结果一致；缺省 None 由调用方回落读库）。"""
 
 
-def _empty_event_instance_results() -> ConcurrentStableList[WorkflowEventInstanceResult]:
+def _empty_event_instance_results() -> ConcurrentStableList[WorkflowEventInstanceResultValue]:
     """构造空的逐等待行触发结果列表（供 dataclass 默认工厂类型推断）。
 
     Returns:
-        ConcurrentStableList[WorkflowEventInstanceResult]: 空结果列表。
+        ConcurrentStableList[WorkflowEventInstanceResultValue]: 空结果列表。
     """
     return ConcurrentStableList()
 
 
 @dataclass(frozen=True)
-class WorkflowEventInstanceResult(BaseValueObject):
+class WorkflowEventInstanceResultValue(BaseValueObject):
     """内部事件触发的逐等待行结果（消息 / 信号触发摘要条目）。"""
 
     wait_id: str
@@ -173,7 +173,7 @@ class WorkflowEventInstanceResult(BaseValueObject):
 
 
 @dataclass(frozen=True)
-class WorkflowEventTriggerResult(BaseValueObject):
+class WorkflowEventTriggerResultValue(BaseValueObject):
     """内部事件触发结果（逐等待行摘要与计数汇总）。"""
 
     event_type: str
@@ -206,7 +206,9 @@ class WorkflowEventTriggerResult(BaseValueObject):
     truncated: bool = False
     """候选数超过匹配上限时为 True（剩余等待行保留待下次触发）。"""
 
-    instances: ConcurrentStableList[WorkflowEventInstanceResult] = field(default_factory=_empty_event_instance_results)
+    instances: ConcurrentStableList[WorkflowEventInstanceResultValue] = field(
+        default_factory=_empty_event_instance_results
+    )
     """逐等待行结果（按等待行主键升序）。"""
 
 
@@ -404,7 +406,7 @@ class BaseWorkflowEngine(BasePluggable, ABC):
         payload: ConcurrentStableDict[str, object] | None = None,
         trigger_ref: str | None = None,
         idempotency_key: str | None = None,
-    ) -> WorkflowEventTriggerResult:
+    ) -> WorkflowEventTriggerResultValue:
         """内部事件触发（消息定向匹配 / 信号广播唤醒等待中的捕获事件）。
 
         Args:
@@ -418,7 +420,7 @@ class BaseWorkflowEngine(BasePluggable, ABC):
             idempotency_key: 幂等键（可选；HTTP 入口必填）。
 
         Returns:
-            WorkflowEventTriggerResult: 逐等待行结果与计数汇总（未匹配返回 `status="unmatched"`）。
+            WorkflowEventTriggerResultValue: 逐等待行结果与计数汇总（未匹配返回 `status="unmatched"`）。
         """
 
 
