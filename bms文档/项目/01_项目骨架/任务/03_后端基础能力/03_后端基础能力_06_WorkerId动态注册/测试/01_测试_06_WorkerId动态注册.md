@@ -110,3 +110,7 @@
 | 修法 | 两测试基类 `setup_layer()` 用 `monkeypatch.setattr(id_generator, "_worker_id", ...)` 快照，夹具收尾自动恢复 |
 | 验证 | `libs/bms_core/tests/workerid/test_redis.py` + `test_null.py` 单进程 **24 passed**；两文件 ruff / format / pyright 通过 |
 | 处置 | 纯缺陷修复，回写本任务记录；不新立任务 / 不新增需求编号 |
+
+## 9. 原型对照结论 <a id="prototype-review"></a>
+
+不适用：本任务仅涉及后端 WorkerId 取号能力与测试隔离修复，无界面可见变更，不涉及原型对照。
