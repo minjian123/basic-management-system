@@ -896,6 +896,20 @@ class TestDeclarationValidation(UnitCase):
             for item in validate_scope_resource_types(disabled_module, _snapshot(), label="产品 demo")
         )
 
+        existing_disabled = _snapshot(
+            records=ConcurrentStableDict(
+                {
+                    "services": ConcurrentStableList(
+                        [_module(service_key="legacy", module_key="legacy", status="disabled")]
+                    )
+                }
+            ),
+            owners=ConcurrentStableDict({"services": ConcurrentStableDict({"legacy": "demo"})}),
+        )
+        assert not len(
+            validate_scope_resource_types(_payload(resource_types=[good]), existing_disabled, label="产品 demo")
+        )
+
         snapshot = _snapshot(owners=ConcurrentStableDict({"resource_types": ConcurrentStableDict({"demo.doc": "x"})}))
         assert any(
             "已被产品 x 注册" in item
