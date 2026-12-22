@@ -24,7 +24,12 @@ import {
   type ModelerDefinitionInput,
   type ModelerElement,
   type ModelerErrorTarget,
+  type ModelerExpressionContext,
+  type ModelerExpressionKind,
+  type ModelerExpressionValidation,
+  type ModelerExtensionState,
   type ModelerPhase,
+  type ModelerServiceTaskHandler,
   type ModelerSubmitResult,
   type ModelerValidateError,
   type ModelerValidateResult,
@@ -72,6 +77,33 @@ export type ModelerValidateHandler = (input: {
   xml: string
 }) => Promise<ModelerValidateResult | undefined>
 
+/** 取服务任务处理器清单处理函数（可选；未注入即占位零请求）。 */
+export type ModelerServiceTaskHandlersHandler = () => Promise<ModelerServiceTaskHandler[] | undefined>
+
+/** 取表达式上下文目录处理函数（可选；未注入即占位零请求）。 */
+export type ModelerExpressionContextHandler = (input: {
+  /** BPMN XML。 */
+  xml: string
+  /** 定义标识。 */
+  definitionKey?: string
+  /** 版本号。 */
+  version?: number
+}) => Promise<ModelerExpressionContext | undefined>
+
+/** 校验表达式处理函数（可选；未注入即占位零请求）。 */
+export type ModelerValidateExpressionHandler = (input: {
+  /** 表达式 / 脚本正文。 */
+  expression: string
+  /** 表达式类型。 */
+  kind: ModelerExpressionKind
+  /** BPMN XML。 */
+  xml: string
+  /** 定义标识。 */
+  definitionKey?: string
+  /** 版本号。 */
+  version?: number
+}) => Promise<ModelerExpressionValidation | undefined>
+
 /** 注入的处理函数集（未注入的项按占位：不请求、不动作）。 */
 export interface ModelerJobs {
   /** 取定义（含版本与 XML）。 */
@@ -82,6 +114,12 @@ export interface ModelerJobs {
   deploy?: ModelerDeployHandler
   /** 引擎预解析（发布前校验）。 */
   validate?: ModelerValidateHandler
+  /** 取服务任务处理器清单（可选扩展数据通路）。 */
+  loadServiceTaskHandlers?: ModelerServiceTaskHandlersHandler
+  /** 取表达式上下文目录（可选扩展数据通路）。 */
+  loadExpressionContext?: ModelerExpressionContextHandler
+  /** 校验表达式（可选扩展数据通路）。 */
+  validateExpression?: ModelerValidateExpressionHandler
 }
 
 /** 提交种类（保存草稿 / 发布）。 */
@@ -123,6 +161,21 @@ function readErrorDetails(error: unknown): ModelerValidateError[] {
     }
     if (typeof record.property === 'string' && record.property !== '') {
       detail.property = record.property
+    }
+    if (typeof record.line === 'number' && Number.isFinite(record.line)) {
+      detail.line = record.line
+    }
+    if (typeof record.column === 'number' && Number.isFinite(record.column)) {
+      detail.column = record.column
+    }
+    if (typeof record.offset === 'number' && Number.isFinite(record.offset)) {
+      detail.offset = record.offset
+    }
+    if (typeof record.length === 'number' && Number.isFinite(record.length)) {
+      detail.length = record.length
+    }
+    if (typeof record.variable === 'string' && record.variable !== '') {
+      detail.variable = record.variable
     }
     details.push(detail)
   }
@@ -166,6 +219,20 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
   errorTarget: ModelerErrorTarget | undefined
   /** 校验错误全部明细（后端 `60006` 的 `errors` 列表，供多元素高亮消费）。 */
   errorDetails: ModelerValidateError[] = []
+  /** 服务任务处理器清单缓存。 */
+  serviceTaskHandlers: ModelerServiceTaskHandler[] = []
+  /** 服务任务处理器清单加载状态。 */
+  serviceTaskHandlerState: ModelerExtensionState = 'idle'
+  /** 服务任务处理器清单错误文案。 */
+  serviceTaskHandlerError = ''
+  /** 表达式上下文目录缓存。 */
+  expressionContext: ModelerExpressionContext | undefined
+  /** 表达式上下文加载状态。 */
+  expressionContextState: ModelerExtensionState = 'idle'
+  /** 表达式上下文错误文案。 */
+  expressionContextError = ''
+  /** 表达式上下文是否已过期（XML / 变量声明变化后为真）。 */
+  expressionContextStale = false
   /** 待确认覆盖的导入 XML（空串表示无待确认导入）。 */
   importPending = ''
   /** 最近一次校验结果。 */
@@ -221,9 +288,9 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
     return nextVersion(this.definition.version)
   }
 
-  /** 选中元素（未选中返回 `undefined`）。 */
+  /** 选中元素（未选中返回 `undefined`；顺序流以 `sequenceFlow` 类型参与）。 */
   get selected(): ModelerElement | undefined {
-    return this.structure.elements.find((element) => element.id === this.selectedId)
+    return this.resolveElement(this.selectedId)
   }
 
   /** 取数处理是否已注入。 */
@@ -259,6 +326,13 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
    */
   setJobs(jobs: ModelerJobs): void {
     this.jobs = jobs
+    this.serviceTaskHandlers = []
+    this.serviceTaskHandlerState = 'idle'
+    this.serviceTaskHandlerError = ''
+    this.expressionContext = undefined
+    this.expressionContextState = 'idle'
+    this.expressionContextError = ''
+    this.expressionContextStale = false
     this.touch()
   }
 
@@ -297,6 +371,27 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
     this.errorTarget = undefined
     this.errorDetails = []
     this.importPending = ''
+    this.expressionContext = undefined
+    this.expressionContextState = 'idle'
+    this.expressionContextError = ''
+    this.expressionContextStale = false
+    this.touch()
+  }
+
+  /**
+   * 更新定义元数据（名称 / 定义标识；流程级属性区使用）。
+   *
+   * @param patch 元数据增量。
+   */
+  updateDefinitionMeta(patch: { definitionKey?: string; name?: string }): void {
+    const next = { ...this.definition }
+    if (patch.definitionKey !== undefined) {
+      next.definitionKey = String(patch.definitionKey)
+    }
+    if (patch.name !== undefined) {
+      next.name = String(patch.name)
+    }
+    this.definition = next
     this.touch()
   }
 
@@ -346,6 +441,9 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
     this.errorMessage = ''
     this.errorTarget = undefined
     this.errorDetails = []
+    if (this.expressionContext !== undefined || this.expressionContextState !== 'idle') {
+      this.expressionContextStale = true
+    }
     this.touch()
   }
 
@@ -357,12 +455,20 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
    */
   importXml(xml: string): boolean {
     const source = String(xml ?? '')
-    const check = validateBpmnStructure(source)
+    const handlers =
+      this.serviceTaskHandlerState === 'ready' || this.serviceTaskHandlerState === 'empty'
+        ? this.serviceTaskHandlers
+        : undefined
+    const check = validateBpmnStructure(source, { handlers })
     if (!check.valid) {
       this.validateResult = check
       this.phase = 'failed'
-      this.errorMessage = check.errors[0]?.message ?? '导入的 BPMN XML 非法'
-      this.errorTarget = check.errors[0]?.elementId === undefined ? undefined : { code: 60006, elementId: check.errors[0].elementId, i18nKey: 'error.60006', refresh: false }
+      const firstError = check.errors[0] as ModelerValidateError
+      this.errorMessage = firstError.message
+      this.errorTarget =
+        firstError.elementId === undefined
+          ? undefined
+          : { code: 60006, elementId: firstError.elementId, i18nKey: 'error.60006', refresh: false }
       this.touch()
       return false
     }
@@ -373,6 +479,7 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
     this.errorMessage = ''
     this.errorTarget = undefined
     this.importPending = ''
+    this.invalidateExpressionContext()
     this.touch()
     return true
   }
@@ -426,23 +533,185 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
    * @returns 选中元素；未命中返回 `undefined`。
    */
   select(elementId?: string): ModelerElement | undefined {
-    const target =
-      elementId === undefined || elementId === ''
-        ? undefined
-        : this.structure.elements.find((element) => element.id === elementId)
+    const target = elementId === undefined ? undefined : this.resolveElement(elementId)
     this.selectedId = target?.id ?? ''
     this.touch()
     return target
   }
 
   /**
-   * 校验（前端结构校验 + 注入式引擎预解析合并）。
+   * 解析元素 / 顺序流为可选中元素（顺序流以 `sequenceFlow` 类型参与属性面板）。
+   *
+   * @param elementId 元素标识。
+   * @returns 选中元素；未命中返回 `undefined`。
+   */
+  private resolveElement(elementId: string): ModelerElement | undefined {
+    if (elementId === '') {
+      return undefined
+    }
+    const element = this.structure.elements.find((item) => item.id === elementId)
+    if (element !== undefined) {
+      return element
+    }
+    const flow = this.structure.flows.find((item) => item.id === elementId)
+    if (flow === undefined) {
+      return undefined
+    }
+    return flow.name === undefined
+      ? { id: flow.id, type: 'sequenceFlow' }
+      : { id: flow.id, type: 'sequenceFlow', name: flow.name }
+  }
+
+  /**
+   * 加载服务任务处理器清单（懒加载 / 缓存 / 强制刷新；未就绪或未注入零请求）。
+   *
+   * @param force 是否强制刷新。
+   * @returns 处理器键清单（失败 / 占位返回空数组）。
+   */
+  async loadServiceTaskHandlers(force = false): Promise<string[]> {
+    const handler = this.jobs.loadServiceTaskHandlers
+    if (!this.ready || handler === undefined) {
+      return []
+    }
+    if (!force && (this.serviceTaskHandlerState === 'ready' || this.serviceTaskHandlerState === 'empty')) {
+      return this.serviceTaskHandlers.map((item) => item.handlerKey)
+    }
+    this.serviceTaskHandlerState = 'loading'
+    this.serviceTaskHandlerError = ''
+    this.requestCount += 1
+    this.touch()
+    try {
+      const list = await handler()
+      if (this.isDisposed) {
+        return []
+      }
+      this.serviceTaskHandlers = Array.isArray(list) ? [...list] : []
+      this.serviceTaskHandlerState = this.serviceTaskHandlers.length === 0 ? 'empty' : 'ready'
+      this.touch()
+      return this.serviceTaskHandlers.map((item) => item.handlerKey)
+    } catch (error) {
+      if (this.isDisposed) {
+        return []
+      }
+      this.serviceTaskHandlers = []
+      this.serviceTaskHandlerState = 'error'
+      this.serviceTaskHandlerError = error instanceof Error && error.message !== '' ? error.message : '服务任务处理器清单加载失败'
+      this.touch()
+      return []
+    }
+  }
+
+  /**
+   * 加载表达式上下文目录（懒加载 / 缓存 / 过期刷新；未就绪或未注入零请求）。
+   *
+   * @param options 选项（`force` 强制刷新）。
+   * @returns 变量路径清单（失败 / 占位返回空数组）。
+   */
+  async loadExpressionContext(options: { force?: boolean } = {}): Promise<string[]> {
+    const handler = this.jobs.loadExpressionContext
+    if (!this.ready || handler === undefined) {
+      return []
+    }
+    if (
+      options.force !== true &&
+      !this.expressionContextStale &&
+      (this.expressionContextState === 'ready' || this.expressionContextState === 'empty')
+    ) {
+      return this.expressionVariableNames()
+    }
+    this.expressionContextState = 'loading'
+    this.expressionContextError = ''
+    this.requestCount += 1
+    this.touch()
+    try {
+      const context = await handler({
+        xml: this.definition.xml,
+        definitionKey: this.definition.definitionKey === '' ? undefined : this.definition.definitionKey,
+        version: this.definition.version === 0 ? undefined : this.definition.version,
+      })
+      if (this.isDisposed) {
+        return []
+      }
+      this.expressionContext = context
+      this.expressionContextStale = false
+      this.expressionContextState = context === undefined ? 'empty' : 'ready'
+      this.touch()
+      return this.expressionVariableNames()
+    } catch (error) {
+      if (this.isDisposed) {
+        return []
+      }
+      this.expressionContext = undefined
+      this.expressionContextStale = false
+      this.expressionContextState = 'error'
+      this.expressionContextError = error instanceof Error && error.message !== '' ? error.message : '表达式上下文加载失败'
+      this.touch()
+      return []
+    }
+  }
+
+  /** 当前表达式上下文变量路径清单。 */
+  private expressionVariableNames(): string[] {
+    return (this.expressionContext?.variables ?? []).map((item) => item.name)
+  }
+
+  /** 使表达式上下文过期（变量 / 表单字段变化时调用）。 */
+  invalidateExpressionContext(): void {
+    if (this.expressionContext !== undefined || this.expressionContextState !== 'idle') {
+      this.expressionContextStale = true
+      this.touch()
+    }
+  }
+
+  /**
+   * 校验表达式（未就绪 / 未注入返回 `undefined` 零请求；失败降级不抛出）。
+   *
+   * @param input 表达式与类型。
+   * @returns 校验结果；不可用 / 失败返回 `undefined`。
+   */
+  async validateExpression(input: {
+    expression: string
+    kind: ModelerExpressionKind
+  }): Promise<ModelerExpressionValidation | undefined> {
+    const handler = this.jobs.validateExpression
+    if (!this.ready || handler === undefined) {
+      return undefined
+    }
+    this.requestCount += 1
+    this.touch()
+    try {
+      const result = await handler({
+        expression: input.expression,
+        kind: input.kind,
+        xml: this.definition.xml,
+        definitionKey: this.definition.definitionKey === '' ? undefined : this.definition.definitionKey,
+        version: this.definition.version === 0 ? undefined : this.definition.version,
+      })
+      return result
+    } catch (error) {
+      if (!this.isDisposed) {
+        this.errorMessage = error instanceof Error && error.message !== '' ? error.message : '表达式校验失败'
+        this.touch()
+      }
+      return undefined
+    }
+  }
+
+  /**
+   * 校验（前端全量结构校验 + 注入式引擎预解析合并）。
    *
    * @param options 选项（`engine` 为真时追加引擎预解析；缺省为真）。
    * @returns 校验结果。
    */
   async validate(options: { engine?: boolean } = {}): Promise<ModelerValidateResult> {
-    const structure = validateBpmnStructure(this.definition.xml)
+    if (this.ready && this.jobs.loadServiceTaskHandlers !== undefined && this.serviceTaskHandlerState === 'idle') {
+      await this.loadServiceTaskHandlers()
+    }
+    const handlers =
+      this.serviceTaskHandlerState === 'ready' || this.serviceTaskHandlerState === 'empty'
+        ? this.serviceTaskHandlers
+        : undefined
+    const structure = validateBpmnStructure(this.definition.xml, { handlers })
     const handler = this.jobs.validate
     if (options.engine === false || !this.ready || handler === undefined) {
       this.validateResult = structure
@@ -529,6 +798,7 @@ export abstract class BaseProcessModeler extends BasePlaceholderState {
     this.validateResult = undefined
     this.errorMessage = ''
     this.errorTarget = undefined
+    this.invalidateExpressionContext()
     this.touch()
   }
 

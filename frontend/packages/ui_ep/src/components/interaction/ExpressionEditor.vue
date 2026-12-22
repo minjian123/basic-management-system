@@ -50,6 +50,8 @@ interface Props {
   templates?: ExpressionTemplate[]
   /** 外部诊断。 */
   diagnostics?: EditorDiagnostic[]
+  /** 可选外部异步校验处理函数（返回 undefined 时回落本地轻校验）。 */
+  validateHandler?: (value: string) => Promise<ExpressionValidateResult | undefined>
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -60,6 +62,7 @@ const props = withDefaults(defineProps<Props>(), {
   variables: () => [],
   templates: () => [],
   diagnostics: () => [],
+  validateHandler: undefined,
 })
 
 const emit = defineEmits<{
@@ -70,6 +73,7 @@ const emit = defineEmits<{
 
 const editor = ref<{ insert: (text: string) => void; getValue: () => string }>()
 const innerDiagnostics = ref<EditorDiagnostic[]>([])
+const validating = ref(false)
 const { state, setState } = useBaseDataState()
 
 /** 生效诊断。 */
@@ -89,16 +93,35 @@ function insertTemplate(template: ExpressionTemplate): void {
   emit('insert', { token: { key: template.key, label: template.label, insert: template.expression } })
 }
 
-/** 校验（前端轻校验：空内容视为合法；具体规则以后端接口为准）。 */
-function runValidate(): ExpressionValidateResult {
-  const value = editor.value?.getValue() ?? props.modelValue
-  const diagnostics: EditorDiagnostic[] =
-    value.trim() === '' ? [] : innerValidate(value)
-  innerDiagnostics.value = diagnostics
-  const result: ExpressionValidateResult = { valid: diagnostics.length === 0, diagnostics }
-  setState(result.valid ? 'ready' : 'error')
-  emit('validate', result)
-  return result
+/** 校验（优先外部异步校验；未提供 / 返回 undefined 时回落本地轻校验）。 */
+async function runValidate(): Promise<ExpressionValidateResult> {
+  const value = typeof editor.value?.getValue === 'function' ? editor.value.getValue() : props.modelValue
+  const fallback: ExpressionValidateResult = {
+    valid: value.trim() === '' ? true : innerValidate(value).length === 0,
+    diagnostics: value.trim() === '' ? [] : innerValidate(value),
+  }
+  if (props.validateHandler !== undefined) {
+    validating.value = true
+    setState('loading')
+    try {
+      const external = await props.validateHandler(value)
+      if (external !== undefined) {
+        innerDiagnostics.value = external.diagnostics
+        const result: ExpressionValidateResult = { valid: external.valid, diagnostics: external.diagnostics }
+        setState(result.valid ? 'ready' : 'error')
+        emit('validate', result)
+        return result
+      }
+    } catch {
+      // 外部校验失败按回落处理（不阻断编辑）
+    } finally {
+      validating.value = false
+    }
+  }
+  innerDiagnostics.value = fallback.diagnostics
+  setState(fallback.valid ? 'ready' : 'error')
+  emit('validate', fallback)
+  return fallback
 }
 
 /** 轻校验：括号配对与非法运算符（示例口径，后端强制）。 */
@@ -116,7 +139,7 @@ function innerValidate(value: string): EditorDiagnostic[] {
 <template>
   <div class="bms-expression-editor" data-test="expression-editor" :data-state="state">
     <div class="bms-expression-editor__toolbar" data-test="toolbar">
-      <el-button data-test="validate" size="small" :disabled="readOnly" @click="runValidate">校验</el-button>
+      <el-button data-test="validate" size="small" :disabled="readOnly" :loading="validating" @click="runValidate">校验</el-button>
     </div>
     <div class="bms-expression-editor__body">
       <div class="bms-expression-editor__main">

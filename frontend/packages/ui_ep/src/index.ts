@@ -763,9 +763,22 @@ export {
   type ApprovalHttpRequest,
 } from './utils/approvalFlowHttp'
 export {
+  buildExpressionContextRequestBody,
+  buildExpressionValidateRequestBody,
   createHttpProcessModelerJobs,
   mapDefinitionDetail,
   mapDefinitionVersionItem,
+  mapExpressionContext,
+  mapExpressionFunction,
+  mapExpressionIssue,
+  mapExpressionLimits,
+  mapExpressionValidation,
+  mapExpressionVariable,
+  mapServiceTaskField,
+  mapServiceTaskHandlerItem,
+  mapServiceTaskHandlerList,
+  type ExpressionContextRequestInput,
+  type ExpressionValidateRequestInput,
   type HttpProcessModelerJobs,
   type ModelerHistoryVersion,
 } from './utils/processModelerHttp'

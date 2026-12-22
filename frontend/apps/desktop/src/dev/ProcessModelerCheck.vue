@@ -40,29 +40,86 @@ onBeforeUnmount(() => {
   }
 })
 
-/** 合法最小流程（开始 → 用户任务 → 结束）。 */
+/** 合法最小流程（开始 → 用户任务 → 结束，含图形布局 DI）。 */
 const VALID_XML = [
-  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">',
-  '  <bpmn:process id="Process_1">',
+  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bms="http://bms.local/schema/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI">',
+  '  <bpmn:process id="Process_1" isExecutable="true">',
   '    <bpmn:startEvent id="s1" name="发起" />',
   '    <bpmn:userTask id="t1" name="主管审批" bms:assigneeSource="subject-chain" bms:assigneeValue="dept-manager" bms:multiRule="all" />',
   '    <bpmn:endEvent id="e1" name="结束" />',
   '    <bpmn:sequenceFlow id="f1" sourceRef="s1" targetRef="t1" />',
   '    <bpmn:sequenceFlow id="f2" sourceRef="t1" targetRef="e1" />',
   '  </bpmn:process>',
+  '  <bpmndi:BPMNDiagram id="Diagram_1">',
+  '    <bpmndi:BPMNPlane id="Plane_1" bpmnElement="Process_1">',
+  '      <bpmndi:BPMNShape id="s1_di" bpmnElement="s1"><dc:Bounds x="160" y="80" width="36" height="36" /></bpmndi:BPMNShape>',
+  '      <bpmndi:BPMNShape id="t1_di" bpmnElement="t1"><dc:Bounds x="250" y="58" width="100" height="80" /></bpmndi:BPMNShape>',
+  '      <bpmndi:BPMNShape id="e1_di" bpmnElement="e1"><dc:Bounds x="410" y="80" width="36" height="36" /></bpmndi:BPMNShape>',
+  '      <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="196" y="98" /><di:waypoint x="250" y="98" /></bpmndi:BPMNEdge>',
+  '      <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="350" y="98" /><di:waypoint x="410" y="98" /></bpmndi:BPMNEdge>',
+  '    </bpmndi:BPMNPlane>',
+  '  </bpmndi:BPMNDiagram>',
   '</bpmn:definitions>',
 ].join('\n')
 
 /** 缺结束事件的非法流程（结构校验失败演示）。 */
 const INVALID_XML = [
-  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">',
-  '  <bpmn:process id="Process_1">',
+  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bms="http://bms.local/schema/bpmn">',
+  '  <bpmn:process id="Process_1" isExecutable="true">',
   '    <bpmn:startEvent id="s1" />',
-  '    <bpmn:userTask id="t1" />',
+  '    <bpmn:userTask id="t1" name="审批" bms:assigneeSource="subject-chain" bms:assigneeValue="dept-manager" bms:multiRule="all" />',
   '    <bpmn:sequenceFlow id="f1" sourceRef="s1" targetRef="t1" />',
   '  </bpmn:process>',
   '</bpmn:definitions>',
 ].join('\n')
+
+/** 全量元素与扩展数据通路自检流程（含声明 / 变量 / 服务任务 / 脚本任务 / 条件与默认流）。 */
+const ADVANCED_XML = [
+  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bms="http://bms.local/schema/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_adv" targetNamespace="http://bms.local/bpmn">',
+  '  <bpmn:message id="msg1" name="审批消息" />',
+  '  <bpmn:process id="Process_advanced" isExecutable="true" bms:variables="{&quot;amount&quot;:&quot;number&quot;,&quot;level&quot;:&quot;string&quot;}">',
+  '    <bpmn:startEvent id="s1" name="发起" />',
+  '    <bpmn:userTask id="t1" name="主管审批" bms:assigneeSource="subject-chain" bms:assigneeValue="role:manager" bms:multiRule="all" bms:formFields="{&quot;amount&quot;:&quot;editable&quot;}" />',
+  '    <bpmn:exclusiveGateway id="gw1" name="金额分支" default="f5" />',
+  '    <bpmn:serviceTask id="svc1" name="同步结果" bms:handlerKey="platform.echo" bms:inputMapping="{&quot;value&quot;:{&quot;$var&quot;:&quot;amount&quot;}}" bms:outputMapping="{&quot;echo&quot;:&quot;sync_result&quot;}" />',
+  '    <bpmn:scriptTask id="sc1" name="计算等级" scriptFormat="bms_expression"><bpmn:script>level = str(amount)</bpmn:script></bpmn:scriptTask>',
+  '    <bpmn:endEvent id="e1" name="结束" />',
+  '    <bpmn:sequenceFlow id="f1" sourceRef="s1" targetRef="t1" />',
+  '    <bpmn:sequenceFlow id="f2" sourceRef="t1" targetRef="gw1" />',
+  '    <bpmn:sequenceFlow id="f3" sourceRef="gw1" targetRef="svc1"><bpmn:conditionExpression>amount &gt; 0</bpmn:conditionExpression></bpmn:sequenceFlow>',
+  '    <bpmn:sequenceFlow id="f4" sourceRef="gw1" targetRef="sc1"><bpmn:conditionExpression>amount &lt; 100</bpmn:conditionExpression></bpmn:sequenceFlow>',
+  '    <bpmn:sequenceFlow id="f5" sourceRef="gw1" targetRef="e1" />',
+  '    <bpmn:sequenceFlow id="f6" sourceRef="svc1" targetRef="e1" />',
+  '    <bpmn:sequenceFlow id="f7" sourceRef="sc1" targetRef="e1" />',
+  '  </bpmn:process>',
+  '  <bpmndi:BPMNDiagram id="Diagram_adv">',
+  '    <bpmndi:BPMNPlane id="Plane_adv" bpmnElement="Process_advanced">',
+  '      <bpmndi:BPMNShape id="s1_di" bpmnElement="s1"><dc:Bounds x="120" y="120" width="36" height="36" /></bpmndi:BPMNShape>',
+  '      <bpmndi:BPMNShape id="t1_di" bpmnElement="t1"><dc:Bounds x="210" y="98" width="100" height="80" /></bpmndi:BPMNShape>',
+  '      <bpmndi:BPMNShape id="gw1_di" bpmnElement="gw1"><dc:Bounds x="370" y="108" width="50" height="50" /></bpmndi:BPMNShape>',
+  '      <bpmndi:BPMNShape id="svc1_di" bpmnElement="svc1"><dc:Bounds x="500" y="40" width="100" height="80" /></bpmndi:BPMNShape>',
+  '      <bpmndi:BPMNShape id="sc1_di" bpmnElement="sc1"><dc:Bounds x="500" y="180" width="100" height="80" /></bpmndi:BPMNShape>',
+  '      <bpmndi:BPMNShape id="e1_di" bpmnElement="e1"><dc:Bounds x="690" y="113" width="36" height="36" /></bpmndi:BPMNShape>',
+  '      <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="156" y="138" /><di:waypoint x="210" y="138" /></bpmndi:BPMNEdge>',
+  '      <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="310" y="138" /><di:waypoint x="370" y="133" /></bpmndi:BPMNEdge>',
+  '      <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="395" y="108" /><di:waypoint x="500" y="80" /></bpmndi:BPMNEdge>',
+  '      <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="395" y="158" /><di:waypoint x="500" y="220" /></bpmndi:BPMNEdge>',
+  '      <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="420" y="133" /><di:waypoint x="690" y="131" /></bpmndi:BPMNEdge>',
+  '      <bpmndi:BPMNEdge id="f6_di" bpmnElement="f6"><di:waypoint x="600" y="80" /><di:waypoint x="708" y="113" /></bpmndi:BPMNEdge>',
+  '      <bpmndi:BPMNEdge id="f7_di" bpmnElement="f7"><di:waypoint x="600" y="220" /><di:waypoint x="708" y="149" /></bpmndi:BPMNEdge>',
+  '    </bpmndi:BPMNPlane>',
+  '  </bpmndi:BPMNDiagram>',
+  '</bpmn:definitions>',
+].join('\n')
+
+/** DMN 非法流程（演示不支持拒绝与元素定位高亮，含决策任务图形布局便于高亮定位）。 */
+const DMN_XML = ADVANCED_XML.replace(
+  '    <bpmn:endEvent id="e1" name="结束" />',
+  '    <bpmn:businessRuleTask id="dmn1" name="决策任务" />\n    <bpmn:endEvent id="e1" name="结束" />',
+).replace(
+  '    </bpmndi:BPMNPlane>',
+  '      <bpmndi:BPMNShape id="dmn1_di" bpmnElement="dmn1"><dc:Bounds x="690" y="240" width="100" height="80" /></bpmndi:BPMNShape>\n    </bpmndi:BPMNPlane>',
+)
 
 /** 版本历史（只读载入演示）。 */
 const HISTORY = [
@@ -96,6 +153,8 @@ const modelerRef = ref<{ modeler: BaseProcessModeler }>()
 const placeholderRef = ref<{ modeler: BaseProcessModeler }>()
 /** 真实适配器联调实例引用。 */
 const httpModelerRef = ref<{ modeler: BaseProcessModeler }>()
+/** 全量元素与扩展数据通路实例引用。 */
+const advancedRef = ref<{ modeler: BaseProcessModeler }>()
 /** 真实适配器版本历史清单（由适配器 loadVersions 填充 Prop）。 */
 const httpHistory = ref<{ version: number; status: 'draft' | 'published'; createdAt?: string }[]>([])
 
@@ -178,11 +237,14 @@ async function runChecks(): Promise<void> {
       q('ready', '[data-test="definition-key"]') !== null,
   })
 
-  // ③ 调板仅含 BPMN 子集六类
-  const paletteCount = document.querySelectorAll('[data-check-scope="ready"] [data-test^="palette-"]').length
+  // ③ 调板按全量支持清单分组，DMN 无入口提示
+  const paletteCount = document.querySelectorAll('[data-check-scope="ready"] button[data-test^="palette-"]').length
   result.push({
-    label: '③ 元素调板仅列 BPMN 子集六类',
-    pass: paletteCount === 6,
+    label: '③ 元素调板按全量支持清单分组列出 24 类且 DMN 无入口提示',
+    pass:
+      paletteCount === 24 &&
+      q('ready', '[data-test="palette-dmn-hint"]') !== null &&
+      q('ready', '[data-test="palette-businessRuleTask"]') === null,
   })
 
   // ④ 画布元素选中联动属性面板（读取 BPMN 扩展属性）
@@ -265,7 +327,98 @@ async function runChecks(): Promise<void> {
   })
 
   await runHttpChecks(result)
+  await runAdvancedChecks(result)
   checks.value = result
+}
+
+/**
+ * 全量元素与扩展数据通路自检（宿主默认 HTTP 适配器 + 本地 fetch 契约桩）。
+ *
+ * @param result 自检结果集合（追加）。
+ */
+async function runAdvancedChecks(result: { label: string; pass: boolean }[]): Promise<void> {
+  httpStub.reset()
+  const modeler = advancedRef.value?.modeler
+  if (modeler === undefined) {
+    result.push({ label: '全量元素 · 区块未就绪', pass: false })
+    return
+  }
+  modeler.setReadOnly(false)
+  modeler.applyDefinition({
+    definitionKey: 'purchase_apply',
+    name: '采购申请审批',
+    version: 2,
+    xml: ADVANCED_XML,
+  })
+  await settle()
+  await waitFor('advanced', '[data-test="process-canvas"] svg')
+
+  // ① 流程级属性区（变量声明 / 顶层声明 / DMN 提示）
+  modeler.select(undefined)
+  await settle()
+  result.push({
+    label: '全量元素 · ① 流程级属性区展示流程变量声明、顶层声明与 DMN 不支持提示',
+    pass:
+      q('advanced', '[data-test="property-variables"]') !== null &&
+      q('advanced', '[data-test="process-declaration-0"]') !== null &&
+      q('advanced', '[data-test="process-dmn-hint"]') !== null,
+  })
+
+  // ② 服务任务处理器白名单与契约摘要（懒加载）
+  modeler.select('svc1')
+  await settle()
+  const handlersCall = httpStub.calls.find((call) => call.method === 'GET' && call.path === '/wf/service-task-handlers')
+  result.push({
+    label: '全量元素 · ② 选中服务任务按需加载处理器清单并展示契约摘要',
+    pass:
+      handlersCall !== undefined &&
+      modeler.serviceTaskHandlerState === 'ready' &&
+      q('advanced', '[data-test="handler-contract"]')?.textContent?.includes('platform.echo') === true,
+  })
+
+  // ③ 脚本任务表达式编辑器复用、上下文获取与后端校验诊断
+  modeler.select('sc1')
+  await settle()
+  const contextCall = httpStub.calls.find((call) => call.method === 'POST' && call.path === '/wf/expressions/context')
+  await click('advanced', '[data-test="property-script"] [data-test="validate"]')
+  const validateCall = httpStub.calls.find((call) => call.method === 'POST' && call.path === '/wf/expressions/validate')
+  const validateBody = (validateCall?.body ?? {}) as Record<string, unknown>
+  result.push({
+    label: '全量元素 · ③ 脚本安全表达式复用编辑器并接入上下文 / 校验数据通路',
+    pass:
+      contextCall !== undefined &&
+      validateCall !== undefined &&
+      validateBody.kind === 'script' &&
+      validateBody.expression === 'level = str(amount)' &&
+      modeler.expressionContextState === 'ready',
+  })
+
+  // ④ 高级元素属性面板（用户任务 / 网关 / 声明选项）
+  modeler.select('t1')
+  await settle()
+  result.push({
+    label: '全量元素 · ④ 用户任务全量属性分组与处理器 / 销毁器字段可见性',
+    pass:
+      q('advanced', '[data-test="property-assigneeSource"]') !== null &&
+      q('advanced', '[data-test="property-nameI18n"]') !== null &&
+      q('advanced', '[data-test="property-loopType"]') !== null,
+  })
+
+  // ⑤ DMN 拒绝与 60006 多元素定位高亮
+  modeler.updateXml(DMN_XML)
+  await settle()
+  await waitFor('advanced', '[data-element-id="dmn1"]')
+  await click('advanced', '[data-test="validate"]')
+  const dmnError = q('advanced', '[data-test="validate-error-dmn1"]')
+  const highlighted = document.querySelectorAll('[data-check-scope="advanced"] .djs-element.bms-active').length
+  result.push({
+    label: '全量元素 · ⑤ DMN 决策任务被拒绝（DMN_UNSUPPORTED）并定位高亮',
+    pass:
+      modeler.validateResult?.valid === false &&
+      modeler.validateResult?.errors.some((error) => error.code === 'DMN_UNSUPPORTED' && error.elementId === 'dmn1') === true &&
+      dmnError !== null &&
+      highlighted > 0,
+  })
 }
 
 /**
@@ -447,13 +600,28 @@ onMounted(async () => {
       />
     </section>
 
+    <section class="process-modeler-check__section" data-check-scope="advanced">
+      <h2>流程建模器（全量元素与扩展数据通路：宿主默认 HTTP jobs + 本地 fetch 契约桩）</h2>
+      <ProcessModeler
+        ref="advancedRef"
+        :ready="true"
+        definition-key="purchase_apply"
+        definition-name="采购申请审批"
+        :version="2"
+        :jobs="capabilities.workflowModelerJobs"
+        :access="access"
+        :notice="notice"
+        :auto-load="false"
+      />
+    </section>
+
     <section class="process-modeler-check__section" data-check-scope="placeholder">
       <h2>流程建模器（占位：未注入处理 → 降级零请求）</h2>
       <ProcessModeler ref="placeholderRef" />
     </section>
 
     <section class="process-modeler-check__section">
-      <h2>自检（12 项演示 + 6 项真实适配器联调）</h2>
+      <h2>自检（12 项演示 + 6 项真实适配器联调 + 5 项全量元素与扩展数据通路）</h2>
       <el-button data-test="rerun" @click="runChecks">重新自检</el-button>
       <ol class="process-modeler-check__list">
         <li v-for="item in checks" :key="item.label" :data-pass="item.pass ? 'true' : 'false'" :data-check="item.label">

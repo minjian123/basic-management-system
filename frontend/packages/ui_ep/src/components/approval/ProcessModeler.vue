@@ -1,16 +1,23 @@
 <script setup lang="ts">
-// 流程建模器容器件（08_8_2）：工具栏 + 三区装配（元素调板 / 建模画布 / 节点属性面板）+ 脏数据拦截 + 版本历史只读载入。
-// 对外契约沿用 08_01_01 冻结形状并向后兼容扩展（新增 loaded / drafted / deployed / failed 等事件）。
+// 流程建模器容器件（08_8_2 / 06_02）：工具栏 + 三区装配（分类元素调板 / 建模画布 / 节点与流程级属性面板）
+// + 脏数据拦截 + 版本历史只读载入 + 全量元素拖拽落点 / 属性写回 / 流程级声明 / 扩展数据懒加载 / 多元素错误高亮。
+// 对外契约沿用 08_01_01 冻结形状并向后兼容扩展（06_02 兼容扩面 v1.1）。
 import {
   MODELER_IMPORT_CONFIRM_TEXT,
   MODELER_PLACEHOLDER_TEXT,
+  propertiesFor,
   readElementProperties,
+  readProcessProperties,
   type BaseAccess,
   type BaseNotice,
+  type ModelerDeclaration,
   type ModelerDefinitionInput,
   type ModelerElementProperties,
   type ModelerElementType,
+  type ModelerExpressionKind,
+  type ModelerExpressionValidation,
   type ModelerJobs,
+  type ModelerProcessProperties,
   type ModelerSubmitResult,
   type ModelerValidateError,
   type ModelerValidateResult,
@@ -123,15 +130,30 @@ const api = useBaseProcessModeler({
 
 const { confirm } = useConfirm()
 
-/** 画布引用（命令栈与元素创建）。 */
+/** 画布引用（命令栈与元素创建 / 属性写回 / 声明同步）。 */
 const canvasRef = ref<{
-  createElement: (type: ModelerElementType) => { id: string; type: string; name?: string } | undefined
+  createElement: (
+    type: ModelerElementType,
+    position?: { x: number; y: number },
+  ) => { id: string; type: string; name?: string } | undefined
+  createElementAtClientPoint: (
+    type: ModelerElementType,
+    clientX: number,
+    clientY: number,
+  ) => { id: string; type: string; name?: string } | undefined
   updateProperties: (elementId: string, properties: Record<string, unknown>) => void
+  setEventDefinition?: (elementId: string, config: Record<string, unknown>) => void
+  setLoopCharacteristics?: (elementId: string, properties: Record<string, unknown>) => void
+  setDefaultFlow?: (flowId: string, isDefault: boolean) => void
+  updateProcessProperties: (properties: Record<string, unknown>) => void
+  syncDeclarations: (declarations: readonly ModelerDeclaration[]) => void
+  flushXml: () => Promise<void>
   undo: () => void
   redo: () => void
   zoomBy: (step: number) => void
   fitViewport: () => void
   highlight: (elementId?: string) => void
+  highlightMany: (elementIds: readonly string[]) => void
 }>()
 /** 命令栈状态。 */
 const commandState = ref({ canUndo: false, canRedo: false })
@@ -152,10 +174,100 @@ const readOnly = computed(() => props.readOnly || api.readOnly.value)
 const loading = computed(() => props.loading || api.busy.value)
 /** 生效定义标识。 */
 const definitionKey = computed(() => props.definitionKey || api.definitionKey.value)
+/** 生效定义名称。 */
+const definitionName = computed(() => props.definitionName || api.definitionName.value)
 /** 生效版本。 */
 const version = computed(() => props.version || api.version.value)
 /** 编辑禁用（占位 / 只读）。 */
 const editDisabled = computed(() => api.degraded.value || readOnly.value)
+/** 选中元素类型。 */
+const selectedType = computed<ModelerElementType | undefined>(() => api.selected.value?.type)
+/** 当前结构（用于流程级属性 / 嵌入选项）。 */
+const structure = computed(() => api.modeler.structure)
+/** 顺序流是否允许配置条件 / 默认流。 */
+const flowConditionAllowed = computed(() => {
+  const element = api.selected.value
+  if (element === undefined || element.type !== 'sequenceFlow') {
+    return false
+  }
+  const flow = structure.value.flows.find((item) => item.id === element.id) as { sourceRef: string }
+  const source = structure.value.elements.find((item) => item.id === flow.sourceRef)
+  return source?.type === 'exclusiveGateway' || source?.type === 'inclusiveGateway'
+})
+/** 可挂载边界事件的活动节点选项。 */
+const activityOptions = computed(() =>
+  structure.value.elements
+    .filter((element) =>
+      [
+        'userTask',
+        'task',
+        'manualTask',
+        'sendTask',
+        'receiveTask',
+        'scriptTask',
+        'serviceTask',
+        'subProcess',
+        'transaction',
+        'adHocSubProcess',
+        'callActivity',
+      ].includes(element.type),
+    )
+    .map((element) => ({
+      value: element.id,
+      label: `${element.id}（${element.name ?? element.type}）`,
+    })),
+)
+/** 网关默认流出线选项。 */
+const outgoingFlowOptions = computed(() => {
+  const id = api.selected.value?.id ?? ''
+  if (id === '') {
+    return []
+  }
+  return structure.value.flows
+    .filter((flow) => flow.sourceRef === id)
+    .map((flow) => ({ value: flow.id, label: `${flow.id}${flow.name ? `（${flow.name}）` : ''}` }))
+})
+
+/** 流程级属性草稿。 */
+function initialProcessProperties(): ModelerProcessProperties {
+  const parsed = readProcessProperties(xml.value)
+  return {
+    definitionKey: props.definitionKey,
+    name: parsed.name ?? props.definitionName,
+    variables: parsed.variables ?? '',
+    declarations: parsed.declarations as ModelerDeclaration[],
+  }
+}
+const processState = ref<ModelerProcessProperties>(initialProcessProperties())
+
+/** 从当前结构 / 选中更新属性草稿。 */
+function refreshSelectedProperties(): void {
+  const selected = api.selected.value
+  if (selected === undefined) {
+    selectedProperties.value = {}
+    return
+  }
+  selectedProperties.value = readElementProperties(xml.value, selected.id)
+}
+
+/** 按选中元素类型按需加载扩展数据。 */
+function ensureExtensions(type: ModelerElementType | undefined, conditionAllowed: boolean): void {
+  if (!api.ready.value || type === undefined) {
+    return
+  }
+  if (type === 'serviceTask' && api.serviceTaskHandlerState.value === 'idle') {
+    void api.loadServiceTaskHandlers()
+  }
+  const schema = propertiesFor(type)
+  const hasExpressionField = schema.some((item) => ['expression', 'script'].includes(item.kind))
+  const needsContext = type === 'sequenceFlow' ? conditionAllowed : hasExpressionField
+  if (
+    needsContext &&
+    (api.expressionContextState.value === 'idle' || api.expressionContextStale.value)
+  ) {
+    void api.loadExpressionContext()
+  }
+}
 
 watch(
   () => props.ready,
@@ -190,6 +302,47 @@ watch(
   },
 )
 
+watch(
+  () => xml.value,
+  (next) => {
+    const parsed = readProcessProperties(next)
+    processState.value = {
+      definitionKey: processState.value.definitionKey || definitionKey.value,
+      name: parsed.name || processState.value.name || definitionName.value,
+      variables: parsed.variables ?? '',
+      declarations: parsed.declarations as ModelerDeclaration[],
+    }
+    refreshSelectedProperties()
+  },
+)
+
+watch(
+  () => [props.definitionKey, props.definitionName] as const,
+  ([key, name]) => {
+    if (key !== '') {
+      processState.value = { ...processState.value, definitionKey: key }
+    }
+    if (name !== '') {
+      processState.value = { ...processState.value, name }
+    }
+  },
+)
+
+watch(
+  () => api.selected.value?.id ?? '',
+  () => {
+    refreshSelectedProperties()
+    ensureExtensions(selectedType.value, flowConditionAllowed.value)
+  },
+)
+
+watch(
+  () => api.selected.value?.type,
+  (type) => {
+    ensureExtensions(type, flowConditionAllowed.value)
+  },
+)
+
 onMounted(() => {
   if (props.ready && props.autoLoad && props.definitionKey !== '') {
     void api.load(props.definitionKey).then((ok) => {
@@ -212,18 +365,19 @@ function onCanvasChange(next: string): void {
 }
 
 /**
- * 画布选中联动属性面板（读取核心零依赖提取的属性）。
+ * 画布选中联动属性面板。
  *
  * @param element 选中元素。
  */
 function onCanvasSelect(element: { id: string; type: string; name?: string } | null): void {
   api.select(element?.id)
-  selectedProperties.value = element === null ? {} : readElementProperties(xml.value, element.id)
+  refreshSelectedProperties()
+  ensureExtensions(selectedType.value, flowConditionAllowed.value)
   emit('select', element)
 }
 
 /**
- * 元素调板创建 / 新增元素。
+ * 元素调板点击创建。
  *
  * @param type 元素类型。
  */
@@ -233,10 +387,70 @@ function onAddElement(type: ModelerElementType): void {
     return
   }
   const created = canvasRef.value?.createElement(type)
-  if (created !== undefined) {
-    api.select(created.id)
+  if (created === undefined) {
+    api.modeler.notice?.enqueue('当前上下文无法创建该元素（边界事件须先选中活动节点）', 'warning')
+    return
   }
+  api.select(created.id)
+  refreshSelectedProperties()
 }
+
+/**
+ * 画布区拖拽落点创建。
+ *
+ * @param event 拖拽事件。
+ */
+function onCanvasDrop(event: DragEvent): void {
+  if (editDisabled.value) {
+    return
+  }
+  let type: string
+  try {
+    type = event.dataTransfer?.getData('text/plain') ?? ''
+  } catch {
+    type = ''
+  }
+  if (type === '' || !(MODELER_ELEMENT_TYPE_SET as ReadonlySet<string>).has(type)) {
+    return
+  }
+  event.preventDefault()
+  emit('add-element', type as ModelerElementType)
+  const created = canvasRef.value?.createElementAtClientPoint(type as ModelerElementType, event.clientX, event.clientY)
+  if (created === undefined) {
+    api.modeler.notice?.enqueue('当前上下文无法创建该元素（边界事件须先选中活动节点）', 'warning')
+    return
+  }
+  api.select(created.id)
+  refreshSelectedProperties()
+}
+
+/** 合法元素类型集合（拖拽载荷防护）。 */
+const MODELER_ELEMENT_TYPE_SET: ReadonlySet<string> = new Set([
+  'startEvent',
+  'endEvent',
+  'intermediateCatchEvent',
+  'intermediateThrowEvent',
+  'boundaryEvent',
+  'userTask',
+  'task',
+  'manualTask',
+  'sendTask',
+  'receiveTask',
+  'scriptTask',
+  'serviceTask',
+  'exclusiveGateway',
+  'parallelGateway',
+  'inclusiveGateway',
+  'eventBasedGateway',
+  'subProcess',
+  'transaction',
+  'adHocSubProcess',
+  'callActivity',
+  'dataObjectReference',
+  'participant',
+  'lane',
+  'sequenceFlow',
+])
 
 /**
  * 属性变更写回画布（保持模型一致）。
@@ -244,11 +458,44 @@ function onAddElement(type: ModelerElementType): void {
  * @param payload 属性变更。
  */
 function onPropertyChange(payload: { key: keyof ModelerElementProperties; value: unknown }): void {
-  if (api.selected.value === undefined) {
+  const selected = api.selected.value
+  if (selected === undefined) {
     return
   }
-  const patch: Record<string, unknown> = {}
-  const map: Record<string, string> = {
+  const nextProperties: ModelerElementProperties = { ...selectedProperties.value, [payload.key]: payload.value } as ModelerElementProperties
+  selectedProperties.value = nextProperties
+  const key = payload.key
+  const type = selected.type
+  const eventKeys: (keyof ModelerElementProperties)[] = [
+    'eventDefinition',
+    'timerType',
+    'timerValue',
+    'messageRef',
+    'signalRef',
+    'errorRef',
+    'escalationRef',
+  ]
+  if (eventKeys.includes(key) || (key === 'condition' && type !== 'sequenceFlow' && type !== 'exclusiveGateway' && type !== 'inclusiveGateway')) {
+    canvasRef.value?.setEventDefinition?.(selected.id, nextProperties as unknown as Record<string, unknown>)
+    return
+  }
+  const loopKeys: (keyof ModelerElementProperties)[] = [
+    'loopType',
+    'loopMaximum',
+    'testBefore',
+    'loopCondition',
+    'loopCardinality',
+    'loopDataInputRef',
+  ]
+  if (loopKeys.includes(key) || (key === 'completionCondition' && type !== 'adHocSubProcess')) {
+    canvasRef.value?.setLoopCharacteristics?.(selected.id, nextProperties as unknown as Record<string, unknown>)
+    return
+  }
+  if (key === 'defaultFlow' && type === 'sequenceFlow') {
+    canvasRef.value?.setDefaultFlow?.(selected.id, payload.value === true)
+    return
+  }
+  const mapping: Partial<Record<keyof ModelerElementProperties, string>> = {
     name: 'name',
     assigneeSource: 'bms:assigneeSource',
     assigneeValue: 'bms:assigneeValue',
@@ -256,19 +503,107 @@ function onPropertyChange(payload: { key: keyof ModelerElementProperties; value:
     timeoutValue: 'bms:timeoutValue',
     timeoutUnit: 'bms:timeoutUnit',
     notify: 'bms:notify',
-    condition: 'condition',
-    defaultFlow: 'default',
+    nameI18n: 'bms:nameI18n',
+    formFields: 'bms:formFields',
+    handlerKey: 'bms:handlerKey',
+    inputMapping: 'bms:inputMapping',
+    outputMapping: 'bms:outputMapping',
+    script: 'script',
+    scriptFormat: 'scriptFormat',
+    condition: 'conditionExpression',
+    defaultFlowId: 'defaultFlowId',
+    cancelActivity: 'cancelActivity',
+    attachedToRef: 'attachedToRef',
+    triggeredByEvent: 'triggeredByEvent',
+    calledElement: 'calledElement',
+    cancelRemainingInstances: 'cancelRemainingInstances',
+    completionCondition: 'completionCondition',
+    dataObjectRef: 'dataObjectRef',
+    processRef: 'processRef',
+    flowNodeRefs: 'flowNodeRefs',
   }
-  patch[map[payload.key]] = payload.value
-  canvasRef.value?.updateProperties(api.selected.value.id, patch)
-  selectedProperties.value = { ...selectedProperties.value, [payload.key]: payload.value }
+  const target = mapping[key]
+  if (target !== undefined) {
+    const patch: Record<string, unknown> = {}
+    patch[target] = payload.value
+    canvasRef.value?.updateProperties(selected.id, patch)
+  }
 }
 
-/** 校验（前端结构 + 注入式引擎预解析）。 */
+/**
+ * 流程级属性 / 声明写回。
+ *
+ * @param payload 流程级变更。
+ */
+function onProcessChange(payload: {
+  key: keyof ModelerProcessProperties
+  value: unknown
+}): void {
+  if (editDisabled.value) {
+    return
+  }
+  const key = payload.key
+  const value = payload.value
+  processState.value = { ...processState.value, [key]: value } as ModelerProcessProperties
+  if (key === 'definitionKey') {
+    api.updateDefinitionMeta({ definitionKey: String(value ?? '') })
+    return
+  }
+  if (key === 'name') {
+    api.updateDefinitionMeta({ name: String(value ?? '') })
+    canvasRef.value?.updateProcessProperties({ name: String(value ?? '') })
+    return
+  }
+  if (key === 'variables') {
+    canvasRef.value?.updateProcessProperties({ 'bms:variables': String(value ?? '') })
+    api.invalidateExpressionContext()
+    return
+  }
+  if (key === 'declarations') {
+    canvasRef.value?.syncDeclarations((value as ModelerDeclaration[]) ?? [])
+    void canvasRef.value?.flushXml()
+    api.invalidateExpressionContext()
+  }
+}
+
+/** 刷新服务任务处理器清单（强制重载）。 */
+function refreshHandlers(): void {
+  void api.loadServiceTaskHandlers(true)
+}
+
+/** 刷新表达式上下文（强制重载）。 */
+function refreshContext(): void {
+  void api.loadExpressionContext({ force: true })
+}
+
+/** 表达式校验回调。 */
+async function validateExpressionField(input: {
+  key: string
+  expression: string
+  kind: ModelerExpressionKind
+}): Promise<ModelerExpressionValidation | undefined> {
+  void input.key
+  return await api.validateExpression({ expression: input.expression, kind: input.kind })
+}
+
+/** 校验（前端全量结构 + 注入式引擎预解析）。 */
 async function runValidate(): Promise<void> {
   const result = await api.validate()
   validateErrors.value = result.errors
+  highlightValidateErrors(result.errors)
   emit('validate', result)
+}
+
+/**
+ * 高亮校验错误元素。
+ *
+ * @param errors 错误清单。
+ */
+function highlightValidateErrors(errors: readonly ModelerValidateError[]): void {
+  const ids = errors
+    .map((error) => error.elementId)
+    .filter((elementId): elementId is string => elementId !== undefined && elementId !== '')
+  canvasRef.value?.highlightMany?.(ids)
 }
 
 /** 导入 XML（两段确认）。 */
@@ -332,21 +667,26 @@ async function runRetry(): Promise<void> {
   reportFailure()
 }
 
-/** 上报失败（含错误码项元素定位与高亮）。 */
+/** 上报失败（含 60006 全部错误明细多元素高亮）。 */
 function reportFailure(): void {
   if (api.phase.value !== 'failed') {
     return
   }
-  validateErrors.value = api.errorTarget.value?.elementId === undefined
-    ? validateErrors.value
-    : [{ elementId: api.errorTarget.value.elementId, message: api.errorMessage.value }]
-  if (api.errorTarget.value?.elementId !== undefined) {
-    canvasRef.value?.highlight(api.errorTarget.value.elementId)
-  }
+  const details = api.errorDetails.value.length > 0 ? api.errorDetails.value : validateErrors.value
+  const targetElementId = api.errorTarget.value?.elementId
+  const effective: readonly ModelerValidateError[] =
+    details.length > 0
+      ? details
+      : targetElementId !== undefined
+        ? [{ elementId: targetElementId, message: api.errorMessage.value }]
+        : []
+  validateErrors.value = effective
+  highlightValidateErrors(effective)
+  const firstElementId = targetElementId ?? effective.find((error) => error.elementId !== undefined)?.elementId
   emit('failed', {
     message: api.errorMessage.value,
     code: api.errorTarget.value?.code,
-    elementId: api.errorTarget.value?.elementId,
+    elementId: firstElementId,
   })
 }
 
@@ -500,7 +840,12 @@ defineExpose({
             </slot>
           </div>
 
-          <div class="bms-process-modeler__canvas" data-test="canvas">
+          <div
+            class="bms-process-modeler__canvas"
+            data-test="canvas"
+            @dragover.prevent
+            @drop="onCanvasDrop"
+          >
             <slot name="canvas">
               <component
                 :is="Canvas"
@@ -522,13 +867,29 @@ defineExpose({
                 :properties="selectedProperties"
                 :selected-type="api.selected.value?.type"
                 :selected-id="api.selected.value?.id ?? ''"
+                :process-properties="processState"
                 :definition-key="definitionKey"
-                :definition-name="definitionName"
+                :definition-name="processState.name || definitionName"
                 :read-only="readOnly"
                 :expression-fields="expressionFields"
                 :expression-variables="expressionVariables"
                 :expression-templates="expressionTemplates"
+                :errors="validateErrors"
+                :service-task-handlers="api.serviceTaskHandlers.value"
+                :service-task-handler-state="api.serviceTaskHandlerState.value"
+                :service-task-handler-error="api.serviceTaskHandlerError.value"
+                :expression-context="api.expressionContext.value"
+                :expression-context-state="api.expressionContextState.value"
+                :expression-context-error="api.expressionContextError.value"
+                :expression-context-stale="api.expressionContextStale.value"
+                :flow-condition-allowed="flowConditionAllowed"
+                :activity-options="activityOptions"
+                :outgoing-flow-options="outgoingFlowOptions"
+                :expression-validator="validateExpressionField"
                 @property-change="onPropertyChange"
+                @process-change="onProcessChange"
+                @refresh-handlers="refreshHandlers"
+                @refresh-context="refreshContext"
               />
             </slot>
           </div>

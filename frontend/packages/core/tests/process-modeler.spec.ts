@@ -12,10 +12,10 @@ class DemoAccess extends BaseAccess {}
 
 /** 合法最小流程。 */
 const VALID_XML = [
-  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">',
-  '  <bpmn:process id="Process_1">',
+  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bms="http://bms.local/schema/bpmn">',
+  '  <bpmn:process id="Process_1" isExecutable="true">',
   '    <bpmn:startEvent id="s1" name="发起" />',
-  '    <bpmn:userTask id="t1" name="审批" />',
+  '    <bpmn:userTask id="t1" name="审批" bms:assigneeSource="subject-chain" bms:assigneeValue="dept-manager" bms:multiRule="all" />',
   '    <bpmn:endEvent id="e1" name="结束" />',
   '    <bpmn:sequenceFlow id="f1" sourceRef="s1" targetRef="t1" />',
   '    <bpmn:sequenceFlow id="f2" sourceRef="t1" targetRef="e1" />',

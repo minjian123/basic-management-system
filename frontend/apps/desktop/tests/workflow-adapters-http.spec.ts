@@ -133,6 +133,58 @@ describe('宿主工作流默认适配器（06_01）', () => {
       if (url.endsWith('/wf/tasks/t-1/approve')) {
         return okResponse(envelope({ ...instanceDetail(), status: 'running' }))
       }
+      if (url.endsWith('/wf/service-task-handlers')) {
+        return okResponse(
+          envelope({
+            handlers: [
+              {
+                handler_key: 'platform.echo',
+                name: '回显处理器',
+                description: '回显',
+                implementation: 'in_process',
+                capability_name: null,
+                input_fields: [{ name: 'value', type: 'any', required: false, description: '值' }],
+                output_fields: [{ name: 'echo', type: 'any', required: true, description: '回显' }],
+                timeout_seconds: 5,
+                error_policy: 'fail',
+                max_retries: 0,
+                retry_backoff_seconds: 0,
+                rate_limit_per_minute: 0,
+                required_permission: null,
+                sensitive_input_fields: [],
+              },
+            ],
+            total: 1,
+          }),
+        )
+      }
+      if (url.endsWith('/wf/expressions/context')) {
+        return okResponse(
+          envelope({
+            variables: [{ name: 'amount', type: 'number', source: 'declared', readonly: false }],
+            functions: [{ name: 'str', signature: 'str(x) -> string', return_type: 'string', description: '文本' }],
+            limits: {
+              max_expression_length: 2000,
+              max_script_length: 8000,
+              max_script_statements: 50,
+              max_ast_nodes: 200,
+              max_nesting_depth: 16,
+              max_evaluation_steps: 1000,
+              max_evaluation_timeout_seconds: 0.5,
+              max_variables_json_length: 4000,
+            },
+          }),
+        )
+      }
+      if (url.endsWith('/wf/expressions/validate')) {
+        return okResponse(
+          envelope({
+            valid: true,
+            kind: 'condition',
+            errors: [],
+          }),
+        )
+      }
       if (url.endsWith('/wf/processes/leave/versions')) {
         return okResponse(
           envelope([
@@ -226,6 +278,24 @@ describe('宿主工作流默认适配器（06_01）', () => {
       idempotencyKey: 'wfd:87654321',
     })
     expect(deployed).toEqual({ version: 3, definitionKey: 'leave' })
+
+    const handlers = await capabilities.workflowModelerJobs.loadServiceTaskHandlers()
+    expect(handlers).toEqual([expect.objectContaining({ handlerKey: 'platform.echo', timeoutSeconds: 5 })])
+    const context = await capabilities.workflowModelerJobs.loadExpressionContext({
+      xml: '<bpmn:definitions />',
+      definitionKey: 'leave',
+      version: 2,
+    })
+    expect(context.variables).toEqual([{ name: 'amount', type: 'number', source: 'declared', readonly: false }])
+    expect(context.limits.maxExpressionLength).toBe(2000)
+    const validation = await capabilities.workflowModelerJobs.validateExpression({
+      expression: 'amount > 0',
+      kind: 'condition',
+      xml: '<bpmn:definitions />',
+      definitionKey: 'leave',
+      version: 2,
+    })
+    expect(validation).toMatchObject({ valid: true, kind: 'condition', errors: [] })
 
     expect(calls.every((call) => call.url.startsWith('/api/workflow/v1/wf/'))).toBe(true)
     expect(calls.every((call) => call.headers.Authorization === 'Bearer token-w')).toBe(true)

@@ -9,8 +9,13 @@ import {
   type ModelerDefinitionInput,
   type ModelerElement,
   type ModelerErrorTarget,
+  type ModelerExpressionContext,
+  type ModelerExpressionKind,
+  type ModelerExpressionValidation,
+  type ModelerExtensionState,
   type ModelerJobs,
   type ModelerPhase,
+  type ModelerServiceTaskHandler,
   type ModelerSubmitKind,
   type ModelerSubmitResult,
   type ModelerValidateError,
@@ -81,6 +86,20 @@ export interface UseBaseProcessModelerResult {
   errorTarget: Ref<ModelerErrorTarget | undefined>
   /** 校验错误全部明细（响应式）。 */
   errorDetails: Ref<ModelerValidateError[]>
+  /** 服务任务处理器清单缓存（响应式）。 */
+  serviceTaskHandlers: Ref<ModelerServiceTaskHandler[]>
+  /** 服务任务处理器清单状态（响应式）。 */
+  serviceTaskHandlerState: Ref<ModelerExtensionState>
+  /** 服务任务处理器清单错误（响应式）。 */
+  serviceTaskHandlerError: Ref<string>
+  /** 表达式上下文缓存（响应式）。 */
+  expressionContext: Ref<ModelerExpressionContext | undefined>
+  /** 表达式上下文状态（响应式）。 */
+  expressionContextState: Ref<ModelerExtensionState>
+  /** 表达式上下文错误（响应式）。 */
+  expressionContextError: Ref<string>
+  /** 表达式上下文过期标记（响应式）。 */
+  expressionContextStale: Ref<boolean>
   /** 请求计数（响应式）。 */
   requestCount: Ref<number>
   /** 当前结构（函数式读取）。 */
@@ -127,6 +146,19 @@ export interface UseBaseProcessModelerResult {
   discard: () => void
   /** 重置编排状态。 */
   reset: () => void
+  /** 更新定义元数据（名称 / 定义标识）。 */
+  updateDefinitionMeta: (patch: { definitionKey?: string; name?: string }) => void
+  /** 加载服务任务处理器清单。 */
+  loadServiceTaskHandlers: (force?: boolean) => Promise<string[]>
+  /** 加载表达式上下文目录。 */
+  loadExpressionContext: (options?: { force?: boolean }) => Promise<string[]>
+  /** 校验表达式。 */
+  validateExpression: (input: {
+    expression: string
+    kind: ModelerExpressionKind
+  }) => Promise<ModelerExpressionValidation | undefined>
+  /** 标记表达式上下文过期。 */
+  invalidateExpressionContext: () => void
 }
 
 /**
@@ -170,6 +202,13 @@ export function useBaseProcessModeler(options: UseBaseProcessModelerOptions = {}
   const errorMessage = ref(modeler.errorMessage)
   const errorTarget = ref<ModelerErrorTarget | undefined>(modeler.errorTarget)
   const errorDetails = ref<ModelerValidateError[]>(modeler.errorDetails)
+  const serviceTaskHandlers = ref<ModelerServiceTaskHandler[]>(modeler.serviceTaskHandlers)
+  const serviceTaskHandlerState = ref<ModelerExtensionState>(modeler.serviceTaskHandlerState)
+  const serviceTaskHandlerError = ref(modeler.serviceTaskHandlerError)
+  const expressionContext = ref<ModelerExpressionContext | undefined>(modeler.expressionContext)
+  const expressionContextState = ref<ModelerExtensionState>(modeler.expressionContextState)
+  const expressionContextError = ref(modeler.expressionContextError)
+  const expressionContextStale = ref(modeler.expressionContextStale)
   const requestCount = ref(modeler.requestCount)
 
   /** 定义标识（响应式派生）。 */
@@ -197,6 +236,13 @@ export function useBaseProcessModeler(options: UseBaseProcessModelerOptions = {}
     errorMessage.value = modeler.errorMessage
     errorTarget.value = modeler.errorTarget
     errorDetails.value = modeler.errorDetails
+    serviceTaskHandlers.value = modeler.serviceTaskHandlers
+    serviceTaskHandlerState.value = modeler.serviceTaskHandlerState
+    serviceTaskHandlerError.value = modeler.serviceTaskHandlerError
+    expressionContext.value = modeler.expressionContext
+    expressionContextState.value = modeler.expressionContextState
+    expressionContextError.value = modeler.expressionContextError
+    expressionContextStale.value = modeler.expressionContextStale
     requestCount.value = modeler.requestCount
   }
 
@@ -227,6 +273,13 @@ export function useBaseProcessModeler(options: UseBaseProcessModelerOptions = {}
     errorMessage,
     errorTarget,
     errorDetails,
+    serviceTaskHandlers,
+    serviceTaskHandlerState,
+    serviceTaskHandlerError,
+    expressionContext,
+    expressionContextState,
+    expressionContextError,
+    expressionContextStale,
     requestCount,
     structure: () => modeler.structure,
     setReady: (value) => {
@@ -314,6 +367,29 @@ export function useBaseProcessModeler(options: UseBaseProcessModelerOptions = {}
     },
     reset: () => {
       modeler.reset()
+      sync()
+    },
+    updateDefinitionMeta: (patch) => {
+      modeler.updateDefinitionMeta(patch)
+      sync()
+    },
+    loadServiceTaskHandlers: async (force) => {
+      const result = await modeler.loadServiceTaskHandlers(force)
+      sync()
+      return result
+    },
+    loadExpressionContext: async (contextOptions) => {
+      const result = await modeler.loadExpressionContext(contextOptions)
+      sync()
+      return result
+    },
+    validateExpression: async (input) => {
+      const result = await modeler.validateExpression(input)
+      sync()
+      return result
+    },
+    invalidateExpressionContext: () => {
+      modeler.invalidateExpressionContext()
       sync()
     },
   }

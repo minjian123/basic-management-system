@@ -193,6 +193,15 @@ export function createWorkflowCheckStub(): WorkflowCheckStub {
     if (method === 'GET' && path === `/wf/processes/${WORKFLOW_CHECK_DEFINITION_KEY}/versions`) {
       return businessResponse(buildVersions())
     }
+    if (method === 'GET' && path === '/wf/service-task-handlers') {
+      return businessResponse(buildServiceTaskHandlers())
+    }
+    if (method === 'POST' && path === '/wf/expressions/context') {
+      return businessResponse(buildExpressionContext())
+    }
+    if (method === 'POST' && path === '/wf/expressions/validate') {
+      return businessResponse(buildExpressionValidate(body))
+    }
     if (method === 'GET' && path === `/wf/processes/${WORKFLOW_CHECK_DEFINITION_KEY}`) {
       return businessResponse(buildDefinition(query.definition_version, state))
     }
@@ -244,6 +253,81 @@ export function createWorkflowCheckStub(): WorkflowCheckStub {
       state.approvalStatus = 'running'
     },
   }
+}
+
+/** 服务任务处理器清单响应（契约桩）。 */
+function buildServiceTaskHandlers(): Record<string, unknown> {
+  return {
+    handlers: [
+      {
+        handler_key: 'platform.echo',
+        name: '回显处理器',
+        description: '将入参 value 原样回显到出参 echo',
+        implementation: 'in_process',
+        capability_name: null,
+        input_fields: [{ name: 'value', type: 'any', required: false, description: '任意 JSON 值' }],
+        output_fields: [{ name: 'echo', type: 'any', required: true, description: '回显值' }],
+        timeout_seconds: 5,
+        error_policy: 'fail',
+        max_retries: 0,
+        retry_backoff_seconds: 0,
+        rate_limit_per_minute: 0,
+        required_permission: null,
+        sensitive_input_fields: [],
+      },
+    ],
+    total: 1,
+  }
+}
+
+/** 表达式上下文目录响应（契约桩）。 */
+function buildExpressionContext(): Record<string, unknown> {
+  return {
+    variables: [
+      { name: 'business_type', type: 'string', source: 'context', readonly: true },
+      { name: 'amount', type: 'number', source: 'declared', readonly: false },
+      { name: 'form.amount', type: 'any', source: 'form', readonly: true },
+    ],
+    functions: [
+      { name: 'str', signature: 'str(x: any) -> string', return_type: 'string', description: '转为文本' },
+      { name: 'len', signature: 'len(x: string|list|object) -> number', return_type: 'number', description: '返回长度' },
+    ],
+    limits: {
+      max_expression_length: 2000,
+      max_script_length: 8000,
+      max_script_statements: 50,
+      max_ast_nodes: 200,
+      max_nesting_depth: 16,
+      max_evaluation_steps: 1000,
+      max_evaluation_timeout_seconds: 0.5,
+      max_variables_json_length: 4000,
+    },
+  }
+}
+
+/** 表达式校验响应（契约桩：含 bad / import 返回问题）。 */
+function buildExpressionValidate(body: unknown): Record<string, unknown> {
+  const record = body !== null && typeof body === 'object' ? (body as Record<string, unknown>) : {}
+  const expression = typeof record.expression === 'string' ? record.expression : ''
+  const kind = typeof record.kind === 'string' ? record.kind : 'condition'
+  if (expression.includes('bad') || expression.includes('import')) {
+    return {
+      valid: false,
+      kind,
+      errors: [
+        {
+          code: 'EXPRESSION_UNKNOWN_VARIABLE',
+          message: '表达式引用了未声明的变量：bad',
+          line: 1,
+          column: 1,
+          offset: 0,
+          length: 3,
+          variable: 'bad',
+        },
+      ],
+    }
+  }
+  return { valid: true, kind, errors: [] }
 }
 
 /**

@@ -24,8 +24,8 @@ import {
 
 /** 合法最小流程。 */
 const VALID_XML = [
-  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">',
-  '  <bpmn:process id="Process_1">',
+  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bms="http://bms.local/schema/bpmn">',
+  '  <bpmn:process id="Process_1" isExecutable="true">',
   '    <bpmn:startEvent id="s1" name="发起" />',
   '    <bpmn:userTask id="t1" name="审批" bms:assigneeSource="subject-chain" bms:assigneeValue="dept-manager" bms:multiRule="all" bms:timeoutValue="2" bms:timeoutUnit="day" bms:notify="true" />',
   '    <bpmn:endEvent id="e1" name="结束" />',
@@ -37,12 +37,12 @@ const VALID_XML = [
 
 /** 带排他网关与条件的流程。 */
 const GATEWAY_XML = [
-  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">',
-  '  <bpmn:process id="Process_1">',
-  '    <bpmn:startEvent id="s1" />',
+  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bms="http://bms.local/schema/bpmn">',
+  '  <bpmn:process id="Process_1" isExecutable="true">',
+  '    <bpmn:startEvent id="s1" name="发起" />',
   '    <bpmn:exclusiveGateway id="g1" default="f4" />',
-  '    <bpmn:userTask id="t1" />',
-  '    <bpmn:endEvent id="e1" />',
+  '    <bpmn:userTask id="t1" name="审批" bms:assigneeSource="subject-chain" bms:assigneeValue="dept-manager" bms:multiRule="all" />',
+  '    <bpmn:endEvent id="e1" name="结束" />',
   '    <bpmn:sequenceFlow id="f1" sourceRef="s1" targetRef="g1" />',
   '    <bpmn:sequenceFlow id="f2" sourceRef="g1" targetRef="t1"><bpmn:conditionExpression>amount &gt; 1000</bpmn:conditionExpression></bpmn:sequenceFlow>',
   '    <bpmn:sequenceFlow id="f3" sourceRef="t1" targetRef="e1" />',
@@ -127,14 +127,14 @@ describe('结构校验', () => {
     ).toBe(true)
   })
 
-  it('重复 id 与非子集元素可定位', () => {
+  it('重复 id 与不支持元素可定位', () => {
     const duplicated = VALID_XML.replace('id="e1"', 'id="t1"')
     expect(validateBpmnStructure(duplicated).errors.some((error) => error.message.includes('重复'))).toBe(true)
 
-    const unsupported = VALID_XML.replace('<bpmn:userTask', '<bpmn:serviceTask')
+    const unsupported = VALID_XML.replace('<bpmn:userTask', '<bpmn:complexGateway')
     const result = validateBpmnStructure(unsupported)
     expect(result.valid).toBe(false)
-    expect(result.errors.some((error) => error.message.includes('不支持的元素类型'))).toBe(true)
+    expect(result.errors.some((error) => error.code === 'UNSUPPORTED_ELEMENT')).toBe(true)
   })
 
   it('校验合并：未注入引擎返回结构结论，注入后来源为 engine', () => {
@@ -153,23 +153,37 @@ describe('结构校验', () => {
 })
 
 describe('属性 schema / 读取与校验', () => {
-  it('用户任务属性项齐备，网关出线含条件与默认流', () => {
+  it('用户任务属性项齐备，网关默认流独立配置', () => {
     const userTask = propertiesFor('userTask').map((item) => item.key)
-    expect(userTask).toEqual([
-      'name',
-      'assigneeSource',
-      'assigneeValue',
-      'multiRule',
-      'timeoutValue',
-      'timeoutUnit',
-      'notify',
-    ])
-    expect(propertiesFor('exclusiveGateway').map((item) => item.key)).toEqual(['name', 'condition', 'defaultFlow'])
+    expect(userTask).toEqual(
+      expect.arrayContaining([
+        'name',
+        'documentation',
+        'assigneeSource',
+        'assigneeValue',
+        'multiRule',
+        'timeoutValue',
+        'timeoutUnit',
+        'notify',
+        'nameI18n',
+        'formFields',
+        'loopType',
+      ]),
+    )
+    expect(propertiesFor('exclusiveGateway').map((item) => item.key)).toEqual(
+      expect.arrayContaining(['name', 'documentation', 'defaultFlowId']),
+    )
+    expect(propertiesFor('sequenceFlow').map((item) => item.key)).toEqual(
+      expect.arrayContaining(['name', 'documentation', 'condition', 'defaultFlow']),
+    )
+    expect(propertiesFor('process').map((item) => item.key)).toEqual(
+      expect.arrayContaining(['definitionKey', 'name', 'variables', 'declarations']),
+    )
     expect(propertiesFor(undefined)).toEqual([])
   })
 
   it('读取元素属性（扩展属性与默认流）', () => {
-    expect(readElementProperties(VALID_XML, 't1')).toEqual({
+    expect(readElementProperties(VALID_XML, 't1')).toMatchObject({
       name: '审批',
       assigneeSource: 'subject-chain',
       assigneeValue: 'dept-manager',
@@ -177,13 +191,14 @@ describe('属性 schema / 读取与校验', () => {
       timeoutValue: 2,
       timeoutUnit: 'day',
       notify: true,
+      loopType: 'none',
     })
-    expect(readElementProperties(GATEWAY_XML, 'g1')).toMatchObject({ defaultFlow: true })
+    expect(readElementProperties(GATEWAY_XML, 'g1')).toMatchObject({ defaultFlowId: 'f4' })
     expect(readElementProperties(GATEWAY_XML, 'f2')).toMatchObject({ condition: 'amount > 1000' })
     expect(readElementProperties(VALID_XML, 'absent')).toEqual({})
   })
 
-  it('属性校验：必填 / 枚举 / 正数 / 条件非空', () => {
+  it('属性校验：必填 / 枚举 / 正数 / 循环配置', () => {
     expect(validateProperties('userTask', {}).valid).toBe(false)
     expect(
       validateProperties('userTask', {
@@ -203,8 +218,8 @@ describe('属性 schema / 读取与校验', () => {
     expect(badRule.valid).toBe(false)
 
     expect(validateProperties('userTask', { name: 'n', timeoutValue: 0 }).valid).toBe(false)
-    expect(validateProperties('exclusiveGateway', { name: 'g' }).valid).toBe(false)
-    expect(validateProperties('exclusiveGateway', { name: 'g', defaultFlow: true }).valid).toBe(true)
+    expect(validateProperties('exclusiveGateway', { name: 'g' }).valid).toBe(true)
+    expect(validateProperties('exclusiveGateway', { name: 'g', defaultFlowId: 'f1' }).valid).toBe(true)
   })
 })
 

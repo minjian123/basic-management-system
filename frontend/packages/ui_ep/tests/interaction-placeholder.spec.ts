@@ -35,10 +35,10 @@ vi.mock('../src/utils/bpmnCanvas', () => ({
 
 /** 合法最小流程 XML（建模器就绪态用例基准）。 */
 const VALID_BPMN_XML = [
-  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">',
-  '  <bpmn:process id="Process_1">',
+  '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bms="http://bms.local/schema/bpmn">',
+  '  <bpmn:process id="Process_1" isExecutable="true">',
   '    <bpmn:startEvent id="start1" name="发起" />',
-  '    <bpmn:userTask id="tsk1" name="主管审批" />',
+  '    <bpmn:userTask id="tsk1" name="主管审批" bms:assigneeSource="subject-chain" bms:assigneeValue="dept-manager" bms:multiRule="all" />',
   '    <bpmn:endEvent id="end1" name="结束" />',
   '    <bpmn:sequenceFlow id="f1" sourceRef="start1" targetRef="tsk1" />',
   '    <bpmn:sequenceFlow id="f2" sourceRef="tsk1" targetRef="end1" />',
