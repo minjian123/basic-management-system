@@ -5,7 +5,7 @@
 覆盖：
 
 - 多 worker 并发经真实全局宿主访问同一 txn 服务实例：所有节点就绪且观察到同一 pid / base_url；
-- 共享真实 Redis：运行级前缀计数键跨节点保留（无逐例清空前缀）、10 服务 WorkerId 租约键可查；
+- 共享真实 Redis：运行级前缀计数键跨节点保留（无逐例清空前缀）、11 服务 WorkerId 租约键可查；
 - 共享库（生产同构 5 库）下每个节点以唯一命名空间经真实 HTTP 写入交易全局事务并可查；
 - 用例之间服务进程实例不变（无逐例重启 / 复位）；同一文件 `-n 0` 串行与 `-n 6` 并行结果一致。
 """
@@ -36,7 +36,7 @@ class TestSharedStateConcurrency(TxnSessionCase):
         manifest = read_manifest()
         unhealthy = validate_manifest_ready(manifest)
         assert not unhealthy, unhealthy
-        assert len(manifest.services) == 10
+        assert len(manifest.services) == 11
 
         txn = manifest.services["txn"]
         instance = f"{txn.pid}|{txn.base_url}"
@@ -48,7 +48,7 @@ class TestSharedStateConcurrency(TxnSessionCase):
             client.hset(instances_key, f"slot:{slot}", instance)
             assert {str(value) for value in client.hvals(instances_key)} == {instance}
 
-            # 共享真实 Redis：运行前缀计数键只增不减且无过期；10 服务 WorkerId 租约键在共享实例可查
+            # 共享真实 Redis：运行前缀计数键只增不减且无过期；11 服务 WorkerId 租约键在共享实例可查
             visits_key = f"{prefix}:t12:visits"
             previous = client.incr(visits_key)
             assert previous >= 1

@@ -41,7 +41,7 @@ frontend/
 │   ├── core/                # @bms/core：框架无关核心（基类 / 机制 / 领域 / 契约 / 注册表 / 模块契约）
 │   ├── vue/                 # @bms/vue：Vue 绑定插件（组合式投影）
 │   ├── ui_ep/               # @bms/ui_ep：PC 实现插件（Element Plus 组件族）
-│   └── api_types/           # @bms/api_types：后端契约生成类型（10 个服务）
+│   └── api_types/           # @bms/api_types：后端契约生成类型（11 个服务）
 ├── apps/
 │   └── desktop/             # @bms/desktop：PC 管理端宿主（Vue 3 + Vite）
 ├── modules/                 # 运行时模块（Module Federation 远端）

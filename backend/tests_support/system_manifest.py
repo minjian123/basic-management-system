@@ -64,13 +64,14 @@ SERVICE_MODULES: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "platform": "bms_platform.main",
         "identity": "bms_identity.main",
         "tenant": "bms_tenant.main",
-        "txn": "bms_txn.main",
         "ai": "bms_ai.main",
         "file": "bms_file.main",
         "notification": "bms_notification.main",
         "report": "bms_report.main",
         "search": "bms_search.main",
         "workflow": "bms_workflow.main",
+        "open": "bms_open.main",
+        "txn": "bms_txn.main",
     }
 )
 """服务键 → 服务应用工厂模块（`ApplicationFactory`）。"""
@@ -122,7 +123,7 @@ def new_run_id() -> str:
 
 
 def service_keys() -> ConcurrentStableList[str]:
-    """按服务目录序返回本仓启用独立进程的服务键（10 个）。"""
+    """按服务目录序返回本仓启用独立进程的服务键（11 个）。"""
     keys: ConcurrentStableList[str] = ConcurrentStableList()
     for record in SERVICE_CATALOG:
         key = record.service_key

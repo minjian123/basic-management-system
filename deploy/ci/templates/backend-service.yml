@@ -37,10 +37,10 @@ stages:
 service-test:
   stage: test
   image: $REGISTRY_IMAGE_PREFIX/ci-backend:py314
-  # 测试库是**共享对象**（mjbk 测试 PostgreSQL 的生产同构 5 库）：十个服务子流水线并行跑，
+  # 测试库是**共享对象**（mjbk 测试 PostgreSQL 的生产同构 5 库）：十一个服务子流水线并行跑，
   # 谁先 drop 谁就把别人的库清空。按库分组串行（与 integration-* 同一思路），保证「建库 → 宿主启动 → 跑用例」独占。
   resource_group: bms-test-db
-  # 真实 Redis（15_07 P5）：全局测试宿主 10 服务共享真实 Redis（运行级键前缀隔离）。
+  # 真实 Redis（15_07 P5）：全局测试宿主 11 服务共享真实 Redis（运行级键前缀隔离）。
   services:
     - name: redis:8
       alias: redis
@@ -87,7 +87,7 @@ service-test:
     # 生产同构库拓扑（15_07 P5）：一次运行最开始显式重建 5 库（单一平台库 + 每租户库 + 归档库）。
     - uv run python -m ops.test_db drop --engine postgres --scope system --execute
     - uv run python -m ops.test_db create --engine postgres --scope system --execute
-    # 全局测试宿主（15_07 P5）：启全部 10 服务一次（不再只装配本服务），所有步骤复用同一宿主；
+    # 全局测试宿主（15_07 P5）：启全部 11 服务一次（不再只装配本服务），所有步骤复用同一宿主；
     # 运行清单 / 运行标识导出给 pytest 与 identity 平台前提；trap 保证失败时也 flush / stop。
     # 覆盖率基址统一为 engkit.toml [coverage].data_file（仓内 .cache/coverage/.coverage）。
     - |

@@ -61,6 +61,7 @@ scrape_configs:
           - ai:8000
           - report:8000
           - workflow:8000
+          - open:8000
           - txn:8000
 
   - job_name: msg
@@ -94,6 +95,8 @@ scrape_configs:
           - http://report:8000/readyz
           - http://workflow:8000/healthz
           - http://workflow:8000/readyz
+          - http://open:8000/healthz
+          - http://open:8000/readyz
           - http://txn:8000/healthz
           - http://txn:8000/readyz
           - http://msg:8000/healthz

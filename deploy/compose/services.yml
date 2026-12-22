@@ -263,6 +263,15 @@ services:
       BMS_APP__WORKER_ID: ${BMS_WORKER_ID_WORKFLOW_JOBS:-107}
       BMS_APP__SERVICE: workflow
 
+  open:
+    <<: *service-base
+    image: ${REGISTRY_IMAGE_PREFIX:?REGISTRY_IMAGE_PREFIX required}/bms-open:${BMS_TAG_OPEN:?BMS_TAG_OPEN required}
+    container_name: bms-open
+    environment:
+      <<: *service-env
+      BMS_APP__SERVICE: open
+      BMS_APP__WORKER_ID: ${BMS_WORKER_ID_OPEN:-21}
+
   txn:
     <<: *service-base
     image: ${REGISTRY_IMAGE_PREFIX:?REGISTRY_IMAGE_PREFIX required}/bms-txn:${BMS_TAG_TXN:?BMS_TAG_TXN required}

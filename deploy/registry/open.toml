@@ -1,0 +1,23 @@
+# 开放接口服务自持声明（阶段十 01_01 开放接口服务工程与登记接入）
+#
+# 与 `platform.toml` / `workflow.toml` / 产品清单同一形态、同一解析器、同一合并视图。
+# 本文件先声明开放接口服务承载的业务域（`domain_key = "open"`），供域布局生成与边界导航使用；
+# 后续任务如需跨产品能力 / 作业 / 种子 / 选项集声明，继续追加到本文件，不改 `platform.toml`。
+#
+# 字段口径见《平台可扩展性规划》与《架构设计 · 模块注册》：
+# - `domain_key` 须匹配 ^[a-z][a-z0-9_]*$（登记型标识 snake_case）；
+# - `status = "placement"` 须声明代码路径 `paths`；
+# - `public_api` 至多 1 个，指向本域唯一跨域公共出口。
+
+product_key = "open"
+
+[[domains]]
+domain_key = "open"
+service_key = "open"
+status = "placement"
+paths = [
+  "backend/services/open/src/bms_open/domains/open/**/*.py",
+]
+public_api = [
+  "bms_open.domains.open.public",
+]

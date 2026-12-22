@@ -13,6 +13,17 @@
       ]
     },
     {
+      "domain_key": "open",
+      "service_key": "open",
+      "status": "placement",
+      "paths": [
+        "backend/services/open/src/bms_open/domains/open/**/*.py"
+      ],
+      "public_api": [
+        "bms_open.domains.open.public"
+      ]
+    },
+    {
       "domain_key": "auth",
       "service_key": "identity",
       "status": "placement",

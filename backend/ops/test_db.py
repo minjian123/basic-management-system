@@ -415,7 +415,7 @@ def _scopes(scope: str) -> ConcurrentStableList[str]:
 
 
 def system_services() -> ConcurrentStableList[str]:
-    """启用服务目录的独立进程服务键（10 个）。"""
+    """启用服务目录的独立进程服务键（11 个）。"""
     from bms_core.services.module_registry import enabled_service_keys
 
     return ConcurrentStableList(key for key in enabled_service_keys() if key)

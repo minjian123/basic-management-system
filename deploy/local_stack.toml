@@ -98,3 +98,11 @@ backend = "backend"
 host = "127.0.0.13"
 db_dir = "../database/bms"
 after = ["platform"]
+
+[[services]]
+key = "open"
+module = "bms_open"
+backend = "backend"
+host = "127.0.0.14"
+db_dir = "../database/bms"
+after = ["platform"]

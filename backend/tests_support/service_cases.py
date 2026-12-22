@@ -70,6 +70,8 @@ __all__ = [
     "NotificationCase",
     "NotificationDbCase",
     "NotificationSessionCase",
+    "OpenCase",
+    "OpenDbCase",
     "ReportCase",
     "ReportDbCase",
     "ReportSessionCase",
@@ -180,6 +182,12 @@ class WorkflowCase(LocalComponentAppMixin, _Naming, ApiCase):
     service_key = "workflow"
 
 
+class OpenCase(LocalComponentAppMixin, _Naming, ApiCase):
+    """开放接口服务用例基类：开放接口应用 + 登录态（01_01 无业务端点时访问分支路由与服务探针）。"""
+
+    service_key = "open"
+
+
 class ServiceDbCase(LocalComponentAppMixin, _Naming, DbCase):
     """非 platform 服务库用例基类：服务租户库会话（各服务自带库归属）。"""
 
@@ -224,6 +232,10 @@ class FileDbCase(ServiceDbCase):
 
 class WorkflowDbCase(ServiceDbCase):
     """工作流服务库用例基类（8 张 `wf_*` 表在 workflow 服务租户库）。"""
+
+
+class OpenDbCase(ServiceDbCase):
+    """开放接口服务库用例基类（三张表随 01_02 落 open 服务租户库）。"""
 
 
 class ReportSessionCase(ReportDbCase):

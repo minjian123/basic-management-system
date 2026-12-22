@@ -662,6 +662,19 @@ SERVICE_CATALOG: ConcurrentStableList[ModuleRecord] = ConcurrentStableList(
             status=ModuleStatus.ENABLED,
         ),
         ModuleRecord(
+            module_key="open",
+            service_key="open",
+            name="开放接口服务",
+            table_prefix="open_",
+            errcode_segment=None,
+            event_domain="open",
+            service_group=ServiceGroup.CAPABILITY,
+            build_batch=2,
+            contract_version="0.1.0",
+            tenant_base=True,
+            status=ModuleStatus.ENABLED,
+        ),
+        ModuleRecord(
             module_key="pur",
             name="采购",
             table_prefix="pur_",
@@ -748,7 +761,7 @@ SERVICE_CATALOG: ConcurrentStableList[ModuleRecord] = ConcurrentStableList(
         ),
     )
 )
-"""服务目录与注册要素（**平台服务**单一来源，10 行）。
+"""服务目录与注册要素（**平台服务**单一来源，11 行）。
 
 **产品服务行不写死在本常量**：由产品仓自持清单（`deploy/registry/<产品>.toml`）经
 `register_service_records()` 装载（运行期装配 / 离线网关生成），见 `registry/products.py`。

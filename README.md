@@ -124,7 +124,7 @@ bms/
 ├── renovate.json                # Renovate 配置（已置 enabled:false，停用自动升级）
 ├── backend/                     # FastAPI 后端工作区（uv workspace）
 │   ├── libs/bms_core/           # 共享基座库（包 bms_core：core / api / db / 各横切能力域）
-│   ├── services/                # 各服务工程（identity / tenant / platform / txn / notification / file / search / report / ai）
+│   ├── services/                # 各服务工程（identity / tenant / platform / txn / notification / file / search / ai / report / workflow / open）
 │   ├── alembic/                 # 数据库迁移（按「服务 × 数据源」分链）
 │   └── ops/                     # 运维脚本（模块检查 / 租户库初始化 / 批量迁移 / 测试库流程）
 ├── frontend/                    # 前端单仓多包（pnpm workspace）

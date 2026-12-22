@@ -55,6 +55,7 @@ BUSINESS_CONTAINERS = ConcurrentStableList(
         "bms-report-jobs",
         "bms-workflow",
         "bms-workflow-jobs",
+        "bms-open",
         "bms-txn",
     ]
 )

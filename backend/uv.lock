@@ -9,6 +9,7 @@ members = [
     "bms-file",
     "bms-identity",
     "bms-notification",
+    "bms-open",
     "bms-platform",
     "bms-report",
     "bms-search",
@@ -365,6 +366,21 @@ requires-dist = [
     { name = "bms-core", editable = "libs/bms_core" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "jinja2", specifier = ">=3.1.4" },
+]
+
+[[package]]
+name = "bms-open"
+version = "0.1.0"
+source = { editable = "services/open" }
+dependencies = [
+    { name = "bms-core" },
+    { name = "fastapi" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "bms-core", editable = "libs/bms_core" },
+    { name = "fastapi", specifier = ">=0.115" },
 ]
 
 [[package]]

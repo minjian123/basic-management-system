@@ -27,6 +27,7 @@ projects = [
   "services/ai",
   "services/report",
   "services/workflow",
+  "services/open",
 ]
 coverage_packages = [
   "bms_core",
@@ -40,6 +41,7 @@ coverage_packages = [
   "bms_ai",
   "bms_report",
   "bms_workflow",
+  "bms_open",
 ]
 # 单元档判不了的模块（只说明不阻断）：这些路径只在**集成档 / 方言档**被覆盖，
 # 单元档（backend-test）结构上到不了 100% —— 达梦方言与加解密、迁移守卫、种子 CLI / 播种、
@@ -194,6 +196,10 @@ test_dir_suffix = "/services/txn/tests/"
 match_prefix = "backend/services/workflow/src/bms_workflow/domains/"
 test_dir_suffix = "/services/workflow/tests/"
 
+[[rules.backend.extra_tests]]
+match_prefix = "backend/services/open/src/bms_open/domains/"
+test_dir_suffix = "/services/open/tests/"
+
 # 07B 06_01 步 1：消息平台协议链上移到 bms_core/msgclient（通用能力，无上层服务目录）。
 # 改该能力域任一实现 ⇒ 并入同构的 libs 层 msgclient 测试目录，避免选测按导入关系漏掉。
 [[rules.backend.extra_tests]]
@@ -262,7 +268,7 @@ interpreter = "uv run python"
 
 [test_system]
 # 通用测试宿主生命周期（15_07 P5）：engkit 在测试段启停一次全局宿主并在每轮门禁前刷盘。
-# 命令在 backend 下执行；宿主由 `tests_support.test_system_host` 管理（10 服务一进程 / 生产库拓扑）。
+# 命令在 backend 下执行；宿主由 `tests_support.test_system_host` 管理（11 服务一进程 / 生产库拓扑）。
 enabled = true
 cwd = "backend"
 manifest_path = ".cache/test/system_host/runtime.json"

@@ -42,7 +42,7 @@ afterEach(() => {
 })
 
 describe('服务键与「域 → 服务前缀」映射（Kiwi 2191）', () => {
-  it('编译期服务键基线为 10 个已启用平台服务且顺序与目录一致', () => {
+  it('编译期服务键基线为 11 个已启用平台服务且顺序与目录一致', () => {
     expect(SERVICE_KEYS).toEqual([
       'platform',
       'identity',
@@ -53,6 +53,7 @@ describe('服务键与「域 → 服务前缀」映射（Kiwi 2191）', () => {
       'ai',
       'report',
       'workflow',
+      'open',
       'txn',
     ])
   })
