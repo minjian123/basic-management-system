@@ -100,3 +100,13 @@
 3. **非 SQLite 方言**：`_id_param()` 的整数分支未真库实测（随 test 环境切换复核）。
 
 > 本文档依《[文档生成规范](../../../../../../规范/文档生成规范.md)》编写
+
+## 8. 追加：2026-12-22 测试隔离缺陷回归
+
+| 项 | 内容 |
+| --- | --- |
+| 失败现象 | 阶段九 bms 推送预检并发定向测试：`sys_form_layout_pkey` / `sys_job_pkey` 雪花 ID 唯一键冲突（两轮各 1 项） |
+| 根因 | `_LeaseCase` / `TestNullRegistry` 取号重设进程级 `id_generator` WorkerId 后未恢复，xdist worker 沿用 `worker_id=1` 撞号 |
+| 修法 | 两测试基类 `setup_layer()` 用 `monkeypatch.setattr(id_generator, "_worker_id", ...)` 快照，夹具收尾自动恢复 |
+| 验证 | `libs/bms_core/tests/workerid/test_redis.py` + `test_null.py` 单进程 **24 passed**；两文件 ruff / format / pyright 通过 |
+| 处置 | 纯缺陷修复，回写本任务记录；不新立任务 / 不新增需求编号 |

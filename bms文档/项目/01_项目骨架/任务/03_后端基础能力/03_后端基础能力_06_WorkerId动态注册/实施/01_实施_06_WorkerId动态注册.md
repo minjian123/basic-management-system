@@ -94,3 +94,11 @@
 3. **达梦 / MySQL / PostgreSQL 方言**：`_id_param` 的非 SQLite 分支按整数绑定，未经真库实测（随 test 环境切换复核）。
 
 > 本文档依《[文档生成规范](../../../../../../规范/文档生成规范.md)》编写
+
+## 8. 追加：2026-12-22 测试隔离缺陷（雪花生成器 WorkerId 泄漏）
+
+- **现象**：阶段九 bms 推送预检并发执行定向测试时，共享测试库两轮分别出现 `sys_form_layout_pkey`、`sys_job_pkey` 唯一键冲突（`UniqueViolation`，雪花 ID 重复）；冲突 ID 解码均为 `worker_id=1, seq=0`，而用例运行在 `gw0` / `gw6` 等不应同号的 worker。
+- **根因**：本任务 `tests/workerid/test_redis.py::_LeaseCase`、`tests/workerid/test_null.py::TestNullRegistry` 调 `registry.acquire()` / `_apply()` 重设进程级 `id_generator` WorkerId，用例结束只释放租约、未恢复生成器；同一 xdist worker 后续用例沿用被改写的 `worker_id=1`，与其它 worker 同毫秒撞号。
+- **修法**：两个测试基类 `setup_layer()` 用 `self.monkeypatch.setattr(id_generator, "_worker_id", id_generator._worker_id)` 快照，pytest 夹具收尾自动恢复原值；不改业务代码与断言。
+- **验证**：`pytest libs/bms_core/tests/workerid/test_redis.py libs/bms_core/tests/workerid/test_null.py -q -n 0` **24 passed**；两文件 `ruff check` / `ruff format --check` / `pyright` 通过；推送预检重跑结果见 07_01 记录。
+- **处置**：纯缺陷修复，回写本任务记录；不新立任务 / 不新增需求编号。

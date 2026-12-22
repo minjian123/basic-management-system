@@ -38,6 +38,13 @@ def _settings(**app: object) -> Settings:
 class TestNullRegistry(UnitCase):
     """旁路实现的取号 / 释放 / 就绪。"""
 
+    async def setup_layer(self) -> None:
+        """旁路取号同样重设进程级雪花生成器 WorkerId；用例结束由 `monkeypatch` 恢复快照值。"""
+        await super().setup_layer()
+        from bms_core.core.id import id_generator
+
+        self.monkeypatch.setattr(id_generator, "_worker_id", id_generator._worker_id)  # pyright: ignore[reportPrivateUsage]
+
     async def test_acquire_uses_configured_value(self) -> None:
         """直接采用 `[app].worker_id`，来源标 `config`、不持有租约键。"""
         registry = NullWorkerIdRegistry(_settings(worker_id=6))
