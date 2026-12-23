@@ -8,12 +8,12 @@
     uv run python -m ops.event_contracts check --root .  # 指定仓库根
     uv run python -m ops.event_contracts check --product-contracts {产品包}.events  # 并入产品侧声明
 
-- 注册表：`register_platform_event_contracts()` 登记平台默认契约（25 条）；产品侧契约经
+- 注册表：`register_platform_event_contracts()` 登记平台默认契约（现行 38 条）；产品侧契约经
   `register_product_event_contracts()`（bms 侧空清单）或 `--product-contracts <模块路径>` 注入
   （产品侧声明模块须暴露 `register_product_event_contracts(registry)`，缺件即拒、不静默降级）；
   校验与兼容判定在 `bms_core/events/contracts.py`。
 - 快照：`deploy/events/contracts.json`（确定性 JSON，缩进 2 / 键排序 / 非 ASCII 直出 + 尾换行；
-  同代码 → 同文本，供 Git 比对与零漂移校验）。
+  同代码 → 同文本，供 Git 比对与零漂移校验；每条契约含 `subscribable` 可订阅布尔元数据）。
 - `export` 先做兼容校验（字段只增不删 / 新增可选 / 破坏性升主版本 / 事件类型不删除 /
   主版本升级订阅覆盖），违规不写文件并退出 1；`check` 用于 CI 与本地预检。
 """

@@ -109,39 +109,46 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
     (
         EventContract(
             event_type="sys.user.created",
+            subscribable=True,
             description="用户创建后",
             fields=ConcurrentStableFrozenDict(_USER_PAYLOAD),
             version=_USER_EVENT_VERSION,
         ),
         EventContract(
             event_type="sys.user.updated",
+            subscribable=True,
             description="用户修改后",
             fields=ConcurrentStableFrozenDict(_USER_PAYLOAD),
             version=_USER_EVENT_VERSION,
         ),
         EventContract(
             event_type="sys.user.deleted",
+            subscribable=True,
             description="用户删除后",
             fields=ConcurrentStableFrozenDict(_USER_PAYLOAD),
             version=_USER_EVENT_VERSION,
         ),
         EventContract(
             event_type="sys.user.password_reset",
+            subscribable=True,
             description="管理员重置密码或自助找回后",
             fields=ConcurrentStableFrozenDict({"user_id": _STRING_REQUIRED}),
         ),
         EventContract(
             event_type="sys.dept.changed",
+            subscribable=False,
             description="部门增删改 / 移动",
             fields=ConcurrentStableFrozenDict({"dept_id": _STRING_REQUIRED, "parent_id": _STRING_OPTIONAL}),
         ),
         EventContract(
             event_type="wf.process.deployed",
+            subscribable=True,
             description="流程定义发布新版本",
             fields=ConcurrentStableFrozenDict({"definition_key": _STRING_REQUIRED, "version": _STRING_REQUIRED}),
         ),
         EventContract(
             event_type="wf.instance.started",
+            subscribable=True,
             version="1.1.0",
             description="流程实例启动",
             fields=ConcurrentStableFrozenDict(
@@ -159,6 +166,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="wf.task.created",
+            subscribable=True,
             description="待办任务生成",
             fields=ConcurrentStableFrozenDict(
                 {
@@ -176,6 +184,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="wf.task.completed",
+            subscribable=True,
             version="1.1.0",
             description="审批节点通过",
             fields=ConcurrentStableFrozenDict(
@@ -196,6 +205,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="wf.instance.rejected",
+            subscribable=True,
             version="1.1.0",
             description="流程被驳回",
             fields=ConcurrentStableFrozenDict(
@@ -215,6 +225,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="wf.instance.finished",
+            subscribable=True,
             version="1.1.0",
             description="流程实例结束",
             fields=ConcurrentStableFrozenDict(
@@ -230,6 +241,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="wf.instance.withdrawn",
+            subscribable=True,
             description="流程实例撤回",
             fields=ConcurrentStableFrozenDict(
                 {
@@ -247,6 +259,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="file.uploaded",
+            subscribable=False,
             description="文件上传完成",
             fields=ConcurrentStableFrozenDict(
                 {"file_id": _STRING_REQUIRED, "sha256": _STRING_REQUIRED, "size": _INTEGER_REQUIRED}
@@ -254,16 +267,19 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="file.deleted",
+            subscribable=False,
             description="文件软删除（元数据进回收站，对象待 13_01 清理）",
             fields=ConcurrentStableFrozenDict({"file_id": _STRING_REQUIRED, "sha256": _STRING_REQUIRED}),
         ),
         EventContract(
             event_type="file.upload.abandoned",
+            subscribable=False,
             description="分片上传超期被回收（状态转 orphan）",
             fields=ConcurrentStableFrozenDict({"file_id": _STRING_REQUIRED, "upload_id": _STRING_OPTIONAL}),
         ),
         EventContract(
             event_type="notification.requested",
+            subscribable=False,
             version="1.1.0",
             description="业务方请求发送一条通知（通知组消费落库；正文已按收件人语言渲染）",
             fields=ConcurrentStableFrozenDict(
@@ -284,6 +300,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="notification.sent",
+            subscribable=False,
             description="通知 / 邮件 / 短信发送",
             fields=ConcurrentStableFrozenDict(
                 {"user_id": _STRING_REQUIRED, "type": _STRING_REQUIRED, "biz_type": _STRING_OPTIONAL}
@@ -291,6 +308,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="sys.notice.published",
+            subscribable=True,
             version="1.1.0",
             description="公告发布 / 更新 / 下线",
             fields=ConcurrentStableFrozenDict(
@@ -308,6 +326,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="sys.form.updated",
+            subscribable=False,
             description="菜单 / 表单 / 字段 / 按钮变更（平台统一维护）",
             fields=ConcurrentStableFrozenDict(
                 {
@@ -320,26 +339,31 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="sys.help.article.published",
+            subscribable=False,
             description="帮助文章发布",
             fields=ConcurrentStableFrozenDict(_HELP_ARTICLE_PAYLOAD),
         ),
         EventContract(
             event_type="sys.help.article.updated",
+            subscribable=False,
             description="帮助文章更新",
             fields=ConcurrentStableFrozenDict(_HELP_ARTICLE_PAYLOAD),
         ),
         EventContract(
             event_type="sys.help.article.deleted",
+            subscribable=False,
             description="帮助文章删除",
             fields=ConcurrentStableFrozenDict(_HELP_ARTICLE_PAYLOAD),
         ),
         EventContract(
             event_type="sys.task.completed",
+            subscribable=False,
             description="定时任务执行完成",
             fields=ConcurrentStableFrozenDict({"task_id": _STRING_REQUIRED, "status": _STRING_REQUIRED}),
         ),
         EventContract(
             event_type="sys.job.submitted",
+            subscribable=False,
             description="异步作业提交成功",
             fields=ConcurrentStableFrozenDict(
                 {
@@ -352,6 +376,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="sys.job.started",
+            subscribable=False,
             description="异步作业开始执行",
             fields=ConcurrentStableFrozenDict(
                 {
@@ -364,6 +389,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="sys.job.progress",
+            subscribable=False,
             description="异步作业进度更新",
             fields=ConcurrentStableFrozenDict(
                 {
@@ -377,6 +403,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="sys.job.completed",
+            subscribable=False,
             description="异步作业进入终态",
             fields=ConcurrentStableFrozenDict(
                 {
@@ -391,41 +418,48 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="tenant.created",
+            subscribable=True,
             version=_TENANT_EVENT_VERSION,
             description="租户开通",
             fields=ConcurrentStableFrozenDict(_TENANT_PAYLOAD),
         ),
         EventContract(
             event_type="tenant.suspended",
+            subscribable=True,
             version=_TENANT_EVENT_VERSION,
             description="租户停用",
             fields=ConcurrentStableFrozenDict(_TENANT_PAYLOAD),
         ),
         EventContract(
             event_type="tenant.activated",
+            subscribable=True,
             version=_TENANT_EVENT_VERSION,
             description="租户启用",
             fields=ConcurrentStableFrozenDict(_TENANT_PAYLOAD),
         ),
         EventContract(
             event_type="tenant.deleted",
+            subscribable=True,
             version=_TENANT_EVENT_VERSION,
             description="租户注销（保留期内可恢复；产品只停写不删数据，清理等 tenant.purged）",
             fields=ConcurrentStableFrozenDict(_TENANT_DELETED_PAYLOAD),
         ),
         EventContract(
             event_type="tenant.purged",
+            subscribable=True,
             version=_TENANT_PURGED_VERSION,
             description="租户物理清理完成（授权产品删除该租户数据）",
             fields=ConcurrentStableFrozenDict(_TENANT_PURGED_PAYLOAD),
         ),
         EventContract(
             event_type="identity.user.jit_created",
+            subscribable=True,
             description="SSO 首登自动建号",
             fields=ConcurrentStableFrozenDict({"user_id": _STRING_REQUIRED, "idp_key": _STRING_REQUIRED}),
         ),
         EventContract(
             event_type="sys.archive.completed",
+            subscribable=False,
             description="归档批次完成",
             fields=ConcurrentStableFrozenDict(
                 {"policy_id": _STRING_REQUIRED, "archived_count": _INTEGER_REQUIRED, "target": _STRING_REQUIRED}
@@ -433,6 +467,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="sys.operation.logged",
+            subscribable=False,
             description="操作审计记录（06_01；经审计链组有序消费落库）",
             fields=ConcurrentStableFrozenDict(
                 {
@@ -455,6 +490,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="sys.login.logged",
+            subscribable=False,
             description="登录审计记录（06_01；成功 / 失败）",
             fields=ConcurrentStableFrozenDict(
                 {
@@ -470,6 +506,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="sys.data.changed",
+            subscribable=False,
             description="字段级变更审计记录（06_02；一行一字段，经审计链组有序消费落库）",
             fields=ConcurrentStableFrozenDict(
                 {
@@ -486,6 +523,7 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
         ),
         EventContract(
             event_type="open.call.logged",
+            subscribable=False,
             description="开放接口调用审计记录（03_02；服务化内部事件，经审计链组有序消费落 sys_open_log）",
             fields=ConcurrentStableFrozenDict(
                 {

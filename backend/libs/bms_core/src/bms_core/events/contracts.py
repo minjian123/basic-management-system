@@ -2,7 +2,8 @@
 
 - **事件名规则**：`{已登记事件域}.{对象}.{动作}` 点分小写——首段必须是服务目录
   （`SERVICE_CATALOG` 的 `event_domain`）已登记的事件域，其余段 ≥1 段。
-- **契约** `EventContract`：事件类型 + 契约版本（`X.Y.Z`）+ 载荷字段规格 + 说明 + 弃用标记。
+- **契约** `EventContract`：事件类型 + 契约版本（`X.Y.Z`）+ 载荷字段规格 + 说明 + 弃用标记 +
+  可订阅元数据 `subscribable: bool = False`（缺省不可订阅，元数据变更不计入结构与破坏性判定）。
   事件是长期契约——**主版本内**字段只增不删、新增必须可选；**破坏性变更升主版本**
   （升主版本后允许删除 / 改名 / 类型与必填性变更）（见《架构设计 · 事件总线》
   「幂等与重试」节）。
@@ -12,6 +13,8 @@
   登记入口 `register_event_contract` / `register_event_subscription`（同值重复登记无操作）。
 - **校验**：`validate_event_contract` / `validate_event_registry`（启动与 CLI 共用）；
   **兼容**：`check_event_compatibility` / `check_subscription_coverage` / `check_snapshot_compatibility`。
+- **可订阅校验**：`is_event_subscribable` / `subscribable_event_types` / `validate_subscribable_events` /
+  `require_subscribable_events`（不可订阅 / 未登记事件抛 `82104`，供网络回调订阅使用）。
 - **快照**：`render_event_snapshot` / `parse_event_snapshot`（确定性 JSON；`ops/event_contracts.py`
   据此导出 `deploy/events/contracts.json` 与零漂移校验）。
 """
@@ -21,7 +24,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import cast
@@ -33,7 +36,7 @@ from bms_core.core.concurrent import (
     ConcurrentStableList,
     ConcurrentStableSet,
 )
-from bms_core.core.exceptions import EventContractError
+from bms_core.core.exceptions import EventContractError, WebhookEventNotSubscribableError
 from bms_core.core.objects import BaseFieldSpecContract, BaseFrameworkObject, BaseSnapshotRoundTripContract
 from bms_core.core.serialization import normalize_collections
 from bms_core.core.version import contract_major
@@ -59,16 +62,20 @@ __all__ = [
     "default_event_contract_registry",
     "event_snapshot_payload",
     "event_version_compatible",
+    "is_event_subscribable",
     "parse_event_snapshot",
     "register_event_contract",
     "register_event_subscription",
     "render_event_snapshot",
     "require_event_version_compatible",
+    "require_subscribable_events",
     "resolve_event_contract",
     "resolve_event_version",
+    "subscribable_event_types",
     "validate_event_contract",
     "validate_event_payload",
     "validate_event_registry",
+    "validate_subscribable_events",
 ]
 
 EVENT_TYPE_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
@@ -148,7 +155,7 @@ class EventFieldSpec(BaseFieldSpecContract):
 
 @dataclass(frozen=True)
 class EventContract(BaseSnapshotRoundTripContract):
-    """事件契约：事件类型 + 契约版本 + 载荷字段规格 + 说明 + 弃用标记。"""
+    """事件契约：事件类型 + 契约版本 + 载荷字段规格 + 说明 + 弃用标记 + 可订阅元数据。"""
 
     event_type: str
     """事件类型（`{已登记事件域}.{对象}.{动作}`）。"""
@@ -166,6 +173,9 @@ class EventContract(BaseSnapshotRoundTripContract):
 
     deprecated: bool = False
     """弃用标记（事件类型不物理删除，置弃用保留登记与快照）。"""
+
+    subscribable: bool = False
+    """是否可被网络回调订阅（元数据，缺省不可订阅；旧快照 / 旧声明缺失按不可订阅）。"""
 
     @property
     def domain(self) -> str:
@@ -197,6 +207,7 @@ class EventContract(BaseSnapshotRoundTripContract):
                 "version": self.version,
                 "deprecated": self.deprecated,
                 "description": self.description,
+                "subscribable": self.subscribable,
                 "fields": ConcurrentStableDict({name: self.fields[name].to_snapshot() for name in sorted(self.fields)}),
             }
         )
@@ -212,6 +223,12 @@ class EventContract(BaseSnapshotRoundTripContract):
             EventContract: 契约。
         """
         raw_fields = cast("Mapping[str, Mapping[str, object]]", entry.get("fields") or {})
+        raw_subscribable = entry.get("subscribable", False)
+        if not isinstance(raw_subscribable, bool):
+            raise EventContractError(
+                f"事件契约快照 subscribable 字段非法（应为布尔）："
+                f"{entry.get('event_type', '')!s}（{raw_subscribable!r}）"
+            )
         return cls(
             event_type=str(entry["event_type"]),
             version=str(entry.get("version", DEFAULT_EVENT_VERSION)),
@@ -220,6 +237,7 @@ class EventContract(BaseSnapshotRoundTripContract):
             ),
             description=str(entry.get("description", "")),
             deprecated=bool(entry.get("deprecated", False)),
+            subscribable=raw_subscribable,
         )
 
 
@@ -444,6 +462,75 @@ def resolve_event_version(event_type: str, *, registry: EventContractRegistry | 
         str: 契约版本。
     """
     return (registry or _DEFAULT_REGISTRY).resolve_version(event_type)
+
+
+def is_event_subscribable(event_type: str, *, registry: EventContractRegistry | None = None) -> bool:
+    """判定事件类型是否可被网络回调订阅（未登记 / 缺省不可订阅为 False）。
+
+    Args:
+        event_type: 事件类型。
+        registry: 目标注册表（缺省默认注册表）。
+
+    Returns:
+        bool: 契约可订阅为 True。
+    """
+    contract = (registry or _DEFAULT_REGISTRY).contract(event_type)
+    return contract.subscribable if contract is not None else False
+
+
+def subscribable_event_types(*, registry: EventContractRegistry | None = None) -> ConcurrentStableList[str]:
+    """取全部可订阅事件类型清单（按事件类型排序）。
+
+    Args:
+        registry: 目标注册表（缺省默认注册表）。
+
+    Returns:
+        ConcurrentStableList[str]: 可订阅事件类型清单（插入序）。
+    """
+    return ConcurrentStableList(
+        contract.event_type for contract in (registry or _DEFAULT_REGISTRY).contracts() if contract.subscribable
+    )
+
+
+def validate_subscribable_events(
+    event_types: Iterable[str], *, registry: EventContractRegistry | None = None
+) -> ConcurrentStableList[str]:
+    """校验事件类型集合是否全部可订阅（空集合通过）。
+
+    Args:
+        event_types: 待校验事件类型集合（插入序）。
+        registry: 目标注册表（缺省默认注册表）。
+
+    Returns:
+        ConcurrentStableList[str]: 违规明细（保序）；空列表通过。
+    """
+    target = registry or _DEFAULT_REGISTRY
+    errors: ConcurrentStableList[str] = ConcurrentStableList()
+    for event_type in event_types:
+        contract = target.contract(event_type)
+        if contract is None:
+            errors.add(f"未登记事件类型：{event_type}")
+        elif not contract.subscribable:
+            errors.add(f"事件不可订阅：{event_type}")
+    return errors
+
+
+def require_subscribable_events(event_types: Iterable[str], *, registry: EventContractRegistry | None = None) -> None:
+    """要求事件类型集合全部可订阅，否则抛 `82104`（不可订阅 / 未登记事件）。
+
+    Args:
+        event_types: 待校验事件类型集合。
+        registry: 目标注册表（缺省默认注册表）。
+
+    Raises:
+        WebhookEventNotSubscribableError: 存在不可订阅或未登记事件（82104 / 400）。
+    """
+    errors = validate_subscribable_events(event_types, registry=registry)
+    if errors:
+        raise WebhookEventNotSubscribableError(
+            "存在不可订阅事件：" + "；".join(errors),
+            data={"events": errors.to_list()},
+        )
 
 
 def validate_event_contract(
