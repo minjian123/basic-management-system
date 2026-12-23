@@ -21,7 +21,7 @@
 
 | 字段 | 类型 | 可空 | 约束 / 默认 | 说明 |
 | --- | --- | --- | --- | --- |
-| `log_type` | VARCHAR(16) | 否 | 与 `shard_month` 复合唯一 | 日志类型（`operation` / `login` / `data_audit`；后续可扩 `open`） |
+| `log_type` | VARCHAR(16) | 否 | 与 `shard_month` 复合唯一 | 日志类型（`operation` / `login` / `data_audit` / `open`） |
 | `shard_month` | CHAR(6) | 否 | 同上 | 分片月份（`yyyyMM`） |
 | `physical_table` | VARCHAR(64) | 否 | — | 物理表名（如 `sys_operation_log_202611`） |
 | `status` | VARCHAR(16) | 否 | 默认 `active` | 状态（`active` / `archived`；归档状态由 14_01 更新） |
@@ -47,5 +47,6 @@
 | 2026-11-03 | v1 | 新建（06_01）：审计分片台账，支撑运行期建表 / 查询路由 / 预创建 / 归档清单 | minjian |
 | 2026-11-16 | v2 | 06_02：`log_type` 取值增 `data_audit`（字段级变更审计复用同一台账，不新增表） | minjian |
 | 2026-11-16 | v3 | 14_01：归档分片删物理表、台账置 `archived`；链头 / 链尾落 `sys_archive_chain_tail` | minjian |
+| 2026-12-23 | v4 | 01_02：`log_type` 取值增 `open`（开放接口调用审计复用同一分片台账，结构不变） | minjian |
 
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套

@@ -25,7 +25,7 @@
 | 字段 | 类型 | 可空 | 约束 / 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | DECIMAL(38,0) | 否 | 主键，雪花 ID | ID（链尾记录标识） |
-| `log_type` | VARCHAR(16) | 否 | 与 `shard_month` / `tenant_key` 复合唯一 | 日志类型（`operation` / `login` / `data_audit`） |
+| `log_type` | VARCHAR(16) | 否 | 与 `shard_month` / `tenant_key` 复合唯一 | 日志类型（`operation` / `login` / `data_audit` / `open`） |
 | `shard_month` | CHAR(6) | 否 | 同上 | 分片月份（`yyyyMM`） |
 | `tenant_key` | VARCHAR(32) | 否 | 同上 | 链所属租户键（雪花 id 十进制字符串；平台全局链为 `global`） |
 | `first_prev_hash` | CHAR(64) | 否 | — | 该月该租户首条记录的 `prev_hash`（链头，供独立校验） |
@@ -54,3 +54,4 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-11-16 | v1 | 新建（14_01 归档管理）：审计分片删表后保留按租户的链头 / 链尾，支撑跨归档链校验 | minjian |
+| 2026-12-23 | v2 | 01_02：`log_type` 取值增 `open`（开放接口调用审计归档链尾复用，结构不变） | minjian |
