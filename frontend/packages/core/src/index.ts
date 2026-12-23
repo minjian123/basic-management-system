@@ -1398,6 +1398,15 @@ export {
   type ModelerValidateSource,
 } from './domain/process-modeler'
 export { WORKFLOW_ERROR_I18N_KEYS, resolveWorkflowErrorI18nKey } from './domain/workflow-errors'
+export {
+  OPEN_ERROR_HANDLINGS,
+  OPEN_ERROR_I18N_KEYS,
+  resolveOpenErrorHandling,
+  resolveOpenErrorI18nKey,
+  type OpenErrorCategory,
+  type OpenErrorHandling,
+  type OpenErrorStrategy,
+} from './domain/open-errors'
 export { fnv1aHex, stableStringify, stringifyIntegerIds } from './domain/serialize'
 export {
   AUTO_WIDTH_SAMPLE_ROWS,

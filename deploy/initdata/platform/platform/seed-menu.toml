@@ -433,17 +433,17 @@ values = { name = "AI assistant" }
 [[rows]]
 table = "sys_business"
 key = { code = "open" }
-values = { form_key = "business", name = "开放接口与 Webhook", status = "enabled" }
+values = { form_key = "business", name = "开放接口与网络回调", status = "enabled" }
 
 [[rows]]
 table = "sys_business_i18n"
 key = { mid = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } }, locale = "zh-CN" }
-values = { name = "开放接口与 Webhook" }
+values = { name = "开放接口与网络回调" }
 
 [[rows]]
 table = "sys_business_i18n"
 key = { mid = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } }, locale = "en-US" }
-values = { name = "Open API" }
+values = { name = "Open API and webhooks" }
 
 [[rows]]
 table = "sys_business"
@@ -1656,12 +1656,17 @@ values = { status = "enabled" }
 
 [[rows]]
 table = "sys_permission"
-key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "query" }, column = "id" } } }
+key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "view" }, column = "id" } } }
 values = { status = "enabled" }
 
 [[rows]]
 table = "sys_permission"
 key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "call" }, column = "id" } } }
+values = { status = "enabled" }
+
+[[rows]]
+table = "sys_permission"
+key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "manage" }, column = "id" } } }
 values = { status = "enabled" }
 
 [[rows]]
@@ -2226,6 +2231,66 @@ table = "sys_menu_i18n"
 key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/wf/records" }, column = "id" } }, locale = "en-US" }
 values = { name = "Approval records" }
 
+[[rows]]
+table = "sys_menu"
+key = { path = "/open" }
+values = { parent_id = 0, name = "开放接口", icon = "el:connection", sort = 16, hidden = false, status = "enabled" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/open" }, column = "id" } }, locale = "zh-CN" }
+values = { name = "开放接口" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/open" }, column = "id" } }, locale = "en-US" }
+values = { name = "Open API" }
+
+[[rows]]
+table = "sys_menu"
+key = { path = "/open/clients" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/open" }, column = "id" } }, name = "开放接口管理", component = "open/clients", icon = "el:key", sort = 1, hidden = false, status = "enabled", help_key = "platform:open_clients:::" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/open/clients" }, column = "id" } }, locale = "zh-CN" }
+values = { name = "开放接口管理" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/open/clients" }, column = "id" } }, locale = "en-US" }
+values = { name = "Open API management" }
+
+[[rows]]
+table = "sys_menu"
+key = { path = "/open/logs" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/open" }, column = "id" } }, name = "调用日志", component = "open/logs", icon = "el:document", sort = 2, hidden = false, status = "enabled", help_key = "platform:open_logs:::" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/open/logs" }, column = "id" } }, locale = "zh-CN" }
+values = { name = "调用日志" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/open/logs" }, column = "id" } }, locale = "en-US" }
+values = { name = "Call logs" }
+
+[[rows]]
+table = "sys_menu"
+key = { path = "/open/webhooks" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/open" }, column = "id" } }, name = "网络回调管理", component = "open/webhooks", icon = "el:bell", sort = 3, hidden = false, status = "enabled", help_key = "platform:open_webhooks:::" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/open/webhooks" }, column = "id" } }, locale = "zh-CN" }
+values = { name = "网络回调管理" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/open/webhooks" }, column = "id" } }, locale = "en-US" }
+values = { name = "Webhook management" }
+
 # ---- 表单与菜单关联（sys_form / sys_menu_form；表单键为业务码主键，关联键内嵌套引用）----
 
 [[rows]]
@@ -2406,6 +2471,26 @@ values = {}
 [[rows]]
 table = "sys_menu_form"
 key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/wf/records" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } } }, column = "id" } } }
+values = {}
+
+[[rows]]
+table = "sys_form"
+key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } } }
+values = { component = "open/clients", status = "enabled" }
+
+[[rows]]
+table = "sys_menu_form"
+key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/open/clients" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } } }, column = "id" } } }
+values = {}
+
+[[rows]]
+table = "sys_menu_form"
+key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/open/logs" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } } }, column = "id" } } }
+values = {}
+
+[[rows]]
+table = "sys_menu_form"
+key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/open/webhooks" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } } }, column = "id" } } }
 values = {}
 
 # ---- 按钮（sys_button；权限码缺失的组合按 0 落库，与迁移前一致）----
@@ -2644,6 +2729,21 @@ values = { name = "查询", type = "toolbar", sort = 3, status = "enabled", help
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "wf" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "manage" }, column = "id" } } }, column = "id" } } }
 values = { name = "异常实例处置", type = "interface", sort = 4, status = "enabled", help_key = "platform:wf:wf::manage" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "view" }, column = "id" } } }, column = "id" } } }
+values = { name = "查询", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:open:open::query" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "manage" }, column = "id" } } }, column = "id" } } }
+values = { name = "管理", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:open:open::manage" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "call" }, column = "id" } } }, column = "id" } } }
+values = { name = "调用", type = "interface", sort = 3, status = "enabled", help_key = "platform:open:open::call" }
 
 # ---- 字段（sys_field + 文案附表；字段键为表单主键 + 字段键，含两层嵌套引用）----
 

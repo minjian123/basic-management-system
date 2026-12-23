@@ -44,14 +44,14 @@ _EXPECTED_TABLES: ConcurrentStableFrozenDict[str, int] = ConcurrentStableFrozenD
         "sys_action_i18n": 72,
         "sys_business": 44,
         "sys_business_i18n": 88,
-        "sys_button": 47,
+        "sys_button": 50,
         "sys_field": 32,
         "sys_field_i18n": 64,
-        "sys_form": 14,
-        "sys_menu": 26,
-        "sys_menu_form": 22,
-        "sys_menu_i18n": 52,
-        "sys_permission": 124,
+        "sys_form": 15,
+        "sys_menu": 30,
+        "sys_menu_form": 25,
+        "sys_menu_i18n": 60,
+        "sys_permission": 125,
     }
 )
 """迁移后各表行数（与迁移前代码播种结果一致；表单 / 按钮 / 字段按自然键去重后计数）。"""
@@ -182,6 +182,8 @@ class TestMenuDataFile(UnitCase):
         for path in ("/platform/archive-policies", "/platform/archive-logs", "/platform/archive-data"):
             assert parents[path] == "/platform"
         assert parents["/platform/recycle"] == "/platform"
+        for path in ("/open/clients", "/open/logs", "/open/webhooks"):
+            assert parents[path] == "/open"
 
     def test_names_helper_reads_data_file(self) -> None:
         """码名助手只认数据文件：业务码 / 动作码清单与中英文名可回读。"""
@@ -196,7 +198,7 @@ class TestMenuDataFile(UnitCase):
         """期望行只覆盖有稳定自然键的三类（业务码 / 动作码 / 菜单）。"""
         rows = menu_seed.expected_rows()
 
-        assert len(rows) == 44 + 36 + 26
+        assert len(rows) == 44 + 36 + 30
         assert {row.table for row in rows} == {"sys_business", "sys_action", "sys_menu"}
         menu = next(row for row in rows if row.table == "sys_menu" and row.key["path"] == "/sys")
         assert menu.values["name"] == "系统管理"

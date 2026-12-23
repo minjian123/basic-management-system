@@ -286,6 +286,26 @@ ERROR_MESSAGES: ConcurrentStableList[tuple[int, str, str]] = ConcurrentStableLis
         (60008, "会签尚未完成", "Countersign is not yet complete"),
         (60009, "工作流引擎执行异常", "Workflow engine execution failed"),
         (60010, "流程定义状态冲突或不允许该操作", "Workflow definition state conflict or action not allowed"),
+        # ---- 81xxx 开放接口 / 821xx 网络回调（01_03 登记；顺序与 ErrorCode 一致）----
+        (81101, "客户端凭证无效", "Invalid client credentials"),
+        (81102, "应用已停用", "The application is disabled"),
+        (81103, "访问令牌已过期", "Access token has expired"),
+        (81104, "访问令牌已被撤销", "Access token has been revoked"),
+        (81105, "访问令牌无效", "Invalid access token"),
+        (81106, "未授予所需授权范围", "Required scope is not granted"),
+        (81107, "来源 IP 不在允许白名单内", "Source IP is not allowed"),
+        (81108, "请求重放或时间戳超出有效窗口", "Replayed request or timestamp out of window"),
+        (81109, "开放接口调用过于频繁", "Open API rate limit exceeded"),
+        (81110, "租户开放接口调用量配额已用尽", "Tenant open API quota exceeded"),
+        (81111, "不支持的授权类型", "Unsupported grant type"),
+        (81112, "令牌请求参数非法", "Invalid token request"),
+        (82101, "网络回调订阅不存在", "Webhook subscription not found"),
+        (82102, "网络回调订阅已停用", "Webhook subscription is disabled"),
+        (82103, "回调地址非法或不允许访问", "Callback URL is invalid or not allowed"),
+        (82104, "事件不可订阅", "Event is not subscribable"),
+        (82105, "网络回调密钥重置冲突", "Webhook secret reset conflict"),
+        (82106, "网络回调推送记录不存在", "Webhook delivery record not found"),
+        (82107, "推送记录当前状态不允许重试", "Webhook delivery record is not retryable"),
     )
 )
 """错误码文案种子：`(错误码, 中文, 英文)`，与 `ErrorCode` 业务码一一对应。"""

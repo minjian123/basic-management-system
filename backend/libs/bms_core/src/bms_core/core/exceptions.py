@@ -2090,6 +2090,147 @@ class ClientConflictError(ClientError):
         super().__init__(ErrorCode.CLIENT_CONFLICT, message, http_status=409, data=data)
 
 
+class OpenApiError(OpenTenantError):
+    """开放接口子段（开放 / 租户 / SSO 段内 `811xx`）异常基类；走平台统一响应体。"""
+
+
+class OpenClientCredentialInvalidError(OpenApiError):
+    """客户端凭证无效（`81101` / 401）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.OPEN_CLIENT_CREDENTIAL_INVALID, message, http_status=401, data=data)
+
+
+class OpenClientDisabledError(OpenApiError):
+    """应用已停用（`81102` / 403）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.OPEN_CLIENT_DISABLED, message, http_status=403, data=data)
+
+
+class OpenTokenExpiredError(OpenApiError):
+    """访问令牌已过期（`81103` / 401）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.OPEN_TOKEN_EXPIRED, message, http_status=401, data=data)
+
+
+class OpenTokenRevokedError(OpenApiError):
+    """访问令牌已被撤销（`81104` / 401）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.OPEN_TOKEN_REVOKED, message, http_status=401, data=data)
+
+
+class OpenTokenInvalidError(OpenApiError):
+    """访问令牌无效（`81105` / 401）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.OPEN_TOKEN_INVALID, message, http_status=401, data=data)
+
+
+class OpenScopeNotGrantedError(OpenApiError):
+    """未授予所需授权范围（`81106` / 403）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.OPEN_SCOPE_NOT_GRANTED, message, http_status=403, data=data)
+
+
+class OpenIpNotAllowedError(OpenApiError):
+    """来源 IP 不在允许白名单内（`81107` / 403）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.OPEN_IP_NOT_ALLOWED, message, http_status=403, data=data)
+
+
+class OpenReplayRejectedError(OpenApiError):
+    """请求重放或时间戳超出有效窗口（`81108` / 409）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.OPEN_REPLAY_REJECTED, message, http_status=409, data=data)
+
+
+class OpenRateLimitedError(OpenApiError):
+    """开放接口调用过于频繁（`81109` / 429）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.OPEN_RATE_LIMITED, message, http_status=429, data=data)
+
+
+class OpenQuotaExceededError(OpenApiError):
+    """租户开放接口调用量配额已用尽（`81110` / 429）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.OPEN_QUOTA_EXCEEDED, message, http_status=429, data=data)
+
+
+class OpenGrantTypeUnsupportedError(OpenApiError):
+    """不支持的授权类型（`81111` / 400）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.OPEN_GRANT_TYPE_UNSUPPORTED, message, http_status=400, data=data)
+
+
+class OpenTokenRequestInvalidError(OpenApiError):
+    """令牌请求参数非法（`81112` / 400）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.OPEN_TOKEN_REQUEST_INVALID, message, http_status=400, data=data)
+
+
+class WebhookError(OpenTenantError):
+    """网络回调子段（开放 / 租户 / SSO 段内 `821xx`）异常基类；走平台统一响应体。"""
+
+
+class WebhookSubscriptionNotFoundError(WebhookError):
+    """网络回调订阅不存在（`82101` / 404）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.WEBHOOK_SUBSCRIPTION_NOT_FOUND, message, http_status=404, data=data)
+
+
+class WebhookSubscriptionDisabledError(WebhookError):
+    """网络回调订阅已停用（`82102` / 409）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.WEBHOOK_SUBSCRIPTION_DISABLED, message, http_status=409, data=data)
+
+
+class WebhookUrlInvalidError(WebhookError):
+    """回调地址非法或不允许访问（`82103` / 400）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.WEBHOOK_URL_INVALID, message, http_status=400, data=data)
+
+
+class WebhookEventNotSubscribableError(WebhookError):
+    """事件不可订阅（`82104` / 400）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.WEBHOOK_EVENT_NOT_SUBSCRIBABLE, message, http_status=400, data=data)
+
+
+class WebhookSecretResetConflictError(WebhookError):
+    """网络回调密钥重置冲突（`82105` / 409）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.WEBHOOK_SECRET_RESET_CONFLICT, message, http_status=409, data=data)
+
+
+class WebhookLogNotFoundError(WebhookError):
+    """网络回调推送记录不存在（`82106` / 404）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.WEBHOOK_LOG_NOT_FOUND, message, http_status=404, data=data)
+
+
+class WebhookLogNotRetryableError(WebhookError):
+    """推送记录当前状态不允许重试（`82107` / 409）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        super().__init__(ErrorCode.WEBHOOK_LOG_NOT_RETRYABLE, message, http_status=409, data=data)
+
+
 class TaskError(BizError):
     """任务调度段（`7xxxx`）异常基类。"""
 
