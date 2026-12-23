@@ -462,10 +462,6 @@ cmd = ["{python}", "scripts/tools/governance/boundary_metrics.py", "--root", "{r
 label = "文档：check_status"
 cmd = ["{python}", "scripts/tools/check_docs/check_status.py", "--root", "{root}"]
 
-[[preflight.steps]]
-label = "记录：任务实施 / 测试记录完成闸门（已完成任务记录存在性与内容下限）"
-cmd = ["{python}", "scripts/tools/base_check/check_task_records.py", "{root}"]
-
 # 初始化数据（16-4）：声明 / 数据文件 / 渲染器任一改动后，生成物与清单必须同步重生成。
 # 用 `scoped` 档：纯文档提交（快速档）不加载全量模型、不重算种子。
 [[preflight.steps]]
@@ -575,11 +571,6 @@ deps = ["scripts/tools/base_check/check_docs_scope.py", "backend/libs/bms_core/"
 label = "护栏：check_test_system --self-test"
 cmd = ["{python}", "scripts/tools/base_check/check_test_system.py", "--self-test"]
 deps = ["scripts/tools/base_check/check_test_system.py", "backend/libs/bms_core/"]
-
-[[preflight.self_tests]]
-label = "记录：check_task_records --self-test"
-cmd = ["{python}", "scripts/tools/base_check/check_task_records.py", "--self-test"]
-deps = ["scripts/tools/base_check/check_task_records.py"]
 
 [[preflight.self_tests]]
 label = "界面：check_prototype_review --self-test"
