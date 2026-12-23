@@ -9,6 +9,8 @@
 
 - `temporary_databases(hint, count=1)`：开 N 个唯一后缀的临时 PostgreSQL 库并给出连接串，
   退出即删（删除失败只告警并打印库名，不否定已通过的用例）。
+- `apply_temporary_schema(url, metadata)`：在 `temporary_databases` 给出的临时库上幂等建表
+  （只接受 `bms_tmp_` 前缀数据库；供需要热表删表 / 冷化等结构型归档流转用例使用）。
 - `temporary_sqlite_url(name)`：给一个临时目录下的 SQLite **文件**连接串（只给「文件型目标建删」
   类用例用，如 `db.admin` 的 SQLite 分支；**不接入测试套件库**，套件库仍唯一连 PostgreSQL）。
 
@@ -25,6 +27,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import tempfile
@@ -32,13 +35,19 @@ import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sqlalchemy.engine import make_url
 
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.db.admin import create_database, drop_database, resolve_target
 
-__all__ = ["temporary_databases", "temporary_sqlite_url"]
+if TYPE_CHECKING:
+    from sqlalchemy import MetaData
+
+    from bms_core.db.bootstrap import SchemaOutcome
+
+__all__ = ["apply_temporary_schema", "temporary_databases", "temporary_sqlite_url"]
 
 _DB_PREFIX = "bms_tmp"
 """临时库名前缀（与三个常驻测试库 `bms_test_*` 区分，便于人工识别与清理）。"""
@@ -97,6 +106,31 @@ async def temporary_databases(
                 await drop_database(resolve_target(url))
             except Exception as exc:  # 清理失败只告警：不让偶发网络抖动否定已通过的用例
                 print(f"[init-channel] 临时库删除失败，请人工清理：{make_url(url).database}（{exc}）")
+
+
+async def apply_temporary_schema(url: str, metadata: MetaData) -> SchemaOutcome:
+    """在受控临时库上幂等建表（仅接受 `bms_tmp_` 前缀的临时库）。
+
+    供需要「热表删表 / 冷化 / 全链流转」等结构型用例使用：表结构只落在 `temporary_databases`
+    开出的一次性库上，共享测试库仍禁止任何 DDL。复用基座唯一建表出口
+    `bms_core.db.bootstrap.apply_metadata_schema`（同步函数在线程中执行）。
+
+    Args:
+        url: `temporary_databases` 给出的临时库连接串。
+        metadata: 建表集元数据。
+
+    Returns:
+        SchemaOutcome: 建表结果（新建 / 已存在计数）。
+
+    Raises:
+        ValueError: 目标库名不是受控临时库（`bms_tmp_` 前缀）。
+    """
+    from bms_core.db.bootstrap import apply_metadata_schema
+
+    database = (make_url(url).database or "").lower()
+    if not database.startswith(_DB_PREFIX):
+        raise ValueError(f"只允许在受控临时库建表（{_DB_PREFIX}_ 前缀）：{database}")
+    return await asyncio.to_thread(apply_metadata_schema, url, metadata, target="temporary")
 
 
 @asynccontextmanager

@@ -2,7 +2,7 @@
 
 - **唯一默认来源**：字段默认值与范围约束在 `bms_core.core.config.OpenSettings`（TOML 段 `[open]`，
   可用 `BMS_OPEN__<FIELD>` 环境变量覆盖）；本模块不维护第二份默认值表。
-- **读取顺序**：租户 `sys_config` 生效值（经 `BaseConfigSource.get_many` 一次批量取 10 键）→
+- **读取顺序**：租户 `sys_config` 生效值（经 `BaseConfigSource.get_many` 一次批量取 12 键）→
   缺失 / 空串 / 非整数 / 越界 / 配置源为空 / 取数异常时回落 `get_settings().open` 对应字段。
 - **不抛业务错**：所有失败分支记 `open_config_fallback` 结构化告警（仅键名 / 原因，不含原值）并回落；
   不写库、不自行缓存（缓存由 `BaseConfigSource` 的配置缓存域承担）。
@@ -20,6 +20,8 @@ from bms_core.core.objects import BaseValueObject
 
 __all__ = [
     "ACCESS_TOKEN_TTL_SECONDS_KEY",
+    "ALERT_FAILURE_RATE_PERCENT_KEY",
+    "ALERT_WINDOW_SECONDS_KEY",
     "LOG_RETENTION_DAYS_KEY",
     "LOG_THRESHOLD_DAYS_KEY",
     "OPEN_CONFIG_KEYS",
@@ -65,6 +67,12 @@ LOG_THRESHOLD_DAYS_KEY = "open.log.threshold_days"
 LOG_RETENTION_DAYS_KEY = "open.log.retention_days"
 """调用日志归档库保留天数参数键。"""
 
+ALERT_FAILURE_RATE_PERCENT_KEY = "open.alert.failure_rate_percent"
+"""开放接口调用失败率告警阈值参数键（百分比）。"""
+
+ALERT_WINDOW_SECONDS_KEY = "open.alert.window_seconds"
+"""开放接口调用失败率告警统计窗口参数键（秒）。"""
+
 OPEN_CONFIG_KEYS: ConcurrentStableFrozenList[str] = ConcurrentStableFrozenList(
     (
         ACCESS_TOKEN_TTL_SECONDS_KEY,
@@ -77,6 +85,8 @@ OPEN_CONFIG_KEYS: ConcurrentStableFrozenList[str] = ConcurrentStableFrozenList(
         WEBHOOK_FAIL_THRESHOLD_KEY,
         LOG_THRESHOLD_DAYS_KEY,
         LOG_RETENTION_DAYS_KEY,
+        ALERT_FAILURE_RATE_PERCENT_KEY,
+        ALERT_WINDOW_SECONDS_KEY,
     )
 )
 """`open.*` 参数键固定顺序清单（一次 `get_many` 批量取数）。"""
@@ -116,6 +126,12 @@ class OpenConfig(BaseValueObject):
     log_retention_days: int
     """调用日志归档库保留天数。"""
 
+    alert_failure_rate_percent: int
+    """开放接口调用失败率告警阈值（百分比）。"""
+
+    alert_window_seconds: int
+    """开放接口调用失败率告警统计窗口（秒）。"""
+
     @classmethod
     def from_settings(cls, settings: OpenSettings) -> OpenConfig:
         """由 `[open]` 部署级设置构造生效参数（全部字段取设置值）。
@@ -137,6 +153,8 @@ class OpenConfig(BaseValueObject):
             webhook_fail_threshold=settings.webhook_fail_threshold,
             log_threshold_days=settings.log_threshold_days,
             log_retention_days=settings.log_retention_days,
+            alert_failure_rate_percent=settings.alert_failure_rate_percent,
+            alert_window_seconds=settings.alert_window_seconds,
         )
 
     @classmethod
@@ -175,6 +193,10 @@ class OpenConfig(BaseValueObject):
             webhook_fail_threshold=_resolve(base, values, WEBHOOK_FAIL_THRESHOLD_KEY, "webhook_fail_threshold"),
             log_threshold_days=_resolve(base, values, LOG_THRESHOLD_DAYS_KEY, "log_threshold_days"),
             log_retention_days=_resolve(base, values, LOG_RETENTION_DAYS_KEY, "log_retention_days"),
+            alert_failure_rate_percent=_resolve(
+                base, values, ALERT_FAILURE_RATE_PERCENT_KEY, "alert_failure_rate_percent"
+            ),
+            alert_window_seconds=_resolve(base, values, ALERT_WINDOW_SECONDS_KEY, "alert_window_seconds"),
         )
 
 

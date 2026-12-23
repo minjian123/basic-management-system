@@ -1509,6 +1509,12 @@ class OpenSettings(BaseSettings):
     log_retention_days: int = Field(default=180, ge=1, le=3650)
     """调用日志归档库保留天数（与 `sys_archive_policy.retention_days` 同值）。"""
 
+    alert_failure_rate_percent: int = Field(default=30, ge=1, le=100)
+    """开放接口调用失败率告警阈值（百分比；全局固定窗口内失败调用占比达到该值即告警）。"""
+
+    alert_window_seconds: int = Field(default=60, ge=10, le=3600)
+    """开放接口调用失败率告警统计窗口（秒；全局固定窗口分桶）。"""
+
 
 class ArchiveSettings(BaseSettings):
     """归档管理运行参数（`[archive]`；14_01）。

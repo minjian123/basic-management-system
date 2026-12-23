@@ -138,6 +138,50 @@
     },
     {
       "deprecated": false,
+      "description": "开放接口调用审计记录（03_02；服务化内部事件，经审计链组有序消费落 sys_open_log）",
+      "event_type": "open.call.logged",
+      "fields": {
+        "client_id": {
+          "required": true,
+          "type": "string"
+        },
+        "cost_time": {
+          "required": false,
+          "type": "integer"
+        },
+        "error_code": {
+          "required": false,
+          "type": "string"
+        },
+        "error_msg": {
+          "required": false,
+          "type": "string"
+        },
+        "ip": {
+          "required": false,
+          "type": "string"
+        },
+        "method": {
+          "required": true,
+          "type": "string"
+        },
+        "path": {
+          "required": true,
+          "type": "string"
+        },
+        "status": {
+          "required": true,
+          "type": "integer"
+        },
+        "tenant_id": {
+          "required": false,
+          "type": "string"
+        }
+      },
+      "version": "1.0.0"
+    },
+    {
+      "deprecated": false,
       "description": "归档批次完成",
       "event_type": "sys.archive.completed",
       "fields": {

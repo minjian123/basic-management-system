@@ -365,6 +365,8 @@ webhook_max_retries = 5                  # 网络回调最大重试次数（不�
 webhook_fail_threshold = 10              # 网络回调订阅连续失败自动停用阈值（1~1000）
 log_threshold_days = 90                  # 调用日志热表保留 / 归档阈值天数（1~3650）
 log_retention_days = 180                 # 调用日志归档库保留天数（1~3650）
+alert_failure_rate_percent = 30          # 开放接口调用失败率告警阈值（百分比；1~100）
+alert_window_seconds = 60                # 开放接口调用失败率告警统计窗口（秒；10~3600）
 
 [cache]
 # 缓存实现选择（插件化配置；redis = Redis Region（缺省，03_04 起 Redis 为基础能力）、memory = 进程内、空串 = null）

@@ -17,7 +17,12 @@ from __future__ import annotations
 
 import pytest
 
-from bms_core.audit.events import DATA_CHANGED_EVENT, LOGIN_LOG_EVENT, OPERATION_LOG_EVENT
+from bms_core.audit.events import (
+    DATA_CHANGED_EVENT,
+    LOGIN_LOG_EVENT,
+    OPEN_CALL_EVENT,
+    OPERATION_LOG_EVENT,
+)
 from bms_core.audit.hashchain import BaseHashChain
 from bms_core.audit.shard_repository import LogShardRepository
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
@@ -66,13 +71,14 @@ class TestConsumerRecords(_JobsCase):
     """消费组声明。"""
 
     async def test_declares_three_events_in_order(self) -> None:
-        """三条事件各一条记录，组名与强有序一致。"""
+        """四类事件各一条记录，组名与强有序一致。"""
         records = event_consumer_records()
 
         assert [record.event_type for record in records] == [
             OPERATION_LOG_EVENT,
             LOGIN_LOG_EVENT,
             DATA_CHANGED_EVENT,
+            OPEN_CALL_EVENT,
         ]
         assert {record.consumer for record in records} == {AUDIT_CHAIN_GROUP}
         assert all(record.ordered is True for record in records)
@@ -87,7 +93,7 @@ class TestConsumerRecords(_JobsCase):
         assert _audit_chain_key(without_tenant) == f"global:{OPERATION_LOG_EVENT}"
 
     async def test_chain_key_separates_audit_types(self) -> None:
-        """同租户三类审计事件分别映射到独立链键（等价租户 × 日志类型）。"""
+        """同租户审计事件分别映射到独立链键（等价租户 × 日志类型）。"""
         tenant = str(self.tenant_id())
         events = (
             raw_event(OPERATION_LOG_EVENT, event_id="evt-op-key", tenant_id=tenant),

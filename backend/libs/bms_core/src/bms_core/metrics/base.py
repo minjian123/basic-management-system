@@ -82,6 +82,12 @@ METRIC_NAMES: ConcurrentStableList[str] = ConcurrentStableList(
         "bms_workflow_engine_execute_total",
         "bms_workflow_engine_execute_seconds",
         "bms_workflow_snapshot_error_total",
+        "bms_open_call_total",
+        "bms_open_call_failed_total",
+        "bms_open_rate_limited_total",
+        "bms_open_call_failure_alert_total",
+        "bms_open_quota_alert_total",
+        "bms_open_quota_exceeded_total",
     )
 )
 """候选指标名清单（架构「指标采集」节六类 + 服务边界跨库访问计数 + 发件箱投递 + 库数量 + 阶段度量）：
@@ -96,7 +102,8 @@ METRIC_NAMES: ConcurrentStableList[str] = ConcurrentStableList(
 跨产品能力分配（07B `02_04`）：调用计数（`{capability, consumer, result}`，覆盖调用量 / 失败率 / 越权）、
 越权尝试（`{capability, consumer}`）与有效授权数（gauge，`{capability}`）/
 跨产品错误码（07B `02_05`）：未登记码（`{code}`）与文案回退（`{code}`）计数 /
-工作流引擎（01_02）：执行计数与延迟（`operation` / `result`）、快照错误计数（`reason`）。"""
+工作流引擎（01_02）：执行计数与延迟（`operation` / `result`）、快照错误计数（`reason`）/
+开放接口调用（03_02）：调用量 / 失败 / 限流（`method` / `status`）、失败率告警计数与配额告警 / 超限计数。"""
 
 MetricLabels = Mapping[str, str]
 """指标标签集（维度键值，如 `{"route": "/api/v1/users", "method": "GET"}`）。"""

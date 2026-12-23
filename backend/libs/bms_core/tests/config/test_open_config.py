@@ -1,10 +1,10 @@
 """开放接口配置节、平台默认参数种子与回落口径（阶段十 01_04；Kiwi 3616）。
 
 覆盖：
-- `OpenSettings` 10 字段默认值与范围边界（合法 / 越界）；
+- `OpenSettings` 12 字段默认值与范围边界（合法 / 越界）；
 - `Settings` 读取 `[open]` 配置节；`BMS_OPEN__*` 环境变量覆盖；
 - `OpenConfig.load` 合法 / 缺失 / 非整数 / 越界 / 配置源为空 / 取数异常逐项回落；
-- `PLATFORM_CONFIG_DEFAULTS` 10 个 `open.*` 种子与 `[open]` / `OpenSettings` 默认值一致。
+- `PLATFORM_CONFIG_DEFAULTS` 12 个 `open.*` 种子与 `[open]` / `OpenSettings` 默认值一致。
 """
 
 from __future__ import annotations
@@ -16,6 +16,8 @@ from pydantic import ValidationError
 
 from bms_core.config.open_config import (
     ACCESS_TOKEN_TTL_SECONDS_KEY,
+    ALERT_FAILURE_RATE_PERCENT_KEY,
+    ALERT_WINDOW_SECONDS_KEY,
     LOG_RETENTION_DAYS_KEY,
     LOG_THRESHOLD_DAYS_KEY,
     OPEN_CONFIG_KEYS,
@@ -47,6 +49,8 @@ _EXPECTED: ConcurrentStableDict[str, int] = ConcurrentStableDict(
         "webhook_fail_threshold": 10,
         "log_threshold_days": 90,
         "log_retention_days": 180,
+        "alert_failure_rate_percent": 30,
+        "alert_window_seconds": 60,
     }
 )
 """确认的默认值（与 `[open]` / `seed-config.toml` 一致）。"""
@@ -63,6 +67,8 @@ _KEY_TO_ATTR: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         WEBHOOK_FAIL_THRESHOLD_KEY: "webhook_fail_threshold",
         LOG_THRESHOLD_DAYS_KEY: "log_threshold_days",
         LOG_RETENTION_DAYS_KEY: "log_retention_days",
+        ALERT_FAILURE_RATE_PERCENT_KEY: "alert_failure_rate_percent",
+        ALERT_WINDOW_SECONDS_KEY: "alert_window_seconds",
     }
 )
 
@@ -78,6 +84,8 @@ _BOUNDS: ConcurrentStableDict[str, tuple[int, int]] = ConcurrentStableDict(
         "webhook_fail_threshold": (1, 1000),
         "log_threshold_days": (1, 3650),
         "log_retention_days": (1, 3650),
+        "alert_failure_rate_percent": (1, 100),
+        "alert_window_seconds": (10, 3600),
     }
 )
 
@@ -106,7 +114,7 @@ class TestOpenSettings(UnitCase):
     """`[open]` 配置节模型：默认值、边界与环境变量覆盖。"""
 
     def test_defaults_match_confirmed_values(self) -> None:
-        """10 个字段默认值与确认口径一致。"""
+        """12 个字段默认值与确认口径一致。"""
         settings = OpenSettings()
 
         for attr, value in _EXPECTED.items():
@@ -140,9 +148,9 @@ class TestOpenConfigLoad(UnitCase):
     """`OpenConfig.load` 读取与回落口径。"""
 
     def test_keys_and_order_match_settings_fields(self) -> None:
-        """10 个键固定顺序，并与配置字段一一对应。"""
-        assert len(OPEN_CONFIG_KEYS) == 10
-        assert len(set(OPEN_CONFIG_KEYS)) == 10
+        """12 个键固定顺序，并与配置字段一一对应。"""
+        assert len(OPEN_CONFIG_KEYS) == 12
+        assert len(set(OPEN_CONFIG_KEYS)) == 12
         for attr in _KEY_TO_ATTR.values():
             assert attr in OpenSettings.model_fields
         assert list(_KEY_TO_ATTR) == list(OPEN_CONFIG_KEYS)
@@ -169,6 +177,8 @@ class TestOpenConfigLoad(UnitCase):
                 WEBHOOK_FAIL_THRESHOLD_KEY: "20",
                 LOG_THRESHOLD_DAYS_KEY: "60",
                 LOG_RETENTION_DAYS_KEY: "365",
+                ALERT_FAILURE_RATE_PERCENT_KEY: "25",
+                ALERT_WINDOW_SECONDS_KEY: "30",
             }
         )
         source = _MapSource(values)
@@ -186,6 +196,8 @@ class TestOpenConfigLoad(UnitCase):
         assert loaded.webhook_fail_threshold == 20
         assert loaded.log_threshold_days == 60
         assert loaded.log_retention_days == 365
+        assert loaded.alert_failure_rate_percent == 25
+        assert loaded.alert_window_seconds == 30
 
     async def test_missing_invalid_and_out_of_range_fall_back_per_field(self) -> None:
         """缺失 / 空串 / 非整数 / 越界分别回落对应默认字段，不影响其他字段。"""
@@ -202,6 +214,8 @@ class TestOpenConfigLoad(UnitCase):
                 WEBHOOK_FAIL_THRESHOLD_KEY: "20",
                 LOG_THRESHOLD_DAYS_KEY: "75",
                 LOG_RETENTION_DAYS_KEY: "4000",
+                ALERT_FAILURE_RATE_PERCENT_KEY: "0",
+                ALERT_WINDOW_SECONDS_KEY: "120",
             }
         )
 
@@ -217,6 +231,8 @@ class TestOpenConfigLoad(UnitCase):
         assert loaded.webhook_fail_threshold == 20
         assert loaded.log_threshold_days == 75
         assert loaded.log_retention_days == defaults.log_retention_days
+        assert loaded.alert_failure_rate_percent == defaults.alert_failure_rate_percent
+        assert loaded.alert_window_seconds == 120
 
     async def test_source_exception_falls_back_to_defaults(self) -> None:
         """配置源取数抛异常时整体回落 `[open]` 设置。"""
@@ -230,7 +246,7 @@ class TestOpenSeedDefaults(UnitCase):
     """平台默认种子与 `[open]` / `OpenSettings` 一致。"""
 
     def test_platform_config_defaults_contain_open_keys(self) -> None:
-        """`seed-config.toml` 10 个 `open.*` 键及默认值 / 备注与配置节一致。"""
+        """`seed-config.toml` 12 个 `open.*` 键及默认值 / 备注与配置节一致。"""
         defaults = {item.config_key: item for item in PLATFORM_CONFIG_DEFAULTS}
         settings = load_settings()
         for key, attr in _KEY_TO_ATTR.items():

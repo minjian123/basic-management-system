@@ -1,8 +1,9 @@
 """开放接口服务入口：应用工厂 `ApplicationFactory`（共享基座 + 服务身份 / 路由）。"""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, FastAPI
 
 from bms_core.application import BaseServiceApplicationFactory
+from bms_core.audit.open_call import build_event_open_call_audit_recorder
 from bms_core.audit.tables import register_audited_tables
 from bms_core.collaboration.usage import CapabilityUsage
 from bms_core.core.concurrent import ConcurrentStableList
@@ -41,6 +42,16 @@ class ApplicationFactory(BaseServiceApplicationFactory):
             ConcurrentStableList[CapabilityUsage]: 能力使用声明（插入序）。
         """
         return ConcurrentStableList(OPEN_CAPABILITY_USAGES)
+
+    def configure_service(self, app: FastAPI, settings: Settings) -> None:
+        """注入开放调用事件审计记录器（开放网关与令牌端点统一经 `open.call.logged` 落库）。
+
+        Args:
+            app: 应用实例。
+            settings: 应用配置（保持既有 provider 选择原值）。
+        """
+        _ = settings
+        app.state.open_call_audit_recorder = build_event_open_call_audit_recorder(app)
 
     def service_routers(self) -> ConcurrentStableList[APIRouter]:
         """业务路由（探针路由由基座统一挂载）。

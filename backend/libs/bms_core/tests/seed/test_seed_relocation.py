@@ -46,10 +46,10 @@ class TestSeedConfigSource(UnitCase):
         from bms_core.config.seed import PLATFORM_CONFIG_DEFAULTS
 
         # 16-5 新增 `import.precheck.error_limit`（67 → 68）；01-01 新增 `wf.task_timeout_days`（68 → 69）；
-        # 01-04 新增 10 个 `open.*` 参数（69 → 79）
-        assert len(PLATFORM_CONFIG_DEFAULTS) == 79
+        # 01-04 新增 10 个 `open.*` 参数（69 → 79）；03-02 新增 2 个 `open.alert.*` 告警阈值参数（79 → 81）
+        assert len(PLATFORM_CONFIG_DEFAULTS) == 81
         assert PLATFORM_CONFIG_DEFAULTS[0].config_key == "captcha.scene.login.required"
-        assert PLATFORM_CONFIG_DEFAULTS[-1].config_key == "open.log.retention_days"
+        assert PLATFORM_CONFIG_DEFAULTS[-1].config_key == "open.alert.window_seconds"
 
 
 class TestSeedTasks(DbCase):

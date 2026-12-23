@@ -484,9 +484,26 @@ PLATFORM_EVENT_CONTRACTS: ConcurrentStableList[EventContract] = ConcurrentStable
                 }
             ),
         ),
+        EventContract(
+            event_type="open.call.logged",
+            description="开放接口调用审计记录（03_02；服务化内部事件，经审计链组有序消费落 sys_open_log）",
+            fields=ConcurrentStableFrozenDict(
+                {
+                    "client_id": _STRING_REQUIRED,
+                    "method": _STRING_REQUIRED,
+                    "path": _STRING_REQUIRED,
+                    "status": _INTEGER_REQUIRED,
+                    "tenant_id": _STRING_OPTIONAL,
+                    "ip": _STRING_OPTIONAL,
+                    "cost_time": _INTEGER_OPTIONAL,
+                    "error_code": _STRING_OPTIONAL,
+                    "error_msg": _STRING_OPTIONAL,
+                }
+            ),
+        ),
     )
 )
-"""平台默认事件契约（37 条；租户事件族 `2.2.0`、`tenant.purged` `1.0.0`、`wf` 实例 / 任务事件族 `1.1.0`、
+"""平台默认事件契约（38 条；租户事件族 `2.2.0`、`tenant.purged` `1.0.0`、`wf` 实例 / 任务事件族 `1.1.0`、
 其余 `1.0.0`）。
 
 字段规格为对外契约，变更走兼容规则（主版本内只增不删、新增必须可选）；见 `bms_core/events/contracts.py`。

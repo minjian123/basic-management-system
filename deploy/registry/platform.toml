@@ -417,6 +417,15 @@ frontend_prefix = "platform"
 contract_version = "0.3.0"
 default_consumers = ["mdm", "workflow"]
 
+[[collaborations]]
+name = "platform.log.open-log-query"
+domain = "log"
+kind = "read"
+path = "/api/v1/platform/internal/audit/open-logs/query"
+frontend_prefix = "platform"
+contract_version = "0.1.0"
+default_consumers = ["open"]
+
 # 权限数据只读出口（`04_01` 下沉后 identity 经契约取原始数据、在本地跑同一引擎）。
 # 消费方只有 identity（平台内部服务）：这里按能力分配登记，不再走平台内部白名单。
 

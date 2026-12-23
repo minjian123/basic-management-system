@@ -4068,6 +4068,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/platform/internal/audit/open-logs/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Query Open Logs
+         * @description 查询开放接口调用日志明细分页与统计（只读能力）。
+         *
+         *     Args:
+         *         session: 平台库只读会话。
+         *         req: 查询请求（租户主键 + 筛选 + 排序白名单 + 分页）。
+         *
+         *     Returns:
+         *         ApiResponse: 统一响应，data 为明细分页与统计。
+         */
+        post: operations["query_open_logs_api_v1_platform_internal_audit_open_logs_query_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/platform/internal/audit/shards/ensure": {
         parameters: {
             query?: never;
@@ -7916,6 +7943,20 @@ export interface components {
             code: number;
             /** Data */
             data?: null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[OpenLogQueryResult] */
+        ApiResponse_OpenLogQueryResult_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["OpenLogQueryResult"] | null;
             /**
              * Message
              * @default ok
@@ -15240,6 +15281,215 @@ export interface components {
              * @description 元数据版本号（缓存版本）
              */
             version: number;
+        };
+        /**
+         * OpenLogItem
+         * @description 开放调用日志明细（字段与 `sys_open_log` 同构）。
+         */
+        OpenLogItem: {
+            /**
+             * Client Id
+             * @description 调用方应用标识
+             */
+            client_id: string;
+            /**
+             * Cost Time
+             * @description 耗时（毫秒）
+             */
+            cost_time?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             * @description 写入时间（UTC）
+             */
+            created_at: string;
+            /**
+             * Error Code
+             * @description 业务错误码（成功为空）
+             */
+            error_code?: string | null;
+            /**
+             * Error Msg
+             * @description 错误摘要（已脱敏并截断 512 字符）
+             */
+            error_msg?: string | null;
+            /**
+             * Event Id
+             * @description 事件幂等键
+             */
+            event_id: string;
+            /**
+             * Id
+             * @description 日志主键（雪花 ID）
+             */
+            id: string;
+            /**
+             * Ip
+             * @description 客户端 IP
+             */
+            ip?: string | null;
+            /**
+             * Method
+             * @description HTTP 方法
+             */
+            method: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             * @description 事件发生时间（UTC）
+             */
+            occurred_at: string;
+            /**
+             * Path
+             * @description 请求路径（不含查询串）
+             */
+            path: string;
+            /**
+             * Prev Hash
+             * @description 前一条记录哈希
+             */
+            prev_hash: string;
+            /**
+             * Record Hash
+             * @description 本条记录哈希
+             */
+            record_hash: string;
+            /**
+             * Status
+             * @description HTTP 状态码
+             */
+            status: number;
+            /**
+             * Tenant Id
+             * @description 租户主键（无租户为空）
+             */
+            tenant_id?: string | null;
+        };
+        /**
+         * OpenLogQueryRequest
+         * @description 开放调用日志查询请求（`platform.log.open-log-query`）。
+         */
+        OpenLogQueryRequest: {
+            /**
+             * Client Id
+             * @description 调用方应用标识（精确）
+             */
+            client_id?: string | null;
+            /**
+             * Method
+             * @description HTTP 方法（精确）
+             */
+            method?: string | null;
+            /**
+             * Occurred From
+             * @description 事件时间下界（UTC，含）
+             */
+            occurred_from?: string | null;
+            /**
+             * Occurred To
+             * @description 事件时间上界（UTC，含）
+             */
+            occurred_to?: string | null;
+            /**
+             * Page
+             * @description 页码（从 1 起）
+             * @default 1
+             */
+            page: number;
+            /**
+             * Path
+             * @description 请求路径（精确）
+             */
+            path?: string | null;
+            /**
+             * Result
+             * @description 调用结果（success / failed）
+             */
+            result?: ("success" | "failed") | null;
+            /**
+             * Size
+             * @description 每页条数（默认 20，上限 200）
+             * @default 20
+             */
+            size: number;
+            /**
+             * Sort By
+             * @description 排序字段（白名单）
+             * @default occurred_at
+             * @enum {string}
+             */
+            sort_by: "occurred_at" | "cost_time" | "status" | "id";
+            /**
+             * Sort Order
+             * @description 排序方向
+             * @default desc
+             * @enum {string}
+             */
+            sort_order: "asc" | "desc";
+            /**
+             * Status
+             * @description HTTP 状态码（精确）
+             */
+            status?: number | null;
+            /**
+             * Tenant Id
+             * @description 租户主键（调用方当前租户；服务端强制过滤）
+             */
+            tenant_id: number;
+        };
+        /**
+         * OpenLogQueryResult
+         * @description 开放调用日志查询结果（分页明细 + 统计）。
+         */
+        OpenLogQueryResult: {
+            /**
+             * List
+             * @description 当前页明细
+             */
+            list: components["schemas"]["OpenLogItem"][];
+            /**
+             * Page
+             * @description 页码
+             */
+            page: number;
+            /**
+             * Size
+             * @description 每页条数
+             */
+            size: number;
+            /** @description 调用量与失败率统计 */
+            stats: components["schemas"]["OpenLogStats"];
+            /**
+             * Total
+             * @description 符合条件的总记录数
+             */
+            total: number;
+        };
+        /**
+         * OpenLogStats
+         * @description 开放调用日志统计（与筛选集合同范围的全量汇总）。
+         */
+        OpenLogStats: {
+            /**
+             * Avg Cost Time Ms
+             * @description 平均耗时（毫秒；无耗时记录为 0.0）
+             */
+            avg_cost_time_ms: number;
+            /**
+             * Failed Calls
+             * @description 失败调用数（状态码 >= 400）
+             */
+            failed_calls: number;
+            /**
+             * Failure Rate
+             * @description 失败率（0~1 浮点；无调用为 0.0）
+             */
+            failure_rate: number;
+            /**
+             * Total Calls
+             * @description 调用总数
+             */
+            total_calls: number;
         };
         /**
          * OperationLogItem
@@ -30313,6 +30563,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_InactiveScanResult_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    query_open_logs_api_v1_platform_internal_audit_open_logs_query_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenLogQueryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OpenLogQueryResult_"];
                 };
             };
             /** @description 未认证 */

@@ -21,6 +21,7 @@ from bms_core.core.exceptions import ServiceUnavailableError
 from bms_open.capabilities import (
     CAPABILITY_IDENTITY_CLIENT_CONFIG,
     CAPABILITY_IDENTITY_CLIENT_VERIFY,
+    CAPABILITY_PLATFORM_LOG_OPEN_QUERY,
     OPEN_CAPABILITY_USAGES,
 )
 from bms_open.domains.open.services.open_identity_config import ClientConfig, OpenClientConfigClient
@@ -52,15 +53,17 @@ class TestCapabilityDeclaration(ServiceUnitCase):
     """能力常量 / 使用声明 / 能力解析定位。"""
 
     async def test_usage_declaration_includes_config_with_degrade_none(self) -> None:
-        """使用声明含 client-verify 与 client-config（均 degrade=none）。"""
+        """使用声明含客户端校验 / 配置与平台调用日志查询能力（均 degrade=none）。"""
         _ = self.app
 
         assert CAPABILITY_IDENTITY_CLIENT_CONFIG == "identity.identity_federation.client-config"
+        assert CAPABILITY_PLATFORM_LOG_OPEN_QUERY == "platform.log.open-log-query"
         assert [usage.name for usage in OPEN_CAPABILITY_USAGES] == [
             CAPABILITY_IDENTITY_CLIENT_VERIFY,
             CAPABILITY_IDENTITY_CLIENT_CONFIG,
+            CAPABILITY_PLATFORM_LOG_OPEN_QUERY,
         ]
-        assert [usage.degrade for usage in OPEN_CAPABILITY_USAGES] == [DEGRADE_NONE, DEGRADE_NONE]
+        assert [usage.degrade for usage in OPEN_CAPABILITY_USAGES] == [DEGRADE_NONE, DEGRADE_NONE, DEGRADE_NONE]
 
     async def test_capability_resolves_to_identity_config_path(self) -> None:
         """能力解析指向身份服务配置端点（只读、域 identity_federation）。"""

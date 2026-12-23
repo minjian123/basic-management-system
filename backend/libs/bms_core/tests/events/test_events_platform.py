@@ -36,7 +36,7 @@ from bms_core.testing.case import UnitCase
 
 pytestmark = pytest.mark.kiwi_id(2656)
 
-_PLATFORM_DOMAINS = ConcurrentStableSet({"sys", "wf", "file", "notification", "tenant", "identity"})
+_PLATFORM_DOMAINS = ConcurrentStableSet({"sys", "wf", "file", "notification", "tenant", "identity", "open"})
 
 
 def _contract(event_type: str):
@@ -48,7 +48,7 @@ class TestPlatformCatalog(UnitCase):
     """平台契约清单的形态与命名。"""
 
     def test_contract_count(self) -> None:
-        assert len(PLATFORM_EVENT_CONTRACTS) == 37
+        assert len(PLATFORM_EVENT_CONTRACTS) == 38
 
     def test_event_types_are_unique(self) -> None:
         types = [item.event_type for item in PLATFORM_EVENT_CONTRACTS]

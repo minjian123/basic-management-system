@@ -1,7 +1,8 @@
-"""审计链消费组声明（`audit-chain`）：审计事件 → 分片表链式落库（06_01 / 06_02）。
+"""审计链消费组声明（`audit-chain`）：审计事件 → 分片表链式落库（06_01 / 06_02 / 03_02）。
 
 - 组名 `audit-chain`（装载时补 `[event_consumer].group_prefix` 前缀）；
 - `ordered=True`：全组串行（架构 16 §5「强有序组退化为全组串行」），保证同租户 `prev_hash` 衔接不乱序；
+- 四类审计事件（操作 / 登录 / 字段级变更 / 开放接口调用）各一条订阅声明，同组消费、链键 `租户:事件类型`；
 - 处理器每次启动构造独立实例；写库用平台库短事务（`PLATFORM_DB_KEY`）；
 - 哈希链实现按 `[hash_chain].provider` 解析（平台服务缺省置 `sha256`，测试可注入）。
 """
@@ -12,7 +13,7 @@ import time
 from collections.abc import Callable
 from typing import cast
 
-from bms_core.audit.events import DATA_CHANGED_EVENT, LOGIN_LOG_EVENT, OPERATION_LOG_EVENT
+from bms_core.audit.events import DATA_CHANGED_EVENT, LOGIN_LOG_EVENT, OPEN_CALL_EVENT, OPERATION_LOG_EVENT
 from bms_core.audit.hashchain import BaseHashChain
 from bms_core.audit.sha256 import Sha256HashChain  # 导入即登记 sha256 链插件（零参类自动收集）
 from bms_core.core.concurrent import ConcurrentStableList
@@ -37,8 +38,8 @@ __all__ = [
 AUDIT_CHAIN_GROUP = "audit-chain"
 """消费组名（装载时补前缀，如 `bms-audit-chain`）。"""
 
-_AUDIT_EVENTS = (OPERATION_LOG_EVENT, LOGIN_LOG_EVENT, DATA_CHANGED_EVENT)
-"""审计链组订阅的事件。"""
+_AUDIT_EVENTS = (OPERATION_LOG_EVENT, LOGIN_LOG_EVENT, DATA_CHANGED_EVENT, OPEN_CALL_EVENT)
+"""审计链组订阅的事件（四类审计日志）。"""
 
 _registry_cache: EngineRegistry | None = None
 """懒建平台库引擎注册表（消费处理器无请求态，与作业监控同口径）。"""
@@ -182,7 +183,7 @@ def _audit_chain_key(event: EventEnvelope) -> str:
 
 
 def event_consumer_records() -> ConcurrentStableList[EventConsumerRecord]:
-    """平台自持的审计链消费组声明（两条事件各一条记录）。
+    """平台自持的审计链消费组声明（四类事件各一条记录）。
 
     Returns:
         ConcurrentStableList[EventConsumerRecord]: 消费组声明。

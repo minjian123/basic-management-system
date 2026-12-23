@@ -33,10 +33,12 @@ __all__ = [
     "DATA_CHANGED_EVENT",
     "GLOBAL_AUDIT_TENANT",
     "LOGIN_LOG_EVENT",
+    "OPEN_CALL_EVENT",
     "OPERATION_LOG_EVENT",
     "audit_aggregate_key",
     "build_data_changed_event",
     "build_login_event",
+    "build_open_call_event",
     "build_operation_event",
     "encode_audit_value",
     "month_of",
@@ -51,6 +53,9 @@ LOGIN_LOG_EVENT = "sys.login.logged"
 
 DATA_CHANGED_EVENT = "sys.data.changed"
 """字段级变更审计事件类型（topic `bms-sys-data`；一行一字段）。"""
+
+OPEN_CALL_EVENT = "open.call.logged"
+"""开放接口调用审计事件类型（topic `bms-open-call`；03_02，内部事件）。"""
 
 GLOBAL_AUDIT_TENANT = "global"
 """无租户（平台级）链分条标识（与 `hashchain.GLOBAL_CHAIN_TENANT` 同值，避免跨模块取值）。"""
@@ -354,4 +359,67 @@ def build_data_changed_event(
         trace_id=trace_id,
         occurred_at=occurred,
         aggregate_key=audit_aggregate_key(tenant_id),
+    )
+
+
+def build_open_call_event(
+    *,
+    event_id: str,
+    tenant_id: str | None,
+    client_id: str,
+    method: str,
+    path: str,
+    ip: str,
+    status: int,
+    cost_time: int,
+    error_code: str,
+    error_msg: str,
+    occurred_at: datetime | None = None,
+    trace_id: str | None = None,
+) -> EventEnvelope:
+    """构造开放接口调用审计事件信封（03_02；字段对齐 `sys_open_log`）。
+
+    必填字段（`client_id` / `method` / `path` / `status`）始终写入载荷（含空串 / 0），
+    可空字段为空时不写入载荷（契约字段只增不删）；不承载令牌 / 应用密钥明文。
+
+    Args:
+        event_id: 事件幂等键（调用方生成，通常 `uuid4().hex`）。
+        tenant_id: 租户主键字符串（未解析到为空串 / None）。
+        client_id: 调用方应用标识（未解析到为空串）。
+        method: HTTP 方法。
+        path: 请求路径（不含查询串）。
+        ip: 来源 IP（空串不写）。
+        status: HTTP 状态码。
+        cost_time: 耗时（毫秒）。
+        error_code: 业务错误码（成功为空串，不写）。
+        error_msg: 错误摘要（已脱敏并截断 512 字符；成功为空串，不写）。
+        occurred_at: 事件发生时间；None 取当前 UTC。
+        trace_id: 链路 id。
+
+    Returns:
+        EventEnvelope: 事件信封（信封租户位与载荷同值）。
+    """
+    occurred = normalize_occurred_at(occurred_at)
+    normalized_tenant = tenant_id or None
+    payload: ConcurrentStableDict[str, object] = ConcurrentStableDict(
+        {
+            "client_id": client_id,
+            "method": method,
+            "path": path,
+            "status": int(status),
+        }
+    )
+    _put(payload, "tenant_id", normalized_tenant)
+    _put(payload, "ip", ip)
+    payload.set("cost_time", int(cost_time))
+    _put(payload, "error_code", error_code)
+    _put(payload, "error_msg", error_msg)
+    return EventEnvelope(
+        event_type=OPEN_CALL_EVENT,
+        payload=payload,
+        tenant_id=normalized_tenant,
+        trace_id=trace_id,
+        event_id=event_id,
+        occurred_at=occurred,
+        aggregate_key=audit_aggregate_key(normalized_tenant),
     )

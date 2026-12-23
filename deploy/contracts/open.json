@@ -82,6 +82,33 @@
         "title": "ApiResponse[BranchStateView]",
         "type": "object"
       },
+      "ApiResponse_OpenLogPage_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpenLogPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[OpenLogPage]",
+        "type": "object"
+      },
       "BranchExecuteRequest": {
         "additionalProperties": false,
         "description": "分支执行请求（由发起方给出；`ops` 按序在**同一分支**内执行）。\n\n一个分支＝一条 XA 事务＝一条数据库连接，故分支内的全部操作必须一次请求提交；\n调用方可把同库的多个写入合并进同一分支（如「用户-岗位 + 用户-部门」）。",
@@ -187,6 +214,210 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "OpenLogItem": {
+        "additionalProperties": false,
+        "description": "开放调用日志明细。",
+        "properties": {
+          "client_id": {
+            "description": "调用方应用标识",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "cost_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "耗时（毫秒）",
+            "title": "Cost Time"
+          },
+          "created_at": {
+            "description": "写入时间（UTC）",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "业务错误码（成功为空）",
+            "title": "Error Code"
+          },
+          "error_msg": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "错误摘要（已脱敏并截断 512 字符）",
+            "title": "Error Msg"
+          },
+          "event_id": {
+            "description": "事件幂等键",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "id": {
+            "description": "日志主键（雪花 ID）",
+            "title": "Id",
+            "type": "string"
+          },
+          "ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "客户端 IP",
+            "title": "Ip"
+          },
+          "method": {
+            "description": "HTTP 方法",
+            "title": "Method",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "事件发生时间（UTC）",
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "path": {
+            "description": "请求路径（不含查询串）",
+            "title": "Path",
+            "type": "string"
+          },
+          "prev_hash": {
+            "description": "前一条记录哈希",
+            "title": "Prev Hash",
+            "type": "string"
+          },
+          "record_hash": {
+            "description": "本条记录哈希",
+            "title": "Record Hash",
+            "type": "string"
+          },
+          "status": {
+            "description": "HTTP 状态码",
+            "title": "Status",
+            "type": "integer"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "租户主键（无租户为空）",
+            "title": "Tenant Id"
+          }
+        },
+        "required": [
+          "id",
+          "event_id",
+          "client_id",
+          "method",
+          "path",
+          "status",
+          "occurred_at",
+          "prev_hash",
+          "record_hash",
+          "created_at"
+        ],
+        "title": "OpenLogItem",
+        "type": "object"
+      },
+      "OpenLogPage": {
+        "additionalProperties": false,
+        "description": "开放调用日志分页响应（明细 + 统计）。",
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/OpenLogItem"
+            },
+            "title": "List",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/OpenLogStats",
+            "description": "调用量与失败率统计"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size",
+          "stats"
+        ],
+        "title": "OpenLogPage",
+        "type": "object"
+      },
+      "OpenLogStats": {
+        "additionalProperties": false,
+        "description": "开放调用日志统计（与筛选集合同范围的全量汇总）。",
+        "properties": {
+          "avg_cost_time_ms": {
+            "description": "平均耗时（毫秒；无耗时记录为 0.0）",
+            "title": "Avg Cost Time Ms",
+            "type": "number"
+          },
+          "failed_calls": {
+            "description": "失败调用数（状态码 >= 400）",
+            "title": "Failed Calls",
+            "type": "integer"
+          },
+          "failure_rate": {
+            "description": "失败率（0~1 浮点；无调用为 0.0）",
+            "title": "Failure Rate",
+            "type": "number"
+          },
+          "total_calls": {
+            "description": "调用总数",
+            "title": "Total Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_calls",
+          "failed_calls",
+          "failure_rate",
+          "avg_cost_time_ms"
+        ],
+        "title": "OpenLogStats",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -253,6 +484,332 @@
         },
         "summary": "Root",
         "x-error-codes": []
+      }
+    },
+    "/api/v1/open/logs": {
+      "get": {
+        "description": "开放接口调用日志分页查询与统计（仅当前租户）。\n\nArgs:\n    request: 请求对象（取服务间调用客户端）。\n    page: 分页参数（页码 / 每页条数）。\n    client_id: 调用方应用标识（精确）。\n    path: 请求路径（精确）。\n    method: HTTP 方法（精确）。\n    result: 结果筛选（success / failed）。\n    status: HTTP 状态码（精确）。\n    occurred_from: 事件时间下界（UTC）。\n    occurred_to: 事件时间上界（UTC）。\n    sort_by: 排序字段（白名单）。\n    sort_order: 排序方向。\n\nReturns:\n    ApiResponse: 分页明细与调用量 / 失败率统计。\n\nRaises:\n    AuthError: 缺少租户上下文（20001/401）。\n    LogTimeRangeExceededError: 结束早于开始或跨度超限（90203）。\n    ServiceUnavailableError: 平台只读能力不可用 / 响应非法（10007/503）。",
+        "operationId": "list_open_logs_api_v1_open_logs_get",
+        "parameters": [
+          {
+            "description": "调用方应用标识（精确）",
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "调用方应用标识（精确）",
+              "title": "Client Id"
+            }
+          },
+          {
+            "description": "请求路径（精确）",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "请求路径（精确）",
+              "title": "Path"
+            }
+          },
+          {
+            "description": "HTTP 方法（精确）",
+            "in": "query",
+            "name": "method",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "HTTP 方法（精确）",
+              "title": "Method"
+            }
+          },
+          {
+            "description": "调用结果筛选",
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "success",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "调用结果筛选",
+              "title": "Result"
+            }
+          },
+          {
+            "description": "HTTP 状态码（精确）",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 599,
+                  "minimum": 100,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "HTTP 状态码（精确）",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "事件时间下界（UTC，含）",
+            "in": "query",
+            "name": "occurred_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "事件时间下界（UTC，含）",
+              "title": "Occurred From"
+            }
+          },
+          {
+            "description": "事件时间上界（UTC，含）",
+            "in": "query",
+            "name": "occurred_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "事件时间上界（UTC，含）",
+              "title": "Occurred To"
+            }
+          },
+          {
+            "description": "排序字段（白名单：occurred_at / cost_time / status / id）",
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "default": "occurred_at",
+              "description": "排序字段（白名单：occurred_at / cost_time / status / id）",
+              "enum": [
+                "occurred_at",
+                "cost_time",
+                "status",
+                "id"
+              ],
+              "title": "Sort By",
+              "type": "string"
+            }
+          },
+          {
+            "description": "排序方向（asc / desc）",
+            "in": "query",
+            "name": "sort_order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "description": "排序方向（asc / desc）",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Sort Order",
+              "type": "string"
+            }
+          },
+          {
+            "description": "页码（从 1 起）",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码（从 1 起）",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数（默认 20，上限 200）",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "每页条数（默认 20，上限 200）",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "排序字段，逗号分隔多值（如 status,created_at）",
+            "in": "query",
+            "name": "order_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序字段，逗号分隔多值（如 status,created_at）",
+              "title": "Order By"
+            }
+          },
+          {
+            "description": "排序方向数组，与 order_by 位置一一对应",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序方向数组，与 order_by 位置一一对应",
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OpenLogPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List Open Logs",
+        "tags": [
+          "open"
+        ],
+        "x-error-codes": [
+          10001,
+          10007,
+          90203
+        ]
       }
     },
     "/api/v1/plugins": {

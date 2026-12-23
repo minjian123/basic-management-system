@@ -1,11 +1,11 @@
-"""审计日志链写入器：幂等判重 → 取链尾 → 计算哈希 → 写分片（06_01 / 06_02）。
+"""审计日志链写入器：幂等判重 → 取链尾 → 计算哈希 → 写分片（06_01 / 06_02 / 03_02）。
 
 - **分片键 = 写入时刻**（`clock()`，缺省当前 UTC）：事件时间另存 `occurred_at`，避免延迟事件插入
   旧月破坏跨月链（见详细设计 §4）。
-- **链序**：同一租户的写入由 `audit-chain` 有序组串行执行；`prev_hash` 取更早分片同租户末条，
-  无则 `GENESIS_HASH`。
+- **链序**：同一租户的写入由 `audit-chain` 有序组串行执行；`prev_hash` 取更早分片同租户末条
+  （已归档分片取归档链尾 `sys_archive_chain_tail`），无则 `GENESIS_HASH`。
 - **幂等**：同分片内 `event_id` 已存在即跳过（消费去重兜底）。
-- **载荷**：事件已由捕获侧脱敏；本类不再改写敏感字段。
+- **载荷**：事件已由捕获侧脱敏；本类不再改写敏感字段（仅按列宽截断防御）。
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from bms_core.audit.events import (
     DATA_CHANGED_EVENT,
     LOGIN_LOG_EVENT,
+    OPEN_CALL_EVENT,
     OPERATION_LOG_EVENT,
     normalize_occurred_at,
 )
@@ -39,6 +40,7 @@ from bms_platform.domains.log.repositories.shard import LogShardRepository
 from bms_platform.domains.log.schema import (
     LOG_TYPE_DATA_AUDIT,
     LOG_TYPE_LOGIN,
+    LOG_TYPE_OPEN,
     LOG_TYPE_OPERATION,
     canonical_record,
     month_key,
@@ -53,6 +55,7 @@ _LOG_TYPE_OF_EVENT: ConcurrentStableFrozenDict[str, str] = ConcurrentStableFroze
         OPERATION_LOG_EVENT: LOG_TYPE_OPERATION,
         LOGIN_LOG_EVENT: LOG_TYPE_LOGIN,
         DATA_CHANGED_EVENT: LOG_TYPE_DATA_AUDIT,
+        OPEN_CALL_EVENT: LOG_TYPE_OPEN,
     }
 )
 """审计事件类型 → 分片日志类型（批量写入分组用）。"""
@@ -98,6 +101,33 @@ def _as_str(value: object) -> str | None:
     return str(value)
 
 
+def _clip(value: str | None, limit: int) -> str | None:
+    """按列宽截断字符串（None 返回 None）。"""
+    if value is None:
+        return None
+    return value[:limit]
+
+
+def _required_text(payload: ConcurrentStableDict[str, object], key: str, *, allow_empty: bool = False) -> str:
+    """取开放调用审计事件的必填文本字段（缺失 / 类型非法即毒消息）。
+
+    Args:
+        payload: 事件载荷。
+        key: 字段名。
+        allow_empty: 是否允许空串（`client_id` 未解析到调用方时为空串）。
+
+    Returns:
+        str: 字段值。
+
+    Raises:
+        EventConsumeError: 字段缺失 / 非字符串 / 非允许的空串。
+    """
+    raw = payload.get(key)
+    if not isinstance(raw, str) or (not allow_empty and not raw):
+        raise EventConsumeError(f"开放调用审计事件缺少必填字段（{key}）")
+    return raw
+
+
 class AuditLogWriter(BaseFrameworkObject):
     """审计日志写入器（操作 / 登录共用）。"""
 
@@ -140,6 +170,8 @@ class AuditLogWriter(BaseFrameworkObject):
             return await self.write_login(event)
         if event.event_type == DATA_CHANGED_EVENT:
             return await self.write_data_audit(event)
+        if event.event_type == OPEN_CALL_EVENT:
+            return await self.write_open(event)
         raise EventConsumeError(f"未知审计事件类型：{event.event_type}")
 
     async def write_operation(self, event: EventEnvelope) -> bool:
@@ -340,6 +372,72 @@ class AuditLogWriter(BaseFrameworkObject):
         )
         return values, tenant_id
 
+    async def write_open(self, event: EventEnvelope) -> bool:
+        """写一条开放接口调用审计记录。
+
+        Args:
+            event: `open.call.logged` 事件。
+
+        Returns:
+            bool: 写入 True；幂等跳过 False。
+
+        Raises:
+            EventConsumeError: 必填字段缺失 / 非法。
+        """
+        now = self._clock()
+        month = month_key(now)
+        event_id = event.event_id
+        if not event_id:
+            raise EventConsumeError("开放调用审计事件缺少 event_id")
+        await self._repo.ensure_shard(LOG_TYPE_OPEN, month)
+        if await self._repo.event_exists(LOG_TYPE_OPEN, month, event_id):
+            _LOGGER.debug("audit_log_duplicate", log_type=LOG_TYPE_OPEN, event_id=event_id)
+            return False
+        values, tenant_id = self.open_row(event)
+        await self._append(LOG_TYPE_OPEN, month, values, tenant_id)
+        return True
+
+    def open_row(self, event: EventEnvelope) -> tuple[ConcurrentStableDict[str, object], int | None]:
+        """取开放接口调用审计行值（不含链字段；批量写入复用）。
+
+        Args:
+            event: `open.call.logged` 事件。
+
+        Returns:
+            tuple[ConcurrentStableDict[str, object], int | None]: 行值与租户主键。
+
+        Raises:
+            EventConsumeError: 必填字段缺失 / 非法。
+        """
+        payload = event.payload
+        event_id = event.event_id
+        if not event_id:
+            raise EventConsumeError("开放调用审计事件缺少 event_id")
+        client_id = _required_text(payload, "client_id", allow_empty=True)
+        method = _required_text(payload, "method")
+        path = _required_text(payload, "path")
+        status = _as_int(payload.get("status"))
+        if status is None:
+            raise EventConsumeError("开放调用审计事件缺少必填字段（status）")
+        tenant_id = _as_int(payload.get("tenant_id") or event.tenant_id)
+        values: ConcurrentStableDict[str, object] = ConcurrentStableDict(
+            {
+                "id": id_generator.next_id(),
+                "event_id": event_id,
+                "tenant_id": tenant_id,
+                "client_id": client_id[:64],
+                "method": method[:8],
+                "path": path[:512],
+                "ip": _clip(_as_str(payload.get("ip")), 64),
+                "status": status,
+                "cost_time": _as_int(payload.get("cost_time")),
+                "error_code": _clip(_as_str(payload.get("error_code")), 16),
+                "error_msg": _clip(_as_str(payload.get("error_msg")), 512),
+                "occurred_at": parse_occurred_at(event),
+            }
+        )
+        return values, tenant_id
+
     async def _append(
         self,
         log_type: str,
@@ -492,6 +590,8 @@ class AuditLogWriter(BaseFrameworkObject):
             return self.operation_row(event)
         if log_type == LOG_TYPE_LOGIN:
             return self.login_row(event)
+        if log_type == LOG_TYPE_OPEN:
+            return self.open_row(event)
         return self.data_audit_row(event)
 
     async def _record_metrics(

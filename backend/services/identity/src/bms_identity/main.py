@@ -4,9 +4,10 @@
 「经 platform 内部只读契约取数」的数据来源——此前 `require_permission` 解析到基座占位实现（恒放行）。
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, FastAPI
 
 from bms_core.application import BaseServiceApplicationFactory, StartupHook
+from bms_core.audit.open_call import build_event_open_call_audit_recorder
 from bms_core.audit.tables import register_audited_tables
 from bms_core.collaboration.bootstrap import bootstrap_remote_capability_grants
 from bms_core.core.concurrent import ConcurrentStableList
@@ -57,6 +58,16 @@ class ApplicationFactory(BaseServiceApplicationFactory):
             ConcurrentStableList[StartupHook]: 启动钩子清单（执行序）。
         """
         return ConcurrentStableList((bootstrap_remote_capability_grants,))
+
+    def configure_service(self, app: FastAPI, settings: Settings) -> None:
+        """注入开放调用事件审计记录器（令牌端点调用审计经 `open.call.logged` 落库）。
+
+        Args:
+            app: 应用实例。
+            settings: 应用配置（保持既有 provider 选择原值）。
+        """
+        _ = settings
+        app.state.open_call_audit_recorder = build_event_open_call_audit_recorder(app)
 
     def service_routers(self) -> ConcurrentStableList[APIRouter]:
         """业务路由（探针路由由基座统一挂载）。

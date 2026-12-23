@@ -32,6 +32,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/open/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Open Logs
+         * @description 开放接口调用日志分页查询与统计（仅当前租户）。
+         *
+         *     Args:
+         *         request: 请求对象（取服务间调用客户端）。
+         *         page: 分页参数（页码 / 每页条数）。
+         *         client_id: 调用方应用标识（精确）。
+         *         path: 请求路径（精确）。
+         *         method: HTTP 方法（精确）。
+         *         result: 结果筛选（success / failed）。
+         *         status: HTTP 状态码（精确）。
+         *         occurred_from: 事件时间下界（UTC）。
+         *         occurred_to: 事件时间上界（UTC）。
+         *         sort_by: 排序字段（白名单）。
+         *         sort_order: 排序方向。
+         *
+         *     Returns:
+         *         ApiResponse: 分页明细与调用量 / 失败率统计。
+         *
+         *     Raises:
+         *         AuthError: 缺少租户上下文（20001/401）。
+         *         LogTimeRangeExceededError: 结束早于开始或跨度超限（90203）。
+         *         ServiceUnavailableError: 平台只读能力不可用 / 响应非法（10007/503）。
+         */
+        get: operations["list_open_logs_api_v1_open_logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plugins": {
         parameters: {
             query?: never;
@@ -326,6 +367,20 @@ export interface components {
              */
             message: string;
         };
+        /** ApiResponse[OpenLogPage] */
+        ApiResponse_OpenLogPage_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["OpenLogPage"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
         /**
          * BranchExecuteRequest
          * @description 分支执行请求（由发起方给出；`ops` 按序在**同一分支**内执行）。
@@ -387,6 +442,131 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * OpenLogItem
+         * @description 开放调用日志明细。
+         */
+        OpenLogItem: {
+            /**
+             * Client Id
+             * @description 调用方应用标识
+             */
+            client_id: string;
+            /**
+             * Cost Time
+             * @description 耗时（毫秒）
+             */
+            cost_time?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             * @description 写入时间（UTC）
+             */
+            created_at: string;
+            /**
+             * Error Code
+             * @description 业务错误码（成功为空）
+             */
+            error_code?: string | null;
+            /**
+             * Error Msg
+             * @description 错误摘要（已脱敏并截断 512 字符）
+             */
+            error_msg?: string | null;
+            /**
+             * Event Id
+             * @description 事件幂等键
+             */
+            event_id: string;
+            /**
+             * Id
+             * @description 日志主键（雪花 ID）
+             */
+            id: string;
+            /**
+             * Ip
+             * @description 客户端 IP
+             */
+            ip?: string | null;
+            /**
+             * Method
+             * @description HTTP 方法
+             */
+            method: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             * @description 事件发生时间（UTC）
+             */
+            occurred_at: string;
+            /**
+             * Path
+             * @description 请求路径（不含查询串）
+             */
+            path: string;
+            /**
+             * Prev Hash
+             * @description 前一条记录哈希
+             */
+            prev_hash: string;
+            /**
+             * Record Hash
+             * @description 本条记录哈希
+             */
+            record_hash: string;
+            /**
+             * Status
+             * @description HTTP 状态码
+             */
+            status: number;
+            /**
+             * Tenant Id
+             * @description 租户主键（无租户为空）
+             */
+            tenant_id?: string | null;
+        };
+        /**
+         * OpenLogPage
+         * @description 开放调用日志分页响应（明细 + 统计）。
+         */
+        OpenLogPage: {
+            /** List */
+            list: components["schemas"]["OpenLogItem"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** @description 调用量与失败率统计 */
+            stats: components["schemas"]["OpenLogStats"];
+            /** Total */
+            total: number;
+        };
+        /**
+         * OpenLogStats
+         * @description 开放调用日志统计（与筛选集合同范围的全量汇总）。
+         */
+        OpenLogStats: {
+            /**
+             * Avg Cost Time Ms
+             * @description 平均耗时（毫秒；无耗时记录为 0.0）
+             */
+            avg_cost_time_ms: number;
+            /**
+             * Failed Calls
+             * @description 失败调用数（状态码 >= 400）
+             */
+            failed_calls: number;
+            /**
+             * Failure Rate
+             * @description 失败率（0~1 浮点；无调用为 0.0）
+             */
+            failure_rate: number;
+            /**
+             * Total Calls
+             * @description 调用总数
+             */
+            total_calls: number;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -420,6 +600,107 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    list_open_logs_api_v1_open_logs_get: {
+        parameters: {
+            query?: {
+                /** @description 调用方应用标识（精确） */
+                client_id?: string | null;
+                /** @description 请求路径（精确） */
+                path?: string | null;
+                /** @description HTTP 方法（精确） */
+                method?: string | null;
+                /** @description 调用结果筛选 */
+                result?: ("success" | "failed") | null;
+                /** @description HTTP 状态码（精确） */
+                status?: number | null;
+                /** @description 事件时间下界（UTC，含） */
+                occurred_from?: string | null;
+                /** @description 事件时间上界（UTC，含） */
+                occurred_to?: string | null;
+                /** @description 排序字段（白名单：occurred_at / cost_time / status / id） */
+                sort_by?: "occurred_at" | "cost_time" | "status" | "id";
+                /** @description 排序方向（asc / desc） */
+                sort_order?: "asc" | "desc";
+                /** @description 页码（从 1 起） */
+                page?: number;
+                /** @description 每页条数（默认 20，上限 200） */
+                size?: number;
+                /** @description 排序字段，逗号分隔多值（如 status,created_at） */
+                order_by?: string | null;
+                /** @description 排序方向数组，与 order_by 位置一一对应 */
+                order?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OpenLogPage_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

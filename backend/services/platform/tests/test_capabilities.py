@@ -1,4 +1,4 @@
-"""平台跨产品能力名常量（Kiwi 3064）：十条能力名的取值、形态与导出面。
+"""平台跨产品能力名常量（Kiwi 3064）：十一条能力名的取值、形态与导出面。
 
 能力名是**契约级标识**（`{产品}.{业务域}.{能力}`），与提供方声明的 `name` 同名同值，不是服务地址；
 本文件只守常量本身（取值 / 唯一性 / 导出面），声明对账由协作域用例负责。
@@ -21,8 +21,8 @@ class TestPlatformCapabilities(PlatformUnitCase):
         """每条能力名为三段式且全局不重复（重复即两方声明无法区分）。"""
         values = [getattr(capabilities, name) for name in capabilities.__all__]
 
-        assert len(values) == 10
-        assert len(set(values)) == 10
+        assert len(values) == 11
+        assert len(set(values)) == 11
         for value in values:
             segments = value.split(".")
             assert len(segments) >= 3
@@ -31,11 +31,11 @@ class TestPlatformCapabilities(PlatformUnitCase):
             assert " " not in value
 
     def test_provider_and_consumer_families(self) -> None:
-        """提供方五条以 `platform.` 起头，消费方五条以 `mdm.` 起头。"""
+        """提供方六条以 `platform.` 起头，消费方五条以 `mdm.` 起头。"""
         provider = [name for name in capabilities.__all__ if name.startswith("CAPABILITY_PLATFORM_")]
         consumer = [name for name in capabilities.__all__ if name.startswith("CAPABILITY_MDM_")]
 
-        assert len(provider) == 5
+        assert len(provider) == 6
         assert len(consumer) == 5
         for name in provider:
             assert getattr(capabilities, name).startswith("platform.")

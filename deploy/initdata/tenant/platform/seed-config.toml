@@ -478,3 +478,15 @@ table = "sys_config"
 key = { code = "open.log.retention_days" }
 values = { form_key = "config", name = "", status = "enabled", value = "180", is_overridden = false, remark = "调用日志归档库保留天数" }
 update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "open.alert.failure_rate_percent" }
+values = { form_key = "config", name = "", status = "enabled", value = "30", is_overridden = false, remark = "开放接口调用失败率告警阈值（百分比）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "open.alert.window_seconds" }
+values = { form_key = "config", name = "", status = "enabled", value = "60", is_overridden = false, remark = "开放接口调用失败率告警统计窗口（秒）" }
+update_when = { is_overridden = false }

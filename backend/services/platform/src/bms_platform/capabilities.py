@@ -22,6 +22,7 @@ __all__ = [
     "CAPABILITY_MDM_USER_POSTS",
     "CAPABILITY_MDM_USER_ROLES",
     "CAPABILITY_PLATFORM_CONFIG_SNAPSHOT",
+    "CAPABILITY_PLATFORM_LOG_OPEN_QUERY",
     "CAPABILITY_PLATFORM_PERMISSION_INVALIDATE",
     "CAPABILITY_PLATFORM_PERMISSION_METADATA",
     "CAPABILITY_PLATFORM_PERMISSION_SUBJECT",
@@ -44,6 +45,9 @@ CAPABILITY_PLATFORM_PERMISSION_SUBJECT = "platform.permission_meta.subject"
 
 CAPABILITY_PLATFORM_PERMISSION_METADATA = "platform.permission_meta.metadata"
 """权限元数据只读出口（`kind=read`）：菜单 → 表单、权限码 id → 权限码索引。"""
+
+CAPABILITY_PLATFORM_LOG_OPEN_QUERY = "platform.log.open-log-query"
+"""开放接口调用日志只读出口（`kind=read`）：明细分页 + 调用量 / 失败率统计（03_02）。"""
 
 # ---- 平台作为消费方的能力（取用与降级声明见 platform.toml 的 `[[usages]]` 段）----
 

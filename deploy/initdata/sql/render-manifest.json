@@ -209,7 +209,7 @@
   },
   {
     "code_reason": "",
-    "content_hash": "79c80dd2e873be121941183415a76b9a7f6e4e1da8f2d5b243929097970b303e",
+    "content_hash": "d41b5aeca03d12a673607a30df690ddd2dacd57c5000a1b6ae8dd76633ecb44f",
     "db_kind": "tenant",
     "declared_version": 1,
     "dialect": "postgres",
@@ -218,7 +218,7 @@
     "policy": "correct",
     "renderable": true,
     "sql_file": "sql/postgres/tenant/platform/seed-config.sql",
-    "sql_sha256": "b7a0ec63143f3fb533b7a38cdc8ee2a4d663e5347132813507f0525a155f437d"
+    "sql_sha256": "4dbb438ce65f4c1f5d85344c70ccc60f9bace900876318ef5b5db884217fc560"
   },
   {
     "code_reason": "",
@@ -274,7 +274,7 @@
   },
   {
     "code_reason": "",
-    "content_hash": "79c80dd2e873be121941183415a76b9a7f6e4e1da8f2d5b243929097970b303e",
+    "content_hash": "d41b5aeca03d12a673607a30df690ddd2dacd57c5000a1b6ae8dd76633ecb44f",
     "db_kind": "tenant",
     "declared_version": 1,
     "dialect": "sqlite",
@@ -283,7 +283,7 @@
     "policy": "correct",
     "renderable": true,
     "sql_file": "sql/sqlite/tenant/platform/seed-config.sql",
-    "sql_sha256": "095316f493826ea6db474a15b86a92377fd27478c0464a343091a11b5331055a"
+    "sql_sha256": "f7f161fb804603391be2e9c7762bb888adc0c6b45a913381f47bf7762d42d0f7"
   },
   {
     "code_reason": "",
