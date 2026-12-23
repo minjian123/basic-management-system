@@ -155,6 +155,8 @@ strata install --family qwen4-35b-a3b --model UD-IQ4_XS --data-dir 'D:\Strata\Mo
 | 预设名 | `--context` | 用途 | 解码（短提示） |
 | --- | ---: | --- | ---: |
 | `本机-ud-256k` | 262144 | **日常默认**：聊天、写代码 | **221 tok/s** |
+| `本机-sc117-256k` | 262144 | 去审查 SC117 Balanced-v3（原生 `.strata`，与文档同套 KV 参数） | 145 tok/s |
+| `本机-heretic-256k` | 262144 | 去审查 Heretic-v3 UD-IQ4_XS（GGUF，MTP 开，与文档同套 KV 参数） | 175 tok/s |
 | `本机-ud-512k` | 524288 | 一次读几十万字文档 | 156 tok/s |
 | `本机-ud-1m` | 1048576 | 整库审查、超长任务 | 57 tok/s |
 
@@ -181,6 +183,8 @@ strata launch --stop --preset '本机-ud-256k'
 | 快捷方式 | 参数 | 作用 |
 | --- | --- | --- |
 | `Strata 256K 日常` | `256k` | 日常默认，解码最快 |
+| `Strata SC117 256K` | `sc117-256k` | 去审查 SC117 Balanced-v3 原生 `.strata` 256K（视觉开、MTP 开） |
+| `Strata Heretic 256K` | `heretic-256k` | 去审查 Heretic-v3 UD-IQ4_XS GGUF 256K（视觉暂关、MTP 开） |
 | `Strata 512K 长文档` | `512k` | 读几十万字文档 |
 | `Strata 1M 整库` | `1m` | 原生 1M，整库审查 |
 | `Strata 停止` | `--stop` | 停服务并释放显存 / 内存 |
@@ -206,9 +210,13 @@ bms/scripts/tools/strata/
 手工调用：
 
 ```powershell
-python3 scripts/tools/strata/本机启动.py 256k      # 切 256K
-python3 scripts/tools/strata/本机启动.py --stop    # 只停
+python3 scripts/tools/strata/本机启动.py 256k           # 切 256K
+python3 scripts/tools/strata/本机启动.py sc117-256k     # 去审查 SC117 256K
+python3 scripts/tools/strata/本机启动.py heretic-256k   # 去审查 Heretic-v3 256K
+python3 scripts/tools/strata/本机启动.py --stop         # 只停
 ```
+
+> 去审查两档与原版共用同一套参数（`--kv k8v4`、`kv-resident=20480`、`conversation-cache-mib=2304`、`prefill=32768`）和启动/校验流程；SC117 为原生 `.strata`（`--vision on`），Heretic-v3 为 `UD-IQ4_XS` GGUF（`--vision off`，显式 `--mtp on`，使用准备目录中的 `mtp-rt`）。两者 256K 实测中位分别为 145.0 与 174.9 tok/s（温度 0.3、5 轮，官方为 184.5）。
 
 > **`.bat` 必须用 CRLF 换行**：cmd 遇到裸 LF 的多行块会吃掉行首字符并报 `'xxx' is not recognized as an internal or external command`。仓根 `.gitattributes` 已声明 `*.bat text eol=crlf`，提交钩子的行尾自愈（`engkit eol` 的 `fix_staged`）也已改为**只修正约定为 LF 的文件**，不再把 `*.bat` / `*.cmd` / `*.ps1` 改成 LF（engkit 提交 `fix(eol)`）。若从旧版本检出，重跑 `git checkout -- <文件>` 即按属性还原为 CRLF。
 
@@ -292,6 +300,8 @@ strata presets undo <编号>       # 回退
 | 条目 | 上下文上限 | 输入 | 说明 |
 | --- | ---: | --- | --- |
 | `qwen4-35b-a3b-ud-iq4_xs` | 262144 | 文本 + 图 | **全局默认** |
+| `qwen4-35b-a3b-sc117-256k` | 262144 | 文本 + 图 | 去审查 SC117 Balanced-v3；服务端先用 `sc117-256k` 档位启动 |
+| `qwen4-35b-a3b-heretic-256k` | 262144 | 文本 | 去审查 Heretic-v3 UD-IQ4_XS；服务端先用 `heretic-256k` 档位启动 |
 | `qwen4-35b-a3b-ud-512k` | 524288 | 文本 + 图 | 需先把服务端切到 512K |
 | `qwen4-35b-a3b-ud-1m` | 1048576 | 文本 + 图 | 需先把服务端切到 1M |
 | `qwen4-35b-a3b-balanced` | 262144 | 文本 | 旧 `.strata` 构建，保留对照，选中前需切回该构建启动 |

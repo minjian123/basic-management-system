@@ -6,6 +6,8 @@
     python 本机启动.py 256k        # 日常：256K，解码最快（约 221 tok/s）
     python 本机启动.py 512k        # 长文档：512K
     python 本机启动.py 1m          # 整库审查：1M（模型原生上下文，非外推）
+    python 本机启动.py sc117-256k  # 去审查 SC117 Balanced-v3 原生 .strata 256K
+    python 本机启动.py heretic-256k  # 去审查 Heretic-v3 UD-IQ4_XS GGUF 256K（MTP 开）
     python 本机启动.py --stop      # 只停止服务
 
 做的事（「启动前清理」三层，均为本次实测踩过的坑）:
@@ -49,11 +51,69 @@ DEFAULT_COMPONENTS_DIR = Path(r"D:\Strata\components")
 SERVICE_URL = "http://127.0.0.1:8080"
 PORT = "8080"
 
+#: 去审查版本 256K 档位用到的模型位置（与官方 UD-IQ4_XS 同一套启动/切换机制）。
+SC117_STRATA = Path(
+    r"D:\Strata\Models\models\qwen4-35b-a3b-abliterated-strata\Qwen4-35B-A3B-Balanced-v3-abliterated.strata"
+)
+HERETIC_MODEL_DIR = Path(r"D:\Strata\Models\models\qwen4-35b-a3b-heretic-v3-ud-iq4-xs")
+
 #: 档位 → 上下文长度（token）。1M 用数字而非 "1m"，与官方示例一致。
-TIER_CONTEXT: ConcurrentStableDict[str, int] = ConcurrentStableDict({"256k": 262144, "512k": 524288, "1m": 1048576})
-#: 档位 → 预设名（每档单独一份，避免互相覆盖）
+TIER_CONTEXT: ConcurrentStableDict[str, int] = ConcurrentStableDict(
+    {
+        "256k": 262144,
+        "512k": 524288,
+        "1m": 1048576,
+        "sc117-256k": 262144,
+        "heretic-256k": 262144,
+    }
+)
+#: 档位 → 预设名（每档单独一份，避免互相覆盖；沿用原版 `本机-*` 命名）。
 TIER_PRESET: ConcurrentStableDict[str, str] = ConcurrentStableDict(
-    {"256k": "本机-ud-256k", "512k": "本机-ud-512k", "1m": "本机-ud-1m"}
+    {
+        "256k": "本机-ud-256k",
+        "512k": "本机-ud-512k",
+        "1m": "本机-ud-1m",
+        "sc117-256k": "本机-sc117-256k",
+        "heretic-256k": "本机-heretic-256k",
+    }
+)
+#: 去审查版本 256K 档位的模型参数（公共的 context/kv/KV 放置参数复用原版流程）。
+#: SC117 是原生 .strata（主包 24.87 GB，视觉开、MTP 开）；Heretic-v3 是 UD-IQ4_XS GGUF
+#: （主包 20.52 GB，视觉暂关，显式 --mtp on 使用已准备的 mtp-rt）。两者都带文档实测保留的
+#: --prefill 32768（长文预填更快）。
+UNCENSORED_TIER_ARGS: ConcurrentStableDict[str, ConcurrentStableList[str]] = ConcurrentStableDict(
+    {
+        "sc117-256k": ConcurrentStableList(
+            [
+                "--model-path",
+                str(SC117_STRATA),
+                "--custom-label",
+                "Qwen4 Balanced-v3 abliterated (SC117)",
+                "--vision",
+                "on",
+                "--drafting",
+                "auto",
+            ]
+        ),
+        "heretic-256k": ConcurrentStableList(
+            [
+                "--family",
+                "qwen4-35b-a3b",
+                "--model",
+                "UD-IQ4_XS",
+                "--model-path",
+                str(HERETIC_MODEL_DIR),
+                "--custom-label",
+                "Qwen4 Heretic-v3 UD-IQ4_XS",
+                "--vision",
+                "off",
+                "--drafting",
+                "auto",
+                "--mtp",
+                "on",
+            ]
+        ),
+    }
 )
 #: 每档都带的 KV 放置参数：对话记忆留内存、显存全给专家（实测往显存挪掉 13% 解码）
 COMMON_SETTINGS: ConcurrentStableList[str] = ConcurrentStableList(
@@ -197,26 +257,30 @@ def wait_memory(min_gib: float, timeout: float) -> bool:
 
 def launch(tier: str, timeout: float) -> bool:
     cli = _cli()
-    args: ConcurrentStableList[str] = ConcurrentStableList(
-        [
-            str(cli),
-            "launch",
-            "--family",
-            "qwen4-35b-a3b",
-            "--model",
-            "UD-IQ4_XS",
-            "--data-dir",
-            str(_data_dir()),
-            "--context",
-            str(TIER_CONTEXT[tier]),
-            "--kv",
-            "k8v4",
-            "--access",
-            "local",
-            "--port",
-            PORT,
-        ]
-    )
+    args: ConcurrentStableList[str] = ConcurrentStableList([str(cli), "launch"])
+    if tier in UNCENSORED_TIER_ARGS:
+        args.extend(UNCENSORED_TIER_ARGS[tier])
+        args.extend(["--context", str(TIER_CONTEXT[tier]), "--kv", "k8v4", "--access", "local", "--port", PORT])
+        args.extend(["--set", "prefill=32768"])
+    else:
+        args.extend(
+            [
+                "--family",
+                "qwen4-35b-a3b",
+                "--model",
+                "UD-IQ4_XS",
+                "--data-dir",
+                str(_data_dir()),
+                "--context",
+                str(TIER_CONTEXT[tier]),
+                "--kv",
+                "k8v4",
+                "--access",
+                "local",
+                "--port",
+                PORT,
+            ]
+        )
     args.extend(COMMON_SETTINGS)
     args.extend(["--save-preset", TIER_PRESET[tier], "--yes", "--no-tui", "--restart"])
 
@@ -295,7 +359,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if not args.stop and not args.tier:
-        parser.error("请给出档位（256k / 512k / 1m），或用 --stop 只停止服务")
+        parser.error(f"请给出档位（{' / '.join(sorted(TIER_CONTEXT))}），或用 --stop 只停止服务")
 
     if not _cli().exists():
         print(f"[失败] 找不到 strata 启动器：{_cli()}（可用 STRATA_CLI 指定）。")
