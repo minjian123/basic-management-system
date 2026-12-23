@@ -5,20 +5,35 @@
 - 无配额行 / 无租户上下文：空操作（不限制）。
 """
 
+from dataclasses import dataclass
 from typing import cast
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenDict, ConcurrentStableFrozenList
 from bms_core.core.exceptions import ServiceUnavailableError, TenantQuotaExceededError
 from bms_core.core.logging import get_logger
-from bms_core.core.objects import BaseFrameworkObject
+from bms_core.core.objects import BaseFrameworkObject, BaseValueObject
 from bms_core.servicecall.base import BaseServiceClient, ServiceCallPolicy, ServiceRequest, ServiceResponse
 
-__all__ = ["TenantQuotaClient"]
+__all__ = ["TenantQuotaClient", "TenantQuotaSnapshot"]
 
 _LOGGER = get_logger("bms.tenant_quota")
 
 _TENANT_SERVICE = "tenant"
 _SCOPES: ConcurrentStableFrozenList[str] = ConcurrentStableFrozenList(("tenant_quota",))
+
+
+@dataclass(frozen=True)
+class TenantQuotaSnapshot(BaseValueObject):
+    """租户配额操作结果快照（严格模式返回；无配额行时 `limit_value` 为 None）。"""
+
+    allowed: bool
+    """是否放行。"""
+
+    used_value: int
+    """操作后的已用量。"""
+
+    limit_value: int | None = None
+    """限额（无配额行 / 不限制为 None）。"""
 
 
 class TenantQuotaClient(BaseFrameworkObject):
@@ -62,6 +77,54 @@ class TenantQuotaClient(BaseFrameworkObject):
         except Exception:
             return
 
+    async def check_strict(self, quota_key: str, amount: int) -> TenantQuotaSnapshot:
+        """严格校验配额（不写；下游不可用 / 响应非法 fail-closed）。
+
+        Args:
+            quota_key: 配额维度（`user_count` / `storage_bytes` / `open_calls`）。
+            amount: 预占数量（正数）。
+
+        Returns:
+            TenantQuotaSnapshot: 操作后的用量 / 限额快照。
+
+        Raises:
+            TenantQuotaExceededError: 配额超限（82005 / 409）。
+            ServiceUnavailableError: 下游不可达 / 响应非法 / 缺少租户上下文（10007 / 503）。
+        """
+        return await self._post_strict("check", quota_key, amount)
+
+    async def consume_strict(self, quota_key: str, amount: int, *, ref: str = "") -> TenantQuotaSnapshot:
+        """严格占用配额（原子；下游不可用 / 响应非法 fail-closed）。
+
+        Args:
+            quota_key: 配额维度。
+            amount: 占用数量（正数）。
+            ref: 业务引用（日志用，可选）。
+
+        Returns:
+            TenantQuotaSnapshot: 操作后的用量 / 限额快照。
+
+        Raises:
+            TenantQuotaExceededError: 配额超限（82005 / 409）。
+            ServiceUnavailableError: 下游不可达 / 响应非法 / 缺少租户上下文（10007 / 503）。
+        """
+        return await self._post_strict("consume", quota_key, amount, ref)
+
+    async def release_strict(self, quota_key: str, amount: int) -> TenantQuotaSnapshot:
+        """严格释放配额（下游不可用 / 响应非法 fail-closed）。
+
+        Args:
+            quota_key: 配额维度。
+            amount: 释放数量（正数）。
+
+        Returns:
+            TenantQuotaSnapshot: 操作后的用量 / 限额快照。
+
+        Raises:
+            ServiceUnavailableError: 下游不可达 / 响应非法 / 缺少租户上下文（10007 / 503）。
+        """
+        return await self._post_strict("release", quota_key, amount)
+
     async def _post(self, action: str, quota_key: str, amount: int, ref: str) -> None:
         """发起内部契约调用。
 
@@ -96,6 +159,84 @@ class TenantQuotaClient(BaseFrameworkObject):
             _raise_if_failed(response)
         except ServiceUnavailableError as exc:  # 配额服务不可用：fail-open + 告警（不阻断业务写入）
             _LOGGER.warning("tenant_quota_unavailable", quota_key=quota_key, action=action, error=type(exc).__name__)
+
+    async def _post_strict(self, action: str, quota_key: str, amount: int, ref: str = "") -> TenantQuotaSnapshot:
+        """发起严格模式内部契约调用（异常不吞，响应字段强校验）。
+
+        Args:
+            action: `check` / `consume` / `release`。
+            quota_key: 配额维度。
+            amount: 数量（正数）。
+            ref: 业务引用（可选）。
+
+        Returns:
+            TenantQuotaSnapshot: 解析后的用量 / 限额快照。
+
+        Raises:
+            TenantQuotaExceededError: 配额超限（82005 / 409）。
+            ServiceUnavailableError: 缺少租户上下文 / 下游不可用 / 响应非法（10007 / 503）。
+        """
+        if not self._tenant_id or not self._tenant_id.isdigit() or amount <= 0:
+            raise ServiceUnavailableError("租户配额调用缺少有效租户上下文或数量")
+        body: ConcurrentStableDict[str, object] = ConcurrentStableDict(
+            {"tenant_id": int(self._tenant_id), "quota_key": quota_key, "amount": amount}
+        )
+        if ref:
+            body.set("ref", ref)
+        try:
+            response = await self._client.call(
+                ServiceRequest(
+                    service=_TENANT_SERVICE,
+                    method="POST",
+                    path=f"/api/v1/tenant/internal/quotas/{action}",
+                    tenant_id=self._tenant_code,
+                    json_body=ConcurrentStableFrozenDict(body),
+                    policy=ServiceCallPolicy(scopes=_SCOPES),
+                )
+            )
+        except Exception as exc:
+            raise ServiceUnavailableError("租户配额服务不可用") from exc
+        payload = response.payload()
+        if not isinstance(payload, dict):
+            raise ServiceUnavailableError("租户配额服务返回非法响应")
+        envelope = cast("dict[str, object]", payload)
+        code = envelope.get("code")
+        data = envelope.get("data")
+        if code == 82005:
+            exceeded_data: object = cast("dict[str, object]", data) if isinstance(data, dict) else None
+            raise TenantQuotaExceededError("租户配额超限", data=exceeded_data)
+        if response.status_code != 200:
+            raise ServiceUnavailableError(f"租户配额服务不可用（HTTP {response.status_code}）")
+        if code != 0:
+            raise ServiceUnavailableError("租户配额服务返回业务失败")
+        return _parse_snapshot(data)
+
+
+def _parse_snapshot(data: object) -> TenantQuotaSnapshot:
+    """严格解析配额响应 `data`（字段缺失 / 类型非法一律 fail-closed）。
+
+    Args:
+        data: 统一响应 `data` 字段。
+
+    Returns:
+        TenantQuotaSnapshot: 解析后的快照。
+
+    Raises:
+        ServiceUnavailableError: `data` 非对象或字段类型非法（10007 / 503）。
+    """
+    if not isinstance(data, dict):
+        raise ServiceUnavailableError("租户配额服务响应 data 非法")
+    mapping = cast("dict[str, object]", data)
+    allowed = mapping.get("allowed")
+    if not isinstance(allowed, bool):
+        raise ServiceUnavailableError("租户配额服务响应字段非法：allowed")
+    used = mapping.get("used_value")
+    if isinstance(used, bool) or not isinstance(used, int) or used < 0:
+        raise ServiceUnavailableError("租户配额服务响应字段非法：used_value")
+    limit = mapping.get("limit_value")
+    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 0):
+        raise ServiceUnavailableError("租户配额服务响应字段非法：limit_value")
+    return TenantQuotaSnapshot(allowed=allowed, used_value=used, limit_value=limit)
 
 
 def _raise_if_failed(response: ServiceResponse) -> None:

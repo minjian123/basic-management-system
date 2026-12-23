@@ -23,7 +23,11 @@ from bms_core.core.concurrent import (
 from bms_core.core.exceptions import ServiceUnavailableError
 from bms_core.servicecall.base import BaseServiceClient, ServiceRequest, ServiceResponse
 from bms_open import main as open_main
-from bms_open.capabilities import CAPABILITY_IDENTITY_CLIENT_VERIFY, OPEN_CAPABILITY_USAGES
+from bms_open.capabilities import (
+    CAPABILITY_IDENTITY_CLIENT_CONFIG,
+    CAPABILITY_IDENTITY_CLIENT_VERIFY,
+    OPEN_CAPABILITY_USAGES,
+)
 from bms_open.domains.open.services import client_verifier as verifier_module
 from bms_open.domains.open.services.client_verifier import ClientVerification, OpenClientVerifier
 from bms_open.main import ApplicationFactory
@@ -65,14 +69,17 @@ class TestCapabilityDeclaration(ServiceUnitCase):
         _ = self.app  # 装载本仓清单（能力目录 / 域承载映射）
 
         assert CAPABILITY_IDENTITY_CLIENT_VERIFY == "identity.identity_federation.client-verify"
-        assert len(OPEN_CAPABILITY_USAGES) == 1
-        usage = OPEN_CAPABILITY_USAGES[0]
-        assert usage.name == CAPABILITY_IDENTITY_CLIENT_VERIFY
-        assert usage.degrade == DEGRADE_NONE
+        assert CAPABILITY_IDENTITY_CLIENT_CONFIG == "identity.identity_federation.client-config"
+        assert len(OPEN_CAPABILITY_USAGES) == 2
+        assert [usage.name for usage in OPEN_CAPABILITY_USAGES] == [
+            CAPABILITY_IDENTITY_CLIENT_VERIFY,
+            CAPABILITY_IDENTITY_CLIENT_CONFIG,
+        ]
+        assert [usage.degrade for usage in OPEN_CAPABILITY_USAGES] == [DEGRADE_NONE, DEGRADE_NONE]
         factory = ApplicationFactory()
         usages = factory.capability_usages()
-        assert [item.name for item in usages] == [CAPABILITY_IDENTITY_CLIENT_VERIFY]
-        assert [item.degrade for item in usages] == [DEGRADE_NONE]
+        assert [item.name for item in usages] == [CAPABILITY_IDENTITY_CLIENT_VERIFY, CAPABILITY_IDENTITY_CLIENT_CONFIG]
+        assert [item.degrade for item in usages] == [DEGRADE_NONE, DEGRADE_NONE]
         assert open_main.OPEN_CAPABILITY_USAGES is OPEN_CAPABILITY_USAGES
 
     async def test_capability_resolves_to_identity_verify_path(self) -> None:

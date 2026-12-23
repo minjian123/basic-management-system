@@ -1,4 +1,4 @@
-"""开放接口服务应用工厂与装配探针（Kiwi 3612）：服务声明、聚合路由、探针、鉴权与缺省 provider 占位。"""
+"""开放接口服务应用工厂与装配探针（Kiwi 3612）：服务声明、聚合路由、探针、鉴权与插件 provider 配置。"""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from bms_core.audit.tables import is_audited_table, reset_audited_tables
 from bms_core.core.config import get_settings
 from bms_open import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __version__
 from bms_open.api.router import api_router
+from bms_open.domains.open.api.open_gateway import open_api_router
 from bms_open.main import AUDITED_TABLES_OPEN, ApplicationFactory
 from tests_support.service_cases import OpenCase, ServiceUnitCase
 
@@ -30,10 +31,10 @@ class TestFactoryDeclaration(ServiceUnitCase):
         assert factory.contract_version == CONTRACT_VERSION == "0.1.0"
 
     def test_service_routers_only_api_router(self) -> None:
-        """业务路由清单只含聚合路由（探针由基座挂载，不在此重复登记）。"""
+        """业务路由清单：内部聚合路由 + 开放网关路由（探针由基座挂载，不在此重复登记）。"""
         factory = ApplicationFactory()
 
-        assert list(factory.service_routers()) == [api_router]
+        assert list(factory.service_routers()) == [api_router, open_api_router]
         assert not list(factory.startup_hooks())
 
     def test_prepare_settings_registers_sys_webhook_audit(self) -> None:
@@ -80,9 +81,11 @@ class TestAssembledApp(OpenCase):
 
         assert response.status_code == 401
 
-    async def test_plugin_providers_use_empty_defaults(self) -> None:
-        """四个相关插件 provider 缺省空串（由配置空 provider 自动解析 Null 占位；真实实现随后续任务）。"""
+    async def test_plugin_providers_match_config(self) -> None:
+        """插件 provider 跟随配置：令牌 / scope 已切真实实现，其余两项仍空串占位。"""
         settings = self.app.state.settings
 
-        for section in ("oauth_server", "scope_checker", "webhook_sender", "replay_guard"):
+        assert settings.oauth_server.provider == "jwt"
+        assert settings.scope_checker.provider == "scope"
+        for section in ("webhook_sender", "replay_guard"):
             assert getattr(settings, section).provider == ""

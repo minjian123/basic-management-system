@@ -20,3 +20,12 @@ path = "/api/v1/identity/internal/clients/verify"
 frontend_prefix = "identity"
 contract_version = "0.1.0"
 default_consumers = ["open"]
+
+[[collaborations]]
+name = "identity.identity_federation.client-config"
+domain = "identity_federation"
+kind = "read"
+path = "/api/v1/identity/internal/clients/config"
+frontend_prefix = "identity"
+contract_version = "0.1.0"
+default_consumers = ["open"]

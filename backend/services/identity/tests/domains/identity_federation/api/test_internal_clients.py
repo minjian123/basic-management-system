@@ -38,8 +38,9 @@ class TestIdentityManifest(ServiceUnitCase):
         manifest = load_product_manifest(_MANIFEST_PATH)
 
         assert manifest.product_key == "identity"
-        assert len(manifest.collaborations) == 1
-        record = manifest.collaborations[0]
+        assert len(manifest.collaborations) == 2
+        records = {item.name: item for item in manifest.collaborations}
+        record = records[CAPABILITY_IDENTITY_CLIENT_VERIFY]
         assert record.name == CAPABILITY_IDENTITY_CLIENT_VERIFY == "identity.identity_federation.client-verify"
         assert record.domain == "identity_federation"
         assert record.kind == "read"

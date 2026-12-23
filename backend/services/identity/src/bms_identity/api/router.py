@@ -37,6 +37,7 @@ api_router = mount_service_routers(
             oidc.router,
             clients.router,
             internal_clients.router,
+            internal_clients.config_router,
             build_branch_router(),
         ]
     )

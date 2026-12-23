@@ -10,6 +10,7 @@ from bms_core.core.config import Settings
 from bms_open import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __version__
 from bms_open.api.router import api_router
 from bms_open.capabilities import OPEN_CAPABILITY_USAGES
+from bms_open.domains.open.api.open_gateway import open_api_router
 
 AUDITED_TABLES_OPEN: ConcurrentStableList[str] = ConcurrentStableList(("sys_webhook",))
 """本服务纳入字段级审计的关键表（订阅配置；`sys_webhook_log` 高频流水不纳入，`sys_open_log` 硬排除）。"""
@@ -45,6 +46,6 @@ class ApplicationFactory(BaseServiceApplicationFactory):
         """业务路由（探针路由由基座统一挂载）。
 
         Returns:
-            ConcurrentStableList[APIRouter]: 业务聚合路由。
+            ConcurrentStableList[APIRouter]: 业务聚合路由（内部 `/api/v1`）+ 开放网关路由（`/api/open/v1`）。
         """
-        return ConcurrentStableList([api_router])
+        return ConcurrentStableList([api_router, open_api_router])

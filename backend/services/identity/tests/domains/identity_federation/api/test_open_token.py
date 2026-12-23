@@ -762,10 +762,12 @@ class TestClientIp(ServiceUnitCase):
         assert resolver(no_headers) == "127.0.0.1"
 
     def test_parse_helpers(self) -> None:
-        """辅助函数：`_first_forwarded(None)` 空串；`_parse_ip` 空 / 非法为空串。"""
-        assert open_token_api._first_forwarded(None) == ""  # pyright: ignore[reportPrivateUsage]
-        assert open_token_api._parse_ip(None) == ""  # pyright: ignore[reportPrivateUsage]
-        assert open_token_api._parse_ip(" 10.0.0.1 ") == "10.0.0.1"  # pyright: ignore[reportPrivateUsage]
+        """共享辅助函数：`first_forwarded(None)` 空串；`parse_client_ip` 空 / 非法为空串。"""
+        from bms_core.oauth.ip_whitelist import first_forwarded, parse_client_ip
+
+        assert first_forwarded(None) == ""
+        assert parse_client_ip(None) == ""
+        assert parse_client_ip(" 10.0.0.1 ") == "10.0.0.1"
 
 
 class TestConfigAndContract(ServiceUnitCase):

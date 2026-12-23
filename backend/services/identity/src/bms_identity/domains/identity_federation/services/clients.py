@@ -31,7 +31,7 @@ from bms_core.oauth.scopes import validate_scopes
 from bms_core.schemas.pagination import BasePageQuery
 from bms_core.security.base import BasePasswordHasher
 from bms_identity.domains.identity_federation.repositories.client import SysClientRepository
-from bms_identity.domains.identity_federation.schemas.oidc import ClientVerifyResult
+from bms_identity.domains.identity_federation.schemas.oidc import ClientConfigResult, ClientVerifyResult
 
 __all__ = ["ClientSecret", "ClientService", "ClientTokenRevocation"]
 
@@ -406,6 +406,34 @@ class ClientService(BaseFrameworkObject):
             ip_whitelist=_parse_list(row.ip_whitelist),
             status=row.status,
             version=row.version,
+        )
+
+    async def config(self, *, client_id: str, tenant_id: str) -> ClientConfigResult:
+        """读取客户端当前配置（只读；不含密钥明文与哈希）。
+
+        Args:
+            client_id: 客户端标识（业务标识）。
+            tenant_id: 生效租户主键（响应回显）。
+
+        Returns:
+            ClientConfigResult: 客户端配置结果（未找到 `found=False` 与默认空值）。
+        """
+        row = await self._repo.get_by_client_id(client_id)
+        if row is None:
+            return ClientConfigResult(
+                found=False,
+                client_id=client_id,
+                tenant_id=tenant_id,
+            )
+        return ClientConfigResult(
+            found=True,
+            client_id=row.client_id,
+            tenant_id=tenant_id,
+            grant_types=_parse_list(row.grant_types),
+            scopes=_parse_list(row.scopes),
+            ip_whitelist=_parse_list(row.ip_whitelist),
+            status=row.status,
+            version=int(row.version),
         )
 
     def _record(self, client: SysClient, action: str) -> None:

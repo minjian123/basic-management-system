@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import ipaddress
 import json
 from dataclasses import dataclass, field
 from typing import ClassVar, cast
@@ -30,6 +29,7 @@ from bms_core.core.exceptions import (
 from bms_core.core.objects import BaseFrameworkObject, BaseSecretMaterialContract
 from bms_core.db.session import DbSession
 from bms_core.oauth.base import TOKEN_TYPE_BEARER, BaseOAuthServer, ClientCredentials
+from bms_core.oauth.ip_whitelist import ip_allowed
 from bms_core.oauth.revocation import read_client_token_version
 from bms_core.oauth.scopes import known_scopes
 from bms_core.ratelimit.base import BaseRateLimiter, RateLimitRule, build_rate_limit_key
@@ -147,7 +147,7 @@ class OpenTokenService(BaseFrameworkObject):
         grant_types = _parse_list(row.grant_types)
         if GRANT_CLIENT_CREDENTIALS not in grant_types:
             raise OpenGrantTypeUnsupportedError("不支持的授权类型")
-        if not _ip_allowed(client_ip, _parse_list(row.ip_whitelist)):
+        if not ip_allowed(client_ip, _parse_list(row.ip_whitelist)):
             raise OpenIpNotAllowedError("来源 IP 不在允许白名单内")
         allowed_scopes = _parse_list(row.scopes)
         requested = _normalize_scopes(scopes)
@@ -175,34 +175,6 @@ class OpenTokenService(BaseFrameworkObject):
             expires_in=token.expires_in,
             scopes=token.scopes,
         )
-
-
-def _ip_allowed(client_ip: str, entries: ConcurrentStableList[str]) -> bool:
-    """判定来源 IP 是否命中白名单（空白名单不限制）。
-
-    Args:
-        client_ip: 来源 IP（可能为空串 / 非 IP 文本）。
-        entries: 归一化后的 IP / CIDR 白名单条目（IPv4 / IPv6）。
-
-    Returns:
-        bool: 空白名单为 True；否则来源 IP 合法且命中任一条目为 True。
-    """
-    if not entries:
-        return True
-    try:
-        address: ipaddress.IPv4Address | ipaddress.IPv6Address = ipaddress.ip_address(client_ip.strip())
-    except ValueError:
-        return False
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    for entry in entries:
-        try:
-            network = ipaddress.ip_network(entry, strict=False)
-        except ValueError:
-            continue
-        if address.version == network.version and address in network:
-            return True
-    return False
 
 
 def _parse_list(raw: str | None) -> ConcurrentStableList[str]:

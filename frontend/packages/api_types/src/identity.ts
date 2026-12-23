@@ -691,6 +691,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/identity/internal/clients/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Client Config
+         * @description 读取客户端当前配置（只读，不含密钥明文与哈希）。
+         *
+         *     Args:
+         *         request: 请求对象。
+         *         req: 配置读取请求（`client_id`）。
+         *         tenant_ctx: 请求上下文租户。
+         *         hasher: 口令哈希实现（保持服务构造一致，本路径不使用）。
+         *         audit: 审计捕获器（只读路径不写业务审计，保持服务构造一致）。
+         *
+         *     Returns:
+         *         ApiResponse: 统一响应，data 为结构化配置结果（未找到 `found=False`）。
+         */
+        post: operations["read_client_config_api_v1_identity_internal_clients_config_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/identity/internal/clients/verify": {
         parameters: {
             query?: never;
@@ -1851,6 +1881,20 @@ export interface components {
              */
             message: string;
         };
+        /** ApiResponse[ClientConfigResult] */
+        ApiResponse_ClientConfigResult_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["ClientConfigResult"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
         /** ApiResponse[ClientCreated] */
         ApiResponse_ClientCreated_: {
             /**
@@ -2393,6 +2437,65 @@ export interface components {
              * @description 被失效的其它会话数
              */
             revoked_sessions: number;
+        };
+        /**
+         * ClientConfigRequest
+         * @description 身份只读能力：客户端配置读取请求（按 `client_id`，不含密钥）。
+         */
+        ClientConfigRequest: {
+            /**
+             * Client Id
+             * @description 客户端标识（业务标识 bms_...）
+             */
+            client_id: string;
+        };
+        /**
+         * ClientConfigResult
+         * @description 身份只读能力：客户端配置读取结果（不含密钥明文与哈希）。
+         */
+        ClientConfigResult: {
+            /**
+             * Client Id
+             * @description 回显请求客户端标识
+             */
+            client_id: string;
+            /**
+             * Found
+             * @description 租户内是否存在该客户端（软删不可见）
+             */
+            found: boolean;
+            /**
+             * Grant Types
+             * @description 授权类型（未找到为空列表）
+             */
+            grant_types?: string[];
+            /**
+             * Ip Whitelist
+             * @description IP / CIDR 白名单（未找到为空列表）
+             */
+            ip_whitelist?: string[];
+            /**
+             * Scopes
+             * @description 已授予 scope 集合（未找到为空列表）
+             */
+            scopes?: string[];
+            /**
+             * Status
+             * @description 状态（enabled / disabled；未找到为空串）
+             * @default
+             */
+            status: string;
+            /**
+             * Tenant Id
+             * @description 生效租户主键（雪花 id 十进制字符串）
+             */
+            tenant_id: string;
+            /**
+             * Version
+             * @description 客户端配置版本（sys_client.version；未找到为 0）
+             * @default 0
+             */
+            version: number;
         };
         /**
          * ClientCreateRequest
@@ -4204,6 +4307,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    read_client_config_api_v1_identity_internal_clients_config_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientConfigRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ClientConfigResult_"];
                 };
             };
             /** @description 未认证 */

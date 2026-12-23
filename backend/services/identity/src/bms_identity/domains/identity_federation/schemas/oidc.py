@@ -140,6 +140,31 @@ class ClientVerifyResult(BaseSchema):
     version: int = Field(default=0, description="客户端配置版本（sys_client.version；未找到为 0）")
 
 
+class ClientConfigRequest(BaseSchema):
+    """身份只读能力：客户端配置读取请求（按 `client_id`，不含密钥）。"""
+
+    client_id: str = Field(min_length=1, max_length=64, description="客户端标识（业务标识 bms_...）")
+
+
+class ClientConfigResult(BaseSchema):
+    """身份只读能力：客户端配置读取结果（不含密钥明文与哈希）。"""
+
+    found: bool = Field(description="租户内是否存在该客户端（软删不可见）")
+    client_id: str = Field(description="回显请求客户端标识")
+    tenant_id: str = Field(description="生效租户主键（雪花 id 十进制字符串）")
+    grant_types: Annotated[ConcurrentStableList[str], CONTRACT_COLLECTION] = Field(
+        default_factory=CONTRACT_STABLE_LIST, description="授权类型（未找到为空列表）"
+    )
+    scopes: Annotated[ConcurrentStableList[str], CONTRACT_COLLECTION] = Field(
+        default_factory=CONTRACT_STABLE_LIST, description="已授予 scope 集合（未找到为空列表）"
+    )
+    ip_whitelist: Annotated[ConcurrentStableList[str], CONTRACT_COLLECTION] = Field(
+        default_factory=CONTRACT_STABLE_LIST, description="IP / CIDR 白名单（未找到为空列表）"
+    )
+    status: str = Field(default="", description="状态（enabled / disabled；未找到为空串）")
+    version: int = Field(default=0, ge=0, description="客户端配置版本（sys_client.version；未找到为 0）")
+
+
 class TokenGrantResponse(BaseSchema):
     """开放接口令牌端点成功响应（标准 OAuth2 顶层 JSON，非统一响应壳）。"""
 

@@ -14,7 +14,6 @@
 
 from __future__ import annotations
 
-import ipaddress
 import time
 from datetime import UTC, datetime
 from typing import Annotated
@@ -45,6 +44,7 @@ from bms_core.db.registry import EngineRegistry
 from bms_core.db.session import session_scope
 from bms_core.db.tenant import TenantContext, TenantLookup, TenantNotFoundError
 from bms_core.oauth.base import BaseOAuthServer
+from bms_core.oauth.ip_whitelist import resolve_open_client_ip as resolve_open_client_ip
 from bms_core.ratelimit.base import BaseRateLimiter, RateLimitRule
 from bms_core.security.base import BasePasswordHasher
 from bms_identity.domains.identity_federation.api.client_auth import form_str, resolve_client_credentials
@@ -249,59 +249,6 @@ def _scopes_of(form: FormData) -> ConcurrentStableList[str]:
     if len(text) > _SCOPE_MAX_LENGTH:
         raise OpenTokenRequestInvalidError("令牌请求参数非法")
     return ConcurrentStableList(item for item in text.split() if item)
-
-
-def resolve_open_client_ip(request: Request) -> str:
-    """解析令牌端点来源 IP（可信边缘取转发头，否则连接地址；解析失败返回空串）。
-
-    Args:
-        request: 请求对象。
-
-    Returns:
-        str: 合法 IP 文本；无法解析为空串（白名单非空时 fail-closed）。
-    """
-    if getattr(request.state, "edge_trusted", False):
-        real_ip = _parse_ip(request.headers.get("x-real-ip"))
-        if real_ip:
-            return real_ip
-        forwarded = _first_forwarded(request.headers.get("x-forwarded-for"))
-        parsed = _parse_ip(forwarded)
-        if parsed:
-            return parsed
-    client = request.client
-    return _parse_ip(client.host if client is not None else None)
-
-
-def _first_forwarded(raw: str | None) -> str:
-    """取 `X-Forwarded-For` 首值。
-
-    Args:
-        raw: 请求头原文（可为 None）。
-
-    Returns:
-        str: 首值（去空白）；缺失为空串。
-    """
-    if not raw:
-        return ""
-    return raw.split(",", 1)[0].strip()
-
-
-def _parse_ip(value: str | None) -> str:
-    """校验并归一化 IP 文本。
-
-    Args:
-        value: 原始 IP 文本（可为 None）。
-
-    Returns:
-        str: 合法 IP 规范文本；缺失 / 非法为空串。
-    """
-    text = (value or "").strip()
-    if not text:
-        return ""
-    try:
-        return str(ipaddress.ip_address(text))
-    except ValueError:
-        return ""
 
 
 async def _safe_record(recorder: OpenCallAuditRecorder, record: OpenCallAuditRecord) -> None:

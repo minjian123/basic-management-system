@@ -24,8 +24,13 @@ from bms_core.db.tenant import TenantContext
 from bms_core.db.unit_of_work import DbUnitOfWork
 from bms_core.schemas.common import ApiResponse
 from bms_core.security.base import BasePasswordHasher
-from bms_identity.capabilities import CAPABILITY_IDENTITY_CLIENT_VERIFY
-from bms_identity.domains.identity_federation.schemas.oidc import ClientVerifyRequest, ClientVerifyResult
+from bms_identity.capabilities import CAPABILITY_IDENTITY_CLIENT_CONFIG, CAPABILITY_IDENTITY_CLIENT_VERIFY
+from bms_identity.domains.identity_federation.schemas.oidc import (
+    ClientConfigRequest,
+    ClientConfigResult,
+    ClientVerifyRequest,
+    ClientVerifyResult,
+)
 from bms_identity.domains.identity_federation.services.clients import ClientService
 
 router = BaseRouter(
@@ -33,6 +38,13 @@ router = BaseRouter(
     prefix="/identity/internal/clients",
     tags=["identity-internal"],
     dependencies=[Depends(require_capability(CAPABILITY_IDENTITY_CLIENT_VERIFY))],
+)
+
+config_router = BaseRouter(
+    key="identity_internal_client_config",
+    prefix="/identity/internal/clients",
+    tags=["identity-internal"],
+    dependencies=[Depends(require_capability(CAPABILITY_IDENTITY_CLIENT_CONFIG))],
 )
 
 TenantDep = Annotated[TenantContext | None, Depends(get_tenant)]
@@ -88,4 +100,32 @@ async def verify_client(
             client_secret=req.client_secret,
             tenant_id=str(tenant.tenant_id),
         )
+    return ApiResponse.ok(result)
+
+
+@config_router.post("/config")
+async def read_client_config(
+    request: Request,
+    req: ClientConfigRequest,
+    tenant_ctx: TenantDep,
+    hasher: HasherDep,
+    audit: AuditDep,
+) -> ApiResponse[ClientConfigResult]:
+    """读取客户端当前配置（只读，不含密钥明文与哈希）。
+
+    Args:
+        request: 请求对象。
+        req: 配置读取请求（`client_id`）。
+        tenant_ctx: 请求上下文租户。
+        hasher: 口令哈希实现（保持服务构造一致，本路径不使用）。
+        audit: 审计捕获器（只读路径不写业务审计，保持服务构造一致）。
+
+    Returns:
+        ApiResponse: 统一响应，data 为结构化配置结果（未找到 `found=False`）。
+    """
+    tenant = _require_tenant(tenant_ctx)
+    registry: EngineRegistry = request.app.state.engine_registry
+    async with session_scope(registry, db_key=tenant.db_key, factory=request.app.state.session_factory) as session:
+        service = ClientService(session=session, uow=DbUnitOfWork(session), password_hasher=hasher, audit=audit)
+        result = await service.config(client_id=req.client_id, tenant_id=str(tenant.tenant_id))
     return ApiResponse.ok(result)
