@@ -657,6 +657,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/identity/internal/clients/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify Client
+         * @description 校验客户端凭证与状态并返回配置（只读，不含密钥明文与哈希）。
+         *
+         *     Args:
+         *         request: 请求对象。
+         *         req: 校验请求（`client_id` + `client_secret`）。
+         *         tenant_ctx: 请求上下文租户。
+         *         hasher: 口令哈希实现（密钥校验）。
+         *         audit: 审计捕获器（只读路径不写业务审计，保持服务构造一致）。
+         *
+         *     Returns:
+         *         ApiResponse: 统一响应，data 为结构化校验结果。
+         */
+        post: operations["verify_client_api_v1_identity_internal_clients_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/identity/internal/sessions/revoke-tenant": {
         parameters: {
             query?: never;
@@ -1198,7 +1228,22 @@ export interface paths {
          *         ApiResponse: 统一响应，data 为客户端项。
          */
         get: operations["get_client_api_v1_open_clients__client_id__get"];
-        put?: never;
+        /**
+         * Update Client
+         * @description 全量更新客户端配置（不含状态 / 客户端类型 / 密钥）。
+         *
+         *     Args:
+         *         request: 请求对象。
+         *         req: 更新请求（五项必填）。
+         *         client_id: 客户端主键。
+         *         tenant_ctx: 请求上下文租户。
+         *         hasher: 口令哈希实现。
+         *         audit: 审计捕获器。
+         *
+         *     Returns:
+         *         ApiResponse: 统一响应，data 为更新后的客户端项。
+         */
+        put: operations["update_client_api_v1_open_clients__client_id__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1217,19 +1262,49 @@ export interface paths {
         put?: never;
         /**
          * Reset Client Secret
-         * @description 重置客户端密钥（新明文仅本次返回）。
+         * @description 重置客户端密钥（新明文仅本次返回；旧密钥与既有令牌即时失效）。
          *
          *     Args:
          *         request: 请求对象。
          *         client_id: 客户端主键。
          *         tenant_ctx: 请求上下文租户。
          *         hasher: 口令哈希实现。
-         *         audit: 审计捕获占位。
+         *         audit: 审计捕获器。
          *
          *     Returns:
          *         ApiResponse: 统一响应，data 为新凭据（`ClientSecretReset`）。
          */
         post: operations["reset_client_secret_api_v1_open_clients__client_id__reset_secret_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/open/clients/{client_id}/revoke-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Client Token
+         * @description 独立撤销该客户端全部访问令牌（递增客户端令牌版本，即时失效）。
+         *
+         *     Args:
+         *         request: 请求对象。
+         *         client_id: 客户端主键。
+         *         tenant_ctx: 请求上下文租户。
+         *         hasher: 口令哈希实现。
+         *         audit: 审计捕获器。
+         *
+         *     Returns:
+         *         ApiResponse: 统一响应，data 为撤销结果（`ClientTokenRevoked`）。
+         */
+        post: operations["revoke_client_token_api_v1_open_clients__client_id__revoke_token_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1247,7 +1322,7 @@ export interface paths {
         put?: never;
         /**
          * Set Client Status
-         * @description 启停客户端。
+         * @description 启停客户端（停用即时失效既有访问令牌）。
          *
          *     Args:
          *         request: 请求对象。
@@ -1255,7 +1330,7 @@ export interface paths {
          *         client_id: 客户端主键。
          *         tenant_ctx: 请求上下文租户。
          *         hasher: 口令哈希实现。
-         *         audit: 审计捕获占位。
+         *         audit: 审计捕获器。
          *
          *     Returns:
          *         ApiResponse: 统一响应，data 为更新后的客户端项。
@@ -1778,6 +1853,34 @@ export interface components {
              */
             code: number;
             data?: components["schemas"]["ClientSecretReset"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[ClientTokenRevoked] */
+        ApiResponse_ClientTokenRevoked_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["ClientTokenRevoked"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[ClientVerifyResult] */
+        ApiResponse_ClientVerifyResult_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["ClientVerifyResult"] | null;
             /**
              * Message
              * @default ok
@@ -2412,6 +2515,134 @@ export interface components {
              * @description 目标状态（enabled/disabled）
              */
             status: string;
+        };
+        /**
+         * ClientTokenRevoked
+         * @description 客户端全部访问令牌撤销响应（不含密钥明文与哈希）。
+         */
+        ClientTokenRevoked: {
+            /**
+             * Client Id
+             * @description 客户端标识
+             */
+            client_id: string;
+            /**
+             * Revoked At
+             * Format: date-time
+             * @description 撤销时间（UTC）
+             */
+            revoked_at: string;
+            /**
+             * Token Version
+             * @description 递增后的客户端令牌版本（既有令牌版本小于该值即失效）
+             */
+            token_version: number;
+        };
+        /**
+         * ClientUpdateRequest
+         * @description 客户端全量更新请求（PUT 替换五项配置字段）。
+         */
+        ClientUpdateRequest: {
+            /**
+             * Grant Types
+             * @description 授权类型（client_credentials/authorization_code）
+             */
+            grant_types: string[];
+            /**
+             * Ip Whitelist
+             * @description 来源 IP / CIDR 白名单（空数组表示不限制）
+             */
+            ip_whitelist: string[];
+            /**
+             * Name
+             * @description 应用名称
+             */
+            name: string;
+            /**
+             * Redirect Uris
+             * @description 回调地址白名单（精确匹配）
+             */
+            redirect_uris: string[];
+            /**
+             * Scopes
+             * @description 允许申请的 scope 集合
+             */
+            scopes: string[];
+        };
+        /**
+         * ClientVerifyRequest
+         * @description 身份只读能力：客户端凭证校验与配置读取请求。
+         */
+        ClientVerifyRequest: {
+            /**
+             * Client Id
+             * @description 客户端标识（业务标识 bms_...）
+             */
+            client_id: string;
+            /**
+             * Client Secret
+             * @description 客户端密钥（仅经请求体传递；公共客户端 / 无密钥时为空串）
+             * @default
+             */
+            client_secret: string;
+        };
+        /**
+         * ClientVerifyResult
+         * @description 身份只读能力：客户端凭证校验与配置读取结果（不含密钥明文与哈希）。
+         */
+        ClientVerifyResult: {
+            /**
+             * Client Id
+             * @description 回显请求客户端标识
+             */
+            client_id: string;
+            /**
+             * Found
+             * @description 租户内是否存在该客户端（软删不可见）
+             */
+            found: boolean;
+            /**
+             * Grant Types
+             * @description 授权类型（未找到为空列表）
+             */
+            grant_types?: string[];
+            /**
+             * Ip Whitelist
+             * @description IP / CIDR 白名单（未找到为空列表）
+             */
+            ip_whitelist?: string[];
+            /**
+             * Reason
+             * @description 校验结论（ok / not_found / invalid_credentials / disabled / public_client）
+             */
+            reason: string;
+            /**
+             * Scopes
+             * @description 已授予 scope 集合（未找到为空列表）
+             */
+            scopes?: string[];
+            /**
+             * Status
+             * @description 状态（enabled / disabled；未找到为空串）
+             * @default
+             */
+            status: string;
+            /**
+             * Tenant Id
+             * @description 生效租户主键（雪花 id 十进制字符串）
+             */
+            tenant_id: string;
+            /**
+             * Verified
+             * @description 凭证与状态是否通过校验（仅 reason=ok 时为 true）
+             */
+            verified: boolean;
+            /**
+             * Version
+             * @description 客户端配置版本（sys_client.version；未找到为 0）
+             * @default 0
+             */
+            version: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3904,6 +4135,86 @@ export interface operations {
             };
         };
     };
+    verify_client_api_v1_identity_internal_clients_verify_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ClientVerifyResult_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
     revoke_tenant_sessions_api_v1_identity_internal_sessions_revoke_tenant_post: {
         parameters: {
             query?: never;
@@ -5139,6 +5450,87 @@ export interface operations {
             };
         };
     };
+    update_client_api_v1_open_clients__client_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 客户端主键 */
+                client_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ClientItem_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
     reset_client_secret_api_v1_open_clients__client_id__reset_secret_post: {
         parameters: {
             query?: never;
@@ -5158,6 +5550,83 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_ClientSecretReset_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    revoke_client_token_api_v1_open_clients__client_id__revoke_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 客户端主键 */
+                client_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ClientTokenRevoked_"];
                 };
             };
             /** @description 未认证 */

@@ -29,6 +29,13 @@ _AUTH_CODE = "authorization_code"
 class _Case(IdentityDbCase):
     """本文件共用：服务构造与合法入参。"""
 
+    async def setup_layer(self) -> None:
+        """装入共享测试库并安装进程内假 Redis（令牌版本键用例）。"""
+        await super().setup_layer()
+        from tests_support.redis import install_fake_redis_client
+
+        self._stack.enter_context(install_fake_redis_client())
+
     def hasher(self) -> Pbkdf2PasswordHasher:
         """口令哈希（迭代取下限，用例只验编排不验强度）。
 
@@ -183,7 +190,7 @@ class TestReadAndStatus(_Case):
         """启停即时落库。"""
         created = await self.create_client(suffix="toggle")
 
-        row = await self.service().set_status(created.id, "disabled")
+        row = await self.service().set_status(created.id, "disabled", tenant_id="1001", token_ttl_seconds=3600)
 
         assert row.status == "disabled"
         stored = await SysClientRepository(self.session).get(created.id)
@@ -195,14 +202,14 @@ class TestReadAndStatus(_Case):
         created = await self.create_client(suffix="bad")
 
         with pytest.raises(ClientInvalidError) as exc:
-            await self.service().set_status(created.id, "paused")
+            await self.service().set_status(created.id, "paused", tenant_id="1001", token_ttl_seconds=3600)
 
         self.assert_error(exc.value, code=80112)
 
     async def test_set_status_missing(self) -> None:
         """启停不存在的客户端 → 80111。"""
         with pytest.raises(ClientNotFoundError) as exc:
-            await self.service().set_status(10**12, "disabled")
+            await self.service().set_status(10**12, "disabled", tenant_id="1001", token_ttl_seconds=3600)
 
         self.assert_error(exc.value, code=80111)
 
@@ -215,7 +222,7 @@ class TestResetSecret(_Case):
         created = await self.create_client(suffix="rot", secret_hash=self.hasher().hash("old-secret"))
         service = self.service()
 
-        reset = await service.reset_secret(created.id)
+        reset = await service.reset_secret(created.id, tenant_id="1001", token_ttl_seconds=3600)
 
         assert reset.secret != "old-secret"
         row = await SysClientRepository(self.session).get(created.id)
@@ -229,14 +236,14 @@ class TestResetSecret(_Case):
         created = await self.create_client(suffix="pub", secret_hash=None)
 
         with pytest.raises(ClientInvalidError) as exc:
-            await self.service().reset_secret(created.id)
+            await self.service().reset_secret(created.id, tenant_id="1001", token_ttl_seconds=3600)
 
         self.assert_error(exc.value, code=80112)
 
     async def test_reset_missing(self) -> None:
         """重置不存在的客户端 → 80111。"""
         with pytest.raises(ClientNotFoundError) as exc:
-            await self.service().reset_secret(10**12)
+            await self.service().reset_secret(10**12, tenant_id="1001", token_ttl_seconds=3600)
 
         self.assert_error(exc.value, code=80111)
 
@@ -245,6 +252,6 @@ class TestResetSecret(_Case):
         created = await self.create_client(suffix="aud", secret_hash=self.hasher().hash("old"))
         audit = RecordingAudit()
 
-        await self.service(audit=audit).reset_secret(created.id)
+        await self.service(audit=audit).reset_secret(created.id, tenant_id="1001", token_ttl_seconds=3600)
 
         assert [table for table, _id, _changes in audit.events] == ["sys_client"]

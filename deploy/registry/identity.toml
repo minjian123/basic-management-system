@@ -1,0 +1,22 @@
+# 认证与身份服务自持声明（阶段十 02_01 客户端凭证校验与配置读取能力）
+#
+# 与 `platform.toml` / `notification.toml` / `workflow.toml` 同一形态、同一解析器、同一合并视图。
+# 本文件只声明 identity 作为**提供方**的跨产品能力（入站按能力分配 + 业务域归属判定）。
+#
+# 口径（《架构设计 · 跨产品协同》§4 / §5）：
+# - 能力名 `{产品}.{业务域}.{能力}`；
+# - 业务域 `identity_federation` 的域布局已由 `platform.toml` 声明（承载服务 identity），此处不重复声明；
+# - 访问面须能在本服务公开契约 `deploy/contracts/identity.json` 的 paths 中定位；
+# - `frontend_prefix` 必填：平台内部服务无产品路由段，前端命名空间显式声明；
+# - `default_consumers` 即声明基线（平台装载后落 `sys_capability_grant` 分配记录，运营期可调 / 撤销）。
+
+product_key = "identity"
+
+[[collaborations]]
+name = "identity.identity_federation.client-verify"
+domain = "identity_federation"
+kind = "read"
+path = "/api/v1/identity/internal/clients/verify"
+frontend_prefix = "identity"
+contract_version = "0.1.0"
+default_consumers = ["open"]

@@ -271,6 +271,60 @@
         "title": "ApiResponse[ClientSecretReset]",
         "type": "object"
       },
+      "ApiResponse_ClientTokenRevoked_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientTokenRevoked"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ClientTokenRevoked]",
+        "type": "object"
+      },
+      "ApiResponse_ClientVerifyResult_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientVerifyResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ClientVerifyResult]",
+        "type": "object"
+      },
       "ApiResponse_IdpProviderItem_": {
         "additionalProperties": false,
         "properties": {
@@ -1340,6 +1394,190 @@
           "status"
         ],
         "title": "ClientStatusRequest",
+        "type": "object"
+      },
+      "ClientTokenRevoked": {
+        "additionalProperties": false,
+        "description": "客户端全部访问令牌撤销响应（不含密钥明文与哈希）。",
+        "properties": {
+          "client_id": {
+            "description": "客户端标识",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "revoked_at": {
+            "description": "撤销时间（UTC）",
+            "format": "date-time",
+            "title": "Revoked At",
+            "type": "string"
+          },
+          "token_version": {
+            "description": "递增后的客户端令牌版本（既有令牌版本小于该值即失效）",
+            "minimum": 0.0,
+            "title": "Token Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "client_id",
+          "revoked_at",
+          "token_version"
+        ],
+        "title": "ClientTokenRevoked",
+        "type": "object"
+      },
+      "ClientUpdateRequest": {
+        "additionalProperties": false,
+        "description": "客户端全量更新请求（PUT 替换五项配置字段）。",
+        "properties": {
+          "grant_types": {
+            "description": "授权类型（client_credentials/authorization_code）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Grant Types",
+            "type": "array"
+          },
+          "ip_whitelist": {
+            "description": "来源 IP / CIDR 白名单（空数组表示不限制）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Ip Whitelist",
+            "type": "array"
+          },
+          "name": {
+            "description": "应用名称",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "redirect_uris": {
+            "description": "回调地址白名单（精确匹配）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Redirect Uris",
+            "type": "array"
+          },
+          "scopes": {
+            "description": "允许申请的 scope 集合",
+            "items": {
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "redirect_uris",
+          "grant_types",
+          "scopes",
+          "ip_whitelist"
+        ],
+        "title": "ClientUpdateRequest",
+        "type": "object"
+      },
+      "ClientVerifyRequest": {
+        "additionalProperties": false,
+        "description": "身份只读能力：客户端凭证校验与配置读取请求。",
+        "properties": {
+          "client_id": {
+            "description": "客户端标识（业务标识 bms_...）",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "default": "",
+            "description": "客户端密钥（仅经请求体传递；公共客户端 / 无密钥时为空串）",
+            "title": "Client Secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id"
+        ],
+        "title": "ClientVerifyRequest",
+        "type": "object"
+      },
+      "ClientVerifyResult": {
+        "additionalProperties": false,
+        "description": "身份只读能力：客户端凭证校验与配置读取结果（不含密钥明文与哈希）。",
+        "properties": {
+          "client_id": {
+            "description": "回显请求客户端标识",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "found": {
+            "description": "租户内是否存在该客户端（软删不可见）",
+            "title": "Found",
+            "type": "boolean"
+          },
+          "grant_types": {
+            "description": "授权类型（未找到为空列表）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Grant Types",
+            "type": "array"
+          },
+          "ip_whitelist": {
+            "description": "IP / CIDR 白名单（未找到为空列表）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Ip Whitelist",
+            "type": "array"
+          },
+          "reason": {
+            "description": "校验结论（ok / not_found / invalid_credentials / disabled / public_client）",
+            "title": "Reason",
+            "type": "string"
+          },
+          "scopes": {
+            "description": "已授予 scope 集合（未找到为空列表）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "status": {
+            "default": "",
+            "description": "状态（enabled / disabled；未找到为空串）",
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant_id": {
+            "description": "生效租户主键（雪花 id 十进制字符串）",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "verified": {
+            "description": "凭证与状态是否通过校验（仅 reason=ok 时为 true）",
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "version": {
+            "default": 0,
+            "description": "客户端配置版本（sys_client.version；未找到为 0）",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "found",
+          "verified",
+          "reason",
+          "client_id",
+          "tenant_id"
+        ],
+        "title": "ClientVerifyResult",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -3475,6 +3713,116 @@
         ]
       }
     },
+    "/api/v1/identity/internal/clients/verify": {
+      "post": {
+        "description": "校验客户端凭证与状态并返回配置（只读，不含密钥明文与哈希）。\n\nArgs:\n    request: 请求对象。\n    req: 校验请求（`client_id` + `client_secret`）。\n    tenant_ctx: 请求上下文租户。\n    hasher: 口令哈希实现（密钥校验）。\n    audit: 审计捕获器（只读路径不写业务审计，保持服务构造一致）。\n\nReturns:\n    ApiResponse: 统一响应，data 为结构化校验结果。",
+        "operationId": "verify_client_api_v1_identity_internal_clients_verify_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ClientVerifyResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Verify Client",
+        "tags": [
+          "identity-internal"
+        ]
+      }
+    },
     "/api/v1/identity/internal/sessions/revoke-tenant": {
       "post": {
         "description": "按租户撤销其全部在线会话（租户停用即时失效）。\n\n目标租户由 `tenant_code` 经租户源解析（服务 JWT 租户位为调用方 = 平台租户），会话库取目标租户库。\n\nArgs:\n    request: 请求对象（取引擎注册表与会话工厂）。\n    req: 撤销请求（目标租户编码）。\n    security: 会话安全原语。\n    store: 会话标记存储。\n    publisher: 实时推送器。\n    source: 租户源（按编码解析目标租户）。\n\nReturns:\n    ApiResponse: 统一响应，data 为被撤销的在线会话数。",
@@ -5357,11 +5705,114 @@
         "tags": [
           "open-clients"
         ]
+      },
+      "put": {
+        "description": "全量更新客户端配置（不含状态 / 客户端类型 / 密钥）。\n\nArgs:\n    request: 请求对象。\n    req: 更新请求（五项必填）。\n    client_id: 客户端主键。\n    tenant_ctx: 请求上下文租户。\n    hasher: 口令哈希实现。\n    audit: 审计捕获器。\n\nReturns:\n    ApiResponse: 统一响应，data 为更新后的客户端项。",
+        "operationId": "update_client_api_v1_open_clients__client_id__put",
+        "parameters": [
+          {
+            "description": "客户端主键",
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "客户端主键",
+              "title": "Client Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ClientItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Update Client",
+        "tags": [
+          "open-clients"
+        ]
       }
     },
     "/api/v1/open/clients/{client_id}/reset-secret": {
       "post": {
-        "description": "重置客户端密钥（新明文仅本次返回）。\n\nArgs:\n    request: 请求对象。\n    client_id: 客户端主键。\n    tenant_ctx: 请求上下文租户。\n    hasher: 口令哈希实现。\n    audit: 审计捕获占位。\n\nReturns:\n    ApiResponse: 统一响应，data 为新凭据（`ClientSecretReset`）。",
+        "description": "重置客户端密钥（新明文仅本次返回；旧密钥与既有令牌即时失效）。\n\nArgs:\n    request: 请求对象。\n    client_id: 客户端主键。\n    tenant_ctx: 请求上下文租户。\n    hasher: 口令哈希实现。\n    audit: 审计捕获器。\n\nReturns:\n    ApiResponse: 统一响应，data 为新凭据（`ClientSecretReset`）。",
         "operationId": "reset_client_secret_api_v1_open_clients__client_id__reset_secret_post",
         "parameters": [
           {
@@ -5454,9 +5905,104 @@
         ]
       }
     },
+    "/api/v1/open/clients/{client_id}/revoke-token": {
+      "post": {
+        "description": "独立撤销该客户端全部访问令牌（递增客户端令牌版本，即时失效）。\n\nArgs:\n    request: 请求对象。\n    client_id: 客户端主键。\n    tenant_ctx: 请求上下文租户。\n    hasher: 口令哈希实现。\n    audit: 审计捕获器。\n\nReturns:\n    ApiResponse: 统一响应，data 为撤销结果（`ClientTokenRevoked`）。",
+        "operationId": "revoke_client_token_api_v1_open_clients__client_id__revoke_token_post",
+        "parameters": [
+          {
+            "description": "客户端主键",
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "客户端主键",
+              "title": "Client Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ClientTokenRevoked_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Revoke Client Token",
+        "tags": [
+          "open-clients"
+        ]
+      }
+    },
     "/api/v1/open/clients/{client_id}/status": {
       "post": {
-        "description": "启停客户端。\n\nArgs:\n    request: 请求对象。\n    req: 启停请求。\n    client_id: 客户端主键。\n    tenant_ctx: 请求上下文租户。\n    hasher: 口令哈希实现。\n    audit: 审计捕获占位。\n\nReturns:\n    ApiResponse: 统一响应，data 为更新后的客户端项。",
+        "description": "启停客户端（停用即时失效既有访问令牌）。\n\nArgs:\n    request: 请求对象。\n    req: 启停请求。\n    client_id: 客户端主键。\n    tenant_ctx: 请求上下文租户。\n    hasher: 口令哈希实现。\n    audit: 审计捕获器。\n\nReturns:\n    ApiResponse: 统一响应，data 为更新后的客户端项。",
         "operationId": "set_client_status_api_v1_open_clients__client_id__status_post",
         "parameters": [
           {

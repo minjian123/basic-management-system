@@ -67,6 +67,10 @@ def snapshot_path(root: Path, service_key: str) -> Path:
 def build_app(service_key: str) -> Any:
     """内存构建服务应用（不启 lifespan、不连库）。
 
+    多服务同进程导出时须按服务隔离运行态：`get_settings()` 为进程缓存，首个服务经
+    `attach_service` 回写 `[app].service` 后会被后续服务复用；能力使用登记亦为进程级视图。
+    故构造前显式置当前服务键并清空能力使用登记，避免跨服务串用 / 冲突。
+
     Args:
         service_key: 服务标识（包名 `bms_<service_key>`）。
 
@@ -76,6 +80,9 @@ def build_app(service_key: str) -> Any:
     Raises:
         RuntimeError: 服务包 / 应用工厂缺失或应用构建失败。
     """
+    from bms_core.collaboration.usage import reset_capability_usages
+    from bms_core.core.config import get_settings
+
     try:
         module = import_module(f"bms_{service_key}.main")
     except ModuleNotFoundError as exc:
@@ -83,6 +90,9 @@ def build_app(service_key: str) -> Any:
     factory_cls = getattr(module, "ApplicationFactory", None)
     if factory_cls is None:
         raise RuntimeError(f"服务缺少 ApplicationFactory：bms_{service_key}.main")
+    settings = get_settings()
+    settings.app.service = service_key
+    reset_capability_usages()
     try:
         return factory_cls().create(None)
     except Exception as exc:

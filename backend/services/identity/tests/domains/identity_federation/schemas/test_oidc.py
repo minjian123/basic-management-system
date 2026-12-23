@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 from pydantic import ValidationError
 
@@ -15,6 +17,10 @@ from bms_identity.domains.identity_federation.schemas.oidc import (
     ClientItem,
     ClientSecretReset,
     ClientStatusRequest,
+    ClientTokenRevoked,
+    ClientUpdateRequest,
+    ClientVerifyRequest,
+    ClientVerifyResult,
     TokenResponse,
     UserInfoResponse,
 )
@@ -106,6 +112,60 @@ class TestClientCreatedAndReset(ServiceUnitCase):
         assert ClientStatusRequest(status="enabled").status == "enabled"
         with pytest.raises(ValidationError):
             ClientStatusRequest()
+
+
+class TestClientUpdateAndVerifySchemas(ServiceUnitCase):
+    """全量更新 / 撤销 / 只读能力契约模型（02_01）。"""
+
+    async def test_update_request_requires_all_five_fields(self) -> None:
+        """更新请求五项必填，缺一即拒（全量替换语义）。"""
+        payload = {
+            "name": "应用",
+            "redirect_uris": ["https://app.test/cb"],
+            "grant_types": ["authorization_code"],
+            "scopes": ["openid"],
+            "ip_whitelist": [],
+        }
+        request = ClientUpdateRequest(**payload)  # pyright: ignore[reportArgumentType]
+        assert request.name == "应用"
+        assert list(request.scopes) == ["openid"]
+        for key in payload:
+            missing = {k: v for k, v in payload.items() if k != key}
+            with pytest.raises(ValidationError):
+                ClientUpdateRequest(**missing)  # pyright: ignore[reportArgumentType]
+        with pytest.raises(ValidationError):
+            ClientUpdateRequest(**{**payload, "name": ""})  # pyright: ignore[reportArgumentType]
+
+    async def test_token_revoked_and_verify_schemas(self) -> None:
+        """撤销结果与能力校验模型：不含密钥字段，默认空配置。"""
+        revoked = ClientTokenRevoked(
+            client_id="bms_abc",
+            revoked_at=datetime(2026, 12, 23, tzinfo=UTC),
+            token_version=2,
+        )
+        assert revoked.token_version == 2
+        verify_request = ClientVerifyRequest(client_id="bms_abc")
+        assert verify_request.client_secret == ""
+        result = ClientVerifyResult(
+            found=False,
+            verified=False,
+            reason="not_found",
+            client_id="bms_abc",
+            tenant_id="1001",
+        )
+        assert list(result.grant_types) == []
+        assert list(result.scopes) == []
+        assert list(result.ip_whitelist) == []
+        assert (result.status, result.version) == ("", 0)
+        with pytest.raises(ValidationError):
+            ClientVerifyResult(
+                found=False,
+                verified=False,
+                reason="not_found",
+                client_id="bms_abc",
+                tenant_id="1001",
+                client_secret="x",
+            )
 
 
 class TestOidcResponses(ServiceUnitCase):

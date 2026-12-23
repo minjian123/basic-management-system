@@ -4,6 +4,7 @@
 - 客户端管理接口走平台统一响应体（`ApiResponse`）。
 """
 
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import Field
@@ -85,6 +86,58 @@ class ClientSecretReset(BaseSchema):
 
     client_id: str = Field(description="客户端标识")
     client_secret: str = Field(description="新密钥明文（仅本次返回；旧密钥即时失效）")
+
+
+class ClientUpdateRequest(BaseSchema):
+    """客户端全量更新请求（PUT 替换五项配置字段）。"""
+
+    name: str = Field(min_length=1, max_length=128, description="应用名称")
+    redirect_uris: Annotated[ConcurrentStableList[str], CONTRACT_COLLECTION] = Field(
+        description="回调地址白名单（精确匹配）"
+    )
+    grant_types: Annotated[ConcurrentStableList[str], CONTRACT_COLLECTION] = Field(
+        description="授权类型（client_credentials/authorization_code）"
+    )
+    scopes: Annotated[ConcurrentStableList[str], CONTRACT_COLLECTION] = Field(description="允许申请的 scope 集合")
+    ip_whitelist: Annotated[ConcurrentStableList[str], CONTRACT_COLLECTION] = Field(
+        description="来源 IP / CIDR 白名单（空数组表示不限制）"
+    )
+
+
+class ClientTokenRevoked(BaseSchema):
+    """客户端全部访问令牌撤销响应（不含密钥明文与哈希）。"""
+
+    client_id: str = Field(description="客户端标识")
+    revoked_at: datetime = Field(description="撤销时间（UTC）")
+    token_version: int = Field(ge=0, description="递增后的客户端令牌版本（既有令牌版本小于该值即失效）")
+
+
+class ClientVerifyRequest(BaseSchema):
+    """身份只读能力：客户端凭证校验与配置读取请求。"""
+
+    client_id: str = Field(min_length=1, max_length=64, description="客户端标识（业务标识 bms_...）")
+    client_secret: str = Field(default="", description="客户端密钥（仅经请求体传递；公共客户端 / 无密钥时为空串）")
+
+
+class ClientVerifyResult(BaseSchema):
+    """身份只读能力：客户端凭证校验与配置读取结果（不含密钥明文与哈希）。"""
+
+    found: bool = Field(description="租户内是否存在该客户端（软删不可见）")
+    verified: bool = Field(description="凭证与状态是否通过校验（仅 reason=ok 时为 true）")
+    reason: str = Field(description="校验结论（ok / not_found / invalid_credentials / disabled / public_client）")
+    client_id: str = Field(description="回显请求客户端标识")
+    tenant_id: str = Field(description="生效租户主键（雪花 id 十进制字符串）")
+    grant_types: Annotated[ConcurrentStableList[str], CONTRACT_COLLECTION] = Field(
+        default_factory=CONTRACT_STABLE_LIST, description="授权类型（未找到为空列表）"
+    )
+    scopes: Annotated[ConcurrentStableList[str], CONTRACT_COLLECTION] = Field(
+        default_factory=CONTRACT_STABLE_LIST, description="已授予 scope 集合（未找到为空列表）"
+    )
+    ip_whitelist: Annotated[ConcurrentStableList[str], CONTRACT_COLLECTION] = Field(
+        default_factory=CONTRACT_STABLE_LIST, description="IP / CIDR 白名单（未找到为空列表）"
+    )
+    status: str = Field(default="", description="状态（enabled / disabled；未找到为空串）")
+    version: int = Field(default=0, description="客户端配置版本（sys_client.version；未找到为 0）")
 
 
 class TokenResponse(BaseSchema):

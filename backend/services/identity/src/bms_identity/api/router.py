@@ -17,6 +17,7 @@ from bms_identity.domains.auth.api import (
 from bms_identity.domains.identity_federation.api import (
     clients,
     identity_providers,
+    internal_clients,
     oidc,
     sso,
     users,
@@ -35,6 +36,7 @@ api_router = mount_service_routers(
             users.router,
             oidc.router,
             clients.router,
+            internal_clients.router,
             build_branch_router(),
         ]
     )

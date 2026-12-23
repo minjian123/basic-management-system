@@ -6,8 +6,9 @@
 
 from fastapi import APIRouter
 
-from bms_core.application import BaseServiceApplicationFactory
+from bms_core.application import BaseServiceApplicationFactory, StartupHook
 from bms_core.audit.tables import register_audited_tables
+from bms_core.collaboration.bootstrap import bootstrap_remote_capability_grants
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import Settings
 from bms_core.permission.rbac import RBAC_PROVIDER_NAME
@@ -47,6 +48,14 @@ class ApplicationFactory(BaseServiceApplicationFactory):
             settings.notifier.provider = "http"
         register_audited_tables(AUDITED_TABLES_IDENTITY)
         register_identity_permission(settings)
+
+    def startup_hooks(self) -> ConcurrentStableList[StartupHook]:
+        """启动钩子：登记远端授权视图来源并预热本服务承载域（入站能力分配判定需要）。
+
+        Returns:
+            ConcurrentStableList[StartupHook]: 启动钩子清单（执行序）。
+        """
+        return ConcurrentStableList((bootstrap_remote_capability_grants,))
 
     def service_routers(self) -> ConcurrentStableList[APIRouter]:
         """业务路由（探针路由由基座统一挂载）。
