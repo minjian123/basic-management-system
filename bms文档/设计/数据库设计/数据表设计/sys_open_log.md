@@ -57,6 +57,7 @@
 - **分片**：按月分片，物理表名 `sys_open_log_{yyyyMM}`，逻辑表名 `sys_open_log` 不带后缀；分片键 = **写入时刻**（`created_at`），事件时间另存 `occurred_at`（避免延迟事件插入旧月破坏跨月链）。
 - **建表**：运行期 `ensure_shard` 幂等建表（四方言、`checkfirst`）+ 分片台账 `sys_audit_shard`（`log_type=open`）登记；平台服务启动预热当月 / 次月分片，内置任务 `precreate_shard_tables` 预创建；不进入 `Base.metadata` 与迁移链（`sys_table_ownership.status = planned`）。
 - **归档**：热表保留 90 天；归档前经链校验，两段式归档（归档库 → 对象存储）；归档清单从 `sys_audit_shard` 取。归档策略种子与阶段八计划 §7 第 13 项闭环归 01_04，归档执行与流转归 03_02 / 14_01。
+- **写入与查询口径（03_02）**：写入经 `open.call.logged` 事件（发件箱）+ platform `audit-chain` 有序组落分片（幂等 / 毒消息 / 批量复用）；`last_hash` 对台账已归档分片改读 `sys_archive_chain_tail` 链尾（归档后跨月写入连续衔接）。管理面 `GET /api/v1/open/logs` 经平台只读能力 `platform.log.open-log-query` 查询，**只扫描台账 `active` 分片**（已归档月份不参与在线查询、不报错，返回当前租户明细分页与调用量 / 失败率 / 平均耗时统计）；已归档明细经 `/api/v1/archive/data`（`source_table=sys_open_log`）查询，冷化文件不提供在线明细（按需下载）。
 - **只追加**：不提供更新 / 删除入口；合规销毁留销毁日志（14_01）。
 - **脱敏**：不落令牌与应用密钥明文（`client_id` 非敏感）；`error_msg` 摘要脱敏截断。
 
@@ -65,5 +66,6 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-12-23 | v1 | 新建（01_02 开放接口与网络回调数据库设计落地）：逻辑表名 + 按月分片 + 哈希链（`log_type=open`）；开放接口调用审计归平台审计治理域（平台库集中存放） | minjian |
+| 2026-12-23 | v2 | 03_02 补写入 / 查询 / 归档链尾口径注记（结构与索引不变；归档后查询只扫描活跃分片、归档链尾回退） | minjian |
 
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套
