@@ -121,7 +121,8 @@ sequenceDiagram
 
 - **权限码**：业务 `open`（开放接口与网络回调，与开放接口同业务域 `open`，中文名「开放接口与网络回调」，默认归属**安全管理员**）；动作 manage、view、call；复用权限码 `open:manage`、`open:view`、`open:call`（01_03 已落种子并启用）。
 - **菜单挂接**：菜单「网络回调管理」（`/open/webhooks`）→ 共享 `open` 表单（component `open/clients`）→ 业务码 open；按钮「查询 / 管理 / 调用」分别绑定 `open:view` / `open:manage` / `open:call`；页面内注册 / 编辑 / 启停 / 重置密钥 / 手动重试等操作按 `open:manage` 显隐（一按钮一权限码）。
-- **sys_config**：可配置项包括推送超时、指数退避基数与最大重试次数、fail_count 停用阈值等。
+- **sys_config / `[open]` 配置（01_04）**：部署级默认与回落落 `config.toml [open]`（可用 `BMS_OPEN__*` 环境变量覆盖）；租户可覆盖平台默认种子落 `sys_config`——网络回调推送超时 `open.webhook.timeout_seconds=5`（1~60 秒）、指数退避基数 `open.webhook.backoff_base_seconds=2`（1~3600 秒）、最大重试次数 `open.webhook.max_retries=5`（不含首次投递，0~20）、连续失败自动停用阈值 `open.webhook.fail_threshold=10`（1~1000）；读取优先级为「租户 `sys_config` 生效值 → `[open]` 部署级设置」，缺失 / 非法 / 越界 / 配置源不可达回落 `[open]` 并告警。
+- **审计与脱敏（01_04）**：订阅写操作按既有操作日志中间件留痕；`sys_webhook` 纳入字段级审计（`secret` 密文经内置敏感键掩码为 `***`），`sys_webhook_log` 推送流水不纳入字段级审计；推送载荷 `payload` 落库前按敏感键名单掩码并超 8192 字符截断，`error_msg` 超 512 字符截断；密钥明文仅创建 / 重置响应回显一次，不入日志与契约响应。
 - **种子数据**：`open` 业务与 manage/view/call 动作码为平台种子；`/open` 目录与「网络回调管理」菜单 / 共享表单 / 三按钮 / `help_key` 锚点已随 01_03 平台菜单种子下发；无业务种子订阅（订阅由租户按需注册）。
 
 ## 7. 错误码与异常处理 <a id="errors"></a>
