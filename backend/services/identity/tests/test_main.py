@@ -13,6 +13,7 @@ from bms_core.core.config import get_settings
 from bms_identity import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __version__
 from bms_identity.api.router import api_router
 from bms_identity.domains.auth.api.wellknown import router as wellknown_router
+from bms_identity.domains.identity_federation.api.open_token import router as open_token_router
 from bms_identity.main import AUDITED_TABLES_IDENTITY, ApplicationFactory
 from tests_support.service_cases import IdentityCase, ServiceUnitCase
 
@@ -33,10 +34,16 @@ class TestFactoryDeclaration(ServiceUnitCase):
         assert factory.contract_version == CONTRACT_VERSION
 
     async def test_service_routers_include_wellknown(self) -> None:
-        """业务路由 = 聚合路由 + JWKS 公开端点（探针由基座统一挂载）。"""
+        """业务路由 = 聚合路由 + JWKS 公开端点 + 开放接入令牌端点（探针由基座统一挂载）。"""
         routers = ApplicationFactory().service_routers()
 
-        assert list(routers) == [api_router, wellknown_router]
+        assert list(routers) == [api_router, wellknown_router, open_token_router]
+
+    async def test_startup_hooks_include_capability_grants_bootstrap(self) -> None:
+        """启动钩子登记远端能力授权视图来源（入站能力分配判定前置）。"""
+        from bms_core.collaboration.bootstrap import bootstrap_remote_capability_grants
+
+        assert list(ApplicationFactory().startup_hooks()) == [bootstrap_remote_capability_grants]
 
     async def test_prepare_settings_enables_rbac_permission(self) -> None:
         """权限 provider 为空时置 `rbac`（identity 接入真实校验的唯一入口）。"""

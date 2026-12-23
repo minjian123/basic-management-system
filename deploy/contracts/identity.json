@@ -2403,6 +2403,41 @@
         "title": "SsoProviderList",
         "type": "object"
       },
+      "TokenGrantResponse": {
+        "additionalProperties": false,
+        "description": "开放接口令牌端点成功响应（标准 OAuth2 顶层 JSON，非统一响应壳）。",
+        "properties": {
+          "access_token": {
+            "description": "访问令牌（JWT 紧凑串）",
+            "title": "Access Token",
+            "type": "string"
+          },
+          "expires_in": {
+            "description": "有效期（秒）",
+            "minimum": 0.0,
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "scope": {
+            "default": "",
+            "description": "生效 scope（空格分隔；空集为空串）",
+            "title": "Scope",
+            "type": "string"
+          },
+          "token_type": {
+            "default": "Bearer",
+            "description": "令牌类型",
+            "title": "Token Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "expires_in"
+        ],
+        "title": "TokenGrantResponse",
+        "type": "object"
+      },
       "UserSummary": {
         "additionalProperties": false,
         "description": "登录成功返回的用户概要（权限 / 菜单概要归阶段七 RBAC）。",
@@ -2562,6 +2597,87 @@
         "summary": "Get Jwks",
         "tags": [
           "wellknown"
+        ]
+      }
+    },
+    "/api/open/token": {
+      "post": {
+        "description": "客户端凭证换访问令牌（Client Credentials）。\n\nArgs:\n    request: 请求对象（表单 / Basic 凭证 / 租户 / 来源 IP）。\n    tenant_ctx: 全局租户中间件解析的租户上下文（`tenant` 参数缺省时回落）。\n    tenant_source: 租户源（`tenant` 参数按租户编码解析）。\n    hasher: 口令哈希实现（客户端密钥比对）。\n    rate_limiter: 限流实现（按 client 维度计数）。\n    oauth_server: 开放接口 OAuth 服务端实现（null 占位 / 真实 jwt 按配置切换）。\n    config_source: 系统参数来源（读取 `open.*` 有效期与限流档位）。\n    auditor: 开放调用审计记录器。\n\nReturns:\n    Response: 成功为 `200` 标准 OAuth2 顶层 JSON（`Cache-Control: no-store`）；失败由全局处理器输出\n    平台统一错误体。",
+        "operationId": "issue_token_api_open_token_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenGrantResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Issue Token",
+        "tags": [
+          "open-token"
+        ],
+        "x-error-codes": [
+          81101,
+          81102,
+          81106,
+          81107,
+          81109,
+          81111,
+          81112
         ]
       }
     },

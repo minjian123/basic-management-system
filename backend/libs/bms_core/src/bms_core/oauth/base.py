@@ -22,9 +22,14 @@ from typing import ClassVar, cast
 
 from fastapi import Request
 
-from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStableList
+from bms_core.core.concurrent import (
+    ConcurrentStableFrozenDict,
+    ConcurrentStableFrozenList,
+    ConcurrentStableList,
+)
 from bms_core.core.config import Settings
-from bms_core.core.objects import BaseSecretMaterialContract, BaseTokenContract
+from bms_core.core.exceptions import AuthError
+from bms_core.core.objects import BaseSecretMaterialContract, BaseTokenClaimsContract, BaseTokenContract
 from bms_core.core.plugin import DEFAULT_CONTRACT_VERSION, NULL_PLUGIN_NAME, BasePluggable, resolve_plugin
 
 __all__ = [
@@ -35,6 +40,7 @@ __all__ = [
     "BaseScopeChecker",
     "ClientCredentials",
     "OAuthToken",
+    "OpenAccessClaims",
     "get_oauth_server",
     "get_scope_checker",
 ]
@@ -64,7 +70,57 @@ class ClientCredentials(BaseSecretMaterialContract):
     """客户端密钥。"""
 
     scopes: ConcurrentStableFrozenList[str] = field(default_factory=lambda: ConcurrentStableFrozenList[str]())
-    """请求授权范围（可选；真实实现按 client 注册范围最小化分配）。"""
+    """请求 / 生效授权范围（真实实现按 client 注册范围最小化分配）。"""
+
+    tenant_id: str = ""
+    """租户主键（雪花 id 十进制字符串；开放接口访问令牌必须非空，缺省空串保持兼容）。"""
+
+    token_version: int = 0
+    """签发时客户端令牌版本（开放接口访问令牌内嵌 `cv` claim）。"""
+
+    ttl_seconds: int = 0
+    """有效期覆盖（秒；`0` 取实现默认 TTL）。"""
+
+
+@dataclass(frozen=True)
+class OpenAccessClaims(BaseTokenClaimsContract):
+    """开放接口访问令牌校验结果（`BaseOAuthServer.verify` 返回）。"""
+
+    subject: str
+    """主体（`sub`；等于 `client_id`）。"""
+
+    token_type: str = ""
+    """令牌类型（`typ`；真实令牌为 `open_access`）。"""
+
+    audience: ConcurrentStableFrozenList[str] = field(default_factory=lambda: ConcurrentStableFrozenList[str]())
+    """受众（`aud`）。"""
+
+    issuer: str = ""
+    """签发方（`iss`）。"""
+
+    client_id: str = ""
+    """客户端业务标识（扩展 claim `client_id`）。"""
+
+    tenant_id: str = ""
+    """租户主键（扩展 claim `tenant_id`）。"""
+
+    scopes: ConcurrentStableFrozenList[str] = field(default_factory=lambda: ConcurrentStableFrozenList[str]())
+    """授权范围（claim `scope` 拆分）。"""
+
+    token_version: int = 0
+    """客户端令牌版本（扩展 claim `cv`）。"""
+
+    token_id: str = ""
+    """令牌 id（`jti`；单令牌黑名单键依据）。"""
+
+    expires_at: int = 0
+    """过期时间（`exp`，Unix 秒）。"""
+
+    issued_at: int = 0
+    """签发时间（`iat`，Unix 秒）。"""
+
+    payload: ConcurrentStableFrozenDict[str, object] = field(default_factory=ConcurrentStableFrozenDict[str, object])
+    """完整声明载荷（只读映射）。"""
 
 
 @dataclass(frozen=True)
@@ -110,6 +166,20 @@ class BaseOAuthServer(BasePluggable, ABC):
         Args:
             token: 访问令牌（实现内部解析 jti / 黑名单）。
         """
+
+    def verify(self, token: str) -> OpenAccessClaims:
+        """校验开放接口访问令牌（默认 fail-closed：未选真实实现一律拒绝）。
+
+        Args:
+            token: 访问令牌（JWT 紧凑串）。
+
+        Returns:
+            OpenAccessClaims: 校验通过后的开放接口令牌声明。
+
+        Raises:
+            AuthError: 未装配真实实现（默认）或验签 / 声明校验失败（20001 / 401）。
+        """
+        raise AuthError("访问令牌校验失败")
 
 
 class BaseScopeChecker(BasePluggable, ABC):

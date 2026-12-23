@@ -12,6 +12,7 @@ from fastapi import Request
 from bms_core.archive.base import get_archive_policy, get_archive_query_router
 from bms_core.audit.base import get_audit_capturer
 from bms_core.audit.hashchain import get_hash_chain
+from bms_core.audit.open_call import get_open_call_audit_recorder
 from bms_core.cache.base import get_cache_region
 from bms_core.captcha.base import get_captcha
 from bms_core.chat.base import get_chat_action_gate, get_chat_session_store, get_chat_stream
@@ -143,6 +144,7 @@ __all__ = [
     "get_oauth_server",
     "get_object_storage",
     "get_oidc_provider",
+    "get_open_call_audit_recorder",
     "get_option_set_registry",
     "get_outbox_dispatcher",
     "get_outbox_store",

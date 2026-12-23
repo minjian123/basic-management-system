@@ -76,5 +76,6 @@ class TestHeaderSets(UnitCase):
             "/healthz",
             "/readyz",
             "/metrics",
+            "/api/open/token",
         ]
         assert "/api/v1/users" not in DEFAULT_EDGE_EXEMPT_PATHS

@@ -15,6 +15,7 @@ from bms_core.permission.rbac import RBAC_PROVIDER_NAME
 from bms_identity import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __version__
 from bms_identity.api.router import api_router
 from bms_identity.domains.auth.api.wellknown import router as wellknown_router
+from bms_identity.domains.identity_federation.api.open_token import router as open_token_router
 from bms_identity.permission import register_identity_permission
 
 AUDITED_TABLES_IDENTITY: ConcurrentStableList[str] = ConcurrentStableList(("sys_client",))
@@ -61,6 +62,7 @@ class ApplicationFactory(BaseServiceApplicationFactory):
         """业务路由（探针路由由基座统一挂载）。
 
         Returns:
-            ConcurrentStableList[APIRouter]: 业务聚合路由 + JWKS 公开端点（`/.well-known/jwks.json`）。
+            ConcurrentStableList[APIRouter]: 业务聚合路由 + JWKS 公开端点（`/.well-known/jwks.json`）+ 开放接入
+            令牌端点（`POST /api/open/token`）。
         """
-        return ConcurrentStableList([api_router, wellknown_router])
+        return ConcurrentStableList([api_router, wellknown_router, open_token_router])

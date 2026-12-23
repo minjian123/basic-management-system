@@ -516,6 +516,7 @@ class TenantSettings(BaseSettings):
                 "/api/v1/auth/reset-password",
                 "/api/v1/captcha",
                 "/api/v1/auth/sso",
+                "/api/open/token",
             ]
         )
     )

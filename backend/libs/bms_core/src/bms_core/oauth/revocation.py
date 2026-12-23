@@ -20,9 +20,13 @@ from bms_core.redis.base import shared_async_client
 __all__ = [
     "CLIENT_TOKEN_VERSION_BUSINESS_PREFIX",
     "CLIENT_TOKEN_VERSION_DOMAIN",
+    "TOKEN_BLACKLIST_BUSINESS_PREFIX",
     "build_client_token_version_key",
+    "build_token_blacklist_key",
     "bump_client_token_version",
     "read_client_token_version",
+    "revoke_token_id",
+    "token_id_revoked",
     "token_version_revoked",
 ]
 
@@ -31,6 +35,9 @@ CLIENT_TOKEN_VERSION_DOMAIN = "open"
 
 CLIENT_TOKEN_VERSION_BUSINESS_PREFIX = "client:token_version"
 """客户端令牌版本键的业务键前缀。"""
+
+TOKEN_BLACKLIST_BUSINESS_PREFIX = "token:revoked"
+"""单令牌黑名单键的业务键前缀（`jti` 维度；TTL = 剩余有效期）。"""
 
 
 def build_client_token_version_key(*, tenant_id: str, client_id: str) -> str:
@@ -195,3 +202,83 @@ def token_version_revoked(token_version: int, current_version: int) -> bool:
         bool: 令牌版本小于当前版本（已撤销）为 True。
     """
     return token_version < current_version
+
+
+def build_token_blacklist_key(*, tenant_id: str, token_id: str) -> str:
+    """构造单令牌黑名单键。
+
+    Args:
+        tenant_id: 租户主键（雪花 id 十进制字符串）。
+        token_id: 令牌 id（JWT `jti`）。
+
+    Returns:
+        str: `bms:{tenant_id}:open:token:revoked:{token_id}`。
+    """
+    return build_cache_key(
+        tenant=tenant_id,
+        domain=CLIENT_TOKEN_VERSION_DOMAIN,
+        business_key=f"{TOKEN_BLACKLIST_BUSINESS_PREFIX}:{token_id}",
+    )
+
+
+async def revoke_token_id(
+    *,
+    tenant_id: str,
+    token_id: str,
+    ttl_seconds: int,
+    redis: AsyncRedis | None = None,
+) -> None:
+    """写入单令牌黑名单（TTL 对齐令牌剩余有效期，过期后自然失效）。
+
+    Args:
+        tenant_id: 租户主键（雪花 id 十进制字符串）。
+        token_id: 令牌 id（JWT `jti`）。
+        ttl_seconds: 键有效期（秒；<=0 按 1 秒处理，防无 TTL 泄漏）。
+        redis: 显式注入的异步客户端（None 取共享实例）。
+
+    Raises:
+        RedisUnavailableError: Redis 未配置 / 命令异常（10012/503 fail-closed）。
+    """
+    key = build_token_blacklist_key(tenant_id=tenant_id, token_id=token_id)
+    seconds = max(1, int(ttl_seconds))
+    try:
+        client = _client_or_default(redis)
+        await client.set(key, "1", ex=seconds)
+    except RedisUnavailableError:
+        raise
+    except Exception as exc:
+        raise _unavailable("单令牌黑名单写入失败（Redis 不可用）", exc) from exc
+
+
+async def token_id_revoked(
+    *,
+    tenant_id: str,
+    token_id: str,
+    redis: AsyncRedis | None = None,
+) -> bool:
+    """判定单令牌是否已撤销（任意非空值视为已撤销，fail-closed）。
+
+    Args:
+        tenant_id: 租户主键（雪花 id 十进制字符串）。
+        token_id: 令牌 id（JWT `jti`）。
+        redis: 显式注入的异步客户端（None 取共享实例）。
+
+    Returns:
+        bool: 黑名单键命中为 True（缺失 / 空值为 False）。
+
+    Raises:
+        RedisUnavailableError: Redis 未配置 / 命令异常（10012/503 fail-closed）。
+    """
+    key = build_token_blacklist_key(tenant_id=tenant_id, token_id=token_id)
+    try:
+        client = _client_or_default(redis)
+        raw = await client.get(key)
+    except RedisUnavailableError:
+        raise
+    except Exception as exc:
+        raise _unavailable("单令牌黑名单读取失败（Redis 不可用）", exc) from exc
+    if raw is None:
+        return False
+    if isinstance(raw, bytes):
+        return bool(raw.strip())
+    return bool(raw)

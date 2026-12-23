@@ -140,6 +140,15 @@ class ClientVerifyResult(BaseSchema):
     version: int = Field(default=0, description="客户端配置版本（sys_client.version；未找到为 0）")
 
 
+class TokenGrantResponse(BaseSchema):
+    """开放接口令牌端点成功响应（标准 OAuth2 顶层 JSON，非统一响应壳）。"""
+
+    access_token: str = Field(description="访问令牌（JWT 紧凑串）")
+    token_type: str = Field(default="Bearer", description="令牌类型")
+    expires_in: int = Field(ge=0, description="有效期（秒）")
+    scope: str = Field(default="", description="生效 scope（空格分隔；空集为空串）")
+
+
 class TokenResponse(BaseSchema):
     """OIDC 令牌响应（标准 OAuth2；本期无 `refresh_token`）。"""
 

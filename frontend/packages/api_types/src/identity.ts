@@ -61,6 +61,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/open/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue Token
+         * @description 客户端凭证换访问令牌（Client Credentials）。
+         *
+         *     Args:
+         *         request: 请求对象（表单 / Basic 凭证 / 租户 / 来源 IP）。
+         *         tenant_ctx: 全局租户中间件解析的租户上下文（`tenant` 参数缺省时回落）。
+         *         tenant_source: 租户源（`tenant` 参数按租户编码解析）。
+         *         hasher: 口令哈希实现（客户端密钥比对）。
+         *         rate_limiter: 限流实现（按 client 维度计数）。
+         *         oauth_server: 开放接口 OAuth 服务端实现（null 占位 / 真实 jwt 按配置切换）。
+         *         config_source: 系统参数来源（读取 `open.*` 有效期与限流档位）。
+         *         auditor: 开放调用审计记录器。
+         *
+         *     Returns:
+         *         Response: 成功为 `200` 标准 OAuth2 顶层 JSON（`Cache-Control: no-store`）；失败由全局处理器输出
+         *         平台统一错误体。
+         */
+        post: operations["issue_token_api_open_token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/change-password": {
         parameters: {
             query?: never;
@@ -3204,6 +3238,34 @@ export interface components {
             items?: components["schemas"]["SsoProviderItem"][];
         };
         /**
+         * TokenGrantResponse
+         * @description 开放接口令牌端点成功响应（标准 OAuth2 顶层 JSON，非统一响应壳）。
+         */
+        TokenGrantResponse: {
+            /**
+             * Access Token
+             * @description 访问令牌（JWT 紧凑串）
+             */
+            access_token: string;
+            /**
+             * Expires In
+             * @description 有效期（秒）
+             */
+            expires_in: number;
+            /**
+             * Scope
+             * @description 生效 scope（空格分隔；空集为空串）
+             * @default
+             */
+            scope: string;
+            /**
+             * Token Type
+             * @description 令牌类型
+             * @default Bearer
+             */
+            token_type: string;
+        };
+        /**
          * UserSummary
          * @description 登录成功返回的用户概要（权限 / 菜单概要归阶段七 RBAC）。
          */
@@ -3305,6 +3367,71 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    issue_token_api_open_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenGrantResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
                 };
             };
         };

@@ -60,12 +60,25 @@ class TestContracts(UnitCase):
     """数据契约：默认值与密钥脱敏。"""
 
     def test_client_credentials_defaults_and_masked_repr(self) -> None:
-        """凭证默认无 scope；`repr` 不得出现密钥明文（入日志即泄密）。"""
+        """凭证默认无 scope / 无租户 / 版本 0 / TTL 0；`repr` 不得出现密钥明文（入日志即泄密）。"""
         credentials = ClientCredentials(client_id="app-1", client_secret="s3cr3t-value")
 
         assert list(credentials.scopes) == []
+        assert (credentials.tenant_id, credentials.token_version, credentials.ttl_seconds) == ("", 0, 0)
         assert "s3cr3t-value" not in repr(credentials)
         assert "app-1" in repr(credentials)
+
+    def test_base_oauth_server_verify_defaults_fail_closed(self) -> None:
+        """`BaseOAuthServer.verify` 默认 fail-closed（未选真实实现一律 `AuthError`）。"""
+        from bms_core.core.exceptions import AuthError
+        from bms_core.oauth.base import OpenAccessClaims
+        from bms_core.oauth.null import NullOAuthServer
+
+        assert "OpenAccessClaims" in base_module.__all__
+        with pytest.raises(AuthError) as exc:
+            BaseOAuthServer.verify(cast("Any", NullOAuthServer()), "any-token")
+        assert exc.value.code == 20001
+        assert OpenAccessClaims(subject="s").token_type == ""
 
     def test_oauth_token_defaults(self) -> None:
         """令牌响应缺省为 Bearer、无有效期、无 scope。"""

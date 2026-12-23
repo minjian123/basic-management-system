@@ -208,6 +208,17 @@ def _deny_minio_import(real: Callable[..., Any]) -> Callable[..., Any]:
     return _import
 
 
+class _RefreshingLocaleRegistry:
+    """语言清单注册表替身（记录 `refresh` 是否被调用）。"""
+
+    def __init__(self) -> None:
+        self.refreshed = False
+
+    async def refresh(self) -> None:
+        """记录预热调用。"""
+        self.refreshed = True
+
+
 def _state_app(**slots: object) -> FastAPI:
     """构造「槽位最小」的状态替身（只用于验证槽位缺失 / 装配失败分支）。
 
@@ -998,6 +1009,13 @@ class TestAssemblyFlow(AssemblyCase):
         """语言清单预热在槽位缺失时直接返回（子集装配 / 未装语言能力）。"""
         providers = await assemble_plugins(_state_app(), self.cfg, ResourceManager(), only=ConcurrentStableList())
         assert providers == {}
+
+    async def test_warm_refreshes_locale_registry(self) -> None:
+        """语言清单槽位存在时预热调用 `refresh`。"""
+        registry = _RefreshingLocaleRegistry()
+        app = _state_app(locale_registry=registry)
+        await assembly_module._warm_locale_registry(cast("Any", app))
+        assert registry.refreshed is True
 
     async def test_assemble_base_plugins_limits_to_base_keys(self) -> None:
         """基础能力装配只覆盖 `BASE_PLUGIN_KEYS`（Redis 客户端 + WorkerId 注册）。"""

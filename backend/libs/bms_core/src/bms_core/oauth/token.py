@@ -29,10 +29,12 @@ from bms_core.oauth.base import OAuthToken
 __all__ = [
     "DEFAULT_SERVICE_TOKEN_ISSUER",
     "DEFAULT_SERVICE_TOKEN_TTL",
+    "OPEN_TOKEN_TYPE_ACCESS",
     "SERVICE_DOMAIN_CLAIM",
     "SERVICE_DOMAIN_SEPARATOR",
     "SERVICE_TOKEN_TYPE",
     "TOKEN_AUDIENCE_API",
+    "TOKEN_AUDIENCE_OPEN",
     "TOKEN_AUDIENCE_SERVICE",
     "BaseServiceTokenIssuer",
     "ServiceTokenSpec",
@@ -44,6 +46,12 @@ TOKEN_AUDIENCE_API = "api"
 
 TOKEN_AUDIENCE_SERVICE = "service"
 """服务 JWT 受众（BMS 自签的服务身份令牌）。"""
+
+TOKEN_AUDIENCE_OPEN = "open"
+"""开放接口访问令牌受众（Client Credentials 自签；与 `api` / `service` / OIDC 受众隔离）。"""
+
+OPEN_TOKEN_TYPE_ACCESS = "open_access"
+"""开放接口访问令牌类型（claims `typ`；与用户 `access`、服务 `service`、OIDC 类型隔离）。"""
 
 SERVICE_TOKEN_TYPE = "service"
 """服务 JWT 类型（claims `typ`）。"""

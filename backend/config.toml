@@ -110,7 +110,7 @@ exempt_paths = [
   "/api/v1/tenant-registry/active-single",
 ]
 # 免登录链路延迟解析路径（前缀匹配；有来源则解析、无来源置空放行，由端点层再解析）
-deferred_paths = ["/api/v1/auth/login", "/api/v1/auth/platform-tenant", "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password", "/api/v1/captcha", "/api/v1/auth/sso"]
+deferred_paths = ["/api/v1/auth/login", "/api/v1/auth/platform-tenant", "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password", "/api/v1/captcha", "/api/v1/auth/sso", "/api/open/token"]
 # 启动期自动建表覆盖的租户编码（auto_create 生效；每服务按 tenant_{code} 相对键建表）
 dev_tenants = ["demo"]
 
@@ -693,7 +693,7 @@ provider = "service_jwt"
 # 旁路防护开关：true 时非豁免路径缺网关注入身份即拒（dev/test 关，prod 开）
 require_gateway_identity = false
 # 旁路拒绝 / 租户净化豁免路径（精确匹配；空取基座缺省集）
-exempt_paths = ["/", "/docs", "/redoc", "/openapi.json", "/healthz", "/readyz", "/metrics", "/.well-known/jwks.json", "/api/v1/auth/introspect"]
+exempt_paths = ["/", "/docs", "/redoc", "/openapi.json", "/healthz", "/readyz", "/metrics", "/.well-known/jwks.json", "/api/v1/auth/introspect", "/api/open/token"]
 # 非敏感选项（gateway_identity = 网关专属标记头期望值，缺省取基座常量 bms-edge；密钥一律经环境变量注入）
 options = {}
 
@@ -800,6 +800,15 @@ provider = "jwt"
 # 自签签发方（用户 JWT 的 iss；与服务令牌同源标识，生产建议配置稳定 URI）
 issuer = "bms"
 # 密钥与 TTL 归 [security]（keys / active_kid / access 30 分钟 / refresh 14 天）；用户令牌密钥 kid 须带 usr- 前缀
+
+[oauth_server]
+# 开放接口 OAuth2 服务端实现选择（插件化配置；空串 / null = NullOAuthServer 占位、jwt = joserfc 真实签发 / 撤销 / 验签）
+provider = "jwt"
+# 签发方与密钥沿用 [user_token].issuer 与 [security].keys（usr-* kid / active_kid）；访问令牌有效期取 [open] / 租户 sys_config
+
+[scope_checker]
+# 开放接口 scope 校验实现选择（配置节名沿用 settings.scope_checker；空串 / null = 恒放行占位、scope = 真实判定）
+provider = "scope"
 
 [oidc_provider]
 # OIDC Provider（BMS 兼作 IdP）实现选择（插件化配置；空串 = null 占位 fail-closed；jwt = joserfc 真实自签）

@@ -78,6 +78,7 @@ DEFAULT_EDGE_EXEMPT_PATHS: ConcurrentStableList[str] = ConcurrentStableList(
         "/healthz",
         "/readyz",
         "/metrics",
+        "/api/open/token",
     )
 )
 """边缘旁路拒绝 / 租户净化豁免路径缺省集（编排探针、指标端点与文档可达）。"""

@@ -136,6 +136,8 @@ from bms_core.oauth.base import BaseOAuthServer, BaseScopeChecker
 from bms_core.oauth.jwt import JwtServiceTokenIssuerFactory
 from bms_core.oauth.oidc_jwt import JwtOidcProviderFactory
 from bms_core.oauth.oidc_provider import BaseOidcProvider
+from bms_core.oauth.open_jwt import JwtOAuthServerFactory
+from bms_core.oauth.scope_checker import OAuthScopeChecker
 from bms_core.oauth.token import BaseServiceTokenIssuer
 from bms_core.oauth.user_jwt import JwtUserTokenIssuerFactory
 from bms_core.oauth.user_token import BaseUserTokenIssuer
@@ -511,6 +513,8 @@ def register_platform_plugins(settings: Settings, app: FastAPI, resources: Resou
     register_plugin("idp_state_store", "memory", MemoryIdpStateStoreFactory())
     register_plugin("idp_state_store", "redis", RedisIdpStateStoreFactory(settings))
     register_plugin("service_token", "jwt", JwtServiceTokenIssuerFactory(settings))
+    register_plugin("oauth_server", "jwt", JwtOAuthServerFactory(settings))
+    register_plugin("scope_checker", "scope", OAuthScopeChecker)
     register_plugin("user_token", "jwt", JwtUserTokenIssuerFactory(settings))
     register_plugin("oidc_provider", "jwt", JwtOidcProviderFactory(settings))
     register_plugin("password_hasher", "pbkdf2", Pbkdf2PasswordHasherFactory(settings))
