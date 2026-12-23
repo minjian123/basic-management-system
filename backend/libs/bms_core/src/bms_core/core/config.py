@@ -1448,10 +1448,11 @@ class AuditLogSettings(BaseSettings):
                 "/api/v1/auth/refresh",
                 "/api/v1/auth/logout",
                 "/api/v1/auth/introspect",
+                "/api/open",
             ]
         )
     )
-    """排除路径前缀（认证端点单独记登录日志，不重复记操作日志）。"""
+    """排除路径前缀（认证端点单独记登录日志、外部开放接口单独记调用审计，不重复记操作日志）。"""
 
     max_param_bytes: int = Field(default=8192, ge=0)
     """参数捕获上限（字节）：超限只记路径与查询串，不解析请求体。"""
@@ -1467,6 +1468,45 @@ class AuditLogSettings(BaseSettings):
 
     chain_verify_months: int = Field(default=2, ge=1)
     """巡检默认校验最近月数（含当月）。"""
+
+
+class OpenSettings(BaseSettings):
+    """开放接口与网络回调运行参数（TOML 段 `[open]`；01_04）。
+
+    作为部署级默认与回落来源（可用环境变量 `BMS_OPEN__<FIELD>` 覆盖）；租户级覆盖经
+    `sys_config` 的 `open.*` 平台默认种子由 `bms_core.config.open_config.OpenConfig` 读取，
+    读取失败 / 缺失 / 非法时回落本段对应字段（字段默认值为代码侧唯一默认）。
+    """
+
+    access_token_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    """开放接口访问令牌有效期（秒；令牌响应 `expires_in` 与撤销黑名单 TTL 对齐）。"""
+
+    rate_limit_max_requests: int = Field(default=600, ge=1, le=1_000_000)
+    """单应用默认限流档位：窗口内最大请求数。"""
+
+    rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    """单应用默认限流窗口（秒）。"""
+
+    quota_alert_threshold_percent: int = Field(default=80, ge=1, le=100)
+    """租户开放接口调用量配额用量告警阈值（百分比）。"""
+
+    webhook_timeout_seconds: int = Field(default=5, ge=1, le=60)
+    """网络回调出站推送单次超时（秒）。"""
+
+    webhook_backoff_base_seconds: int = Field(default=2, ge=1, le=3600)
+    """网络回调指数退避基数（秒；第 n 次重试延迟 `基数 × 2^(retry_count-1)`）。"""
+
+    webhook_max_retries: int = Field(default=5, ge=0, le=20)
+    """网络回调最大重试次数（不含首次投递；0 表示不重试）。"""
+
+    webhook_fail_threshold: int = Field(default=10, ge=1, le=1000)
+    """网络回调订阅连续失败自动停用阈值（成功清零 `fail_count`）。"""
+
+    log_threshold_days: int = Field(default=90, ge=1, le=3650)
+    """调用日志热表保留 / 归档阈值天数（与 `sys_archive_policy.threshold_days` 同值）。"""
+
+    log_retention_days: int = Field(default=180, ge=1, le=3650)
+    """调用日志归档库保留天数（与 `sys_archive_policy.retention_days` 同值）。"""
 
 
 class ArchiveSettings(BaseSettings):
@@ -2025,6 +2065,8 @@ class Settings(PydanticBaseSettings, BaseSettings):  # pyright: ignore[reportInc
     # 能力实现选择（分区名 = plugin_key；`object_storage` 别名 `storage`；未列分区取默认 → null）
     archive_policy: PluginSelection = Field(default_factory=PluginSelection)
     archive_query_router: PluginSelection = Field(default_factory=PluginSelection)
+    open: OpenSettings = Field(default_factory=OpenSettings)
+    """开放接口与网络回调运行参数（TOML 段 `[open]`；01_04）。"""
     archive_options: ArchiveSettings = Field(default_factory=ArchiveSettings, validation_alias="archive")
     """归档执行与查询参数（TOML 段 `[archive]`；字段名不叫 `archive` 以免与插件名混淆）。"""
     recycle_options: RecycleSettings = Field(default_factory=RecycleSettings, validation_alias="recycle")

@@ -1,8 +1,7 @@
 """归档策略种子：内置审计日志 90 天归档策略（幂等 upsert，按 `table_name` 对账）。
 
-- 三类审计日志（操作 / 登录 / 字段级变更）随平台库种子入库，默认 90 天阈值、归档库保留 180 天、
-  两段式归档、强制链校验；
-- 开放接口日志（`sys_open_log`）当前尚无表 / 模型，策略随开放接口任务接入后追加（14_01 开放项）；
+- 四类审计日志（操作 / 登录 / 字段级变更 / 开放接口调用 `sys_open_log`）随平台库种子入库，
+  默认 90 天阈值、归档库保留 180 天、两段式归档、强制链校验；
 - 幂等：按 `table_name` 命中即校正阈值 / 保留期 / 目标 / 批次 / 链校验开关 / 备注，不覆盖启停状态。
 """
 
@@ -70,9 +69,19 @@ ARCHIVE_POLICY_SEEDS: ConcurrentStableList[ArchivePolicySeed] = ConcurrentStable
             require_chain=True,
             remark="字段级变更审计 90 天归档（链校验后整月迁出）",
         ),
+        ArchivePolicySeed(
+            table_name="sys_open_log",
+            time_field="occurred_at",
+            threshold_days=90,
+            retention_days=180,
+            target=ARCHIVE_TARGET_ARCHIVE_DB,
+            batch_size=1000,
+            require_chain=True,
+            remark="开放接口调用审计 90 天归档（链校验后整月迁出）",
+        ),
     )
 )
-"""内置归档策略（四类审计日志中的三类；开放接口日志待表落地后追加）。"""
+"""内置归档策略（四类审计日志：操作 / 登录 / 字段级变更 / 开放接口调用）。"""
 
 
 async def seed_archive_policies_entry(session: DbSession, args: ConcurrentStableDict[str, object]) -> None:

@@ -96,8 +96,8 @@ def _values(**overrides: object) -> ConcurrentStableDict[str, object]:
     return base
 
 
-_REAL_SEED_POLICY_TABLES = ("sys_operation_log", "sys_login_log", "sys_data_audit_log")
-"""真实 `seed-archive-policies` 数据文件写入的三张审计分片表（用例收尾清理用）。"""
+_REAL_SEED_POLICY_TABLES = ("sys_operation_log", "sys_login_log", "sys_data_audit_log", "sys_open_log")
+"""真实 `seed-archive-policies` 数据文件写入的四张审计分片表（用例收尾清理用）。"""
 
 
 async def _row_in(session: AsyncSession, table_name: str) -> SysArchivePolicy | None:
@@ -124,7 +124,7 @@ class TestDataSeedExecutor(DbCase):
         """收尾：清掉真实归档策略种子写入的三条平台全局行，并恢复种子目录基线。
 
         2026-12-14 起因：`test_platform_archive_seed_declared_as_data` 直接执行真实
-        `seed-archive-policies`（该种子按 `correct` 会提交），残留的 `sys_operation_log` 等三条
+        `seed-archive-policies`（该种子按 `correct` 会提交），残留的 `sys_operation_log` 等四条
         策略行让 `archive/services/test_policy.py::test_accepts_compliant_shard_policy` 撞唯一约束
         （CI 流水线 2125 实证）。
         """
@@ -294,7 +294,7 @@ class TestDataSeedExecutor(DbCase):
         assert record.kind == "data"
         assert record.policy == "correct"
         await run_data_seed(self.db, ConcurrentStableDict({"seed": record.name}))
-        names = ("sys_operation_log", "sys_login_log", "sys_data_audit_log")
+        names = ("sys_operation_log", "sys_login_log", "sys_data_audit_log", "sys_open_log")
         for name in names:
             assert await self._row(name) is not None
         await run_data_seed(self.db, ConcurrentStableDict({"seed": record.name}))

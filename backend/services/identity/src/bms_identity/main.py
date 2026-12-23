@@ -7,6 +7,7 @@
 from fastapi import APIRouter
 
 from bms_core.application import BaseServiceApplicationFactory
+from bms_core.audit.tables import register_audited_tables
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import Settings
 from bms_core.permission.rbac import RBAC_PROVIDER_NAME
@@ -14,6 +15,9 @@ from bms_identity import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __versio
 from bms_identity.api.router import api_router
 from bms_identity.domains.auth.api.wellknown import router as wellknown_router
 from bms_identity.permission import register_identity_permission
+
+AUDITED_TABLES_IDENTITY: ConcurrentStableList[str] = ConcurrentStableList(("sys_client",))
+"""本服务纳入字段级审计的关键表（客户端配置；应用创建 / 更新 / 启停 / 重置密钥自动留痕）。"""
 
 
 class ApplicationFactory(BaseServiceApplicationFactory):
@@ -41,6 +45,7 @@ class ApplicationFactory(BaseServiceApplicationFactory):
             settings.permission.provider = RBAC_PROVIDER_NAME
         if not settings.notifier.provider:
             settings.notifier.provider = "http"
+        register_audited_tables(AUDITED_TABLES_IDENTITY)
         register_identity_permission(settings)
 
     def service_routers(self) -> ConcurrentStableList[APIRouter]:

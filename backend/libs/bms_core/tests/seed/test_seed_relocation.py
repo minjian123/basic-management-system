@@ -45,10 +45,11 @@ class TestSeedConfigSource(UnitCase):
         """参数条数与首项来自 `seed-config.toml`。"""
         from bms_core.config.seed import PLATFORM_CONFIG_DEFAULTS
 
-        # 16-5 新增 `import.precheck.error_limit`（67 → 68）；01-01 新增 `wf.task_timeout_days`（68 → 69）
-        assert len(PLATFORM_CONFIG_DEFAULTS) == 69
+        # 16-5 新增 `import.precheck.error_limit`（67 → 68）；01-01 新增 `wf.task_timeout_days`（68 → 69）；
+        # 01-04 新增 10 个 `open.*` 参数（69 → 79）
+        assert len(PLATFORM_CONFIG_DEFAULTS) == 79
         assert PLATFORM_CONFIG_DEFAULTS[0].config_key == "captcha.scene.login.required"
-        assert PLATFORM_CONFIG_DEFAULTS[-1].config_key == "wf.task_timeout_days"
+        assert PLATFORM_CONFIG_DEFAULTS[-1].config_key == "open.log.retention_days"
 
 
 class TestSeedTasks(DbCase):

@@ -128,7 +128,7 @@ environments = "dev,test,prod"
 service = "platform"
 db_key = "platform_platform"
 after = ["seed-tables"]
-description = "内置归档策略（三类审计日志 90 天归档）"
+description = "内置归档策略（四类审计日志 90 天归档）"
 
 [seeds.tables]
 sys_archive_policy = "table_name"

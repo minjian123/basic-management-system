@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import pytest
 
+from bms_core.audit.tables import is_audited_table, reset_audited_tables
+from bms_core.core.config import get_settings
 from bms_open import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __version__
 from bms_open.api.router import api_router
-from bms_open.main import ApplicationFactory
+from bms_open.main import AUDITED_TABLES_OPEN, ApplicationFactory
 from tests_support.service_cases import OpenCase, ServiceUnitCase
 
 pytestmark = pytest.mark.kiwi_id(3612)
@@ -33,6 +35,18 @@ class TestFactoryDeclaration(ServiceUnitCase):
 
         assert list(factory.service_routers()) == [api_router]
         assert not list(factory.startup_hooks())
+
+    def test_prepare_settings_registers_sys_webhook_audit(self) -> None:
+        """装载期把 `sys_webhook` 纳入字段级审计；`sys_webhook_log` 不纳入。"""
+        factory = ApplicationFactory()
+        probe = get_settings().model_copy(deep=True)
+        try:
+            factory.prepare_settings(probe)
+            assert list(AUDITED_TABLES_OPEN) == ["sys_webhook"]
+            assert is_audited_table("sys_webhook") is True
+            assert is_audited_table("sys_webhook_log") is False
+        finally:
+            reset_audited_tables()
 
 
 class TestAssembledApp(OpenCase):

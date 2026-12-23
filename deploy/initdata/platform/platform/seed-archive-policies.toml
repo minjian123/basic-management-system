@@ -17,3 +17,8 @@ values = { time_field = "occurred_at", threshold_days = 90, retention_days = 180
 table = "sys_archive_policy"
 key = { table_name = "sys_data_audit_log" }
 values = { time_field = "occurred_at", threshold_days = 90, retention_days = 180, target = "archive_db", batch_size = 1000, require_chain = true, remark = "字段级变更审计 90 天归档（链校验后整月迁出）" }
+
+[[rows]]
+table = "sys_archive_policy"
+key = { table_name = "sys_open_log" }
+values = { time_field = "occurred_at", threshold_days = 90, retention_days = 180, target = "archive_db", batch_size = 1000, require_chain = true, remark = "开放接口调用审计 90 天归档（链校验后整月迁出）" }

@@ -416,3 +416,65 @@ table = "sys_config"
 key = { code = "wf.task_timeout_days" }
 values = { form_key = "config", name = "", status = "enabled", value = "0", is_overridden = false, remark = "待办超时提醒天数（0=不启用）" }
 update_when = { is_overridden = false }
+
+# ---- 开放接口与网络回调运行参数（阶段十 01_04；键名 open.* 供租户覆盖，默认值与 [open] 配置节一致）----
+
+[[rows]]
+table = "sys_config"
+key = { code = "open.access_token_ttl_seconds" }
+values = { form_key = "config", name = "", status = "enabled", value = "3600", is_overridden = false, remark = "开放接口访问令牌有效期（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "open.rate_limit.max_requests" }
+values = { form_key = "config", name = "", status = "enabled", value = "600", is_overridden = false, remark = "单应用默认限流档位：窗口内最大请求数" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "open.rate_limit.window_seconds" }
+values = { form_key = "config", name = "", status = "enabled", value = "60", is_overridden = false, remark = "单应用默认限流窗口（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "open.quota.alert_threshold_percent" }
+values = { form_key = "config", name = "", status = "enabled", value = "80", is_overridden = false, remark = "租户开放接口调用量配额用量告警阈值（百分比）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "open.webhook.timeout_seconds" }
+values = { form_key = "config", name = "", status = "enabled", value = "5", is_overridden = false, remark = "网络回调出站推送单次超时（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "open.webhook.backoff_base_seconds" }
+values = { form_key = "config", name = "", status = "enabled", value = "2", is_overridden = false, remark = "网络回调指数退避基数（秒）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "open.webhook.max_retries" }
+values = { form_key = "config", name = "", status = "enabled", value = "5", is_overridden = false, remark = "网络回调最大重试次数（不含首次投递）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "open.webhook.fail_threshold" }
+values = { form_key = "config", name = "", status = "enabled", value = "10", is_overridden = false, remark = "网络回调订阅连续失败自动停用阈值" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "open.log.threshold_days" }
+values = { form_key = "config", name = "", status = "enabled", value = "90", is_overridden = false, remark = "调用日志热表保留 / 归档阈值天数" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "open.log.retention_days" }
+values = { form_key = "config", name = "", status = "enabled", value = "180", is_overridden = false, remark = "调用日志归档库保留天数" }
+update_when = { is_overridden = false }

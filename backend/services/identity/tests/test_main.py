@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import pytest
 
+from bms_core.audit.tables import is_audited_table, reset_audited_tables
 from bms_core.core.config import get_settings
 from bms_identity import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __version__
 from bms_identity.api.router import api_router
 from bms_identity.domains.auth.api.wellknown import router as wellknown_router
-from bms_identity.main import ApplicationFactory
+from bms_identity.main import AUDITED_TABLES_IDENTITY, ApplicationFactory
 from tests_support.service_cases import IdentityCase, ServiceUnitCase
 
 pytestmark = pytest.mark.kiwi_id(3442)
@@ -81,6 +82,16 @@ class TestFactoryDeclaration(ServiceUnitCase):
 
         assert first is not None
         assert current_permission_data_source_factory() is first
+
+    async def test_prepare_settings_registers_sys_client_audit(self) -> None:
+        """装载期把 `sys_client` 纳入字段级审计（客户端管理写操作自动留痕）。"""
+        probe = get_settings().model_copy(deep=True)
+        try:
+            ApplicationFactory().prepare_settings(probe)
+            assert list(AUDITED_TABLES_IDENTITY) == ["sys_client"]
+            assert is_audited_table("sys_client") is True
+        finally:
+            reset_audited_tables()
 
 
 class TestAssembledApp(IdentityCase):
