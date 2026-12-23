@@ -21,6 +21,7 @@ from bms_core.audit.shard_repository import LogShardRepository
 from bms_core.audit.shards import (
     LOG_TYPE_DATA_AUDIT,
     LOG_TYPE_LOGIN,
+    LOG_TYPE_OPEN,
     LOG_TYPE_OPERATION,
     canonical_record,
 )
@@ -57,7 +58,7 @@ class ChainVerifyOutcome(BaseValueObject):
 
 
 class AuditChainVerifier(BaseFrameworkObject):
-    """审计链校验器（操作 / 登录 / 字段级变更共用）。"""
+    """审计链校验器（操作 / 登录 / 字段级变更 / 开放接口共用）。"""
 
     def __init__(self, session: DbSession, hash_chain: BaseHashChain) -> None:
         """初始化。
@@ -74,7 +75,7 @@ class AuditChainVerifier(BaseFrameworkObject):
         """校验某类日志的链完整性。
 
         Args:
-            log_type: 日志类型（`operation` / `login`）。
+            log_type: 日志类型（`operation` / `login` / `data_audit` / `open`）。
             months: 指定月份（None = 台账全部月份）。
 
         Returns:
@@ -148,5 +149,5 @@ class AuditChainVerifier(BaseFrameworkObject):
         )
 
 
-LOG_TYPES = ConcurrentStableList((LOG_TYPE_OPERATION, LOG_TYPE_LOGIN, LOG_TYPE_DATA_AUDIT))
-"""可校验的日志类型（供端点缺省全量校验）。"""
+LOG_TYPES = ConcurrentStableList((LOG_TYPE_OPERATION, LOG_TYPE_LOGIN, LOG_TYPE_DATA_AUDIT, LOG_TYPE_OPEN))
+"""可校验的日志类型（供端点缺省全量校验；四类审计日志）。"""

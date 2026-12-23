@@ -835,6 +835,14 @@ TABLE_OWNERSHIP: ConcurrentStableList[TableRecord] = ConcurrentStableList(
             note="字段级变更审计（逻辑表名；物理按月分片 sys_data_audit_log_yyyyMM，运行期建表；06_02）",
         ),
         TableRecord(
+            table_name="sys_open_log",
+            owner="platform",
+            domain="log",
+            datasource=Datasource.PLATFORM,
+            status=TableStatus.PLANNED,
+            note="开放接口调用审计（逻辑表名；物理按月分片 sys_open_log_yyyyMM，运行期建表；01_02）",
+        ),
+        TableRecord(
             table_name="sys_archive_policy",
             owner="platform",
             domain="archive",
@@ -873,6 +881,23 @@ TABLE_OWNERSHIP: ConcurrentStableList[TableRecord] = ConcurrentStableList(
             datasource=Datasource.TENANT,
             status=TableStatus.ENABLED,
             note="回收站超期清理批次（逐表条数 / 状态 / 耗时 / 保留期；13_01）",
+        ),
+        # ---- 开放接口服务租户库表（open 域；01_02 落库）----
+        TableRecord(
+            table_name="sys_webhook",
+            owner="open",
+            domain="open",
+            datasource=Datasource.TENANT,
+            status=TableStatus.ENABLED,
+            note="网络回调订阅（开放接口服务租户库；01_02 落库）",
+        ),
+        TableRecord(
+            table_name="sys_webhook_log",
+            owner="open",
+            domain="open",
+            datasource=Datasource.TENANT,
+            status=TableStatus.ENABLED,
+            note="网络回调推送记录（开放接口服务租户库；01_02 落库）",
         ),
         # ---- 工作流域表（workflow 服务租户库；01_01：四主表 + 四辅助表）----
         TableRecord(

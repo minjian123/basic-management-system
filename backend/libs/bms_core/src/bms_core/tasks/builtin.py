@@ -93,8 +93,8 @@ AUDIT_VERIFY_PATH = "/api/v1/platform/internal/audit/verify"
 AUDIT_SHARD_ENSURE_PATH = "/api/v1/platform/internal/audit/shards/ensure"
 """审计分片预创建内部端点（06_01，platform 服务）。"""
 
-AUDIT_LOG_TYPES: ConcurrentStableList[str] = ConcurrentStableList(("operation", "login", "data_audit"))
-"""巡检覆盖的审计日志类型（06_01 操作 / 登录；06_02 字段级变更）。"""
+AUDIT_LOG_TYPES: ConcurrentStableList[str] = ConcurrentStableList(("operation", "login", "data_audit", "open"))
+"""巡检覆盖的审计日志类型（06_01 操作 / 登录；06_02 字段级变更；01_02 开放接口调用）。"""
 
 
 @dataclass(frozen=True)
@@ -419,7 +419,7 @@ async def run_precreate_shard_tables(ctx: TaskContext) -> TaskResult:
 
 
 async def run_verify_audit_chain(ctx: TaskContext) -> TaskResult:
-    """审计链巡检（触发型：操作 / 登录 / 字段级变更三类日志，06_01 / 06_02）。
+    """审计链巡检（触发型：操作 / 登录 / 字段级变更 / 开放接口四类日志，06_01 / 06_02 / 01_02）。
 
     Args:
         ctx: 执行上下文（本执行体只提交请求，逐条重算在 platform 日志域）。

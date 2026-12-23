@@ -20,7 +20,7 @@ import pytest
 
 from bms_core.audit.hashchain import GENESIS_HASH
 from bms_core.audit.sha256 import Sha256HashChain
-from bms_core.audit.shards import LOG_TYPE_DATA_AUDIT, LOG_TYPE_LOGIN, LOG_TYPE_OPERATION
+from bms_core.audit.shards import LOG_TYPE_DATA_AUDIT, LOG_TYPE_LOGIN, LOG_TYPE_OPEN, LOG_TYPE_OPERATION
 from bms_core.audit.verifier import LOG_TYPES, AuditChainVerifier, ChainVerifyOutcome
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.models.platform.log import SHARD_STATUS_ARCHIVED
@@ -42,7 +42,7 @@ class TestChainVerifyOutcome(DbCase):
 
     def test_chain_constants(self) -> None:
         """可校验日志类型清单与链头常量。"""
-        assert list(LOG_TYPES) == [LOG_TYPE_OPERATION, LOG_TYPE_LOGIN, LOG_TYPE_DATA_AUDIT]
+        assert list(LOG_TYPES) == [LOG_TYPE_OPERATION, LOG_TYPE_LOGIN, LOG_TYPE_DATA_AUDIT, LOG_TYPE_OPEN]
         assert GENESIS_HASH == "0" * 64
 
 

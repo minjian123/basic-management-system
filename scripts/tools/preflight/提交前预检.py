@@ -123,6 +123,7 @@ RUNNABLE_STEPS: ConcurrentStableFrozenSet[str] = ConcurrentStableFrozenSet(
         "check_test_structure.py",
         "check_test_structure.py",
         "check_bare_collections.py",
+        "check_mid_columns.py",
         "check_snowflake_ids.py",
         "check_pragma_reason.py",
         "check_product_literals.py",

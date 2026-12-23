@@ -235,7 +235,7 @@ class WorkflowDbCase(ServiceDbCase):
 
 
 class OpenDbCase(ServiceDbCase):
-    """开放接口服务库用例基类（三张表随 01_02 落 open 服务租户库）。"""
+    """开放接口服务库用例基类（`sys_webhook` / `sys_webhook_log` 落 open 服务租户库；`sys_open_log` 归平台审计域）。"""
 
 
 class ReportSessionCase(ReportDbCase):

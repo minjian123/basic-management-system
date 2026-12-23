@@ -1,9 +1,10 @@
 """审计分片结构（基座）：分片表定义、月份工具与规范化记录（06_01 / 06_02 上移）。
 
 06_02 从 `platform.domains.log.schema` 上移到基座——操作 / 登录日志（`log` 域）与字段级变更审计
-（`audit` 域）共用同一份分片结构与规范化口径，链重算不会因两处定义漂移。
+（`audit` 域）共用同一份分片结构与规范化口径，链重算不会因两处定义漂移。开放接口调用审计
+（`open` 日志类型，01_02）沿用同一份结构定义，四类审计日志同库同链同台账。
 
-- 三张日志表为**逻辑表名**，物理表按月分片 `{逻辑表名}_{yyyyMM}`；本模块用 SQLAlchemy Core
+- 四张日志表为**逻辑表名**，物理表按月分片 `{逻辑表名}_{yyyyMM}`；本模块用 SQLAlchemy Core
   动态声明分片表（不进入 `Base.metadata`，不参与迁移链），由 `ensure_shard` 幂等建表。
 - 规范化记录是哈希链的**唯一口径**：写入与校验共用 `canonical_record`，键集合与值形态固定
   （ID 一律字符串、时间一律 UTC naive ISO8601 微秒），保证两侧重算逐字节一致。
@@ -28,7 +29,9 @@ __all__ = [
     "LOGIN_RECORD_FIELDS",
     "LOG_TYPE_DATA_AUDIT",
     "LOG_TYPE_LOGIN",
+    "LOG_TYPE_OPEN",
     "LOG_TYPE_OPERATION",
+    "OPEN_RECORD_FIELDS",
     "OPERATION_RECORD_FIELDS",
     "build_shard_table",
     "canonical_record",
@@ -48,11 +51,15 @@ LOG_TYPE_LOGIN = "login"
 LOG_TYPE_DATA_AUDIT = "data_audit"
 """字段级变更审计类型（06_02）。"""
 
+LOG_TYPE_OPEN = "open"
+"""开放接口调用审计类型（01_02）。"""
+
 LOGIC_TABLES: ConcurrentStableDict[str, str] = ConcurrentStableDict(
     {
         LOG_TYPE_OPERATION: "sys_operation_log",
         LOG_TYPE_LOGIN: "sys_login_log",
         LOG_TYPE_DATA_AUDIT: "sys_data_audit_log",
+        LOG_TYPE_OPEN: "sys_open_log",
     }
 )
 """日志类型 → 逻辑表名。"""
@@ -113,11 +120,30 @@ DATA_AUDIT_RECORD_FIELDS: ConcurrentStableList[str] = ConcurrentStableList(
 )
 """字段级变更审计参与链计算的字段（06_02）。"""
 
+OPEN_RECORD_FIELDS: ConcurrentStableList[str] = ConcurrentStableList(
+    (
+        "id",
+        "event_id",
+        "tenant_id",
+        "client_id",
+        "method",
+        "path",
+        "ip",
+        "status",
+        "cost_time",
+        "error_code",
+        "error_msg",
+        "occurred_at",
+    )
+)
+"""开放接口调用审计参与链计算的字段（01_02）。"""
+
 _RECORD_FIELDS: ConcurrentStableDict[str, ConcurrentStableList[str]] = ConcurrentStableDict(
     {
         LOG_TYPE_OPERATION: OPERATION_RECORD_FIELDS,
         LOG_TYPE_LOGIN: LOGIN_RECORD_FIELDS,
         LOG_TYPE_DATA_AUDIT: DATA_AUDIT_RECORD_FIELDS,
+        LOG_TYPE_OPEN: OPEN_RECORD_FIELDS,
     }
 )
 
@@ -267,6 +293,27 @@ def _data_audit_columns() -> list[Column[Any]]:  # bare-collections:allow（SQLA
     ]
 
 
+def _open_columns() -> list[Column[Any]]:  # bare-collections:allow（SQLAlchemy 列声明顺序由 Table 决定）
+    """开放接口调用审计分片列定义（01_02）。"""
+    return [
+        Column("id", SnowflakeId, primary_key=True, autoincrement=False, comment="主键（雪花 ID）"),
+        Column("event_id", String(64), nullable=False, comment="事件幂等键"),
+        Column("tenant_id", SnowflakeId, nullable=True, comment="租户主键"),
+        Column("client_id", String(64), nullable=False, comment="调用方应用标识"),
+        Column("method", String(8), nullable=False, comment="HTTP 方法"),
+        Column("path", String(512), nullable=False, comment="请求路径"),
+        Column("ip", String(64), nullable=True, comment="客户端 IP"),
+        Column("status", Integer, nullable=False, comment="HTTP 状态码"),
+        Column("cost_time", Integer, nullable=True, comment="耗时（毫秒）"),
+        Column("error_code", String(16), nullable=True, comment="业务错误码（成功为空）"),
+        Column("error_msg", String(512), nullable=True, comment="错误摘要（脱敏截断）"),
+        Column("occurred_at", DateTime, nullable=False, comment="事件发生时间（UTC）"),
+        Column("prev_hash", String(64), nullable=False, comment="前一条记录哈希"),
+        Column("record_hash", String(64), nullable=False, comment="本条记录哈希"),
+        Column("created_at", DateTime, nullable=False, comment="写入时间（UTC；分片键）"),
+    ]
+
+
 def build_shard_table(log_type: str, physical_table: str) -> Table:
     """声明一张分片表（独立 `MetaData`，不影响全局元数据）。
 
@@ -285,6 +332,8 @@ def build_shard_table(log_type: str, physical_table: str) -> Table:
         columns = _operation_columns()
     elif log_type == LOG_TYPE_LOGIN:
         columns = _login_columns()
+    elif log_type == LOG_TYPE_OPEN:
+        columns = _open_columns()
     else:
         columns = _data_audit_columns()
     table = Table(physical_table, metadata, *columns)
@@ -298,6 +347,10 @@ def build_shard_table(log_type: str, physical_table: str) -> Table:
         Index(f"idx_{physical_table}_username_occurred_at", table.c.username, table.c.occurred_at)
         Index(f"idx_{physical_table}_status_occurred_at", table.c.status, table.c.occurred_at)
         Index(f"idx_{physical_table}_ip", table.c.ip)
+        Index(f"idx_{physical_table}_occurred_at", table.c.occurred_at)
+    elif log_type == LOG_TYPE_OPEN:
+        Index(f"idx_{physical_table}_client_id_occurred_at", table.c.client_id, table.c.occurred_at)
+        Index(f"idx_{physical_table}_path_occurred_at", table.c.path, table.c.occurred_at)
         Index(f"idx_{physical_table}_occurred_at", table.c.occurred_at)
     else:
         Index(f"idx_{physical_table}_table_record", table.c.table_name, table.c.record_id)

@@ -28,6 +28,6 @@ class TestLogVerifyReexport(PlatformUnitCase):
         assert domain_verify.AuditChainVerifier is base_verifier.AuditChainVerifier
         assert domain_verify.ChainVerifyOutcome is base_verifier.ChainVerifyOutcome
 
-    async def test_log_types_cover_three_kinds(self) -> None:
-        """端点缺省全量校验的三类（含字段级变更）。"""
-        assert list(domain_verify.LOG_TYPES) == ["operation", "login", "data_audit"]
+    async def test_log_types_cover_four_kinds(self) -> None:
+        """端点缺省全量校验的四类（含字段级变更与开放接口日志）。"""
+        assert list(domain_verify.LOG_TYPES) == ["operation", "login", "data_audit", "open"]

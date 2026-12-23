@@ -1,6 +1,6 @@
 """审计分片启动预热与预创建（06_01）。
 
-- `ensure_audit_shards`：确保「当月 + 未来 `months_ahead` 月」两类日志分片存在（幂等）。
+- `ensure_audit_shards`：确保「当月 + 未来 `months_ahead` 月」四类日志分片存在（幂等）。
 - `bootstrap_audit_shards`：启动钩子——预热失败即拒启（任一分片建不出来，审计写路径的兜底也建不出来）。
 """
 
@@ -27,7 +27,7 @@ __all__ = ["bootstrap_audit_shards", "ensure_audit_shards"]
 
 _LOGGER = get_logger("bms.platform.log")
 _LOG_TYPES = tuple(LOGIC_TABLES)
-"""预创建的日志类型（三类：操作 / 登录 / 字段级变更；06_02 遗留由 14_01 补齐）。"""
+"""预创建的日志类型（四类：操作 / 登录 / 字段级变更 / 开放接口调用；由 `LOGIC_TABLES` 派生）。"""
 
 
 def _utc_now() -> datetime:

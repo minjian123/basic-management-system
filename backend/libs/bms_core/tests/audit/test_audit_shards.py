@@ -10,9 +10,11 @@ from bms_core.audit.shards import (
     DATA_AUDIT_RECORD_FIELDS,
     LOG_TYPE_DATA_AUDIT,
     LOG_TYPE_LOGIN,
+    LOG_TYPE_OPEN,
     LOG_TYPE_OPERATION,
     LOGIC_TABLES,
     LOGIN_RECORD_FIELDS,
+    OPEN_RECORD_FIELDS,
     OPERATION_RECORD_FIELDS,
     build_shard_table,
     canonical_record,
@@ -30,17 +32,18 @@ pytestmark = pytest.mark.kiwi_id(2690)
 
 
 class TestConstants(UnitCase):
-    """三类日志的逻辑表名与链字段口径。"""
+    """四类日志的逻辑表名与链字段口径。"""
 
     def test_logic_tables(self) -> None:
         assert list(LOGIC_TABLES.items()) == [
             (LOG_TYPE_OPERATION, "sys_operation_log"),
             (LOG_TYPE_LOGIN, "sys_login_log"),
             (LOG_TYPE_DATA_AUDIT, "sys_data_audit_log"),
+            (LOG_TYPE_OPEN, "sys_open_log"),
         ]
 
     def test_record_fields(self) -> None:
-        for fields in (OPERATION_RECORD_FIELDS, LOGIN_RECORD_FIELDS, DATA_AUDIT_RECORD_FIELDS):
+        for fields in (OPERATION_RECORD_FIELDS, LOGIN_RECORD_FIELDS, DATA_AUDIT_RECORD_FIELDS, OPEN_RECORD_FIELDS):
             assert fields[0] == "id"
             assert fields[-1] == "occurred_at"
             assert "event_id" in fields
@@ -103,6 +106,7 @@ class TestTableNames(UnitCase):
         assert shard_table_name(LOG_TYPE_OPERATION, "202611") == "sys_operation_log_202611"
         assert shard_table_name(LOG_TYPE_LOGIN, "202611") == "sys_login_log_202611"
         assert shard_table_name(LOG_TYPE_DATA_AUDIT, "202611") == "sys_data_audit_log_202611"
+        assert shard_table_name(LOG_TYPE_OPEN, "202611") == "sys_open_log_202611"
 
     def test_unknown_log_type_is_rejected(self) -> None:
         with pytest.raises(KeyError):
@@ -147,6 +151,14 @@ class TestBuildShardTable(UnitCase):
         assert set(table.c.keys()) == set(DATA_AUDIT_RECORD_FIELDS) | {"prev_hash", "record_hash", "created_at"}
         assert "idx_sys_data_audit_log_202611_table_record" in indexes
         assert "idx_sys_data_audit_log_202611_operator_occurred" in indexes
+
+    def test_open_table(self) -> None:
+        table = build_shard_table(LOG_TYPE_OPEN, "sys_open_log_202611")
+        indexes = {index.name for index in table.indexes}
+
+        assert set(table.c.keys()) == set(OPEN_RECORD_FIELDS) | {"prev_hash", "record_hash", "created_at"}
+        assert "idx_sys_open_log_202611_client_id_occurred_at" in indexes
+        assert "idx_sys_open_log_202611_path_occurred_at" in indexes
 
     def test_event_id_is_unique(self) -> None:
         table = build_shard_table(LOG_TYPE_OPERATION, "sys_operation_log_202611")

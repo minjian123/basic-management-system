@@ -78,6 +78,6 @@ class TestOpenPackageShape(ServiceUnitCase):
         """本服务承载的业务域为 `open`（与域布局反向一致）。"""
         assert list(DOMAINS) == ["open"]
 
-    async def test_model_modules_empty_placeholder(self) -> None:
-        """空模型清单占位（三张表模型与模型模块清单归 01_02 落地）。"""
-        assert list(model_modules("open")) == []
+    async def test_model_modules_registered(self) -> None:
+        """模型清单指向 webhook 两表模型模块（`sys_open_log` 归平台审计域，不建实体模型）。"""
+        assert list(model_modules("open")) == ["bms_open.domains.open.models.webhook"]

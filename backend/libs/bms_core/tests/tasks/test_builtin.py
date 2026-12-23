@@ -199,8 +199,8 @@ class TestCatalog(UnitCase):
         assert builtin_spec_of("not_exists") is None
 
     def test_audit_types_covered(self) -> None:
-        """审计巡检覆盖操作 / 登录 / 字段级变更三类。"""
-        assert list(AUDIT_LOG_TYPES) == ["operation", "login", "data_audit"]
+        """审计巡检覆盖操作 / 登录 / 字段级变更 / 开放接口四类。"""
+        assert list(AUDIT_LOG_TYPES) == ["operation", "login", "data_audit", "open"]
 
 
 class TestCatalogSource(UnitCase):
