@@ -1,24 +1,18 @@
 #!/usr/bin/env python3
-"""任务实施 / 测试记录随批与完成闸门（2026-12-13 拍板）。
+"""任务实施 / 测试记录完成闸门（2026-12-13 拍板，2026-12-23 调整）。
 
-为什么需要：规范原先把实施 / 测试记录写成「任务完成后生成」，开发时的命令、失败与处置容易丢失，
-事后补写只剩结论。本闸门强制两件事：
+为什么需要：开发时的命令、失败与处置容易丢失，事后补写只剩结论。本闸门约束**计划表已标
+「已完成」的任务**必须有实施 + 测试记录，且含批次 / 命令 / 结果 / 改动文件 / 问题等实质
+内容；只有标题、空表或占位词（待填 / TODO / 略 / 同上 / 见提交）判失败。
 
-1. **同提交**：推送环按 `origin/main..HEAD` **逐个提交**校验——某提交 scope 是任务编号（如
-   `feat(16)`）且改了后端 / 前端 / 脚本 / 运行期部署配置，却没在同一提交里更新该任务树的
-   `实施/` 或 `测试/` 记录，即失败；后补记录另起提交不能补救。提交环先跑完成闸门与内容下限。
-2. **内容下限**：计划表标「已完成」的任务必须有实施 + 测试记录，且含批次 / 命令 / 结果 /
-   改动文件 / 问题等实质内容；只有标题、空表或占位词（待填 / TODO / 略 / 同上 / 见提交）判失败。
-
-窄豁免：提交信息含 `task-record:allow <至少 8 字理由>` 时跳过同提交判定（只允许工具链 / 跨仓
-改动，业务改动不得使用）；完成闸门与内容下限不受豁免。
+2026-12-23 拍板：**取消「同提交」判定**——不再要求每批代码 / 配置提交同时带记录，也不再由
+commit-msg 钩子或推送环按提交逐个校验；该判定倒逼实施前先填记录，记录质量反而更差。记录
+建议随实施即时记，提交不强制，任务完成时补齐并由本闸门校验。
 
 用法::
 
-    python3 scripts/tools/base_check/check_task_records.py [仓库根] [--files-from -]
+    python3 scripts/tools/base_check/check_task_records.py [仓库根]
     python3 scripts/tools/base_check/check_task_records.py --self-test
-
-`--files-from -` 从标准输入读改动清单（每行一个仓根相对路径）；提交环由预检自动喂入。
 
 退出码：0 通过 / 1 违规 / 2 参数或规则错误。
 """
@@ -28,7 +22,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 from typing import cast
@@ -52,31 +45,7 @@ _REQUIRED_TEST = ConcurrentStableFrozenList(
 _PLACEHOLDER = re.compile(r"^(?:待填|TODO|待补|略|同上|见提交|待定)(?:[（(].*[）)])?$", re.IGNORECASE)
 _RESULT = re.compile(r"通过|失败|passed|failed|退出码|\d+(?:\.\d+)?%", re.IGNORECASE)
 _COMMAND = re.compile(r"pytest|ruff|pyright|python|uv |node |npm |pnpm |git |ops\.", re.IGNORECASE)
-_CODE_PREFIXES = (
-    "backend/",
-    "frontend/",
-    "scripts/",
-    "deploy/compose/",
-    "deploy/registry/",
-    "deploy/ci/",
-    "deploy/gateway/",
-    "deploy/keycloak/",
-    "deploy/observability/",
-    "deploy/postgres/",
-    "deploy/setup/",
-    "deploy/initdata/",
-)
-_CODE_SUFFIXES = (".py", ".toml", ".yml", ".yaml", ".ts", ".tsx", ".vue", ".mjs", ".js", ".json", ".sql")
 _TASK_ID = re.compile(r"^\d{2}_\d{2}$")
-_SCOPE = re.compile(r"^[a-z]+\(([^)]+)\)", re.IGNORECASE)
-
-
-def _read_files(root: Path, files_from: str) -> ConcurrentStableList[str]:
-    """读取改动清单（`-` 为标准输入；空表示全仓扫描）。"""
-    if not files_from:
-        return ConcurrentStableList()
-    raw = sys.stdin.read() if files_from == "-" else Path(files_from).read_text(encoding="utf-8")
-    return ConcurrentStableList(line.strip().replace("\\", "/") for line in raw.splitlines() if line.strip())
 
 
 def _section(text: str, title: str) -> str:
@@ -270,90 +239,8 @@ def _completion_problems(root: Path) -> ConcurrentStableList[str]:
     return problems
 
 
-def _same_commit_problems(files: ConcurrentStableList[str], message: str) -> ConcurrentStableList[str]:
-    """代码 / 配置提交必须同时更新任务记录。"""
-    problems: ConcurrentStableList[str] = ConcurrentStableList()
-    allow = re.search(r"task-record:allow\s+(\S.{7,})", message)
-    if allow:
-        return problems
-    match = _SCOPE.search(message.strip())
-    if not match:
-        return problems
-    scope = match.group(1).strip()
-    if not re.fullmatch(r"\d{2}", scope):
-        return problems
-    code = ConcurrentStableList(rel for rel in files if rel.startswith(_CODE_PREFIXES) and rel.endswith(_CODE_SUFFIXES))
-    if not code:
-        return problems
-    records = ConcurrentStableList(
-        rel
-        for rel in files
-        if rel.startswith("bms文档/项目/") and f"/任务/{scope}_" in rel and ("/实施/" in rel or "/测试/" in rel)
-    )
-    if not records:
-        problems.add(
-            f"提交 scope={scope} 改了 {len(code)} 个代码 / 配置文件，但暂存区没有同时更新"
-            f"该任务树的 实施/ 或 测试/ 记录；请补记录后再提交（工具链改动可用 task-record:allow <理由>）"
-        )
-    return problems
-
-
-def _commit_range_problems(root: Path) -> ConcurrentStableList[str]:
-    """按待推提交逐个校验「代码 / 配置提交同提交更新记录」。
-
-    提交钩子拿不到当前提交信息（`.git/COMMIT_EDITMSG` 在钩子后才写入），故同提交判定放在
-    推送环按 `origin/main..HEAD` 逐提交做：某提交改了任务 scope 的代码 / 配置，却没在该提交里
-    改对应任务树的记录，即失败；后补记录另起提交不能补救。
-    """
-    problems: ConcurrentStableList[str] = ConcurrentStableList()
-    log = subprocess.run(
-        ["git", "-C", str(root), "log", "--format=%H%x1f%s", "origin/main..HEAD"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    if log.returncode != 0:
-        return problems
-    for line in log.stdout.splitlines():
-        if "\x1f" not in line:
-            continue
-        commit, subject = line.split("\x1f", 1)
-        if re.search(r"task-record:allow\s+\S.{7,}", subject):
-            continue
-        match = _SCOPE.search(subject.strip())
-        if not match or not re.fullmatch(r"\d{2}", match.group(1).strip()):
-            continue
-        scope = match.group(1).strip()
-        changed = subprocess.run(
-            ["git", "-C", str(root), "-c", "core.quotepath=false", "show", "--name-only", "--format=", commit],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        ).stdout
-        files = ConcurrentStableList(item.strip().replace("\\", "/") for item in changed.splitlines() if item.strip())
-        code = ConcurrentStableList(
-            rel for rel in files if rel.startswith(_CODE_PREFIXES) and rel.endswith(_CODE_SUFFIXES)
-        )
-        if not code:
-            continue
-        records = ConcurrentStableList(
-            rel
-            for rel in files
-            if rel.startswith("bms文档/项目/") and f"/任务/{scope}_" in rel and ("/实施/" in rel or "/测试/" in rel)
-        )
-        if not records:
-            problems.add(
-                f"提交 {commit[:8]}「{subject}」改了 {len(code)} 个代码 / 配置文件，"
-                f"但同一提交没有更新任务 {scope} 的 实施/ 或 测试/ 记录；"
-                "请把记录与代码放在同一提交（工具链改动可用 task-record:allow <理由>）"
-            )
-    return problems
-
-
 def _self_test() -> int:
-    """自测：有效 / 骨架记录与同提交判定。"""
+    """自测：有效 / 骨架记录判定。"""
     valid_impl = (
         "## 1. 实施信息\n\n| 任务 | x |\n| --- | --- |\n| 实施日期 | 2026-12-13 |\n\n"
         "## 2. 实施概览\n\n本批实现数据种子预检、执行器计数与 CLI 收口。\n\n"
@@ -386,12 +273,6 @@ def _self_test() -> int:
         pass
     else:
         problems.add("自测失败：骨架测试记录未被拒绝")
-    if _same_commit_problems(ConcurrentStableList(("backend/a.py",)), "feat(16): 改动") == []:
-        problems.add("自测失败：同提交缺记录未被拒绝")
-    if _same_commit_problems(
-        ConcurrentStableList(("backend/a.py", "bms文档/项目/02/任务/16_x/16_x_02_y/实施/a.md")), "feat(16): 改动"
-    ):
-        problems.add("自测失败：同提交有记录仍被拒绝")
     if problems:
         for item in problems:
             print(f"[自测失败] {item}")
@@ -402,29 +283,20 @@ def _self_test() -> int:
 
 def main(argv: ConcurrentStableList[str] | None = None) -> int:
     """入口。"""
-    parser = argparse.ArgumentParser(description="任务实施 / 测试记录随批与完成闸门")
+    parser = argparse.ArgumentParser(description="任务实施 / 测试记录完成闸门")
     parser.add_argument("root", nargs="?", default=".", help="仓库根")
-    parser.add_argument("--files-from", default="", help="改动清单（`-` 为标准输入；手工核对用）")
-    parser.add_argument("--commit-msg", default="", help="提交信息文件（手工核对用）")
     parser.add_argument("--self-test", action="store_true", help="只跑自测")
     args = parser.parse_args(argv)
     if args.self_test:
         return _self_test()
     root = Path(args.root).resolve()
-    problems: ConcurrentStableList[str] = ConcurrentStableList()
-    if args.commit_msg:
-        files = _read_files(root, args.files_from)
-        message = Path(args.commit_msg).read_text(encoding="utf-8", errors="replace")
-        problems.extend(_same_commit_problems(files, message))
-    else:
-        problems.extend(_commit_range_problems(root))
-    problems.extend(_completion_problems(root))
+    problems = _completion_problems(root)
     if problems:
         print(f"[check_task_records] 不通过：{len(problems)} 项")
         for item in problems:
             print(f"  - {item}")
         return 1
-    print("[check_task_records] 通过：同提交记录与已完成任务记录内容下限均满足")
+    print("[check_task_records] 通过：已完成任务记录存在性与内容下限均满足")
     return 0
 
 

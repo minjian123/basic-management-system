@@ -463,7 +463,7 @@ label = "文档：check_status"
 cmd = ["{python}", "scripts/tools/check_docs/check_status.py", "--root", "{root}"]
 
 [[preflight.steps]]
-label = "记录：任务实施 / 测试记录随批与完成闸门"
+label = "记录：任务实施 / 测试记录完成闸门（已完成任务记录存在性与内容下限）"
 cmd = ["{python}", "scripts/tools/base_check/check_task_records.py", "{root}"]
 
 # 初始化数据（16-4）：声明 / 数据文件 / 渲染器任一改动后，生成物与清单必须同步重生成。
