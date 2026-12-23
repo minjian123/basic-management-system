@@ -1,6 +1,6 @@
 # deepseek_harness Windows 桌面版部署使用说明
 
-> mjpc（Windows 11 侧）· DeepSeek Harness 桌面版 `0.3.0-rc.2`（Electron 44.11.5）· 插件市场、Our Free Model 与 dsh-purge 的安装与更新（2026-12-15 升级）
+> mjpc（Windows 11 侧）· DeepSeek Harness 桌面版 `0.3.0-rc.4`（Electron 44.11.5）· 插件市场与 dsh-purge 的安装与更新（2026-12-23 升级；Our Free Model 已于本次卸载）
 
 [文档首页](../../../文档首页.md) › 资料 › [AI](../) › [windows](./) › deepseek_harness Windows 桌面版部署使用说明
 
@@ -35,22 +35,26 @@ C:\Users\<用户>\AppData\Local\Programs\DeepSeek Harness\
 ├── version                       # Electron 版本（本机 44.11.5）
 ├── Uninstall DeepSeek Harness.exe
 └── resources\
-    ├── app.asar                  # 应用主体（约 233 MB；dsh-purge 应用宿主补丁后解包为 app\，原档改名 app.asar.bak）
+    ├── app.asar                  # 官方安装后的应用主体（约 233.5 MB / 244,857,701 字节）
+    ├── app\                      # dsh-purge 应用后解包的宿主（见 4.5）；健康状态下没有 app.asar
+    ├── app.asar.purge-<token>.bak # 解包时原档改名保留的归档（整档回滚用，1.8.22 命名；旧版为 app.asar.bak）
+    ├── app.asar.purge-handoff.json # dsh-purge 解包换包交接记录（1.8.22 起，旁边另有 .log / .broker.log）
     ├── app.asar.unpacked\        # 原生模块（node-pty / sherpa-onnx / libreoffice-kit 等）
     ├── runtime\                  # 内置运行时
     │   ├── versions.json         # node 24.22.3 / pnpm 11.28.5
     │   ├── bin\                  # 内置 node
-    │   ├── cli\bin\dsh.cmd       # dsh 命令包装（未加入 PATH，见 2.2）
+    │   ├── cli\bin\dsh.cmd       # dsh 命令包装（未加入 PATH，见 2.2；打补丁后由 dsh-purge 改写，原档 .dsh-purge.bak）
     │   └── primary-runtime\      # node / pnpm 依赖
     └── app-update.yml            # 自动更新源（stable 通道）
 ```
 
-应用整体约 **1.4 GB**（含内置 node、pnpm 及其库；打 dsh-purge 宿主补丁并保留两份快照后约 2.6 GB，清理旧快照后约 2.1 GB，见 4.5.4）。版本信息有两层，不要混：
+应用整体约 **1.6 GB**（2026-12-23 实测安装目录 1,618.1 MB / 31,313 个文件；打 dsh-purge 宿主补丁后 `resources\` 约 1,250 MB，
+其中解包宿主 `app\` 495.0 MB、原档备份 233.5 MB、`runtime\` 257.9 MB、`app.asar.unpacked\` 263.3 MB，见 4.5.4）。版本信息有两层，不要混：
 
 | 项 | 取值 | 来源 |
 | --- | --- | --- |
 | Electron 版本 | 44.11.5 | 安装目录 `version` 文件 |
-| 应用版本 | 0.3.0-rc.2 | `app.asar` 内根 `package.json` 的 `name: @deepseek-ai/dsh-desktop` |
+| 应用版本 | 0.3.0-rc.4 | `resources\app\dsh\package.json` 的 `version`（解包后；安装时为 `app.asar` 内根 `package.json`，`name: @deepseek-ai/dsh-desktop`） |
 | 内置运行时 | node 24.22.3 / pnpm 11.28.5 | `resources\runtime\versions.json` |
 
 ### 2.2 与源码版的关键差异 <a id="install-diff"></a>
@@ -61,34 +65,49 @@ C:\Users\<用户>\AppData\Local\Programs\DeepSeek Harness\
   把 `dsh` 换成该全路径即可，不需要另建 shim。
 - **profile 固定为 `desktop`**：环境变量 `DSH_PROFILE=desktop`，profile 目录 `C:\Users\<用户>\.dsh\profiles\desktop\`。
   桌面端**独占**该 profile——运行中的桌面进程持有它，装/改插件前必须完全退出 DSH（5.2）；CLI 本身不会拒绝 `--profile desktop`。
-- **Web 服务由应用托管**：主进程派生一个 `dsh-desktop-host` 子进程跑 Web 服务，端口**随机**（本机实测 `127.0.0.1:60910` / `63976`），
+- **Web 服务由应用托管**：主进程派生一个 `dsh-desktop-host` 子进程跑 Web 服务，端口**随机**（本机实测 `127.0.0.1:60910` / `63976` / `64779`），
   仅监听 `127.0.0.1`。浏览器访问由应用内的 WebView 承载，一般不单独开浏览器。
 
-### 2.3 升级流程（2026-12-15 实测 0.2.2-rc.5 → 0.3.0-rc.2） <a id="upgrade"></a>
+### 2.3 升级流程（2026-12-23 实测 0.3.0-rc.2 → 0.3.0-rc.4） <a id="upgrade"></a>
 
 更新源为 `https://download.deepseek.com/dsh-desk/feeds/win-x64/stable.yml`（`app-update.yml` 的 `channel: stable`）；
-2026-12-15 清单值：`version: 0.3.0-rc.2`、`size: 312603688`、`sha512: NZ65rWC/sdicOeSLc57jshUH9ELEtakAJBkWCgR9IoEXKX/8ovks6DuJlNZ7UOp+ASKtGMRp5a4mC5FLKUQISw==`。
+2026-12-23 清单值：`version: 0.3.0-rc.4`、`size: 312770288`、`sha512: v17xQYa8xEJT+McY7D4PJmrMO/Rz+R2h447gAtECY1OVO8AWh10tzFqEKc9I43Xhi7uU5r9MXpazyGZEAhls2A==`
+（文件名 `deepseek-harness-0.3.0-rc.4-win-x64.exe`，下载后须核对 `size` / `sha512` 与清单一致）。
 
 1. **备份与完全退出**：先把 `profiles\desktop\` 的 `package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`cordis.patch.yml`
-   复制到 `.update-backup-<时间戳>\`；结束全部 `DeepSeek Harness.exe` 进程（含主进程、host、renderer）。
-2. **静默安装并修复 runtime 缺失**：下载对应安装包并核对 `size` / `sha512`，执行 `Start-Process <安装包> -ArgumentList "/S" -Wait`。
-   实测首次 `/S` 只写了 `app.asar` / `app.asar.unpacked` 且清掉了旧的 `resources\app` 与旧快照，**`resources\runtime` 为空**；
-   退出码 0 后用同一安装包再跑一次 `/S`，`runtime` 恢复为 6785 个文件。核对 `version`=44.11.5、
-   `resources\runtime\versions.json`（node 24.22.3 / pnpm 11.28.5）、`primary-runtime\dependencies\node\bin\node.exe` 存在。
+   复制到 `.update-backup-<时间戳>\`（连同 `~\.dsh\prompt-inject.md`）；结束全部 `DeepSeek Harness` 与 `dsh-cua-windows` 进程。
+2. **静默安装（含 runtime 缺失兜底）**：`Start-Process <安装包> -ArgumentList "/S" -Wait`。2026-12-23 实测首次 `/S` 即写全
+   `app.asar` / `app.asar.unpacked` / `runtime`（`runtime` 6,200 个文件，退出码 0，耗时约 20 秒），**未复现**首次缺 `runtime`；
+   仍建议装完核对 `version`=44.11.5、`resources\runtime\versions.json`（node 24.22.3 / pnpm 11.28.5）、
+   `primary-runtime\dependencies\node\bin\node.exe`，缺任何一项再用同一安装包补跑一次 `/S`。
+   官方安装程序会**整个替换** `resources\` 顶层：旧解包宿主 `app\`、旧 `app.asar.bak`、旧 `app.dshpurge-prev*` 快照与
+   handoff 文件一并清掉，`dsh.cmd` 回到官方版本（`dsh.cmd.dsh-purge.bak` 仍在）——升级前不要指望旧补丁或旧快照还在。
 3. **更新插件**：用新 runtime 的内置 node/pnpm（4.3.2 同款路径）改 `package.json` 版本并 `pnpm install --no-frozen-lockfile`。
-   本次升到 `@changfenhuang/dsh-genui` 0.18.1、`@michengai/dsh-btw` 1.4.7、`dsh-context` 0.95.3、`dsh-rewind-plugin` 0.28.0、
-   `dsh-unlag` 1.17.20、`dshmarket` 1.88.2、`dsh-purge-community` 1.7.33；`dsh-codebuddy-cli` 0.4.15、`dsh-qwen-studio` 3.1.3 不变。
-   本次新版本均需先补进 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude`（4.3.3）。Our Free Model 走 4.4.3 单独升级（本次 2.9.2 → 3.1.0）。
-4. **重打 dsh-purge 宿主补丁**：按 4.5.2 先跑 `lib/reapply-cli.js`（解包 + 写入），再跑 `community.js apply` 补前端包，最后
-   `selfcheck --json`；1.7.33 对 0.3.0-rc.2 需要两处本地兼容补丁（见 4.5.2）。
-5. **宿主启动迁移与兼容门禁**：0.3.0-rc.2 首次启动会自动往 `dsh.profile.bundles` 插入 `@deepseek-ai/dsh-desktop-host`；
-   同时按插件的 `peerDependencies` 检查兼容性，`dsh-question-layout@1.0.0` 因写着 `<0.3.0-0` 被拒绝加载，本次把本地插件
-   `~\.dsh\plugins\dsh-question-layout\package.json` 的 `peerDependencies` 放宽为 `>=0.2.0-rc.1 <0.4.0-0` 后重启正常。
-6. **启动验收**：5 个进程（主进程 + host + renderer + gpu + utility），`dsh-desktop-host` 监听 `127.0.0.1:<随机端口>`，
-   `AppData\Roaming\@deepseek-ai\dsh-desktop\logs\` 无新 `crash-*.log`。
+   本次版本变化：`@changfenhuang/dsh-genui` 0.19.0 → 0.21.0、`@michengai/dsh-btw` 1.4.7 → 1.5.0、`dsh-context` 0.97.0 → 0.99.0、
+   `dsh-codebuddy-cli` `^0.4.15` → `^0.5.1`（实装 0.5.1）、`dsh-purge-community` 1.7.33 → 1.8.22；
+   `dsh-rewind-plugin` 0.29.0、`dsh-unlag` 1.17.20、`dshmarket` 1.88.8、`dsh-qwen-studio` 3.1.3 已是最新不变。
+   新版本均须先补进 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude`（4.3.3）：`@michengai/dsh-btw` 那一行追加 `|| 1.5.0`，
+   新增 `@changfenhuang/dsh-genui@0.21.0`、`dsh-context@0.99.0`、`dsh-codebuddy-cli@0.5.1` 三行。
+   Our Free Model 已于本次一并彻底卸载（依赖 / vendor / 数据目录全清，见 4.4）。
+4. **重打 dsh-purge 宿主补丁**：按 4.5.2 先跑 `lib/reapply-cli.js`（解包 + 写入），再跑 `community.js apply` 补前端包，
+   最后 `selfcheck --json`。**1.8.22 原生支持 0.3.0-rc.4，不需要** 1.7.33 在 rc.2 上的两处本地兼容补丁（见 4.5.2 历史说明）；
+   实测 `reapply` 输出 `ok=true`、`applied=49`、`failed=0`、`renamed=false`、`needsFullQuit=true`、`cmdFlashOk=true`，
+   原 `app.asar` 改名保留为 `app.asar.purge-<token>.bak`（1.8.22 命名，不再是 `app.asar.bak`）。
+5. **启动与兼容门禁**：`apply` 结束后 DSH 不会留在运行态（handoff 记 `complete`，提示 `Open DSH manually to load disk patches.`），
+   需**手动重开** DSH。重开后 `~\.dsh\dsh-purge\applied.json` 从 `pending-reload` 转为 `boot-verified`；
+   手动 `Start-Process "DeepSeek Harness.exe"` 约 20 秒内进程齐全，`audit.jsonl` 记 `host_version: 0.3.0-rc.4`、
+   `applied: 49` / 补前端 `applied: 3`、`failed: 0`。此前 2026-12-15 首次上 0.3.0 时放宽的本地插件
+   `~\.dsh\plugins\dsh-question-layout\package.json` `peerDependencies`（`>=0.2.0-rc.1 <0.4.0-0`）在 rc.4 继续可用，
+   本次未再出现兼容门禁拒绝。
+6. **启动验收**：6 个 `DeepSeek Harness` 进程 + 2 个 `dsh-cua-windows` 进程，`dsh-desktop-host` 监听 `127.0.0.1:64779`，
+   `AppData\Roaming\@deepseek-ai\dsh-desktop\logs\` 无新 `crash-*.log`（最新仍是 2026-12-11 的旧日志）。
 
-> 注意：本次升级时 profile 的 `bundles` 里原本就没有 `dsh-our-free-model`，因此 Our Free Model 文件升到 3.1.0 后仍未被宿主加载，
-> `~\.dsh\our-free-model\settings.json` 的 `installedVersion` 也停在 2.9.2；要启用需把它加回 `bundles` 并重启。
+> 历史实测（2026-12-15，0.2.2-rc.5 → 0.3.0-rc.2）：当时首次 `/S` 只写 `app.asar` / `app.asar.unpacked` 而 `resources\runtime` 为空，
+> 二次 `/S` 才恢复 6,785 个文件；所以 2.3 第 2 步的二次 `/S` 兜底仍然保留。0.3.0-rc.2 时插件版本为 genui 0.18.1、dsh-btw 1.4.7、
+> dsh-context 0.95.3、dsh-rewind-plugin 0.28.0、dshmarket 1.88.2、dsh-purge-community 1.7.33（含 rc.2 本地兼容补丁）。
+>
+> 注意（历史）：profile 的 `bundles` 里一直没有 `dsh-our-free-model`，因此 Our Free Model 文件即使升过级也不会被宿主加载；
+> 该插件已于 2026-12-23 彻底卸载（见 4.4），`~\.dsh\our-free-model\` 数据目录已一并删除。
 
 ## 3. 数据目录 <a id="dirs"></a>
 
@@ -108,16 +127,15 @@ C:\Users\<用户>\.dsh\                # DSH_HOME（DSH 自身数据）
 │   ├── pnpm-workspace.yaml        # 发布新鲜度白名单 allowBuilds 等
 │   ├── cordis.patch.yml           # 用户补丁层（模型、端口、插件配置）
 │   ├── node_modules\              # 插件实际安装位置
-│   ├── vendor\dsh-our-free-model\ # Our Free Model 以本地链接方式装入
+│   ├── vendor\                     # 本地链接插件的实体目录（dsh-our-free-model 已卸载，现为空）
 │   └── .plugin-manager\logs\      # 每次安装/更新的 pnpm 日志
 ├── .credentials.yaml              # API Key（write-only）
 ├── sessions\ / storages\          # 会话与存储
 ├── logs\                          # 启动诊断（startup-*.log）
 ├── prompt-inject.md               # dsh-purge 注入文件（每步重贴，见 4.5）
-├── dsh-purge\                     # dsh-purge 状态（applied.json / installed-rev 等）
-├── dsh-purge-community\backups\   # dsh-purge 写宿主前的快照
+├── dsh-purge\                     # dsh-purge 状态（applied.json / installed-rev / update-status.json 等）
+├── dsh-purge-community\           # dsh-purge 写宿主前的快照（backups\）、审计（audit.jsonl）与对象库（objects\）
 ├── dsh-market\                    # 插件市场的构建标识
-└── our-free-model\                # Our Free Model 数据（设置、目录缓存、备份）
 ```
 
 > 桌面版**没有** `~/.dsh/settings.yaml`（源码版有）；模型与 provider 配置改由 `profiles\desktop\cordis.patch.yml` 承载。
@@ -259,159 +277,26 @@ $pnpm = "C:\Users\$env:USERNAME\AppData\Local\Programs\DeepSeek Harness\resource
 Push-Location $prof; & $node $pnpm install --frozen-lockfile; Pop-Location
 ```
 
-### 4.4 Our Free Model（dsh-our-free-model） <a id="plugins-ofm"></a>
+### 4.4 Our Free Model（dsh-our-free-model，已卸载） <a id="plugins-ofm"></a>
 
-在 DSH 内直连免密免费模型（DeepSeek V4.1 Flash、Kimi K3 等），无需登录、注册或填 API Key；2.0 起另接入
-CodeArts、CodeBuddy、WorkBuddy、Qoder、TRAE、Cline 等账号渠道，并提供 Token 用量看板与 OpenAI 兼容的本地转发端口。
+**已于 2026-12-23 按用户确认彻底卸载**（不再需要）。卸载前它是 `link:vendor/dsh-our-free-model` 本地链接依赖（3.1.0），
+**从未在 `dsh.profile.bundles` 登记**，因此宿主本来就不加载它；卸载不影响 DSH 启动、会话与模型配置。
 
-| 项 | 值 |
+卸载内容（2026-12-23 实测；`cordis.patch.yml` 无任何 OFM 引用，未改动）：
+
+| 项 | 处理结果 |
 | --- | --- |
-| 包名 / 版本 | `dsh-our-free-model`，当前 3.1.0（2026-12-15 由 2.9.2 按签名清单手工升级，步骤见 4.4.3；该 profile 的 `bundles` 当前未登记它，宿主不加载） |
-| 仓库 | <https://github.com/Ebony-Vinyl/dsh-our-free-model>（MIT） |
-| 安装形态 | **本地链接**：`profiles\desktop\vendor\dsh-our-free-model`，`dependencies` 记 `link:vendor/dsh-our-free-model` |
-| 界面入口 | 设置页分区「Our Free Model」（`settings.section` id `our-free-model`），含「插件升级」小节 |
-| 数据目录 | `~\.dsh\our-free-model\`：`settings.json`（开关与偏好）、`updates.json`（升级历史）、`rollback\`（备份） |
-| 升级入口 | 设置页 → Our Free Model →「插件升级」→「检查更新」/「恢复备份」 |
+| profile 依赖 | 从 `profiles\desktop\package.json` 删除 `dsh-our-free-model`，并用内置 pnpm `install --no-frozen-lockfile` 同步 `pnpm-lock.yaml`（无 OFM 残留） |
+| `node_modules` 链接 | 删除 `profiles\desktop\node_modules\dsh-our-free-model` 符号链接（pnpm 只移了锁条目，旧链接需手工清掉——见 5.3） |
+| vendor 代码 | 删除 `profiles\desktop\vendor\dsh-our-free-model\`（9.2 MB / 156 文件，3.1.0） |
+| 数据目录 | 删除 `~\.dsh\our-free-model\`（288.8 MB / 140 文件，含 `settings.json`、`updates.json`、`rollback\`、`engine-runtime`、`extensions` 等） |
 
-#### 4.4.1 与插件市场的更新方式完全不同 <a id="plugins-ofm-update"></a>
+历史记录：卸载前最后版本为 3.1.0（2026-12-15 由 2.9.2 手工升级，最新 feed 为 3.1.2），`settings.json` 的 `installedVersion`
+停在 2.9.2（未在 `bundles` 启用，从未被宿主加载）。升级与手工脚本的详细步骤见本文档旧版（bms 仓提交历史）。
 
-Our Free Model **不走 pnpm、不走插件市场**，而是自己从 GitHub 拉取签名清单后逐文件替换：
-
-```mermaid
-flowchart LR
-  A["设置页点「检查更新」"] --> B["拉取 feed/manifest.json<br/>（raw.githubusercontent / jsdelivr / ghfast 多源）"]
-  B --> C{"Ed25519 签名<br/>校验通过?"}
-  C -->|否| X["拒绝升级<br/>（防伪造清单）"]
-  C -->|是| D["下载文件到 staging 目录"]
-  D --> E["逐文件 SHA-256 校验"]
-  E -->|不符| X
-  E -->|通过| F["备份当前版本到 rollback/"]
-  F --> G["替换安装目录文件"]
-  G --> H["热重载插件（无需重装 DSH）"]
-```
-
-要点：
-
-- **不需要动 `package.json` 与锁文件**，也不要用 pnpm 去装它——它是以 `link:` 方式挂进 profile 的本地目录，
-  pnpm 管不到它的内部文件。
-- 升级**失败可回滚**：设置页「恢复备份」按钮，对应 `~\.dsh\our-free-model\rollback\` 里的上一版文件。
-- 升级历史记在 `updates.json`，每次含 `from`/`to`/`ok`/`error`；排障先看这个文件。
-- 常见失败：`staging failed: … The operation was aborted due to timeout` 是下载超时（本机实测过一次，重试即成功）；
-  `size X != manifest Y` 是清单与文件不匹配（上游发布瞬间抓到了半成品，等几分钟重试）。
-
-#### 4.4.2 版本口径 <a id="plugins-ofm-version"></a>
-
-`settings.json` 里有三个版本字段，排查时按此判断：
-
-| 字段 | 含义 |
-| --- | --- |
-| `installedVersion` | 磁盘上已安装的版本。**实测只在热重载激活成功时写入**：普通启动与手工替换都不会刷新（2026-11-23 装到 2.9.0 后仍停在 2.5.7；2026-11-30 复核已刷新为 2.9.2）。3.1.0 的 `index.js` 会在加载时把 `installedVersion` 对齐包版本（2026-12-15 起；但本机 `bundles` 未启用该插件，故仍停在 2.9.2）。判断版本以 `vendor\dsh-our-free-model\package.json` 与设置页显示为准 |
-| `updateNotifiedFor` | 已提示过的新版本（不代表已安装） |
-| `catalogSyncedAt` | 模型清单上次同步时间（与插件版本无关） |
-
-#### 4.4.3 手工升级（可脚本执行） <a id="plugins-ofm-manual"></a>
-
-设置页「检查更新」反复报 `staging failed: … aborted due to timeout` 时改走本节：**不点界面按钮**，由脚本按官方签名清单
-直接把文件装进去。全程不碰 pnpm 与锁文件（4.4.1），失败可用 `rollback\` 回滚。
-
-```mermaid
-flowchart LR
-  A["完全退出 DSH"] --> B["拉 feed/manifest.json<br/>Ed25519 验签并钉到完整提交"]
-  B --> C["备齐清单全部文件（本次 156 个）<br/>镜像逐文件或 git 浅克隆"]
-  C --> D["逐个比对清单 size 与 SHA-256"]
-  D -->|不符| X["丢弃重下"]
-  D -->|全部通过| E["整体暂存校验"]
-  E --> F["备份当前版本到 rollback/"]
-  F --> G["逐文件改名替换"]
-  G --> H["回读校验"]
-  H --> I["写 upgrade-state.json / updates.json"]
-  I --> J["重开 DSH 装载新代码"]
-```
-
-**一、下载源实测（2026-11-23，mjpc）**
-
-| 源 | 实测 | 结论 |
-| --- | --- | --- |
-| `raw.githubusercontent.com` | 约 8 KB/s（2.2 MB 用 252 秒） | 插件每文件 30 秒超时，**必失败** |
-| `cdn.jsdelivr.net` / `gcore.jsdelivr.net` | 约 0.3 MB/s | 逐文件下载可用（本次 48 MB 约 6 分钟） |
-| `ghfast.top` 前缀 | 403（raw 与 git 均被拒） | 当下不可用，别照旧口诀硬套 |
-| `gh-proxy.com` 前缀 | `git ls-remote` 2.5 秒 | 整仓浅克隆首选 |
-| `ghproxy.net` 前缀 | `git ls-remote` 23 秒 | 备用 |
-| `gitclone.com` / `kkgithub.com` | 504 / 连接超时 | 不用 |
-
-镜像只负责搬运：内容是否可信，一律由签名清单里的 `size` 与 `sha256` 判定，换源不改变安全口径。
-
-**二、取签名清单**
-
-清单地址 <https://raw.githubusercontent.com/Ebony-Vinyl/dsh-our-free-model/main/feed/manifest.json>。必须用插件内置函数取，
-它会先用固定公钥（`src/updater.js` 的 `PINNED_MANIFEST_PUBLIC_KEY`）验签，再把 `main` 解析成完整的 40 位提交——
-直接拿 `main` 的原文去下载，等于跳过「清单归属哪个提交」这一步。
-
-```js
-// 用 DSH 自带 node：<安装目录>\resources\runtime\primary-runtime\dependencies\node\bin\node.exe
-import { downloadManifest, DEFAULT_MANIFEST_SOURCES } from
-  'file:///C:/Users/<用户名>/.dsh/profiles/desktop/vendor/dsh-our-free-model/src/updater.js'
-const { manifest, source } = await downloadManifest(DEFAULT_MANIFEST_SOURCES, { timeoutMs: 60000 })
-// source 形如 .../<40 位提交>/feed/manifest.json，后续下载都钉在这个提交上
-```
-
-> **2026-12-15 踩坑（旧版 2.9.2 → 3.1.0）**：旧安装里的 `updater.js` 有三个限制必须绕过，否则 `downloadManifest` 直接报错：
-> ① `MAX_FILES = 128`，而 3.1.0 清单有 156 个文件（3.1.0 自身已改为 512）；② 验签对象不是原始 JSON，而是 `parseManifest`
-> 规范化后的字段（`publishedAt` 转毫秒数、`files` 每行只留 `path/sha256/size`、保留 `notes`/`minSupported`）；③ GitHub raw / jsDelivr
-> 对部分文件返回 CRLF，而签名清单记的是 LF（如 `src/aggregate.js` raw 58153 字节，清单 56900 字节 / sha256 一致）——下载后若原字节
-> 不符，需按 CRLF→LF 规范化后再比对 `size` 与 `sha256`，仍以签名清单校验通过为准。逐文件下载建议钉到 `main` 解析出的 40 位提交。
-
-**三、备齐文件（二选一）**
-
-- **逐文件镜像下载**：把 `https://cdn.jsdelivr.net/gh/Ebony-Vinyl/dsh-our-free-model@<提交>/<清单路径>` 写入
-  `~\.dsh\our-free-model\upgrade-stage`（插件自己的暂存目录，插件也认）；建议 4 路并发、单文件 300 秒超时，
-  落盘前比对 `size` 与 `sha256`，已存在且哈希正确的文件直接复用（上次失败残留也能用）。
-- **git 整仓浅克隆**（网络好时更快）：
-
-```powershell
-$tmp = "$env:TEMP\ofm-src"
-git init $tmp; Set-Location $tmp
-git remote add origin https://gh-proxy.com/https://github.com/Ebony-Vinyl/dsh-our-free-model.git
-git fetch --depth 1 origin <清单里钉住的 40 位提交>
-git checkout FETCH_HEAD
-```
-
-**四、校验 → 备份 → 替换 → 回读**（全部用插件自带实现，别手写拷贝）
-
-```js
-import { verifyStaged, backupPackage, installStaged, verifyInstalled } from
-  'file:///C:/Users/<用户名>/.dsh/profiles/desktop/vendor/dsh-our-free-model/src/updater.js'
-verifyStaged(stageDir, manifest)                         // 缺文件、大小或哈希漂移都会抛
-const backedUp = await backupPackage(pkgDir, backupDir)  // 备份到 ~\.dsh\our-free-model\rollback
-await installStaged(stageDir, pkgDir, manifest.files.map(f => f.path)) // 覆盖新增，并删掉新版已移除的旧文件
-verifyInstalled(pkgDir, manifest)                        // 回读校验，漂移一个字节都会抛
-```
-
-`pkgDir` = `~\.dsh\profiles\desktop\vendor\dsh-our-free-model`；`backupDir` = `~\.dsh\our-free-model\rollback`
-（备份目录带 `.ofm-backup.json` 回执：路径 / 大小 / SHA-256，恢复时逐字节核对）。
-
-**五、写状态与历史**
-
-- `upgrade-state.json`：`{"from":"2.9.2","to":"3.1.0","at":<毫秒>,"phase":"complete","activated":false,"restartRequired":false}`
-- `updates.json`：向 `applied` 追加一条 `ok:true` 记录（`files`、`bytes`、`backedUp`、`reused` 与插件自己写的一致即可）。
-- 装完删掉 `upgrade-stage`（插件成功路径同样会删）。
-
-**六、生效与回滚**
-
-- 完全退出并重开 DSH（5.2），设置页「Our Free Model」显示新版本（本机 profile 当前未在 `bundles` 启用该插件时不会加载，设置页也不显示）；
-  磁盘核对：`(Get-Content "$env:USERPROFILE\.dsh\profiles\desktop\vendor\dsh-our-free-model\package.json" -Raw | ConvertFrom-Json).version`。
-- 回滚：设置页「恢复备份」；或退出 DSH 后按 `.ofm-backup.json` 把 `rollback\` 内容回拷，再对照旧清单回读校验。
-
-**实测记录（2026-12-15）**：2.9.2 → 3.1.0，156 个文件 / 9,619,617 字节；`main` 钉到提交 `f1445642…`，Ed25519 验签通过，
-逐文件经 jsDelivr 下载并按 CRLF→LF 规范化后全部匹配清单（复用 38 个残留、下载 118 个）；备份 80 文件（`rollback\`），
-`verifyStaged` / `installStaged` / `verifyInstalled` 全部通过；profile 未在 `bundles` 启用该插件，重开 DSH 后 `settings.json`
-的 `installedVersion` 仍为 2.9.2，以 `vendor\...\package.json` 的 3.1.0 为准。
-
-**实测记录（2026-11-30）**：2.9.0 → 2.9.2，80 个文件 / 48.0 MB；`downloadManifest` 钉到提交 `285e9f5…`，`stageRelease` 多源回退下载 80 文件约 227 秒；备份 80 文件、暂存 / 替换 / 回读三道校验全部通过；`upgrade-state.json` 与 `updates.json` 写入后重开 DSH，设置页显示 2.9.2。
-
-**实测记录（2026-11-23）**：2.8.3 → 2.9.0，80 个文件 / 48.0 MB；复用 25、下载 55（约 6 分钟，0.13 MB/s）；
-备份 80 文件；暂存、替换、回读三道校验全部通过；重开 DSH 后 `catalog.json` 与 `feed.json` 在启动瞬间被新代码刷新
-（21:05:53 / 21:06:05），日志目录无新的 `crash-*-web-boot.log`。
+如日后需要重装：上游仓库 <https://github.com/Ebony-Vinyl/dsh-our-free-model>（MIT），按「本地链接」形态重新放进
+`profiles\desktop\vendor\dsh-our-free-model`，并在 `package.json` 恢复 `"dsh-our-free-model": "link:vendor/dsh-our-free-model"`，
+再用内置 pnpm 按 4.3.2 安装；如需启用还要加进 `dsh.profile.bundles`。
 
 ### 4.5 dsh-purge Community（宿主补丁） <a id="plugins-purge"></a>
 
@@ -421,29 +306,30 @@ section 重新贴上。**它不是纯插件**：真正起作用的部分写在�
 
 | 项 | 值 |
 | --- | --- |
-| 包名 / 版本 | `dsh-purge-community`，1.7.33（2026-12-15 更新；0.3.0-rc.2 需两处本地兼容补丁，见 4.5.2） |
+| 包名 / 版本 | `dsh-purge-community`，1.8.22（2026-12-23 更新；1.8.13 起原生支持 0.3.0-rc.4，无需本地兼容补丁，见 4.5.2） |
 | 仓库 | <https://github.com/kingcharleslzy-ai/dsh-purge>（MIT；发行页附 `SHA256SUMS.txt`） |
 | 安装入口 | 官方 CLI：`dsh plugin --profile desktop add <发行 TGZ>` |
 | 依赖记法 | `dependencies` 记发行 TGZ 的 https URL；`dsh.profile.bundles` 末尾追加 `dsh-purge-community` |
 | 插件落位 | `profiles\desktop\node_modules\dsh-purge-community\`：`bin/community.js` 命令入口、`lib/reapply-cli.js` 解包换包入口 |
-| 宿主落位 | `resources\app\`（解包后的宿主）；原 `app.asar` 改名 `app.asar.bak`，另留 `app.dshpurge-prev*\` 快照目录 |
-| 注入文件 | `~\.dsh\prompt-inject.md`（实测 25128 字节；面板或 `dsh-purge --edit` 可改） |
-| 状态 | `~\.dsh\dsh-purge\`：`applied.json`、`installed-rev`、`unpacked-asar.json`、`override-state.json` |
-| 快照 | `~\.dsh\dsh-purge-community\backups\<时间戳>-<哈希>\`，每次写宿主前一份（2026-12-15 实测 391 个文件 / 2.0 MB） |
+| 宿主落位 | `resources\app\`（解包后的宿主）；原 `app.asar` 改名 `app.asar.purge-<token>.bak`（1.8.22 起；旧版为 `app.asar.bak`），另写 `app.asar.purge-handoff.json` 与 `.log`；**1.8.22 不再生成** `app.dshpurge-prev*` 快照目录 |
+| 注入文件 | `~\.dsh\prompt-inject.md`（2026-12-23 实测 37204 字节；面板或 `dsh-purge --edit` 可改） |
+| 状态 | `~\.dsh\dsh-purge\`：`applied.json`（`phase: pending-reload` → 重开 DSH 后 `boot-verified`）、`installed-rev`、`unpacked-asar.json`、`override-state.json`、`update-status.json`（运行中/已装版本与是否有更新） |
+| 快照 | `~\.dsh\dsh-purge-community\backups\<时间戳>-<哈希>\`，每次写宿主前一份（2026-12-23 实测 446~447 个文件 / 约 2.3 MB；1.7.33 时为 391 个文件 / 2.0 MB） |
 
 #### 4.5.1 安装（先完全退出 DSH）
 
 ```powershell
 $dsh = "C:\Users\$env:USERNAME\AppData\Local\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"
-$tgz = "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.7.33/dsh-purge-community-1.7.33.tgz"
+$tgz = "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.8.22/dsh-purge-community-1.8.22.tgz"
 
 & $dsh plugin --profile desktop add $tgz
-& $dsh plugin --profile desktop list     # 核对：dsh-purge-community@1.7.33
+& $dsh plugin --profile desktop list     # 核对：dsh-purge-community@1.8.22
 ```
 
 - **必须用发行 TGZ 的固定版本 URL**，不要写成 `add dsh-purge-community`（npm 上没有该包），也不要用 `npx` 另拉一套宿主。
 - 装前先完全退出 DSH（5.1），装完**不要**立刻重开，先做 4.5.2 的应用。
-- 发行页的 `SHA256SUMS.txt` 可核对下载包（1.7.33 实测 sha256 `118191c30086338244a05fb5fa93da0656d1b307d4265c5bd6940bd3480a48cc`，与包内官方清单一致）。
+- 发行页的 `SHA256SUMS.txt` 可核对下载包（1.8.22 实测大小 2,324,744 字节、sha256 `4dc12e78212d536f836aa209aca5df83a7fc8b490eb3b310e3c7c9e257c803c7`，与官方清单一致；1.7.33 为 `118191c30086338244a05fb5fa93da0656d1b307d4265c5bd6940bd3480a48cc`）。
+- **1.8.13 起原生支持 0.3.0-rc.4**（1.8.22 于 2026-12-22 发布，修复 pnpm 10 备份前路径问题）；仅 1.7.x 面向上 0.3.0-rc.2 时才需要 4.5.2 的两处本地兼容补丁。
 - 装完面板会多出「Purge」分区（状态 / 应用 / 维护 / 本机备份），左侧栏也有整页入口。
 
 #### 4.5.2 应用宿主补丁（两阶段，容易漏第二步）
@@ -452,7 +338,7 @@ $tgz = "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.7.33
 flowchart TD
   A["完全退出 DSH"] --> B["面板点「应用」"]
   A --> C["或命令行跑<br/>lib/reapply-cli.js"]
-  B --> D["app.asar 解包为 resources/app<br/>原档改名 app.asar.bak"]
+  B --> D["app.asar 解包为 resources/app<br/>原档保留为 app.asar.purge-TOKEN.bak（1.8.22 起）"]
   C --> D
   D --> E["写入宿主补丁<br/>默认跳过前端包 client.js"]
   E --> F["自检 state=pending<br/>回退层 #56 / #77 未落盘"]
@@ -462,7 +348,7 @@ flowchart TD
 
 第一阶段解包并写入绝大多数补丁，但 `reapply` 默认 `preserveClientBundles=true`，会**跳过**前端包
 `dsh-client-ui-conversation\lib\client.js`（避免运行时改 mtime）；因此首轮自检会在「回退不残留」层留下 #56
-`REWIND_HIDE_CUT_ONLY`、#77 `REWIND_DROP_SENT_ON_APPEND` 等 pending（1.7.33 实测补齐 #56 / #77 / #96）。补齐用官方 CLI 的 `apply`：
+`REWIND_HIDE_CUT_ONLY`、#77 `REWIND_DROP_SENT_ON_APPEND` 等 pending。补齐用官方 CLI 的 `apply`：
 
 ```powershell
 $exe = "C:\Users\$env:USERNAME\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe"
@@ -471,10 +357,10 @@ $reapply = "$prof\lib\reapply-cli.js"
 $cli = "$prof\bin\community.js"
 
 $env:ELECTRON_RUN_AS_NODE = '1'
-# 第一阶段：解包密封 app.asar → resources\app，原档改名 app.asar.bak，写入宿主补丁
+# 第一阶段：解包密封 app.asar → resources\app，原档保留为 app.asar.purge-<token>.bak，写入宿主补丁
 Start-Process $exe -ArgumentList @($reapply) -Wait -NoNewWindow `
   -RedirectStandardOutput "$env:TEMP\purge-reapply.json" -RedirectStandardError "$env:TEMP\purge-reapply.err"
-Get-Content "$env:TEMP\purge-reapply.json"     # 期望 ok=true、renamed=true、failed=0
+Get-Content "$env:TEMP\purge-reapply.json"     # 期望 ok=true、failed=0、needsFullQuit=true、cmdFlashOk=true
 
 # 第二阶段：补前端包补丁（preserveClientBundles=false）
 $env:DSH_BASE = "C:\Users\$env:USERNAME\AppData\Local\Programs\DeepSeek Harness\resources\app\dsh\node_modules\@deepseek-ai"
@@ -487,7 +373,12 @@ Start-Process $exe -ArgumentList @($cli,'selfcheck','--json') -Wait -NoNewWindow
 Get-Content "$env:TEMP\purge-selfcheck.json"
 ```
 
-- **0.3.0-rc.2 本地兼容补丁（1.7.33 上游尚未原生支持，2026-12-15 实测）**：
+- **1.8.22 + 0.3.0-rc.4 实测（2026-12-23）**：`reapply-cli.js` 返回
+  `{"ok":true,"error":"","version":"1.8.22","reverted":0,"applied":49,"failed":0,"renamed":false,"needsFullQuit":true,"cmdFlashOk":true}`；
+  第二轮 `apply` 补前端包 3 项，`audit.jsonl` 记 `applied: 49`（`already: 9`）与 `applied: 3`（`already: 58`），均 `failed: 0`。
+  与旧版不同：原归档不再叫 `app.asar.bak`，而是 `app.asar.purge-<token>.bak`（本次 `047ab966-92c1-4639-8e63-6e05b5cc81e3`），
+  旁边写 `app.asar.purge-handoff.json` 与 `.log` / `.broker.log`；1.8.22 **不再生成 `app.dshpurge-prev*` 快照目录**。
+- **历史兼容补丁（仅 1.7.33 面向上 0.3.0-rc.2 时需要，1.8.22 已原生支持 rc.4，无需再改）**：
   1. `lib\signed-sidecars.mjs`：0.3.0-rc.2 的 `app.asar` 头哈希 `3fa076b80b6035306e2cdfb4acd7ec9a3542d633e0705053b8889e5f167a3837`
      未列入 pinned sidecar 表，且 Electron 的 3 个已签名 unpacked 文件（`lib/native/win32-x64/{frame-forwarding,shared-texture-hop,shared-texture-ingress}.node`）
      大小/哈希与归档头记录不同，`verifyStagedAsar` 会报「解包不完整，取消换包：unexpected entry type, size or link target」。
@@ -495,49 +386,58 @@ Get-Content "$env:TEMP\purge-selfcheck.json"
   2. `lib\core.js` 的 `sessionOwner()` 硬编码 `manifest.version === "0.3.0-rc.1"`，导致 `prompt-update` 未从
      `dsh-agent-loop` 映射到 `dsh-system-prompt`，#55 `SYSTEM_PROMPT_REPLACE_HEAD` 报锚点漂移（`failed=1` 后换回旧目录）。
      需把版本判断放宽为 `0.3.0-rc.1 || 0.3.0-rc.2`。
-  两处补丁目前保留在已装的 1.7.33 插件里，等上游发版更新后自然覆盖。
+  以上两处只适用于 1.7.33；升级到 1.8.22 后 `node_modules\dsh-purge-community` 已整体换新，不再带有这两处手工补丁。
 - `apply` 在宿主**仍是密封 `app.asar`** 时会被直接拒绝（提示「官方宿主在 app.asar 里，点「应用」会解开…」），所以顺序
   必须是**先解包、再 apply**。
 - 命令行走桌面版自带的 Electron 运行时（`ELECTRON_RUN_AS_NODE=1`），不需要另装 node。用 PowerShell `Start-Process -Wait`
   才能拿到退出码与输出；直接 `& $exe $cli` 对 GUI 程序可能提前返回、留下后台进程。
 - 单独跑 `lib\reapply-cli.js` 时，旧版实例定位会落到少一层 `dsh` 的 `resources\app\node_modules\@deepseek-ai`（空目录），
-  需显式设 `$env:DSH_BASE = "<安装目录>\resources\app\dsh\node_modules\@deepseek-ai"`；1.7.33 实测可自动定位，但第二阶段 `apply`
-  仍建议显式加 `DSH_BASE`。
-- 应用完**再完全退出并重开 DSH**，宿主与前端包才以新代码装载（5.2）。
+  需显式设 `$env:DSH_BASE = "<安装目录>\resources\app\dsh\node_modules\@deepseek-ai"`；1.8.22 实测不设 `DSH_BASE` 也能自动定位
+  （本次脚本第一阶段未设、第二阶段显式设），但显式设上更稳。
+- 应用完**再完全退出并重开 DSH**，宿主与前端包才以新代码装载（5.2）。1.8.22 的换包流程结束后 handoff 记
+  `{"phase":"complete","detail":"Archive preserved. Open DSH manually to load disk patches."}`，**不会自动重启也不要留在运行态**；
+  手动重开 DSH 后 `~\.dsh\dsh-purge\applied.json` 转为 `phase: boot-verified`（见 2.3 第 5 步）。
 
 #### 4.5.3 自检口径（实测值）
 
-`purge-community selfcheck --json` 把补丁折成 17 个宿主层（0.3.0-rc.2 / 1.7.33 实测）加运行时注入 / profile 权限 / 磁盘布局 3 项（共 20 项）。本机合格状态：
+`purge-community selfcheck --json` 把补丁折成 17 个宿主层（2026-12-23 / 0.3.0-rc.4 + 1.8.22 实测，其中「桌面宿主启动兜底」#82 / #83 为 rc.4 新增层）
+加运行时注入 / profile 权限 / 磁盘布局 3 项（共 20 项）。本机合格状态：
 
 | 字段 | 实测值 | 说明 |
 | --- | --- | --- |
-| `state` / `needsApply` | `ok` / `false` | 各层全部通过（host 17/17、runtime 1/1、config 1/1、layout 1/1），没有待应用项 |
-| `level` / `qualified` | `unverified` / `false` | 宿主 `0.3.0-rc.2` 尚未进 1.7.33 的已验证清单（只列到 0.3.0-rc.1），可应用但需看逐条诊断 |
-| `patch.applied` | `61 / 61` | 计入统计的补丁（`all` 为 73） |
+| `state` / `needsApply` | `ok` / `false` | 各层全部通过（host 17/17、runtime 1/1、config 1/1、layout 1/1；`pending` 0 层 / 0 补丁、`broken` 0、`uncertain` 0），没有待应用项 |
+| `level` / `qualified` | `qualified` / `true` | 宿主 `0.3.0-rc.4` 已进入 1.8.22 的已验证清单（`host_version: 0.3.0-rc.4`）；旧版 1.7.33 + rc.2 时为 `unverified` / `false` |
+| `patch.applied` | `61 / 61` | 计入统计的补丁（`all` 为 73；`partial` 0、`missing_file` 0、`off` 0） |
 | `patch.na` | 8 | 目标预设 / hooks 插件未安装及 N/A 项 |
 | `patch.skipped` | 1 | #80 预设未装（optional，非阻断） |
 | `patch.disabled` | 2 | 可选开关补丁 #18 / #19 默认关闭（重复调用提醒、工具结果修剪） |
 | `patch.not_applicable` | 12 | 上述不适用项合计 |
-| 运行时注入 | 25128 字节 | `~\.dsh\prompt-inject.md` 作为 dsh-purge section 每步重贴 |
+| 运行时注入 | 37204 字节 | `~\.dsh\prompt-inject.md` 作为 dsh-purge section 每步重贴 |
 
+> 部分层的 `applied` 小于 `total` 属正常：如「Hooks 不否决回合」层目标插件未装（applied 0 / required 0）、
+> 「官方身份剥离」层 #71 / #76 为 `absent`（只读核对无需处理），只要层 `state=ok` 即合格。
+>
 > 若 `state` 变成 `pending` 且只差 #56 / #77，就是 4.5.2 的第二阶段没跑；若变成 `broken`，先跑
 > `purge-community diagnose` 看锚点漂移，再用 `reanchor` 钉本地覆盖，不要直接改宿主文件。
-> 0.3.0-rc.2 上 `selfcheck` 若报 #55 `SYSTEM_PROMPT_REPLACE_HEAD` 漂移，按 4.5.2 的 `sessionOwner` 版本映射补丁处理后再跑。
+> 仅当退回 1.7.33 + 0.3.0-rc.2 且 `selfcheck` 报 #55 `SYSTEM_PROMPT_REPLACE_HEAD` 漂移时，才需按 4.5.2 的 `sessionOwner` 历史补丁处理；
+> 1.8.22 原生支持 rc.4 不会出现。
 
 #### 4.5.4 磁盘占用
 
-解包后 `resources\` 会同时留下多份内容，占用显著变大（2026-12-15 实测安装目录从约 1.4 GB 涨到 **2.6 GB**；清理旧快照、只保留最近一份后约 **2.1 GB**）：
+解包后 `resources\` 会同时留下多份内容（2026-12-23 实测：安装目录合计 1,618.1 MB / 31,313 个文件，其中 `resources\` 约 1,250.0 MB，主程序 `DeepSeek Harness.exe` 约 235.1 MB）：
 
 ```text
 resources\
-├── app\                      # 494.7 MB / 23239 个文件 —— 正在使用的解包宿主
-├── app.asar.bak              # 233.2 MB —— 原始归档（整档回滚用，勿删）
-├── app.dshpurge-prev*\       # 490.7 MB / 份 —— 解包快照（本次实留两份，可删旧）
-├── runtime\                  # 257.9 MB —— 内置 node / pnpm
-└── app.asar.unpacked\        # 263.3 MB —— 原生模块，未变
+├── app\                         # 495.0 MB / 23,274 个文件 —— 正在使用的解包宿主
+├── app.asar.purge-<token>.bak   # 233.5 MB —— 原始归档（整档回滚用，勿删；1.8.22 命名）
+├── app.asar.purge-handoff.json  # 解包换包交接记录（旁边另有 .log / .broker.log）
+├── runtime\                     # 257.9 MB / 6,201 个文件 —— 内置 node / pnpm
+└── app.asar.unpacked\           # 263.3 MB / 1,754 个文件 —— 原生模块，未变
 ```
 
-`app.dshpurge-prev*\` 快照可手动清理（保留最近一份即可），但删掉 `app.asar.bak` 就失去「还原成官方密封宿主」的能力。
+1.8.22 **不再生成 `app.dshpurge-prev*` 快照目录**（旧版 1.7.33 在 0.3.0-rc.2 上每份约 490.7 MB，本次升 rc.4 时已被官方安装程序清掉）。
+若多次重打补丁留下多份带不同 token 的 `app.asar.purge-*.bak`，保留最新一份即可；删掉最后一份备份就失去「还原成官方密封宿主」的能力
+（写宿主前的插件侧快照仍留在 `~\.dsh\dsh-purge-community\backups\`，约 2.3 MB / 份）。
 
 #### 4.5.5 回滚
 
@@ -554,19 +454,24 @@ resources\
 
 ```powershell
 $res = "C:\Users\$env:USERNAME\AppData\Local\Programs\DeepSeek Harness\resources"
+$bak = (Get-ChildItem $res -Filter 'app.asar.purge-*.bak' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 Remove-Item -Recurse -Force "$res\app"                       # 删解包宿主
-Move-Item "$res\app.asar.bak" "$res\app.asar"                # 原始归档复位
+Move-Item $bak "$res\app.asar"                               # 原始归档复位（1.8.22 命名；旧版为 app.asar.bak）
 Copy-Item "$res\runtime\cli\bin\dsh.cmd.dsh-purge.bak" "$res\runtime\cli\bin\dsh.cmd" -Force
 ```
 
+> 1.8.22 起原始归档名为 `app.asar.purge-<token>.bak`（旧版 1.7.33 为 `app.asar.bak`），有多份时取最新一份；
+> 其余残留的 `app.asar.purge-*.bak` 与 `app.asar.purge-handoff.json*` 可留可删，不影响官方入口加载 `app.asar`。
 > `dsh.cmd` 被 dsh-purge 改过（加了「`app.asar` 不存在时回落到 `app\`」的分支），旁边留有 `.dsh-purge.bak` 原件。
 > 只回退宿主不还原 `dsh.cmd` 也能启动，但包装脚本会指向已不存在的 `app`。
 
 #### 4.5.6 日常注意
 
 - **DSH 每次官方升级都会换掉宿主**，补丁随之失效——升级后要重跑一次「应用」。`app-update.yml` 当前走 stable 通道
-  （2026-12-15 实测 `channel: stable`），但更新仍较频繁，别指望补丁长期有效；升级后若 dsh-purge 未原生支持新宿主，按 4.5.2 的兼容补丁处理。
-- 面板「应用」会**自动重启 DSH**；命令行 `apply` 不会，需自己重开。
+  （2026-12-23 实测 `channel: stable`），但更新仍较频繁，别指望补丁长期有效；升级后若 dsh-purge 未原生支持新宿主，按 4.5.2 的兼容补丁处理。
+  2026-12-23 升 rc.4 实测：官方安装程序会**整个替换** `resources\` 顶层，旧解包宿主 `app\`、旧 `app.asar.bak`、旧 `app.dshpurge-prev*`
+  快照与 handoff 文件全部被清掉，`dsh.cmd` 回到官方版本（升级前不要指望旧补丁或旧快照还在）。
+- 面板「应用」会**自动重启 DSH**；命令行 `apply` 不会，需自己重开（1.8.22 换包结束提示 `Open DSH manually to load disk patches.`）。
 - 装了 dsh-purge 后宿主代码与官方发行版**不再逐字节一致**（`client.js`、提示词、沙箱与审批相关包均带 `[dsh-purge]` 标记）。
   排查登录、审批、沙箱类异常时先 `revert` 再复现，不要在打过补丁的宿主上判断官方 bug。
 
@@ -574,7 +479,7 @@ Copy-Item "$res\runtime\cli\bin\dsh.cmd.dsh-purge.bak" "$res\runtime\cli\bin\dsh
 
 ### 5.1 进程模型 <a id="run-process"></a>
 
-桌面版为多进程（Electron 常规结构），实测约 6 个进程：
+桌面版为多进程（Electron 常规结构），2026-12-23 实测 6 个 `DeepSeek Harness` 进程 + 2 个 `dsh-cua-windows` 辅助进程：
 
 | 进程类型 | 作用 |
 | --- | --- |
@@ -603,15 +508,16 @@ Copy-Item "$res\runtime\cli\bin\dsh.cmd.dsh-purge.bak" "$res\runtime\cli\bin\dsh
 | `dsh` 命令在 Windows 侧找不到 | 命令包装在 `resources\runtime\cli\bin\dsh.cmd`，未加入 PATH（2.2）；用全路径调用，或改用内置 pnpm 直连 profile 目录。 |
 | Purge 提示「官方宿主在 app.asar 里，点「应用」会解开…」 | 宿主仍是密封归档时的正常拒绝；先「应用」解包，再 `apply` 补齐（4.5.2）。 |
 | Purge 自检 `state=pending`，只差 #56 / #77 | `reapply` 默认跳过前端包 `client.js`；补跑一次 `apply`（4.5.2）。 |
-| Purge 应用报「解包不完整，取消换包：unexpected entry type, size or link target: lib/native/win32-x64/…」 | 1.7.33 的 pinned sidecar 表缺 0.3.0-rc.2 头哈希，3 个已签名 unpacked 原生模块与归档头记录不符；按 4.5.2 追加 `signed-sidecars.mjs` 映射，或等上游发版更新。 |
-| Purge 自检/应用报 #55 `SYSTEM_PROMPT_REPLACE_HEAD` 锚点漂移（`failed=1` 后换回旧目录） | 1.7.33 的 `sessionOwner()` 只认 `0.3.0-rc.1`，`prompt-update` 未映射到 `dsh-system-prompt`；按 4.5.2 放宽 `core.js` 版本判断。 |
+| Purge 应用报「解包不完整，取消换包：unexpected entry type, size or link target: lib/native/win32-x64/…」 | **1.7.33 + 0.3.0-rc.2 历史问题**；1.8.22 原生支持 0.3.0-rc.4，无需再改。若退回旧版插件，按 4.5.2 历史补丁在 `signed-sidecars.mjs` 追加 rc.2 头哈希映射。 |
+| Purge 自检/应用报 #55 `SYSTEM_PROMPT_REPLACE_HEAD` 锚点漂移（`failed=1` 后换回旧目录） | **1.7.33 + 0.3.0-rc.2 历史问题**；1.8.22 已原生支持 rc.4。若退回旧版插件，按 4.5.2 历史补丁放宽 `core.js` 的 `sessionOwner()` 版本判断。 |
 | 升级 0.3.0 后启动提示某插件 `incompatible ... requirements ... <0.3.0-0` 并拒绝加载 | 0.3.0 宿主按插件 `peerDependencies` 做兼容门禁；更新插件到兼容版本，或经确认放宽本地插件 `peerDependencies`（本次 `dsh-question-layout` 放宽为 `>=0.2.0-rc.1 <0.4.0-0`）后重启。 |
-| 应用内「检查更新」提示失败，或装完 `resources\runtime` 为空导致界面启动失败 | 更新包已下载并校验通过（`pending\update-info.json` 的 sha512 与 stable 清单一致），但 NSIS 安装程序可能只写了 `app.asar` 与 `app.asar.unpacked`、没写 `runtime`（2026-12-15 静默 `/S` 实测首装复现，二次 `/S` 恢复 6785 个文件）。完全退出 DSH 后，用同一安装包再静默重装一次：`Start-Process <安装包> -ArgumentList "/S" -Wait`，退出码 0 后核对 `runtime\primary-runtime\dependencies\node\bin\node.exe` 存在与 `runtime\versions.json` 内容。 |
+| 应用内「检查更新」提示失败，或装完 `resources\runtime` 为空导致界面启动失败 | 更新包已下载并校验通过（`pending\update-info.json` 的 sha512 与 stable 清单一致），但 NSIS 安装程序可能只写了 `app.asar` 与 `app.asar.unpacked`、没写 `runtime`（2026-12-15 静默 `/S` 实测首装复现，二次 `/S` 恢复 6785 个文件）。完全退出 DSH 后，用同一安装包再静默重装一次：`Start-Process <安装包> -ArgumentList "/S" -Wait`，退出码 0 后核对 `runtime\primary-runtime\dependencies\node\bin\node.exe` 存在与 `runtime\versions.json` 内容。2026-12-23 升 rc.4 时首次 `/S` 即写全 6,200 个文件，未复现此问题。 |
 | 手工更新后版本号没变 / 插件没生效 | 未完全退出 DSH（5.2）；或只改了 `package.json` 没重装；或漏改 `dsh.profile.bundles`。 |
-| 更新 Our Free Model 时 `downloadManifest` 报 `manifest lists N files, above the 128 cap` 或下载 403/temp 源 | 旧版 `MAX_FILES=128` 拦住了 3.1.0 的 156 文件清单，且部分文件 raw 为 CRLF（清单记 LF）；按 4.4.3 的踩坑要点规范化后按签名清单校验安装。 |
+| 卸载插件后 `node_modules\<包名>` 的符号链接还在（pnpm 输出 `Already up to date`） | 2026-12-23 卸载 `dsh-our-free-model` 实测：pnpm 只删除锁条目，不清理旧的 `link:` 符号链接；完全退出 DSH 后删掉该链接（确认是符号链接后用 `[System.IO.Directory]::Delete($link,$false)`），再核对 `package.json` / `pnpm-lock.yaml` / `node_modules` 均无残留。 |
 | 装的是刚发布的新版本，pnpm 却回退了旧版 | 24 小时发布新鲜度门槛（4.3.3），加进 `minimumReleaseAgeExclude` 白名单。 |
 | 桌面版启动报 `web boot: N entries did not activate` | 有插件的 client 半身加载失败（本机 2026-10-18 实测：`@linxin666/dsh-remote-web-ui`、`dsh-context`、`dsh-better-sidebar` 三个）。看 `AppData\Roaming\@deepseek-ai\dsh-desktop\logs\crash-*-web-boot.log` 定位具体插件，多为插件版本与当前宿主不兼容，按 4.3 回滚或改版本。 |
-| Our Free Model 升级报 `staging failed: … aborted due to timeout` | 下载超时（4.4.1）：raw 源实测约 8 KB/s，插件每文件 30 秒超时，重试往往无效；改走 4.4.3 手工脚本（镜像并发或 git 浅克隆）。失败明细看 `~\.dsh\our-free-model\updates.json` 的 `error` 字段。 |
+| Purge 重打后 DSH 没有启动（handoff 提示 `Open DSH manually to load disk patches.`） | 1.8.22 换包结束不自动重启，手动 `Start-Process "DeepSeek Harness.exe"`；启动后 `~\.dsh\dsh-purge\applied.json` 应为 `phase: boot-verified`（4.5.2）。 |
+| 找不到 `resources\app.asar.bak` | 1.8.22 起原始归档改名为 `app.asar.purge-<token>.bak`（本次 `047ab966-…`）；整档回滚按 4.5.5 取最新一份。 |
 | 想确认某次安装到底跑了什么 | 看 `profiles\desktop\.plugin-manager\logs\operation-*\pnpm.log`（每次一个目录，含完整 pnpm 输出与退出码）。 |
 
 ## 6. 关联文档 <a id="related"></a>
@@ -622,4 +528,4 @@ Copy-Item "$res\runtime\cli\bin\dsh.cmd.dsh-purge.bak" "$res\runtime\cli\bin\dsh
 - 《[本地资源](../../../用户文档/本地资源.md)》：机器硬件与账号（已 gitignore，不入库）
 - 《[文档生成规范](../../../规范/文档生成规范.md)》：本文档遵循的规范
 
-> 依《文档生成规范》编写 · 桌面版实测基于 DSH 0.3.0-rc.2（Electron 44.11.5，2026-12-15 升级）；插件实测含插件市场 1.88.2、Our Free Model 3.1.0 与 dsh-purge 1.7.33（含 0.3.0-rc.2 本地兼容补丁）
+> 依《文档生成规范》编写 · 桌面版实测基于 DSH 0.3.0-rc.4（Electron 44.11.5，2026-12-23 升级）；插件实测含插件市场 1.88.8、dsh-purge 1.8.22（原生支持 0.3.0-rc.4）；Our Free Model 已于 2026-12-23 卸载
