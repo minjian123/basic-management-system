@@ -28,6 +28,7 @@ from bms_core.core.context import get_current_request_id
 from bms_core.core.exceptions import BizError, DatabaseUnavailableError, InternalError, ParamError
 from bms_core.core.logging import get_logger
 from bms_core.core.plugin import NULL_PLUGIN_NAME, resolve_plugin
+from bms_core.core.serialization import normalize_collections
 from bms_core.db.contention import RETRY_AFTER_SECONDS, contention_driver
 from bms_core.db.health import PrimaryHealth
 from bms_core.db.registry import PLATFORM_DB_KEY
@@ -87,7 +88,8 @@ def _render(status_code: int, body: ApiResponse, scope: Scope, *, retry_after: i
         JSONResponse: 统一响应。
     """
     state = ConcurrentStableDict(scope.get("state", {}))
-    response = JSONResponse(status_code=status_code, content=jsonable_encoder(body))
+    content = jsonable_encoder(normalize_collections(body.model_dump(mode="python")))
+    response = JSONResponse(status_code=status_code, content=content)
     response.headers[_REQUEST_ID_HEADER] = _request_id(scope)
     if retry_after is not None:
         response.headers[_RETRY_AFTER_HEADER] = str(retry_after)

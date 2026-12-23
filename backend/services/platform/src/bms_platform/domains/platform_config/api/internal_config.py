@@ -1,7 +1,7 @@
 """系统参数内部读取路由：`/api/v1/platform/internal/configs`（服务间调用，不经网关）。
 
 - **鉴权**：模块级 `require_capability_or_service("platform.platform_config.snapshot", "identity", "tenant",
-  "txn", "ai", "file", "notification", "search", "report")`——**产品调用按能力分配判定**（07B `03_01` 收编），
+  "txn", "ai", "file", "notification", "search", "report", "open")`——**产品调用按能力分配判定**（07B `03_01` 收编），
   本仓平台自持的 REST 服务（除 platform 自身走 `sql` 外）均属平台内部调用、按白名单放行（不参与能力分配）。
   两者均只接受服务 JWT（`aud=service`）；用户票据与网关服务票据（`sub=gateway`）一律拒。
 - **租户**：由服务 JWT 的 `tenant` claim 经全局租户中间件解析租户库（未走租户豁免）。
@@ -37,6 +37,7 @@ router = BaseRouter(
                 "notification",
                 "search",
                 "report",
+                "open",
             )
         )
     ],

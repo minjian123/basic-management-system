@@ -154,10 +154,14 @@ async def _client_of(
 class TestOpenEndpointRegistry(ServiceUnitCase):
     """登记表与 scope 映射校验。"""
 
-    async def test_production_registry_empty_and_router_prefix(self) -> None:
-        """本任务生产登记表为空；网关路由前缀 `/api/open/v1` 且无路由。"""
-        assert list(OPEN_ENDPOINT_SPECS) == []
-        assert list(open_api_router.routes) == []
+    async def test_production_registry_demo_endpoints_and_router_prefix(self) -> None:
+        """生产登记表含两个示范端点；网关路由前缀 `/api/open/v1` 且挂载两条路由。"""
+        assert [(spec.method, spec.path, spec.required_scope) for spec in OPEN_ENDPOINT_SPECS] == [
+            ("GET", "/demo/profile", "open:read"),
+            ("POST", "/demo/echo", "open:write"),
+        ]
+        routes: Any = list(open_api_router.routes)
+        assert len(routes) == 2
         assert open_api_router.key == "open_gateway"
         assert open_api_router.prefix == "/api/open/v1"
 

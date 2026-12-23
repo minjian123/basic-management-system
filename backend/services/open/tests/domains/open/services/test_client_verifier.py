@@ -26,6 +26,7 @@ from bms_open import main as open_main
 from bms_open.capabilities import (
     CAPABILITY_IDENTITY_CLIENT_CONFIG,
     CAPABILITY_IDENTITY_CLIENT_VERIFY,
+    CAPABILITY_PLATFORM_LOG_OPEN_QUERY,
     OPEN_CAPABILITY_USAGES,
 )
 from bms_open.domains.open.services import client_verifier as verifier_module
@@ -70,16 +71,21 @@ class TestCapabilityDeclaration(ServiceUnitCase):
 
         assert CAPABILITY_IDENTITY_CLIENT_VERIFY == "identity.identity_federation.client-verify"
         assert CAPABILITY_IDENTITY_CLIENT_CONFIG == "identity.identity_federation.client-config"
-        assert len(OPEN_CAPABILITY_USAGES) == 2
+        assert len(OPEN_CAPABILITY_USAGES) == 3
         assert [usage.name for usage in OPEN_CAPABILITY_USAGES] == [
             CAPABILITY_IDENTITY_CLIENT_VERIFY,
             CAPABILITY_IDENTITY_CLIENT_CONFIG,
+            CAPABILITY_PLATFORM_LOG_OPEN_QUERY,
         ]
-        assert [usage.degrade for usage in OPEN_CAPABILITY_USAGES] == [DEGRADE_NONE, DEGRADE_NONE]
+        assert [usage.degrade for usage in OPEN_CAPABILITY_USAGES] == [DEGRADE_NONE, DEGRADE_NONE, DEGRADE_NONE]
         factory = ApplicationFactory()
         usages = factory.capability_usages()
-        assert [item.name for item in usages] == [CAPABILITY_IDENTITY_CLIENT_VERIFY, CAPABILITY_IDENTITY_CLIENT_CONFIG]
-        assert [item.degrade for item in usages] == [DEGRADE_NONE, DEGRADE_NONE]
+        assert [item.name for item in usages] == [
+            CAPABILITY_IDENTITY_CLIENT_VERIFY,
+            CAPABILITY_IDENTITY_CLIENT_CONFIG,
+            CAPABILITY_PLATFORM_LOG_OPEN_QUERY,
+        ]
+        assert [item.degrade for item in usages] == [DEGRADE_NONE, DEGRADE_NONE, DEGRADE_NONE]
         assert open_main.OPEN_CAPABILITY_USAGES is OPEN_CAPABILITY_USAGES
 
     async def test_capability_resolves_to_identity_verify_path(self) -> None:

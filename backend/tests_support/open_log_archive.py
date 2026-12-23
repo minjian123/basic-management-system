@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import cast
+from typing import Any, cast
 
 from sqlalchemy import MetaData, Table
 
@@ -23,7 +23,7 @@ from bms_core.models.platform.archive import (
 )
 from bms_core.models.platform.log import SysAuditShard
 
-__all__ = ["build_archive_metadata", "build_platform_metadata", "open_call_event"]
+__all__ = ["build_archive_metadata", "build_platform_metadata", "open_call_event", "write_open_call_events"]
 
 
 def build_platform_metadata() -> MetaData:
@@ -100,3 +100,29 @@ def open_call_event(
         error_msg=error_msg,
         occurred_at=occurred_at,
     )
+
+
+async def write_open_call_events(session: Any, events: Any) -> int:
+    """把开放调用审计事件经真实写入器落 `sys_open_log` 分片并提交（系统档 E2E 用）。
+
+    为什么放测试支撑：`open` 服务测试不得直接导入他服务包（服务边界护栏），
+    而落库链路的链哈希与字段映射必须复用平台真实 `AuditLogWriter`，故由共享测试支撑承载。
+    调用方负责只传入本用例命名空间校验过的事件；幂等跳过不计入返回数。
+
+    Args:
+        session: 平台库会话（分片表所在库）。
+        events: 已校验事件信封序列（`ConcurrentStableList[EventEnvelope]`）。
+
+    Returns:
+        int: 实际写入条数（幂等跳过不计）。
+    """
+    from bms_core.audit.sha256 import Sha256HashChain
+    from bms_platform.domains.log.services.writer import AuditLogWriter
+
+    writer = AuditLogWriter(session, Sha256HashChain())
+    written = 0
+    for event in events:
+        if await writer.write(event):
+            written += 1
+    await session.commit()
+    return written

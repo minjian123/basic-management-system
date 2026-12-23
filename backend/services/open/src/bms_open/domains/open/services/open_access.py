@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from fastapi import Request
 
@@ -41,9 +42,11 @@ from bms_core.ratelimit.base import BaseRateLimiter, RateLimitRule, build_rate_l
 from bms_core.tenant_module.quota import TenantQuotaClient
 from bms_open.domains.open.services.open_identity_config import OpenClientConfigClient
 from bms_open.domains.open.services.open_quota import OpenQuotaGuard
-from bms_open.domains.open.services.open_registry import OpenEndpointSpec
 from bms_open.domains.open.services.open_replay import OpenReplayGuard
 from bms_open.domains.open.services.token_validator import OpenTokenValidator, get_open_token_validator
+
+if TYPE_CHECKING:
+    from bms_open.domains.open.services.open_registry import OpenEndpointSpec
 
 __all__ = [
     "OpenAccessGuard",

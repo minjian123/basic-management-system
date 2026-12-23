@@ -3,7 +3,7 @@
 - `OpenEndpointSpec` 描述开放业务端点（方法 / 路径 / 所需 scope / 处理器）；
 - `OpenEndpointRegistry` 装载校验（重复 / 非法方法 / 非法路径 / 未登记 scope / 写方法须写 scope /
   读方法不得用写 scope / 非可调用处理器），失败统一 `ConfigError`（40001 / 启动构建期 fail-fast）；
-- `OPEN_ENDPOINT_SPECS` 为生产端点登记清单（03_01 为空占位，03_03 按登记表追加示范端点）；
+- `OPEN_ENDPOINT_SPECS` 为生产端点登记清单（03_03 按登记表追加两个最小示范端点）；
 - `build_open_registry` 构建设计期 / 测试期独立登记表。
 """
 
@@ -16,6 +16,7 @@ from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStabl
 from bms_core.core.exceptions import ConfigError
 from bms_core.core.objects import BaseFrameworkObject, BaseValueObject
 from bms_core.oauth.scopes import OpenScope, open_scopes
+from bms_open.domains.open.services.open_demo import get_demo_profile, post_demo_echo
 
 __all__ = [
     "ALLOWED_METHODS",
@@ -150,5 +151,10 @@ def build_open_registry(specs: Iterable[OpenEndpointSpec] | None = None) -> Open
     return registry
 
 
-OPEN_ENDPOINT_SPECS: ConcurrentStableList[OpenEndpointSpec] = ConcurrentStableList()
-"""生产开放端点登记清单（03_01 空占位；03_03 按统一登记口径追加）。"""
+OPEN_ENDPOINT_SPECS: ConcurrentStableList[OpenEndpointSpec] = ConcurrentStableList(
+    (
+        OpenEndpointSpec(method="GET", path="/demo/profile", required_scope="open:read", handler=get_demo_profile),
+        OpenEndpointSpec(method="POST", path="/demo/echo", required_scope="open:write", handler=post_demo_echo),
+    )
+)
+"""生产开放端点登记清单（03_03 示范端点：登记即公开；未登记不公开）。"""

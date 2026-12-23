@@ -4,7 +4,7 @@
   参数解析 / 校验 / 业务处理器，最后统一产出 `OpenCallAuditRecord`（成功 / 防线拒绝 / 业务失败 /
   参数校验失败 / 未知异常均一条；记录器异常不影响响应）；
 - 未匹配任何已登记路由的路径（404 / 405）由框架直接返回，不落调用审计；
-- 本任务 `OPEN_ENDPOINT_SPECS` 为空（不新增对外端点）；03_03 按登记表追加并自动经同一防线。
+- 本任务按生产登记表挂载两个最小示范端点（03_03：`GET /demo/profile` / `POST /demo/echo`），统一经防线与审计。
 """
 
 from __future__ import annotations
@@ -198,4 +198,4 @@ async def _safe_record(recorder: OpenCallAuditRecorder, record: OpenCallAuditRec
 
 
 open_api_router = build_open_gateway_router()
-"""生产 `/api/open/v1` 网关路由（本任务无对外端点，路由表为空；03_03 按登记表追加）。"""
+"""生产 `/api/open/v1` 网关路由（按 `OPEN_ENDPOINT_SPECS` 登记表挂载示范端点）。"""

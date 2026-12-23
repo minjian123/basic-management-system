@@ -32,6 +32,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/open/v1/demo/echo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Demo Echo
+         * @description 写入示范端点：接收示例消息并返回无状态回执。
+         *
+         *     Args:
+         *         request: 请求对象（取防线写入的开放调用上下文）。
+         *         payload: 请求体（`message` 1~256 字符）。
+         *
+         *     Returns:
+         *         ApiResponse: 包含 `received` / 原样 `message` / 调用方 `client_id` / `received_at` 的回执。
+         */
+        post: operations["post_demo_echo_api_open_v1_demo_echo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/open/v1/demo/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Demo Profile
+         * @description 只读示范端点：返回固定通用示例档案。
+         *
+         *     Returns:
+         *         ApiResponse: 服务标识、公开契约版本与固定示例条目列表（不含敏感数据）。
+         */
+        get: operations["get_demo_profile_api_open_v1_demo_profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/open/logs": {
         parameters: {
             query?: never;
@@ -367,6 +417,34 @@ export interface components {
              */
             message: string;
         };
+        /** ApiResponse[DemoEchoResult] */
+        ApiResponse_DemoEchoResult_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["DemoEchoResult"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[DemoProfileResult] */
+        ApiResponse_DemoProfileResult_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["DemoProfileResult"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
         /** ApiResponse[OpenLogPage] */
         ApiResponse_OpenLogPage_: {
             /**
@@ -436,6 +514,86 @@ export interface components {
             state: string;
             /** Xid */
             xid: string;
+        };
+        /**
+         * DemoEchoRequest
+         * @description 写入示范端点请求体：无状态示例回执消息。
+         */
+        DemoEchoRequest: {
+            /**
+             * Message
+             * @description 示例消息（仅原样回执，不落库、不写日志）
+             */
+            message: string;
+        };
+        /**
+         * DemoEchoResult
+         * @description 写入示范端点响应：无状态示例回执。
+         */
+        DemoEchoResult: {
+            /**
+             * Client Id
+             * @description 当前调用方应用标识（来自开放调用上下文）
+             */
+            client_id: string;
+            /**
+             * Message
+             * @description 原样回执本次请求的示例消息
+             */
+            message: string;
+            /**
+             * Received
+             * @description 是否已接收并生成回执（固定 true）
+             */
+            received: boolean;
+            /**
+             * Received At
+             * Format: date-time
+             * @description 回执接收时间（UTC）
+             */
+            received_at: string;
+        };
+        /**
+         * DemoItem
+         * @description 示范档案中的单条示例条目（固定示例数据，非业务记录）。
+         */
+        DemoItem: {
+            /**
+             * Code
+             * @description 示例条目标识（固定示例值）
+             */
+            code: string;
+            /**
+             * Description
+             * @description 示例条目说明（通用示例文案，不含敏感信息）
+             */
+            description: string;
+            /**
+             * Title
+             * @description 示例条目名称
+             */
+            title: string;
+        };
+        /**
+         * DemoProfileResult
+         * @description 只读示范端点响应：开放服务自持的固定通用示例档案。
+         */
+        DemoProfileResult: {
+            /**
+             * Contract Version
+             * @description 服务公开契约版本
+             */
+            contract_version: string;
+            /**
+             * Items
+             * @description 固定示例条目列表
+             */
+            items: components["schemas"]["DemoItem"][];
+            /**
+             * Service
+             * @description 服务标识（open）
+             */
+            service: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -600,6 +758,149 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    post_demo_echo_api_open_v1_demo_echo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemoEchoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DemoEchoResult_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    get_demo_profile_api_open_v1_demo_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DemoProfileResult_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

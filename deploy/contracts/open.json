@@ -82,6 +82,60 @@
         "title": "ApiResponse[BranchStateView]",
         "type": "object"
       },
+      "ApiResponse_DemoEchoResult_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DemoEchoResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[DemoEchoResult]",
+        "type": "object"
+      },
+      "ApiResponse_DemoProfileResult_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DemoProfileResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[DemoProfileResult]",
+        "type": "object"
+      },
       "ApiResponse_OpenLogPage_": {
         "additionalProperties": false,
         "properties": {
@@ -199,6 +253,118 @@
           "state"
         ],
         "title": "BranchStateView",
+        "type": "object"
+      },
+      "DemoEchoRequest": {
+        "additionalProperties": false,
+        "description": "写入示范端点请求体：无状态示例回执消息。",
+        "properties": {
+          "message": {
+            "description": "示例消息（仅原样回执，不落库、不写日志）",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "DemoEchoRequest",
+        "type": "object"
+      },
+      "DemoEchoResult": {
+        "additionalProperties": false,
+        "description": "写入示范端点响应：无状态示例回执。",
+        "properties": {
+          "client_id": {
+            "description": "当前调用方应用标识（来自开放调用上下文）",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "message": {
+            "description": "原样回执本次请求的示例消息",
+            "title": "Message",
+            "type": "string"
+          },
+          "received": {
+            "description": "是否已接收并生成回执（固定 true）",
+            "title": "Received",
+            "type": "boolean"
+          },
+          "received_at": {
+            "description": "回执接收时间（UTC）",
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "received",
+          "message",
+          "client_id",
+          "received_at"
+        ],
+        "title": "DemoEchoResult",
+        "type": "object"
+      },
+      "DemoItem": {
+        "additionalProperties": false,
+        "description": "示范档案中的单条示例条目（固定示例数据，非业务记录）。",
+        "properties": {
+          "code": {
+            "description": "示例条目标识（固定示例值）",
+            "title": "Code",
+            "type": "string"
+          },
+          "description": {
+            "description": "示例条目说明（通用示例文案，不含敏感信息）",
+            "title": "Description",
+            "type": "string"
+          },
+          "title": {
+            "description": "示例条目名称",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "title",
+          "description"
+        ],
+        "title": "DemoItem",
+        "type": "object"
+      },
+      "DemoProfileResult": {
+        "additionalProperties": false,
+        "description": "只读示范端点响应：开放服务自持的固定通用示例档案。",
+        "properties": {
+          "contract_version": {
+            "description": "服务公开契约版本",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "items": {
+            "description": "固定示例条目列表",
+            "items": {
+              "$ref": "#/components/schemas/DemoItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "service": {
+            "description": "服务标识（open）",
+            "title": "Service",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "contract_version",
+          "items"
+        ],
+        "title": "DemoProfileResult",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -484,6 +650,170 @@
         },
         "summary": "Root",
         "x-error-codes": []
+      }
+    },
+    "/api/open/v1/demo/echo": {
+      "post": {
+        "description": "写入示范端点：接收示例消息并返回无状态回执。\n\nArgs:\n    request: 请求对象（取防线写入的开放调用上下文）。\n    payload: 请求体（`message` 1~256 字符）。\n\nReturns:\n    ApiResponse: 包含 `received` / 原样 `message` / 调用方 `client_id` / `received_at` 的回执。",
+        "operationId": "post_demo_echo_api_open_v1_demo_echo_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoEchoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DemoEchoResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Post Demo Echo",
+        "tags": [
+          "open"
+        ]
+      }
+    },
+    "/api/open/v1/demo/profile": {
+      "get": {
+        "description": "只读示范端点：返回固定通用示例档案。\n\nReturns:\n    ApiResponse: 服务标识、公开契约版本与固定示例条目列表（不含敏感数据）。",
+        "operationId": "get_demo_profile_api_open_v1_demo_profile_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DemoProfileResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Get Demo Profile",
+        "tags": [
+          "open"
+        ]
       }
     },
     "/api/v1/open/logs": {

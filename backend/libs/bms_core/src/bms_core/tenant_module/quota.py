@@ -12,6 +12,7 @@ from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFroze
 from bms_core.core.exceptions import ServiceUnavailableError, TenantQuotaExceededError
 from bms_core.core.logging import get_logger
 from bms_core.core.objects import BaseFrameworkObject, BaseValueObject
+from bms_core.edge.headers import TENANT_ID_HEADER
 from bms_core.servicecall.base import BaseServiceClient, ServiceCallPolicy, ServiceRequest, ServiceResponse
 
 __all__ = ["TenantQuotaClient", "TenantQuotaSnapshot"]
@@ -125,6 +126,14 @@ class TenantQuotaClient(BaseFrameworkObject):
         """
         return await self._post_strict("release", quota_key, amount)
 
+    def _tenant_headers(self) -> ConcurrentStableFrozenDict[str, str]:
+        """构造出站租户头（租户服务按请求头解析租户，无头在非回落环境被拒）。
+
+        Returns:
+            ConcurrentStableFrozenDict[str, str]: 携带 `X-Tenant-ID`（租户主键）的请求头。
+        """
+        return ConcurrentStableFrozenDict({TENANT_ID_HEADER: str(self._tenant_id or "")})
+
     async def _post(self, action: str, quota_key: str, amount: int, ref: str) -> None:
         """发起内部契约调用。
 
@@ -150,7 +159,8 @@ class TenantQuotaClient(BaseFrameworkObject):
                 service=_TENANT_SERVICE,
                 method="POST",
                 path=f"/api/v1/tenant/internal/quotas/{action}",
-                tenant_id=self._tenant_code,
+                headers=self._tenant_headers(),
+                tenant_id=self._tenant_id,
                 json_body=ConcurrentStableFrozenDict(body),
                 policy=ServiceCallPolicy(scopes=_SCOPES),
             )
@@ -189,7 +199,8 @@ class TenantQuotaClient(BaseFrameworkObject):
                     service=_TENANT_SERVICE,
                     method="POST",
                     path=f"/api/v1/tenant/internal/quotas/{action}",
-                    tenant_id=self._tenant_code,
+                    headers=self._tenant_headers(),
+                    tenant_id=self._tenant_id,
                     json_body=ConcurrentStableFrozenDict(body),
                     policy=ServiceCallPolicy(scopes=_SCOPES),
                 )

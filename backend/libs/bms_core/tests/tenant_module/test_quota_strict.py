@@ -125,7 +125,9 @@ class TestStrictRequests(_QuotaStrictCase):
             "/api/v1/tenant/internal/quotas/release",
         ]
         first = stub.requests[0]
-        assert (first.service, first.method, first.tenant_id) == ("tenant", "POST", "demo")
+        assert (first.service, first.method, first.tenant_id) == ("tenant", "POST", "5")
+        assert first.headers is not None
+        assert dict(first.headers).get("X-Tenant-Id") == "5"
         assert first.policy.scopes is not None
         assert list(first.policy.scopes) == ["tenant_quota"]
         assert first.json_body is not None

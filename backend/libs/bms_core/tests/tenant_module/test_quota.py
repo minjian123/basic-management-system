@@ -99,7 +99,9 @@ class TestConsume(_QuotaCase):
         assert request.service == "tenant"
         assert request.method == "POST"
         assert request.path == "/api/v1/tenant/internal/quotas/consume"
-        assert request.tenant_id == "demo"
+        assert request.tenant_id == "5"
+        assert request.headers is not None
+        assert dict(request.headers).get("X-Tenant-Id") == "5"
         assert request.json_body is not None
         assert dict(request.json_body) == {"tenant_id": 5, "quota_key": "user_count", "amount": 3, "ref": "invite-1"}
         assert request.policy.scopes is not None
