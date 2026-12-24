@@ -875,6 +875,22 @@ TABLE_OWNERSHIP: ConcurrentStableList[TableRecord] = ConcurrentStableList(
             note="归档链尾（审计分片删表后按租户留存；14_01）",
         ),
         TableRecord(
+            table_name="sys_backup_task",
+            owner="platform",
+            domain="backup",
+            datasource=Datasource.PLATFORM,
+            status=TableStatus.ENABLED,
+            note="备份任务配置（平台库例外；01_01）",
+        ),
+        TableRecord(
+            table_name="sys_backup_log",
+            owner="platform",
+            domain="backup",
+            datasource=Datasource.PLATFORM,
+            status=TableStatus.ENABLED,
+            note="备份执行记录（平台库例外；01_01）",
+        ),
+        TableRecord(
             table_name="sys_recycle_log",
             owner="platform",
             domain="recycle",

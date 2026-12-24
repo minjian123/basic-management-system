@@ -12,6 +12,7 @@ from bms_core.core.concurrent import ConcurrentStableList
 MODEL_MODULES: ConcurrentStableList[str] = ConcurrentStableList(
     (
         "bms_core.models.platform.archive",
+        "bms_core.models.platform.backup",
         "bms_core.models.platform.capability_grant",
         "bms_core.models.platform.catalog",
         "bms_core.models.platform.dashboard",

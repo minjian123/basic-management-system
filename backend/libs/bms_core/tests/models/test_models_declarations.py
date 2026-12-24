@@ -28,8 +28,9 @@ pytestmark = pytest.mark.kiwi_id(2634)
 _SNAKE_CASE = re.compile(r"^[a-z][a-z0-9_]*$")
 """表名 / 列名的 snake_case 口径。"""
 
-_SUBPACKAGE_MODEL_COUNT = 75
-"""三个子包模型数快照（02_08 +2 → 74；16-3 新增 `SysSeedLedger` → 75；新增模型时同步本行）。"""
+_SUBPACKAGE_MODEL_COUNT = 77
+"""三个子包模型数快照（02_08 +2 → 74；16-3 新增 `SysSeedLedger` → 75；
+01_01 新增备份两模型 → 77；新增模型时同步本行）。"""
 
 _INTEGER_FAMILY = ("BigInteger", "Integer", "SmallInteger", "DECIMAL")
 """雪花 ID 禁止使用的整型族（SQLite 会把超过 64 位的整数转 `REAL` 丢精度）。"""

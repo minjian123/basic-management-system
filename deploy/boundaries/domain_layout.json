@@ -340,6 +340,29 @@
       "public_api": [
         "bms_platform.domains.dashboard.public"
       ]
+    },
+    {
+      "domain_key": "monitor",
+      "service_key": "platform",
+      "status": "placement",
+      "paths": [
+        "backend/services/platform/src/bms_platform/domains/monitor/**/*.py"
+      ],
+      "public_api": [
+        "bms_platform.domains.monitor.public"
+      ]
+    },
+    {
+      "domain_key": "backup",
+      "service_key": "platform",
+      "status": "placement",
+      "paths": [
+        "backend/services/platform/src/bms_platform/domains/backup/**/*.py",
+        "backend/libs/bms_core/src/bms_core/models/platform/backup.py"
+      ],
+      "public_api": [
+        "bms_platform.domains.backup.public"
+      ]
     }
   ],
   "shared_paths": [

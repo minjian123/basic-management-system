@@ -810,6 +810,29 @@ public_api = [
   "bms_platform.domains.dashboard.public",
 ]
 
+[[domains]]
+domain_key = "monitor"
+service_key = "platform"
+status = "placement"
+paths = [
+  "backend/services/platform/src/bms_platform/domains/monitor/**/*.py",
+]
+public_api = [
+  "bms_platform.domains.monitor.public",
+]
+
+[[domains]]
+domain_key = "backup"
+service_key = "platform"
+status = "placement"
+paths = [
+  "backend/services/platform/src/bms_platform/domains/backup/**/*.py",
+  "backend/libs/bms_core/src/bms_core/models/platform/backup.py",
+]
+public_api = [
+  "bms_platform.domains.backup.public",
+]
+
 
 # 域外路径（装配面 / 基座横切面 / 基础设施与不归域文件；随生成物一并渲染）
 
