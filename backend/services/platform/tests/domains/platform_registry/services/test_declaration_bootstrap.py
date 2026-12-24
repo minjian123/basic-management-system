@@ -252,7 +252,7 @@ class TestLocalPayloads(_BootstrapCase):
         by_key = {payload.product_key: payload for payload in payloads}
 
         assert payloads[0].product_key == "platform"
-        assert set(by_key) == {"platform", "demo", "notification", "workflow", "open"}
+        assert set(by_key) == {"platform", "demo", "identity", "notification", "workflow", "open"}
         assert any(record.name == "notification.send" for record in by_key["notification"].collaborations)
         assert any(record.name == "workflow.workflow.instance-start" for record in by_key["workflow"].collaborations)
 
