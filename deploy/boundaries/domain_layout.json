@@ -2,6 +2,20 @@
   "version": 1,
   "domains": [
     {
+      "domain_key": "identity_federation",
+      "service_key": "identity",
+      "status": "placement",
+      "paths": [
+        "backend/services/identity/src/bms_identity/domains/identity_federation/**/*.py",
+        "backend/libs/bms_core/src/bms_core/models/identity/client.py",
+        "backend/libs/bms_core/src/bms_core/models/identity/identity_provider.py",
+        "backend/libs/bms_core/src/bms_core/models/identity/user_identity.py"
+      ],
+      "public_api": [
+        "bms_identity.domains.identity_federation.public"
+      ]
+    },
+    {
       "domain_key": "notification",
       "service_key": "notification",
       "status": "placement",
@@ -33,20 +47,6 @@
       ],
       "public_api": [
         "bms_identity.domains.auth.public"
-      ]
-    },
-    {
-      "domain_key": "identity_federation",
-      "service_key": "identity",
-      "status": "placement",
-      "paths": [
-        "backend/services/identity/src/bms_identity/domains/identity_federation/**/*.py",
-        "backend/libs/bms_core/src/bms_core/models/identity/client.py",
-        "backend/libs/bms_core/src/bms_core/models/identity/identity_provider.py",
-        "backend/libs/bms_core/src/bms_core/models/identity/user_identity.py"
-      ],
-      "public_api": [
-        "bms_identity.domains.identity_federation.public"
       ]
     },
     {

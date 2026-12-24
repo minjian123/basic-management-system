@@ -5,12 +5,27 @@
 #
 # 口径（《架构设计 · 跨产品协同》§4 / §5）：
 # - 能力名 `{产品}.{业务域}.{能力}`；
-# - 业务域 `identity_federation` 的域布局已由 `platform.toml` 声明（承载服务 identity），此处不重复声明；
+# - 业务域须由提供方自持声明（与 `notification.toml` / `workflow.toml` / `open.toml` 同口径）：
+#   `platform.toml` 的 `[[domains]]` 只供域布局渲染，不进业务域声明账（跨仓注册期一律拒收）；
 # - 访问面须能在本服务公开契约 `deploy/contracts/identity.json` 的 paths 中定位；
 # - `frontend_prefix` 必填：平台内部服务无产品路由段，前端命名空间显式声明；
 # - `default_consumers` 即声明基线（平台装载后落 `sys_capability_grant` 分配记录，运营期可调 / 撤销）。
 
 product_key = "identity"
+
+[[domains]]
+domain_key = "identity_federation"
+service_key = "identity"
+status = "placement"
+paths = [
+  "backend/services/identity/src/bms_identity/domains/identity_federation/**/*.py",
+  "backend/libs/bms_core/src/bms_core/models/identity/client.py",
+  "backend/libs/bms_core/src/bms_core/models/identity/identity_provider.py",
+  "backend/libs/bms_core/src/bms_core/models/identity/user_identity.py",
+]
+public_api = [
+  "bms_identity.domains.identity_federation.public",
+]
 
 [[collaborations]]
 name = "identity.identity_federation.client-verify"
