@@ -48,7 +48,7 @@ format = "json"
 # 慢请求阈值（毫秒）
 slow_request_ms = 1000
 # 追加的敏感日志键名（内置名单恒生效，配置只可追加不可移除）
-redact_keys = ["engine_snapshot", "variables", "client_secret_hash"]
+redact_keys = ["engine_snapshot", "variables", "client_secret_hash", "connection_string", "dsn", "backup_path", "file_path", "alert_webhook_url"]
 # 追加的敏感日志键名后缀（同上，只可追加）
 redact_suffixes = []
 
@@ -368,6 +368,30 @@ log_retention_days = 180                 # 调用日志归档库保留天数（1
 alert_failure_rate_percent = 30          # 开放接口调用失败率告警阈值（百分比；1~100）
 alert_window_seconds = 60                # 开放接口调用失败率告警统计窗口（秒；10~3600）
 webhook_allow_private_hosts = false      # 网络回调地址私网 / 回环放行（部署级安全策略；默认关闭，可用 BMS_OPEN__WEBHOOK_ALLOW_PRIVATE_HOSTS 覆盖）
+
+[monitor]
+# 系统监控与缓存管理运行参数（01_02）：部署级默认与回落来源（可用 BMS_MONITOR__<FIELD> 环境变量覆盖）；
+# 租户级覆盖经 sys_config 的 monitor.* 平台默认种子读取（失败 / 缺失 / 非法回落本段）
+grafana_enabled = false                  # Grafana 入口启用开关（false 返回未启用状态）
+grafana_base_url = ""                    # Grafana 基址（空=未配置；不含凭据）
+grafana_embed_enabled = false            # Grafana 嵌入形态开关（true iframe / false 跳转）
+grafana_dashboard_path = ""              # 默认看板路径（空=仅基址）
+cache_allowed_prefixes = ""              # 缓存前缀白名单收窄项（逗号分隔；空=代码登记全量白名单）
+cache_refresh_domains = ""               # 热数据刷新域收窄开关（逗号分隔；空=全部已登记热数据域）
+alert_enabled = true                     # 监控告警总开关
+alert_sms_enabled = false                # 短信告警通道开关
+alert_recipients = ""                    # 告警接收人（敏感部署地址，不入 sys_config 种子）
+alert_webhook_url = ""                   # 群机器人告警地址（敏感部署地址，不入 sys_config 种子）
+
+[backup]
+# 备份管理运行参数（01_02）：部署级默认与回落来源（可用 BMS_BACKUP__<FIELD> 环境变量覆盖）；
+# 租户级覆盖经 sys_config 的 backup.* 平台默认种子读取（失败 / 缺失 / 非法回落本段）
+default_retention_days = 30              # 备份默认保留天数（1~3650）
+run_timeout_seconds = 3600               # 单次备份执行超时（秒；60~86400）
+max_retries = 3                          # 备份执行失败最大重试次数（0~10；0=不重试）
+retry_backoff_seconds = 30               # 失败重试退避基数（秒；1~3600）
+failure_alert_enabled = true             # 备份失败告警开关
+offsite_storage_enabled = false          # 异机存储开关（真机联调归部署阶段）
 
 [cache]
 # 缓存实现选择（插件化配置；redis = Redis Region（缺省，03_04 起 Redis 为基础能力）、memory = 进程内、空串 = null）

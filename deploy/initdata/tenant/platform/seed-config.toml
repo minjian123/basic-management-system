@@ -490,3 +490,91 @@ table = "sys_config"
 key = { code = "open.alert.window_seconds" }
 values = { form_key = "config", name = "", status = "enabled", value = "60", is_overridden = false, remark = "开放接口调用失败率告警统计窗口（秒）" }
 update_when = { is_overridden = false }
+
+# ---- 系统监控与缓存管理运行参数（阶段十三 01_02；键名 monitor.* 供租户覆盖，默认值与 [monitor] 配置节一致）----
+
+[[rows]]
+table = "sys_config"
+key = { code = "monitor.grafana.enabled" }
+values = { form_key = "config", name = "", status = "enabled", value = "false", is_overridden = false, remark = "Grafana 入口启用开关" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "monitor.grafana.base_url" }
+values = { form_key = "config", name = "", status = "enabled", value = "", is_overridden = false, remark = "Grafana 基址（空=未配置）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "monitor.grafana.embed_enabled" }
+values = { form_key = "config", name = "", status = "enabled", value = "false", is_overridden = false, remark = "Grafana 嵌入形态开关（true 嵌入 / false 跳转）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "monitor.grafana.dashboard_path" }
+values = { form_key = "config", name = "", status = "enabled", value = "", is_overridden = false, remark = "Grafana 默认看板路径（空=仅基址）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "monitor.cache.allowed_prefixes" }
+values = { form_key = "config", name = "", status = "enabled", value = "", is_overridden = false, remark = "缓存前缀白名单收窄项（逗号分隔；空=代码登记全量白名单）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "monitor.cache.refresh_domains" }
+values = { form_key = "config", name = "", status = "enabled", value = "", is_overridden = false, remark = "热数据刷新域收窄开关（逗号分隔；空=全部已登记热数据域）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "monitor.alert.enabled" }
+values = { form_key = "config", name = "", status = "enabled", value = "true", is_overridden = false, remark = "监控告警总开关" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "monitor.alert.sms_enabled" }
+values = { form_key = "config", name = "", status = "enabled", value = "false", is_overridden = false, remark = "短信告警通道开关" }
+update_when = { is_overridden = false }
+
+# ---- 备份管理运行参数（阶段十三 01_02；键名 backup.* 供租户覆盖，默认值与 [backup] 配置节一致）----
+
+[[rows]]
+table = "sys_config"
+key = { code = "backup.default_retention_days" }
+values = { form_key = "config", name = "", status = "enabled", value = "30", is_overridden = false, remark = "备份默认保留天数（1~3650）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "backup.run_timeout_seconds" }
+values = { form_key = "config", name = "", status = "enabled", value = "3600", is_overridden = false, remark = "单次备份执行超时（秒；60~86400）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "backup.max_retries" }
+values = { form_key = "config", name = "", status = "enabled", value = "3", is_overridden = false, remark = "备份执行失败最大重试次数（0~10；0=不重试）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "backup.retry_backoff_seconds" }
+values = { form_key = "config", name = "", status = "enabled", value = "30", is_overridden = false, remark = "失败重试退避基数（秒；1~3600）" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "backup.failure_alert_enabled" }
+values = { form_key = "config", name = "", status = "enabled", value = "true", is_overridden = false, remark = "备份失败告警开关" }
+update_when = { is_overridden = false }
+
+[[rows]]
+table = "sys_config"
+key = { code = "backup.offsite_storage_enabled" }
+values = { form_key = "config", name = "", status = "enabled", value = "false", is_overridden = false, remark = "异机存储开关（真机联调归部署阶段）" }
+update_when = { is_overridden = false }

@@ -1407,6 +1407,24 @@ export {
   type OpenErrorHandling,
   type OpenErrorStrategy,
 } from './domain/open-errors'
+export {
+  MONITOR_ERROR_HANDLINGS,
+  MONITOR_ERROR_I18N_KEYS,
+  resolveMonitorErrorHandling,
+  resolveMonitorErrorI18nKey,
+  type MonitorErrorCategory,
+  type MonitorErrorHandling,
+  type MonitorErrorStrategy,
+} from './domain/monitor-errors'
+export {
+  BACKUP_ERROR_HANDLINGS,
+  BACKUP_ERROR_I18N_KEYS,
+  resolveBackupErrorHandling,
+  resolveBackupErrorI18nKey,
+  type BackupErrorCategory,
+  type BackupErrorHandling,
+  type BackupErrorStrategy,
+} from './domain/backup-errors'
 export { fnv1aHex, stableStringify, stringifyIntegerIds } from './domain/serialize'
 export {
   AUTO_WIDTH_SAMPLE_ROWS,

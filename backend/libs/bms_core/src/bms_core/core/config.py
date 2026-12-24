@@ -1533,6 +1533,73 @@ class OpenSettings(BaseSettings):
     """网络回调地址私网 / 回环放行开关（部署级安全策略；`BMS_OPEN__WEBHOOK_ALLOW_PRIVATE_HOSTS` 覆盖）。"""
 
 
+class MonitorSettings(BaseSettings):
+    """系统监控与缓存管理运行参数（TOML 段 `[monitor]`；01_02）。
+
+    作为部署级默认与回落来源（可用环境变量 `BMS_MONITOR__<FIELD>` 覆盖）；租户级覆盖经
+    `sys_config` 的 `monitor.*` 平台默认种子由 `bms_core.config.monitor_config.MonitorConfig` 读取，
+    读取失败 / 缺失 / 非法时回落本段对应字段（字段默认值为代码侧唯一默认）。
+    `alert_recipients` / `alert_webhook_url` 为敏感部署地址，不入 `sys_config` 种子。
+    """
+
+    grafana_enabled: bool = False
+    """Grafana 入口启用开关；`false` 返回未启用状态。"""
+
+    grafana_base_url: str = ""
+    """Grafana 基址（空=未配置）；不写内网地址、不含凭据。"""
+
+    grafana_embed_enabled: bool = False
+    """Grafana 嵌入形态开关（`true` iframe / `false` 跳转）。"""
+
+    grafana_dashboard_path: str = ""
+    """默认看板路径（空=仅基址）。"""
+
+    cache_allowed_prefixes: str = ""
+    """缓存前缀白名单收窄项（逗号分隔字符串；空=采用代码登记全量白名单）。"""
+
+    cache_refresh_domains: str = ""
+    """热数据刷新域收窄开关（逗号分隔字符串；空=全部已登记热数据域）。"""
+
+    alert_enabled: bool = True
+    """监控告警总开关。"""
+
+    alert_sms_enabled: bool = False
+    """短信告警通道开关。"""
+
+    alert_recipients: str = ""
+    """告警接收人（敏感部署地址，仅配置节 / 环境变量，不入 `sys_config` 种子）。"""
+
+    alert_webhook_url: str = ""
+    """群机器人告警地址（敏感部署地址，仅配置节 / 环境变量，不入 `sys_config` 种子）。"""
+
+
+class BackupSettings(BaseSettings):
+    """备份管理运行参数（TOML 段 `[backup]`；01_02）。
+
+    作为部署级默认与回落来源（可用环境变量 `BMS_BACKUP__<FIELD>` 覆盖）；租户级覆盖经
+    `sys_config` 的 `backup.*` 平台默认种子由 `bms_core.config.backup_config.BackupConfig` 读取，
+    读取失败 / 缺失 / 非法时回落本段对应字段（字段默认值为代码侧唯一默认）。
+    """
+
+    default_retention_days: int = Field(default=30, ge=1, le=3650)
+    """备份默认保留天数（任务未指定时采用）。"""
+
+    run_timeout_seconds: int = Field(default=3600, ge=60, le=86400)
+    """单次备份执行超时（秒；与作业中心超时语义衔接）。"""
+
+    max_retries: int = Field(default=3, ge=0, le=10)
+    """备份执行失败最大重试次数（0=不重试）。"""
+
+    retry_backoff_seconds: int = Field(default=30, ge=1, le=3600)
+    """失败重试退避基数（秒）。"""
+
+    failure_alert_enabled: bool = True
+    """备份失败告警开关。"""
+
+    offsite_storage_enabled: bool = False
+    """异机存储开关（真机 / 云备份联调归部署阶段）。"""
+
+
 class ArchiveSettings(BaseSettings):
     """归档管理运行参数（`[archive]`；14_01）。
 
@@ -2091,6 +2158,10 @@ class Settings(PydanticBaseSettings, BaseSettings):  # pyright: ignore[reportInc
     archive_query_router: PluginSelection = Field(default_factory=PluginSelection)
     open: OpenSettings = Field(default_factory=OpenSettings)
     """开放接口与网络回调运行参数（TOML 段 `[open]`；01_04）。"""
+    monitor: MonitorSettings = Field(default_factory=MonitorSettings)
+    """系统监控与缓存管理运行参数（TOML 段 `[monitor]`；01_02）。"""
+    backup: BackupSettings = Field(default_factory=BackupSettings)
+    """备份管理运行参数（TOML 段 `[backup]`；01_02）。"""
     archive_options: ArchiveSettings = Field(default_factory=ArchiveSettings, validation_alias="archive")
     """归档执行与查询参数（TOML 段 `[archive]`；字段名不叫 `archive` 以免与插件名混淆）。"""
     recycle_options: RecycleSettings = Field(default_factory=RecycleSettings, validation_alias="recycle")

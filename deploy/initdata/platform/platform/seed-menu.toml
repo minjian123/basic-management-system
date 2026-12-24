@@ -1811,6 +1811,16 @@ values = { status = "enabled" }
 
 [[rows]]
 table = "sys_permission"
+key = { business_id = { "$ref" = { table = "sys_business", key = { code = "backup" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "manage" }, column = "id" } } }
+values = { status = "enabled" }
+
+[[rows]]
+table = "sys_permission"
+key = { business_id = { "$ref" = { table = "sys_business", key = { code = "backup" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "trigger" }, column = "id" } } }
+values = { status = "enabled" }
+
+[[rows]]
+table = "sys_permission"
 key = { business_id = { "$ref" = { table = "sys_business", key = { code = "post" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "query" }, column = "id" } } }
 values = { status = "enabled" }
 
@@ -2291,6 +2301,53 @@ table = "sys_menu_i18n"
 key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/open/webhooks" }, column = "id" } }, locale = "en-US" }
 values = { name = "Webhook management" }
 
+# ---- 系统监控 / 缓存管理 / 备份管理菜单（阶段十三 01_02）----
+
+[[rows]]
+table = "sys_menu"
+key = { path = "/monitor/overview" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/monitor" }, column = "id" } }, name = "系统监控", component = "monitor/overview", icon = "el:monitor", sort = 5, hidden = false, status = "enabled", help_key = "platform:monitor_overview:::" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/monitor/overview" }, column = "id" } }, locale = "zh-CN" }
+values = { name = "系统监控" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/monitor/overview" }, column = "id" } }, locale = "en-US" }
+values = { name = "System monitoring" }
+
+[[rows]]
+table = "sys_menu"
+key = { path = "/monitor/cache" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/monitor" }, column = "id" } }, name = "缓存管理", component = "monitor/cache", icon = "el:refresh", sort = 6, hidden = false, status = "enabled", help_key = "platform:monitor_cache:::" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/monitor/cache" }, column = "id" } }, locale = "zh-CN" }
+values = { name = "缓存管理" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/monitor/cache" }, column = "id" } }, locale = "en-US" }
+values = { name = "Cache management" }
+
+[[rows]]
+table = "sys_menu"
+key = { path = "/platform/backup" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/platform" }, column = "id" } }, name = "备份管理", component = "platform/backup", icon = "el:folder-opened", sort = 6, hidden = false, status = "enabled", help_key = "platform:backup:::" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/platform/backup" }, column = "id" } }, locale = "zh-CN" }
+values = { name = "备份管理" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/platform/backup" }, column = "id" } }, locale = "en-US" }
+values = { name = "Backup management" }
+
 # ---- 表单与菜单关联（sys_form / sys_menu_form；表单键为业务码主键，关联键内嵌套引用）----
 
 [[rows]]
@@ -2491,6 +2548,31 @@ values = {}
 [[rows]]
 table = "sys_menu_form"
 key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/open/webhooks" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } } }, column = "id" } } }
+values = {}
+
+[[rows]]
+table = "sys_form"
+key = { business_id = { "$ref" = { table = "sys_business", key = { code = "monitor" }, column = "id" } } }
+values = { component = "monitor/overview", status = "enabled" }
+
+[[rows]]
+table = "sys_form"
+key = { business_id = { "$ref" = { table = "sys_business", key = { code = "backup" }, column = "id" } } }
+values = { component = "platform/backup", status = "enabled" }
+
+[[rows]]
+table = "sys_menu_form"
+key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/monitor/overview" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "monitor" }, column = "id" } } }, column = "id" } } }
+values = {}
+
+[[rows]]
+table = "sys_menu_form"
+key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/monitor/cache" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "monitor" }, column = "id" } } }, column = "id" } } }
+values = {}
+
+[[rows]]
+table = "sys_menu_form"
+key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/platform/backup" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "backup" }, column = "id" } } }, column = "id" } } }
 values = {}
 
 # ---- 按钮（sys_button；权限码缺失的组合按 0 落库，与迁移前一致）----
@@ -2744,6 +2826,31 @@ values = { name = "管理", type = "toolbar", sort = 2, status = "enabled", help
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "open" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "call" }, column = "id" } } }, column = "id" } } }
 values = { name = "调用", type = "interface", sort = 3, status = "enabled", help_key = "platform:open:open::call" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "monitor" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "monitor" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "view" }, column = "id" } } }, column = "id" } } }
+values = { name = "查询", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:monitor:monitor::view" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "monitor" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "monitor" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "cache" }, column = "id" } } }, column = "id" } } }
+values = { name = "缓存管理", type = "interface", sort = 2, status = "enabled", help_key = "platform:monitor:monitor::cache" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "backup" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "backup" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "query" }, column = "id" } } }, column = "id" } } }
+values = { name = "查询", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:backup:backup::query" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "backup" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "backup" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "manage" }, column = "id" } } }, column = "id" } } }
+values = { name = "配置", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:backup:backup::manage" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "backup" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "backup" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "trigger" }, column = "id" } } }, column = "id" } } }
+values = { name = "手动备份", type = "interface", sort = 3, status = "enabled", help_key = "platform:backup:backup::trigger" }
 
 # ---- 字段（sys_field + 文案附表；字段键为表单主键 + 字段键，含两层嵌套引用）----
 

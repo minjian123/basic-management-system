@@ -2686,6 +2686,189 @@ class ArchiveQueryRangeExceededError(BizError):
         BizError.__init__(self, ErrorCode.ARCHIVE_QUERY_RANGE_EXCEEDED, message, http_status=400, data=data)
 
 
+class MonitorError(BizError):
+    """系统监控 / 缓存子段（9xxxx 段内 `931xx`）异常基类（01_02）。
+
+    只做语义归拢，不改变段位基；具体错误码由子类携带。
+    """
+
+
+class CachePrefixUnknownError(MonitorError):
+    """缓存前缀不在允许清理的白名单内（`93101` / 400）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化缓存前缀未登记异常。
+
+        Args:
+            message: 提示信息。
+            data: 随附数据（可选）。
+        """
+        BizError.__init__(self, ErrorCode.CACHE_PREFIX_UNKNOWN, message, http_status=400, data=data)
+
+
+class CachePrefixInvalidError(MonitorError):
+    """缓存前缀非法（`93102` / 400）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化缓存前缀非法异常。
+
+        Args:
+            message: 提示信息。
+            data: 随附数据（可选）。
+        """
+        BizError.__init__(self, ErrorCode.CACHE_PREFIX_INVALID, message, http_status=400, data=data)
+
+
+class CachePersistentKeyForbiddenError(MonitorError):
+    """持久状态类缓存键禁止清理（`93103` / 403）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化持久状态键禁止清理异常。
+
+        Args:
+            message: 提示信息。
+            data: 随附数据（可选）。
+        """
+        BizError.__init__(self, ErrorCode.CACHE_PERSISTENT_KEY_FORBIDDEN, message, http_status=403, data=data)
+
+
+class CacheDependencyUnavailableError(MonitorError):
+    """缓存依赖不可用（`93104` / 503）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化缓存依赖不可用异常。
+
+        Args:
+            message: 提示信息。
+            data: 随附数据（可选）。
+        """
+        BizError.__init__(self, ErrorCode.CACHE_DEPENDENCY_UNAVAILABLE, message, http_status=503, data=data)
+
+
+class CacheCleanFailedError(MonitorError):
+    """缓存清理失败（`93105` / 500）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化缓存清理失败异常。
+
+        Args:
+            message: 提示信息。
+            data: 随附数据（可选）。
+        """
+        BizError.__init__(self, ErrorCode.CACHE_CLEAN_FAILED, message, http_status=500, data=data)
+
+
+class CacheRefreshFailedError(MonitorError):
+    """热数据刷新失败（`93106` / 500）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化热数据刷新失败异常。
+
+        Args:
+            message: 提示信息。
+            data: 随附数据（可选）。
+        """
+        BizError.__init__(self, ErrorCode.CACHE_REFRESH_FAILED, message, http_status=500, data=data)
+
+
+class GrafanaConfigUnavailableError(MonitorError):
+    """Grafana 入口配置不可用（`93107` / 503）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化 Grafana 配置不可用异常。
+
+        Args:
+            message: 提示信息。
+            data: 随附数据（可选）。
+        """
+        BizError.__init__(self, ErrorCode.GRAFANA_CONFIG_UNAVAILABLE, message, http_status=503, data=data)
+
+
+class MonitorDependencyQueryFailedError(MonitorError):
+    """依赖状态查询失败（`93108` / 503）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化依赖状态查询失败异常。
+
+        Args:
+            message: 提示信息。
+            data: 随附数据（可选）。
+        """
+        BizError.__init__(self, ErrorCode.MONITOR_DEPENDENCY_QUERY_FAILED, message, http_status=503, data=data)
+
+
+class BackupError(BizError):
+    """备份管理子段（9xxxx 段内 `94xxx`）异常基类（01_02）。
+
+    只做语义归拢，不改变段位基；具体错误码由子类携带。
+    """
+
+
+class BackupTaskExistsError(BackupError):
+    """备份任务已存在（同名重复，`94001` / 409）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化备份任务重复异常。
+
+        Args:
+            message: 提示信息。
+            data: 随附数据（可选）。
+        """
+        BizError.__init__(self, ErrorCode.BACKUP_TASK_EXISTS, message, http_status=409, data=data)
+
+
+class BackupAlreadyRunningError(BackupError):
+    """备份任务正在执行，暂不可重复触发（`94002` / 409）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化备份执行中冲突异常。
+
+        Args:
+            message: 提示信息。
+            data: 随附数据（可选）。
+        """
+        BizError.__init__(self, ErrorCode.BACKUP_ALREADY_RUNNING, message, http_status=409, data=data)
+
+
+class BackupExecutionFailedError(BackupError):
+    """备份执行失败（`94003` / 500）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化备份执行失败异常。
+
+        Args:
+            message: 提示信息。
+            data: 随附数据（可选）。
+        """
+        BizError.__init__(self, ErrorCode.BACKUP_EXECUTION_FAILED, message, http_status=500, data=data)
+
+
+class BackupFileNotFoundError(BackupError):
+    """备份文件不存在或已过期清理（`94004` / 404）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化备份文件不存在异常。
+
+        Args:
+            message: 提示信息。
+            data: 随附数据（可选）。
+        """
+        BizError.__init__(self, ErrorCode.BACKUP_FILE_NOT_FOUND, message, http_status=404, data=data)
+
+
+class BackupRestoreVerifyInvalidError(BackupError):
+    """恢复演练登记失败：备份记录非成功状态或不存在（`94005` / 409）。"""
+
+    def __init__(self, message: str | None = None, *, data: object | None = None) -> None:
+        """初始化恢复演练登记非法异常。
+
+        Args:
+            message: 提示信息。
+            data: 随附数据（可选）。
+        """
+        BizError.__init__(self, ErrorCode.BACKUP_RESTORE_VERIFY_INVALID, message, http_status=409, data=data)
+
+
 class RecycleError(BizError):
     """回收站子段（报表 / 审计段内 `950xx`）异常基类（13_01）。
 

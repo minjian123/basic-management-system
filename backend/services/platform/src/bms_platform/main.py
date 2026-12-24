@@ -11,6 +11,7 @@ from fastapi import APIRouter, FastAPI
 
 from bms_core.application import BaseServiceApplicationFactory, StartupHook
 from bms_core.audit.db_capturer import DbAuditCapturer
+from bms_core.audit.tables import register_audited_tables
 from bms_core.catalog.loader import register_catalog_reader
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import Settings
@@ -55,6 +56,9 @@ from bms_platform.wiring import (
     role_resolvers,
 )
 
+AUDITED_TABLES_PLATFORM: ConcurrentStableList[str] = ConcurrentStableList(("sys_backup_task",))
+"""平台侧纳入字段级审计的表（01_02）：`sys_backup_task` 纳入，`sys_backup_log` 为高频执行流水不纳入。"""
+
 
 class ApplicationFactory(BaseServiceApplicationFactory):
     """应用工厂：平台地基 / 配置服务（服务目录 / 插件 / 配置类路由 + demo 五层样板）。"""
@@ -77,6 +81,7 @@ class ApplicationFactory(BaseServiceApplicationFactory):
         Args:
             settings: 应用配置（可变）。
         """
+        register_audited_tables(AUDITED_TABLES_PLATFORM)
         if not settings.permission.provider:
             settings.permission.provider = RBAC_PROVIDER_NAME
         if not settings.data_scope.provider:

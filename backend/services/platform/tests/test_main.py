@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 
 from bms_core.audit.db_capturer import DbAuditCapturer
+from bms_core.audit.tables import is_audited_table, reset_audited_tables
 from bms_core.core.concurrent import ConcurrentStableDict
 from bms_core.core.config import Settings, get_settings
 from bms_core.events.consumer_records import EventConsumerRecord
@@ -19,7 +20,7 @@ from bms_core.scope.rbac import RBAC_DATA_SCOPE_NAME
 from bms_platform import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __version__
 from bms_platform.api.router import api_router
 from bms_platform.domains.permission_meta.icon.registry import DB_ICON_PROVIDER
-from bms_platform.main import ApplicationFactory
+from bms_platform.main import AUDITED_TABLES_PLATFORM, ApplicationFactory
 from bms_platform.services.demo_service import DemoService
 from tests_support.cases import PlatformCase, PlatformUnitCase
 
@@ -115,6 +116,7 @@ class TestConfigHooks(PlatformUnitCase):
         assert settings.hash_chain.provider == "sha256"
         assert settings.audit.provider == DbAuditCapturer.plugin_name
         assert settings.preference.provider == "sql"
+        reset_audited_tables()
 
     def test_prepare_settings_keeps_explicit(self) -> None:
         """显式配置（含 `null`）一律尊重，不被缺省值覆盖。"""
@@ -128,6 +130,19 @@ class TestConfigHooks(PlatformUnitCase):
         assert settings.hash_chain.provider == "null"
         assert settings.audit.provider == "null"
         assert settings.preference.provider == "null"
+        reset_audited_tables()
+
+    def test_prepare_settings_registers_sys_backup_task_audit(self) -> None:
+        """装载期把 `sys_backup_task` 纳入字段级审计；`sys_backup_log` 不纳入。"""
+        factory = ApplicationFactory()
+        probe = get_settings().model_copy(deep=True)
+        try:
+            factory.prepare_settings(probe)
+            assert list(AUDITED_TABLES_PLATFORM) == ["sys_backup_task"]
+            assert is_audited_table("sys_backup_task") is True
+            assert is_audited_table("sys_backup_log") is False
+        finally:
+            reset_audited_tables()
 
     def test_configure_plugins_help_content_two_states(self) -> None:
         """帮助内容侧实现：缺省置 `db`，显式值原样保留。"""
