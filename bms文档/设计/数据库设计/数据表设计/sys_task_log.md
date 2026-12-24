@@ -8,7 +8,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 归属库 | 租户库 `bms_tenant_{code}` |
+| 归属库 | platform 服务租户库 `bms_platform_{code}`（归属部署单元 `platform`，域 `task`） |
 | 覆盖模块 | 24-任务调度 |
 | 上游依据 | [需求 02-13](../../../项目/01_项目骨架/需求/02_需求_后端基座.md#r02-13)、《架构设计 · 任务调度》、《架构设计 · 后端基础类体系》「跨阶段基座」节 |
 | ORM 模型 | `bms_core/models/platform/task.py::SysTaskLog`（继承 `BaseModel`；基座共享模型，14_01 下沉） |
@@ -65,4 +65,5 @@
 | 2026-10-22 | v4 | ORM 模型落点迁基座共享 `bms_core/models/platform/system.py`（14_01 整包下沉；表名 / 字段 / 索引 / 归属不变） | minjian |
 | 2026-10-31 | v5 | 01_02 任务调度落库：增 `run_id` / `trigger_source` / `retry_count` / `cost_time` / `error_msg`；`result` 收窄为成功输出摘要；`status` 取值扩 `skipped`；索引 `idx_sys_task_log_task_id` 升级为 `(task_id, started_at)` 复合并增 `idx_sys_task_log_status`；状态由 `planned` 转 `enabled` 进租户链 | minjian |
 | 2026-11-01 | v6 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-12-25 | v7 | 01_01：归属库更正为 platform 服务租户库 `bms_platform_{code}`（与表归属登记 / 域布局 / 实际实现一致，结构不变） | minjian |
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套
