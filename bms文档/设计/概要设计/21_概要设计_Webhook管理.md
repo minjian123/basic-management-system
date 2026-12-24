@@ -123,6 +123,7 @@ sequenceDiagram
 - **菜单挂接**：菜单「网络回调管理」（`/open/webhooks`）→ 共享 `open` 表单（component `open/clients`）→ 业务码 open；按钮「查询 / 管理 / 调用」分别绑定 `open:view` / `open:manage` / `open:call`；页面内注册 / 编辑 / 启停 / 重置密钥 / 手动重试等操作按 `open:manage` 显隐（一按钮一权限码）。
 - **sys_config / `[open]` 配置（01_04）**：部署级默认与回落落 `config.toml [open]`（可用 `BMS_OPEN__*` 环境变量覆盖）；租户可覆盖平台默认种子落 `sys_config`——网络回调推送超时 `open.webhook.timeout_seconds=5`（1~60 秒）、指数退避基数 `open.webhook.backoff_base_seconds=2`（1~3600 秒）、最大重试次数 `open.webhook.max_retries=5`（不含首次投递，0~20）、连续失败自动停用阈值 `open.webhook.fail_threshold=10`（1~1000）；读取优先级为「租户 `sys_config` 生效值 → `[open]` 部署级设置」，缺失 / 非法 / 越界 / 配置源不可达回落 `[open]` 并告警。
 - **审计与脱敏（01_04）**：订阅写操作按既有操作日志中间件留痕；`sys_webhook` 纳入字段级审计（`secret` 密文经内置敏感键掩码为 `***`），`sys_webhook_log` 推送流水不纳入字段级审计；推送载荷 `payload` 落库前按敏感键名单掩码并超 8192 字符截断，`error_msg` 超 512 字符截断；密钥明文仅创建 / 重置响应回显一次，不入日志与契约响应。
+- **部署级放行开关与密钥存储（04_01）**：回调地址出站安全校验默认仅允许 `http` / `https` 且拒 `localhost` / 回环 / 字面内网 / 保留地址（不做 DNS 解析，已知残留由出站封装后续连接级校验）；部署级 `[open].webhook_allow_private_hosts`（默认 `false`，dev `true`，`BMS_OPEN__WEBHOOK_ALLOW_PRIVATE_HOSTS` 覆盖，不入租户 `sys_config`）可显式放行内网 / 回环；密钥按 `enc:v1:{kid}:{base64url(nonce|密文|tag)}`（AES-256-GCM 多密钥，`[secret_cipher]` 配置节，密钥仅经 `BMS_SECRET_CIPHER__*` 注入）加密存储，重置即时覆盖旧密文。
 - **种子数据**：`open` 业务与 manage/view/call 动作码为平台种子；`/open` 目录与「网络回调管理」菜单 / 共享表单 / 三按钮 / `help_key` 锚点已随 01_03 平台菜单种子下发；无业务种子订阅（订阅由租户按需注册）。
 
 ## 7. 错误码与异常处理 <a id="errors"></a>
