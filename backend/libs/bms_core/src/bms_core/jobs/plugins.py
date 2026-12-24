@@ -33,13 +33,17 @@ def ensure_job_plugins(settings: Settings | None = None) -> None:
         import_module(module)
     from bms_core.core.assembly import (
         HttpServiceClientFactory,
+        HttpxHttpClientFactory,
+        HttpxWebhookSenderFactory,
         LocalMultipartUploadFactory,
         LocalObjectStorageFactory,
         MinioMultipartUploadFactory,
         MinioObjectStorageFactory,
+        PrometheusMetricsFactory,
         RedisRateLimiterFactory,
     )
     from bms_core.oauth.jwt import JwtServiceTokenIssuerFactory
+    from bms_core.security.aesgcm import AesGcmSecretCipherFactory
 
     registrations = (
         ("object_storage", "local", LocalObjectStorageFactory(resolved)),
@@ -49,6 +53,10 @@ def ensure_job_plugins(settings: Settings | None = None) -> None:
         ("rate_limiter", "redis", RedisRateLimiterFactory(resolved)),
         ("service_token", "jwt", JwtServiceTokenIssuerFactory(resolved)),
         ("service_client", "http", HttpServiceClientFactory(resolved)),
+        ("http_client", "httpx", HttpxHttpClientFactory(resolved)),
+        ("webhook_sender", "httpx", HttpxWebhookSenderFactory(resolved)),
+        ("secret_cipher", "aesgcm", AesGcmSecretCipherFactory(resolved)),
+        ("metrics", "prometheus", PrometheusMetricsFactory(resolved)),
     )
     for plugin_key, name, factory in registrations:
         try:

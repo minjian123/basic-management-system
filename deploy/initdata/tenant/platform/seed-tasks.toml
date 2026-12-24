@@ -63,3 +63,8 @@ values = { form_key = "task", name = "流程定时事件扫描", handler = "bms_
 table = "sys_task"
 key = { code = "scan_workflow_task_timeouts" }
 values = { form_key = "task", name = "待办超时提醒扫描", handler = "bms_core.tasks.builtin:run_scan_workflow_task_timeouts", cron = "* * * * *", status = "enabled", enabled = true, remark = "扫描到期未处理待办并发送超时提醒（经 workflow.task.scan 作业执行）" }
+
+[[rows]]
+table = "sys_task"
+key = { code = "scan_webhook_retries" }
+values = { form_key = "task", name = "网络回调推送重试扫描", handler = "bms_core.tasks.builtin:run_scan_webhook_retries", cron = "* * * * *", status = "enabled", enabled = true, remark = "扫描到期网络回调推送记录并重试投递（经 open.webhook.retry 作业执行）" }

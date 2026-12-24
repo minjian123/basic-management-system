@@ -82,10 +82,11 @@ class TestAssembledApp(OpenCase):
         assert response.status_code == 401
 
     async def test_plugin_providers_match_config(self) -> None:
-        """插件 provider 跟随配置：令牌 / scope 已切真实实现，其余两项仍空串占位。"""
+        """插件 provider 跟随配置：令牌 / scope / 真实出站已切真实实现，回放守卫仍空串占位。"""
         settings = self.app.state.settings
 
         assert settings.oauth_server.provider == "jwt"
         assert settings.scope_checker.provider == "scope"
-        for section in ("webhook_sender", "replay_guard"):
-            assert getattr(settings, section).provider == ""
+        assert settings.http_client.provider == "httpx"
+        assert settings.webhook_sender.provider == "httpx"
+        assert settings.replay_guard.provider == ""

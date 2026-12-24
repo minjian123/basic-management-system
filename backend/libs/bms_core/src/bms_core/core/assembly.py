@@ -145,6 +145,7 @@ from bms_core.oauth.verify import BaseTokenVerifier, UnifiedTokenVerifierFactory
 from bms_core.optionset.base import BaseOptionSetRegistry
 from bms_core.optionset.local import LocalOptionSetRegistry
 from bms_core.outbound.http import BaseHttpClient
+from bms_core.outbound.httpx_client import HttpxHttpClientFactory, HttpxWebhookSenderFactory
 from bms_core.outbound.webhook import BaseWebhookSender
 from bms_core.outbox.base import BaseOutboxDispatcher, BaseOutboxStore
 from bms_core.outbox.dispatcher import MsgOutboxDispatcher, PollOutboxDispatcher
@@ -534,6 +535,8 @@ def register_platform_plugins(settings: Settings, app: FastAPI, resources: Resou
     register_plugin("scope_resolver", "source", SourceScopeResolverFactory(app))
     register_plugin("event", MSG_PROVIDER_NAME, MsgEventPublisherFactory(settings))
     register_plugin("event_consumer", MSG_PROVIDER_NAME, MsgEventConsumerGroupFactory(settings, app))
+    register_plugin("http_client", "httpx", HttpxHttpClientFactory(settings))
+    register_plugin("webhook_sender", "httpx", HttpxWebhookSenderFactory(settings))
     register_plugin("outbox_store", "sql", SqlOutboxStoreFactory(settings))
     register_plugin("outbox_dispatcher", "poll", PollOutboxDispatcherFactory(settings, app))
     register_plugin("outbox_dispatcher", MSG_PROVIDER_NAME, MsgOutboxDispatcherFactory(settings, app))

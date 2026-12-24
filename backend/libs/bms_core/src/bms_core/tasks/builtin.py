@@ -15,6 +15,8 @@
   作业按日全局幂等（多租户任务行重复触发只落一条）；
 - **软删除残留物理清理**（13_01 落地）：提交型——向 platform 服务提交
   `platform.recycle.purge`；扫描 / 批删 / 清理批次记录全在回收站域，按任务行的租户库执行。
+- **网络回调推送重试扫描**（阶段十 04_02 落地）：提交型——向 open 服务提交 `open.webhook.retry`；
+  扫描 / 签名投递 / 退避 / 自动停用全在 open 服务租户库，本执行体只负责按分钟窗口幂等提交一次作业。
 """
 
 from __future__ import annotations
@@ -52,6 +54,7 @@ __all__ = [
     "run_precreate_shard_tables",
     "run_purge_deleted_tenants",
     "run_purge_soft_deleted",
+    "run_scan_webhook_retries",
     "run_scan_workflow_events",
     "run_scan_workflow_task_timeouts",
     "run_verify_audit_chain",
@@ -83,6 +86,12 @@ WORKFLOW_EVENT_SCAN_JOB_TYPE = "workflow.event.scan"
 
 WORKFLOW_TASK_SCAN_JOB_TYPE = "workflow.task.scan"
 """待办超时提醒扫描作业类型（与 `deploy/registry/platform.toml` `[[jobs]]` 一致）。"""
+
+WEBHOOK_SERVICE_KEY = "open"
+"""开放接口服务标识（网络回调推送重试扫描作业的提供方）。"""
+
+OPEN_WEBHOOK_RETRY_JOB_TYPE = "open.webhook.retry"
+"""网络回调推送重试扫描作业类型（与 `deploy/registry/platform.toml` `[[jobs]]` 一致）。"""
 
 NOTICE_EXPIRE_PATH = "/api/v1/notices/internal/expire"
 """公告过期下线内部端点（07_02，通知服务）。"""
@@ -137,6 +146,7 @@ _TASK_OWNERS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "expire_notices": "07_02（公告管理，经通知服务内部端点执行）",
         "scan_workflow_events": "03_05（经 workflow.event.scan 作业执行）",
         "scan_workflow_task_timeouts": "04_02（经 workflow.task.scan 作业执行）",
+        "scan_webhook_retries": "04_02（经 open.webhook.retry 作业执行）",
     }
 )
 """任务代码 → 归口任务（追溯元数据，不进 `sys_task`、不进数据文件）。"""
@@ -535,6 +545,34 @@ async def run_scan_workflow_task_timeouts(ctx: TaskContext) -> TaskResult:
     except ServiceUnavailableError as exc:
         return TaskResult.failed(f"待办超时提醒扫描作业提交失败：{exc}")
     return TaskResult.success(f"已提交待办超时提醒扫描作业 {job_id}", output=f"job_id={job_id}")
+
+
+async def run_scan_webhook_retries(ctx: TaskContext) -> TaskResult:
+    """网络回调推送重试扫描（提交型：向 open 服务提交 `open.webhook.retry` 作业）。
+
+    到期重试扫描、签名投递、退避、连续失败自动停用全在 open 服务租户库；
+    本执行体只负责按分钟窗口幂等提交一次作业，失败由调度器按策略重试提交。
+
+    Args:
+        ctx: 执行上下文（取租户主键）。
+
+    Returns:
+        TaskResult: 成功带作业标识；下游不可用为失败。
+    """
+    tenant_part = str(ctx.run.tenant_id) if ctx.run.tenant_id is not None else "platform"
+    minute_window = datetime.now(UTC).strftime("%Y%m%d%H%M")
+    try:
+        client = JobInternalClient(build_service_client())
+        job_id = await client.submit(
+            service_key=WEBHOOK_SERVICE_KEY,
+            job_type=OPEN_WEBHOOK_RETRY_JOB_TYPE,
+            payload=ConcurrentStableDict[str, object](),
+            idempotency_key=f"{OPEN_WEBHOOK_RETRY_JOB_TYPE}:{tenant_part}:{minute_window}",
+            tenant_id=ctx.run.tenant_id,
+        )
+    except ServiceUnavailableError as exc:
+        return TaskResult.failed(f"网络回调重试扫描作业提交失败：{exc}")
+    return TaskResult.success(f"已提交网络回调重试扫描作业 {job_id}", output=f"job_id={job_id}")
 
 
 async def run_expire_notices(ctx: TaskContext) -> TaskResult:

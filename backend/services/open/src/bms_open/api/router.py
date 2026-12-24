@@ -7,8 +7,19 @@
 
 from bms_core.api.base import mount_service_routers
 from bms_core.core.concurrent import ConcurrentStableList
+from bms_core.jobs.api import build_job_internal_router
 from bms_core.transaction.api import build_branch_router
 from bms_open.domains.open.api.logs import router as open_logs_router
 from bms_open.domains.open.api.webhooks import router as webhooks_router
+from bms_open.jobs import build_runner
 
-api_router = mount_service_routers(ConcurrentStableList([build_branch_router(), open_logs_router, webhooks_router]))
+api_router = mount_service_routers(
+    ConcurrentStableList(
+        [
+            build_branch_router(),
+            open_logs_router,
+            webhooks_router,
+            build_job_internal_router(runner_factory=build_runner),
+        ]
+    )
+)

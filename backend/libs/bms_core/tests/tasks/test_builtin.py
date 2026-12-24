@@ -180,11 +180,12 @@ class TestCatalog(UnitCase):
     """内置清单：唯一来源、按代码取定义、执行体指向本模块。"""
 
     def test_catalog_is_complete_and_unique(self) -> None:
-        """清单十二条、任务代码唯一。"""
+        """清单十三条、任务代码唯一。"""
         codes = [spec.code for spec in BUILTIN_TASK_SPECS]
 
-        assert len(codes) == 12
+        assert len(codes) == 13
         assert len(set(codes)) == len(codes)
+        assert "scan_webhook_retries" in codes
 
     def test_each_spec_has_handler_in_own_module(self) -> None:
         """每条执行体都指向本模块（白名单前缀的唯一来源即本模块）。"""

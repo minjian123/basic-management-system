@@ -88,6 +88,9 @@ METRIC_NAMES: ConcurrentStableList[str] = ConcurrentStableList(
         "bms_open_call_failure_alert_total",
         "bms_open_quota_alert_total",
         "bms_open_quota_exceeded_total",
+        "bms_webhook_push_total",
+        "bms_webhook_push_backlog",
+        "bms_webhook_auto_disabled_total",
     )
 )
 """候选指标名清单（架构「指标采集」节六类 + 服务边界跨库访问计数 + 发件箱投递 + 库数量 + 阶段度量）：
@@ -103,7 +106,9 @@ METRIC_NAMES: ConcurrentStableList[str] = ConcurrentStableList(
 越权尝试（`{capability, consumer}`）与有效授权数（gauge，`{capability}`）/
 跨产品错误码（07B `02_05`）：未登记码（`{code}`）与文案回退（`{code}`）计数 /
 工作流引擎（01_02）：执行计数与延迟（`operation` / `result`）、快照错误计数（`reason`）/
-开放接口调用（03_02）：调用量 / 失败 / 限流（`method` / `status`）、失败率告警计数与配额告警 / 超限计数。"""
+开放接口调用（03_02）：调用量 / 失败 / 限流（`method` / `status`）、失败率告警计数与配额告警 / 超限计数 /
+网络回调推送（04_02）：投递尝试计数（`result` ∈ success / failed / retry，成功率与失败率由此派生）、
+积压待重试数（gauge）与连续失败自动停用计数。"""
 
 MetricLabels = Mapping[str, str]
 """指标标签集（维度键值，如 `{"route": "/api/v1/users", "method": "GET"}`）。"""

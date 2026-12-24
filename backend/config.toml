@@ -693,6 +693,14 @@ active_kid = ""
 #   或按位 BMS_SECRET_CIPHER__KEYS__k1 / BMS_SECRET_CIPHER__ACTIVE_KID
 [secret_cipher.keys]
 
+[http_client]
+# 出站 HTTP 客户端实现选择（插件化配置；httpx = 真实 httpx 出站封装、空串 / null = 占位不外呼）
+provider = "httpx"
+
+[webhook_sender]
+# 出站 Webhook 发送器实现选择（插件化配置；httpx = 真实签名投递、空串 / null = 占位固定成功不外呼）
+provider = "httpx"
+
 [cors]
 # 允许来源（dev 覆盖放行前端开发服务器；test/prod 空，生产由 nginx 同源反代）
 allow_origins = []

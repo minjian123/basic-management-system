@@ -302,7 +302,7 @@
   {
     "code_reason": "",
     "data_file": "tenant/platform/seed-tasks.toml",
-    "data_sha256": "f72092d2b01697e374e24009bedfca96984006ff35577a150ae964ad0756e4eb",
+    "data_sha256": "e9a59ba84c89662ff643a9182dd4f195fa559914dfdbcdd1ce33a93a9393d778",
     "db_kind": "tenant",
     "declared_version": 1,
     "environments": [

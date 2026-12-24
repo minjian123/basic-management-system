@@ -21,3 +21,16 @@ paths = [
 public_api = [
   "bms_open.domains.open.public",
 ]
+
+[[jobs]]
+job_type = "open.webhook.retry"
+service = "open"
+domain = "open"
+handler = "bms_open.domains.open.services.webhook_retry_job:WebhookRetryScanJob"
+description = "扫描到期网络回调推送记录并重试投递"
+timeout_seconds = 600
+max_attempts = 3
+backoff_seconds = 30
+concurrency = 1
+payload_version = "1.0.0"
+status = "enabled"

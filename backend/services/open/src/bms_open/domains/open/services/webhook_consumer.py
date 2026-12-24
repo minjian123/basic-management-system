@@ -1,11 +1,11 @@
-"""网络回调推送消费组声明与最小消费处理器（阶段十 04_01）。
+"""网络回调推送消费组声明与消费处理器（阶段十 04_01 / 04_02）。
 
 - 组名 `webhook-push`（装载时补 `[event_consumer].group_prefix` 缺省 `bms` → `bms-webhook-push`），
   `ordered=False` 并行无序，与审计链组（`audit-chain`）互不影响；
 - 订阅事件由可订阅事件清单动态派生（当前 18 条平台可订阅事件；产品可订阅事件在装配前登记同样纳入），
   主题由事件总线按 `topic_for(event_type)` 自动派生，不另配主题；
-- 处理器边界（04_01）：只做租户解析 + 订阅精确匹配筛选（未订阅 / 停用不命中，不写推送记录、不解密
-  密钥、不外呼、不落库）；推送记录生成 / 出站 / 重试 / 自动停用由 04_02 在本类上扩展。
+- 处理器边界（04_02）：解析事件租户 → 订阅匹配 → 生成 / 复用推送记录 → 首次投递（失败排退避重试）；
+  对外投递失败绝不上抛，仅基础设施异常抛 `EventConsumeError` 交事件运行时重试与死信。
 """
 
 from __future__ import annotations
@@ -26,6 +26,16 @@ from bms_core.events.base import EventConsumer, EventEnvelope
 from bms_core.events.consumer_records import EventConsumerRecord
 from bms_core.events.contracts import subscribable_event_types
 from bms_open.domains.open.services.webhook_matcher import WebhookSubscriptionMatcher
+from bms_open.domains.open.services.webhook_push import (
+    SessionOpener,
+    WebhookEventDedup,
+    WebhookPushService,
+    make_config_loader,
+    resolve_optional_metrics,
+    resolve_secret_cipher,
+    resolve_webhook_sender,
+    tenant_scope,
+)
 
 __all__ = [
     "WEBHOOK_PUSH_GROUP",
@@ -38,8 +48,8 @@ WEBHOOK_PUSH_GROUP = "webhook-push"
 
 _LOGGER = get_logger("bms")
 
-type SessionOpener = Callable[[TenantContext], AbstractAsyncContextManager[DbSession]]
-"""按租户上下文开合租户库会话（测试可注入替身）。"""
+type PushServiceFactory = Callable[[TenantContext, SessionOpener], WebhookPushService]
+"""按租户与会话开合器构造推送服务（测试可注入替身）。"""
 
 _registry_cache: EngineRegistry | None = None
 """懒建引擎注册表（消费处理器无请求态）。"""
@@ -97,8 +107,30 @@ def _default_session_opener(tenant: TenantContext) -> AbstractAsyncContextManage
     return _open()
 
 
+def _default_push_service(tenant: TenantContext, opener: SessionOpener) -> WebhookPushService:
+    """按配置装配默认推送服务（插件在应用装配 / 作业 worker 已登记）。
+
+    Args:
+        tenant: 租户上下文。
+        opener: 按租户开合会话。
+
+    Returns:
+        WebhookPushService: 推送服务实例。
+    """
+    settings = get_settings()
+    return WebhookPushService(
+        tenant=tenant,
+        sender=resolve_webhook_sender(settings),
+        secret_cipher=resolve_secret_cipher(settings),
+        session_opener=opener,
+        config_loader=make_config_loader(_registry()),
+        dedup=WebhookEventDedup(),
+        metrics=resolve_optional_metrics(settings),
+    )
+
+
 class WebhookPushConsumer(EventConsumer):
-    """单事件处理器：解析事件租户 → 打开租户库会话 → 匹配已启用订阅（不写记录、不外呼）。"""
+    """单事件处理器：解析租户 → 匹配订阅 → 建 / 复用推送记录 → 首次投递（失败排重试）。"""
 
     def __init__(
         self,
@@ -107,19 +139,22 @@ class WebhookPushConsumer(EventConsumer):
         tenant_lookup: TenantLookup | None = None,
         session_opener: SessionOpener | None = None,
         matcher: WebhookSubscriptionMatcher | None = None,
+        service_factory: PushServiceFactory | None = None,
     ) -> None:
-        """初始化（默认按配置懒建租户源 / 会话 / 匹配器；测试可注入替身）。
+        """初始化（默认按配置懒建租户源 / 会话 / 推送服务；测试可注入替身）。
 
         Args:
             event_type: 订阅的事件类型（处理器属性回显）。
             tenant_lookup: 租户源（None 懒建）。
             session_opener: 按租户开合会话（None 懒建）。
             matcher: 订阅匹配器（None 默认实现）。
+            service_factory: 推送服务工厂（None 默认按插件装配）。
         """
         self._event_type = event_type
         self._tenant_lookup = tenant_lookup
         self._session_opener = session_opener
         self._matcher = matcher
+        self._service_factory = service_factory
 
     @property
     def event_type(self) -> str:
@@ -131,13 +166,13 @@ class WebhookPushConsumer(EventConsumer):
         return self._event_type
 
     async def consume(self, event: EventEnvelope) -> None:
-        """消费一条事件：解析租户并匹配订阅（04_01 仅筛选，推送交 04_02）。
+        """消费一条事件：解析租户并执行订阅推送（对外投递失败不外抛）。
 
         Args:
             event: 事件信封。
 
         Raises:
-            EventConsumeError: 缺少租户位 / 租户不可解析。
+            EventConsumeError: 缺少租户位 / 租户不可解析 / 推送处理基础设施异常。
         """
         if not event.tenant_id:
             raise EventConsumeError("网络回调推送事件缺少租户位")
@@ -147,10 +182,16 @@ class WebhookPushConsumer(EventConsumer):
         except Exception as exc:
             raise EventConsumeError(f"网络回调推送事件租户不可解析：{event.tenant_id}") from exc
         opener = self._session_opener or _default_session_opener
-        matcher = self._matcher or WebhookSubscriptionMatcher()
-        async with opener(tenant) as session:
-            matched = await matcher.match(session, event.event_type)
-        _LOGGER.debug("webhook_push_matched", event_type=self._event_type, matched=len(matched))
+        factory = self._service_factory or _default_push_service
+        async with tenant_scope(tenant):
+            service = factory(tenant, opener)
+            try:
+                await service.handle_event(event, matcher=self._matcher or WebhookSubscriptionMatcher())
+            except EventConsumeError:
+                raise
+            except Exception as exc:
+                raise EventConsumeError(f"网络回调推送处理失败：{event.event_type}") from exc
+        _LOGGER.debug("webhook_push_consumed", event_type=self._event_type)
 
 
 def _factory_for(event_type: str) -> Callable[[], WebhookPushConsumer]:
@@ -183,7 +224,7 @@ def event_consumer_records() -> ConcurrentStableList[EventConsumerRecord]:
                 event_type=event_type,
                 handler_factory=_factory_for(event_type),
                 ordered=False,
-                description=f"网络回调推送：{event_type} → 订阅精确匹配（04_01 声明/匹配；04_02 接入推送）",
+                description=f"网络回调推送：{event_type} → 订阅精确匹配、签名投递与退避重试（04_02）",
             )
         )
     return records

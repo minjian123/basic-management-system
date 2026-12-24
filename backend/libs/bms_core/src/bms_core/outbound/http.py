@@ -1,8 +1,9 @@
-"""出站集成能力域 · HTTP：统一外部调用契约（真实 httpx 封装随系统集成阶段回补）。
+"""出站集成能力域 · HTTP：统一外部调用契约与真实 httpx 封装入口。
 
-- `DEFAULT_TIMEOUT` / `DEFAULT_MAX_RETRIES`：默认超时（秒）与最大重试次数。
+- `DEFAULT_TIMEOUT` / `DEFAULT_MAX_RETRIES`：默认超时（秒）与最大重试次数（业务编排参考值）。
 - `HttpResponse`：响应数据契约（frozen）。
-- `BaseHttpClient`：能力域中间层契约（`key = "http_client"`）——异步 `request`（超时 / 重试 / 熔断由实现内部处理）。
+- `BaseHttpClient`：能力域中间层契约（`key = "http_client"`）——异步 `request`（超时 / 熔断由实现内部处理；
+  真实实现 `HttpxHttpClient` 单次发送，重试由调用方按业务语义编排，避免与外层状态机叠加）。
 - `get_http_client`：依赖注入提供者（应用级单例；公共依赖经 `app/api/deps.py` 统一导出）。
 """
 

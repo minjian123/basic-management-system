@@ -43,7 +43,12 @@ class NullWebhookSender(BaseWebhookSender, BaseNullObject):
     """占位 Webhook 发送器：固定返回投递成功（不外呼，未接入真实实现时使用）。"""
 
     async def send(
-        self, url: str, payload: ConcurrentStableDict[str, object], *, secret: str | None = None
+        self,
+        url: str,
+        payload: ConcurrentStableDict[str, object],
+        *,
+        secret: str | None = None,
+        timeout: int | None = None,
     ) -> WebhookResult:
         """恒定返回投递成功（不外呼）。
 
@@ -51,6 +56,7 @@ class NullWebhookSender(BaseWebhookSender, BaseNullObject):
             url: 目标地址（占位忽略）。
             payload: 载荷（占位忽略）。
             secret: 签名密钥（占位忽略）。
+            timeout: 超时（占位忽略）。
 
         Returns:
             WebhookResult: 成功结果（`delivered=True`、`status_code=200`、`attempts=1`）。

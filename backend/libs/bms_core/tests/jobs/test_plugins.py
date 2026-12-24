@@ -67,6 +67,10 @@ class TestRegistration(UnitCase):
             ("rate_limiter", "redis"),
             ("service_token", "jwt"),
             ("service_client", "http"),
+            ("http_client", "httpx"),
+            ("webhook_sender", "httpx"),
+            ("secret_cipher", "aesgcm"),
+            ("metrics", "prometheus"),
         ]
         assert list(builds) == ["built"]
 

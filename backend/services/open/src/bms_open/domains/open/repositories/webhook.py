@@ -10,9 +10,10 @@
 from __future__ import annotations
 
 import json
-from typing import cast
+from datetime import UTC, datetime
+from typing import Any, cast
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, func, select, update
 
 from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
 from bms_core.core.serialization import stable_json_dumps
@@ -27,6 +28,15 @@ __all__ = [
     "event_in_events",
     "parse_events",
 ]
+
+
+def _utc_now() -> datetime:
+    """当前 UTC 时间（naive，跨库统一口径）。
+
+    Returns:
+        datetime: 当前 UTC 时间。
+    """
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 def parse_events(raw: str | None) -> ConcurrentStableList[str]:
@@ -93,6 +103,68 @@ class SysWebhookRepository(BaseDbRepository[SysWebhook]):
         statement = self._select().where(self._column("status") == "enabled").order_by(self._column("id").asc())
         result = await self._session.execute(statement)
         return ConcurrentStableList(result.scalars().all())
+
+    async def increment_fail_count(self, webhook_id: int) -> int | None:
+        """原子累加订阅连续失败计数并返回最新值（未软删行）。
+
+        Args:
+            webhook_id: 订阅主键。
+
+        Returns:
+            int | None: 累加后的 `fail_count`；订阅不存在 / 已软删返回 None。
+        """
+        statement = (
+            update(SysWebhook)
+            .where(self._column("id") == webhook_id, self._column("deleted_at").is_(None))
+            .values(fail_count=SysWebhook.fail_count + 1, version=SysWebhook.version + 1, updated_at=_utc_now())
+            .execution_options(synchronize_session=False)
+        )
+        result = await self._session.execute(statement)
+        if int(cast("Any", result).rowcount) != 1:
+            return None
+        query = select(SysWebhook.fail_count).where(
+            self._column("id") == webhook_id, self._column("deleted_at").is_(None)
+        )
+        value = (await self._session.execute(query)).scalar_one_or_none()
+        return None if value is None else int(value)
+
+    async def reset_fail_count(self, webhook_id: int) -> None:
+        """原子清零订阅连续失败计数（未软删行；不存在时无操作）。
+
+        Args:
+            webhook_id: 订阅主键。
+        """
+        statement = (
+            update(SysWebhook)
+            .where(self._column("id") == webhook_id, self._column("deleted_at").is_(None))
+            .values(fail_count=0, version=SysWebhook.version + 1, updated_at=_utc_now())
+            .execution_options(synchronize_session=False)
+        )
+        await self._session.execute(statement)
+
+    async def disable_if_threshold(self, webhook_id: int, threshold: int) -> bool:
+        """连续失败计数达阈值时原子停用订阅（仅当前启用订阅）。
+
+        Args:
+            webhook_id: 订阅主键。
+            threshold: 自动停用阈值。
+
+        Returns:
+            bool: 本次确实由启用置为停用返回 True。
+        """
+        statement = (
+            update(SysWebhook)
+            .where(
+                self._column("id") == webhook_id,
+                self._column("status") == "enabled",
+                self._column("fail_count") >= threshold,
+                self._column("deleted_at").is_(None),
+            )
+            .values(status="disabled", version=SysWebhook.version + 1, updated_at=_utc_now())
+            .execution_options(synchronize_session=False)
+        )
+        result = await self._session.execute(statement)
+        return int(cast("Any", result).rowcount) == 1
 
     async def list_filtered(
         self,
@@ -216,6 +288,136 @@ class SysWebhookLogRepository(BaseDbRepository[SysWebhookLog]):
             select(func.count())
             .select_from(SysWebhookLog)
             .where(*self._scope_where(), *self._filter_conditions(webhook_id=webhook_id, status=status, event=event))
+        )
+        return int((await self._session.execute(statement)).scalar_one())
+
+    async def find_active(self, webhook_id: int, event_id: str) -> SysWebhookLog | None:
+        """按订阅 + 事件标识取未软删的活动推送记录（幂等查重兜底）。
+
+        Args:
+            webhook_id: 订阅主键。
+            event_id: 事件标识（幂等键）。
+
+        Returns:
+            SysWebhookLog | None: 活动记录；不存在返回 None。
+        """
+        statement = self._select().where(
+            self._column("webhook_id") == webhook_id,
+            self._column("event_id") == event_id,
+        )
+        return (await self._session.execute(statement)).scalars().first()
+
+    async def list_due(self, now: datetime, *, limit: int) -> ConcurrentStableList[SysWebhookLog]:
+        """取到期待重试记录（`status=pending` 且 `next_retry_at <= now`）。
+
+        Args:
+            now: 当前时间（naive UTC）。
+            limit: 单轮返回上限。
+
+        Returns:
+            ConcurrentStableList[SysWebhookLog]: 到期记录（按 `next_retry_at ASC, id ASC`）。
+        """
+        statement = (
+            self._select()
+            .where(
+                self._column("status") == "pending",
+                self._column("next_retry_at").is_not(None),
+                self._column("next_retry_at") <= now,
+            )
+            .order_by(self._column("next_retry_at").asc(), self._column("id").asc())
+            .limit(limit)
+        )
+        result = await self._session.execute(statement)
+        return ConcurrentStableList(result.scalars().all())
+
+    async def claim_due(
+        self,
+        log_id: int,
+        *,
+        expected_version: int,
+        lease_until: datetime,
+    ) -> bool:
+        """以条件更新抢占一条到期待重试记录（顺延租约并递增版本）。
+
+        Args:
+            log_id: 推送记录主键。
+            expected_version: 读取时的乐观锁版本。
+            lease_until: 租约到期时间（下次可被重新拾取的时间）。
+
+        Returns:
+            bool: 抢占成功返回 True。
+        """
+        statement = (
+            update(SysWebhookLog)
+            .where(
+                self._column("id") == log_id,
+                self._column("status") == "pending",
+                self._column("version") == expected_version,
+                self._column("deleted_at").is_(None),
+            )
+            .values(
+                next_retry_at=lease_until,
+                version=SysWebhookLog.version + 1,
+                updated_at=_utc_now(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        result = await self._session.execute(statement)
+        return int(cast("Any", result).rowcount) == 1
+
+    async def settle(
+        self,
+        log_id: int,
+        *,
+        expected_version: int,
+        status: str,
+        retry_count: int,
+        next_retry_at: datetime | None,
+        error_msg: str | None,
+    ) -> bool:
+        """按记录主键 + 版本条件结算一次投递结果（匹配不到返回 False）。
+
+        Args:
+            log_id: 推送记录主键。
+            expected_version: 当前乐观锁版本。
+            status: 目标状态（pending / success / failed）。
+            retry_count: 已重试次数。
+            next_retry_at: 下次重试时间（终态为空）。
+            error_msg: 最近失败摘要（成功为空）。
+
+        Returns:
+            bool: 结算成功返回 True；版本已变 / 记录不存在返回 False。
+        """
+        statement = (
+            update(SysWebhookLog)
+            .where(
+                self._column("id") == log_id,
+                self._column("version") == expected_version,
+                self._column("deleted_at").is_(None),
+            )
+            .values(
+                status=status,
+                retry_count=retry_count,
+                next_retry_at=next_retry_at,
+                error_msg=error_msg,
+                version=SysWebhookLog.version + 1,
+                updated_at=_utc_now(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        result = await self._session.execute(statement)
+        return int(cast("Any", result).rowcount) == 1
+
+    async def count_pending(self) -> int:
+        """取当前租户库未软删的待重试 / 待投递记录数（积压指标）。
+
+        Returns:
+            int: `status=pending` 的记录数。
+        """
+        statement = (
+            select(func.count())
+            .select_from(SysWebhookLog)
+            .where(*self._scope_where(), self._column("status") == "pending")
         )
         return int((await self._session.execute(statement)).scalar_one())
 

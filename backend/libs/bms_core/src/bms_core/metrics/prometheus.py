@@ -72,6 +72,9 @@ METRIC_DOCS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "bms_txn_hung": "悬挂（非终态）全局事务数（按服务）。",
         "bms_txn_leader_switch_total": "恢复器 leader 切换次数（按服务）。",
         "bms_txn_cleaned_total": "账本清理删除行数（按服务 / 对象 global·branch·recovery）。",
+        "bms_webhook_push_total": "网络回调推送尝试数（按结果 success / failed / retry）。",
+        "bms_webhook_push_backlog": "网络回调待重试 / 待投递积压数（gauge）。",
+        "bms_webhook_auto_disabled_total": "网络回调连续失败自动停用订阅次数。",
     }
 )
 """候选指标名 → HELP 文档（未登记名回退通用文案）。"""

@@ -113,3 +113,37 @@ class SignatureCodec(BaseSecurity):
             body=body,
         )
         return hmac.compare_digest(expected, signature.strip().lower())
+
+    def sign_body(self, secret: str, body: str | bytes) -> str:
+        """按 `sha256(secret, body)` 计算正文签名（HMAC-SHA256，hex 小写）。
+
+        串料严格为 body 原始字节（`str` 按 UTF-8 编码），不拼接方法 / 路径 / 时间戳，
+        与出站 Webhook 外部验签口径一致；既有五段串料 `sign` 不受影响。
+
+        Args:
+            secret: 签名密钥。
+            body: 正文原文（字符串按 UTF-8 编码；字节原样使用）。
+
+        Returns:
+            str: 签名摘要（hex 小写）。
+        """
+        body_bytes = body if isinstance(body, bytes) else body.encode("utf-8")
+        return hmac.new(secret.encode("utf-8"), body_bytes, hashlib.sha256).hexdigest()
+
+    def verify_body(self, secret: str, body: str | bytes, signature: str) -> bool:
+        """校验正文签名（恒定时间比对）。
+
+        Args:
+            secret: 签名密钥。
+            body: 正文原文（字符串按 UTF-8 编码；字节原样使用）。
+            signature: 待校验签名（允许 `sha256=` 前缀，hex 大小写不敏感）。
+
+        Returns:
+            bool: 签名一致为 True。
+        """
+        candidate = signature.strip()
+        prefix = f"{SIGNATURE_ALGORITHM}="
+        if candidate.lower().startswith(prefix):
+            candidate = candidate[len(prefix) :]
+        expected = self.sign_body(secret, body)
+        return hmac.compare_digest(expected, candidate.strip().lower())
