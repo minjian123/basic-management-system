@@ -32,9 +32,9 @@
 
 - 订阅匹配：事件命名 {域}.{动作}（如 sys.user.updated、wf.task.completed、pur.apply.submitted、sys.notice.published），Webhook 订阅按**事件名精确匹配**；一个订阅可注册多个事件。
 - 推送时序：业务模块发布事件（事务消息保证原子一致）→ 事件总线按订阅匹配 → Webhook 推送组并行推送，推送不阻塞业务主链路。
-- 签名校验：推送请求体以 secret 计算 HMAC-SHA256 摘要，放入签名头（sha256(secret, body)），外部系统据此验签确认来源可信。
-- 重试策略：推送失败按**指数退避**自动重试（有限次），记录 retry_count 与 next_retry_at；重试耗尽标记失败，页面可手动重试；连续失败达阈值（fail_count）可自动停用订阅并告警。
-- 幂等保障：事件信封含 event_id（幂等键），Redis SETNX 短窗口 + 业务唯一约束兜底，重试与重复消费不产生重复副作用。
+- 签名校验：推送请求体为固定五字段事件信封 `{event_id, type, tenant_id, occurred_at, payload}`（稳定键序、紧凑 JSON、`occurred_at` UTC ISO8601 秒精度带 `Z`）；以 secret 对正文原始字节计算 HMAC-SHA256 摘要（`sha256(secret, body)`），放入签名头 `X-Webhook-Signature: sha256=<hex 小写>`，另附 `X-Webhook-Event`（事件名）与 `X-Webhook-Delivery`（事件标识），外部系统据此验签确认来源可信。
+- 重试策略：发送器单次尝试（仅 2xx 成功、不跟随 3xx、每次投递前复算出站 URL 安全校验），指数退避与状态机由推送服务统一负责；`retry_count` 不含首投，首败保持 0 并以 `now + backoff_base × 2^retry_count` 排下次，重试失败 `retry_count + 1`，`retry_count ≥ max_retries` 置 `failed`（`max_retries=0` 首败即 `failed`）；仅终态失败累计 `fail_count`（任意成功清零），连续失败达阈值（`fail_threshold`）同事务自动停用订阅并输出 error 告警日志与计数指标；页面可对手动重试记录（置 `pending` / `next_retry_at=now` / `retry_count=0`）由同一重试扫描重推；密钥不可用按投递失败退避但不计 `fail_count`、不误停用。
+- 幂等保障：事件信封含 event_id（幂等键），采用 Redis 短窗口**只读预判 + 建记录提交后标记**（键 `bms:{tenant_id}:open:webhook:{webhook_id}:event:{event_id}`，TTL 600 秒；Redis 不可用降级放行）+ 库内活动记录查重 + 业务唯一约束兜底，重复消费不重复建记录、不重复推送；不采用处理前 SETNX 占位（避免失败回滚后重投被误跳过）。
 - 出站调用统一 httpx 封装（超时/重试/熔断），对耗时异常的依赖调用快速失败。
 
 ### 2.3 流程步骤 <a id="functions-flow"></a>
@@ -74,8 +74,8 @@ sequenceDiagram
     推送组->>推送日志: 结果更新
 ```
 
-与事件总线协作要点：Webhook 推送组为并行消费组，与审计链组（分区有序）互不影响；消费失败指数退避重试（有限次）后转死信 topic 落库标记，监控告警人工介入。
-与监控协作要点：推送失败率、积压量纳入监控指标与告警渠道。
+与事件总线协作要点：Webhook 推送组为并行消费组，与审计链组（分区有序）互不影响；对外投递失败不外抛事件运行时，记录落 `sys_webhook_log` 并按退避状态机由定时任务 + `open.webhook.retry` 作业重试（单轮每租户批 100 条、条件更新租约防重、租约窗口为推送超时 + 30 秒）；仅租户解析 / 数据库等基础设施异常抛事件运行时重试 / 死信。
+与监控协作要点：推送成功率 / 失败率由 `bms_webhook_push_total{result}` 派生，待重试积压由 `bms_webhook_push_backlog` 上报，自动停用计 `bms_webhook_auto_disabled_total`；结构化日志覆盖匹配 / 成功 / 失败 / 排重试 / 耗尽 / 停用（不含密钥与载荷原值），自动停用输出 error 级告警日志。
 
 ## 4. 数据模型与表设计 <a id="data"></a>
 
@@ -109,9 +109,9 @@ sequenceDiagram
 ### 5.2 公共要求 <a id="api-common"></a>
 
 - 分页：查询参数 page（从 1 起）、size；响应 {list, total, page, size}。
-- 推送出站：httpx 统一封装（超时/重试/熔断）；推送内容为事件信封（event_id、type、tenant_id、occurred_at、payload），HMAC 签名头校验。
+- 推送出站：基座 `httpx` 真实 provider 统一封装（单次请求 + 请求级超时 + 出站熔断 `external_api` + 出站 URL 安全复算；`[http_client]` / `[webhook_sender]` 默认 `httpx`，空串 / `null` 可切回占位）；推送内容为事件信封（event_id、type、tenant_id、occurred_at、payload），签名头 `X-Webhook-Signature: sha256=<hex>` 校验。
 - 限流：管理接口按用户维度限流；出站推送受订阅级退避策略约束，不额外限流。
-- 幂等：手动重试以事件 event_id 去重，重复点击重试不产生重复推送副作用。
+- 幂等：事件标识幂等为短窗口预判 + 活动记录查重 + 唯一约束兜底；手动重试以事件 event_id 幂等，重复点击由状态机拒绝（`82107`），不产生重复推送副作用。
 
 ### 5.3 发布事件 <a id="api-events"></a>
 
@@ -122,7 +122,8 @@ sequenceDiagram
 - **权限码**：业务 `open`（开放接口与网络回调，与开放接口同业务域 `open`，中文名「开放接口与网络回调」，默认归属**安全管理员**）；动作 manage、view、call；复用权限码 `open:manage`、`open:view`、`open:call`（01_03 已落种子并启用）。
 - **菜单挂接**：菜单「网络回调管理」（`/open/webhooks`）→ 共享 `open` 表单（component `open/clients`）→ 业务码 open；按钮「查询 / 管理 / 调用」分别绑定 `open:view` / `open:manage` / `open:call`；页面内注册 / 编辑 / 启停 / 重置密钥 / 手动重试等操作按 `open:manage` 显隐（一按钮一权限码）。
 - **sys_config / `[open]` 配置（01_04）**：部署级默认与回落落 `config.toml [open]`（可用 `BMS_OPEN__*` 环境变量覆盖）；租户可覆盖平台默认种子落 `sys_config`——网络回调推送超时 `open.webhook.timeout_seconds=5`（1~60 秒）、指数退避基数 `open.webhook.backoff_base_seconds=2`（1~3600 秒）、最大重试次数 `open.webhook.max_retries=5`（不含首次投递，0~20）、连续失败自动停用阈值 `open.webhook.fail_threshold=10`（1~1000）；读取优先级为「租户 `sys_config` 生效值 → `[open]` 部署级设置」，缺失 / 非法 / 越界 / 配置源不可达回落 `[open]` 并告警。
-- **审计与脱敏（01_04）**：订阅写操作按既有操作日志中间件留痕；`sys_webhook` 纳入字段级审计（`secret` 密文经内置敏感键掩码为 `***`），`sys_webhook_log` 推送流水不纳入字段级审计；推送载荷 `payload` 落库前按敏感键名单掩码并超 8192 字符截断，`error_msg` 超 512 字符截断；密钥明文仅创建 / 重置响应回显一次，不入日志与契约响应。
+- **审计与脱敏（01_04）**：订阅写操作按既有操作日志中间件留痕；`sys_webhook` 纳入字段级审计（`secret` 密文经内置敏感键掩码为 `***`），`sys_webhook_log` 推送流水不纳入字段级审计；推送体与 `sys_webhook_log.payload` 同源为脱敏后的信封 JSON（敏感键掩码为 `***`），超 8192 字符时将信封 `payload` 置换为合法 JSON 截断标记对象（`_truncated` / `original_length` / `preview`），最终文本不超上限且为合法 JSON；`error_msg` 脱敏并截断 512 字符；密钥明文仅创建 / 重置响应回显一次，不入日志与契约响应。
+- **可观测与告警（04_02）**：指标 `bms_webhook_push_total{result=success|failed|retry}`、`bms_webhook_push_backlog`（gauge，按租户）、`bms_webhook_auto_disabled_total` 登记进 `METRIC_NAMES`；结构化日志覆盖匹配 / 成功 / 失败 / 排重试 / 耗尽 / 停用（不含密钥与载荷原值）；自动停用输出 error 级告警日志并以计数指标告警。
 - **部署级放行开关与密钥存储（04_01）**：回调地址出站安全校验默认仅允许 `http` / `https` 且拒 `localhost` / 回环 / 字面内网 / 保留地址（不做 DNS 解析，已知残留由出站封装后续连接级校验）；部署级 `[open].webhook_allow_private_hosts`（默认 `false`，dev `true`，`BMS_OPEN__WEBHOOK_ALLOW_PRIVATE_HOSTS` 覆盖，不入租户 `sys_config`）可显式放行内网 / 回环；密钥按 `enc:v1:{kid}:{base64url(nonce|密文|tag)}`（AES-256-GCM 多密钥，`[secret_cipher]` 配置节，密钥仅经 `BMS_SECRET_CIPHER__*` 注入）加密存储，重置即时覆盖旧密文。
 - **种子数据**：`open` 业务与 manage/view/call 动作码为平台种子；`/open` 目录与「网络回调管理」菜单 / 共享表单 / 三按钮 / `help_key` 锚点已随 01_03 平台菜单种子下发；无业务种子订阅（订阅由租户按需注册）。
 

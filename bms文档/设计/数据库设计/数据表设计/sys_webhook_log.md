@@ -26,7 +26,7 @@
 | `webhook_id` | DECIMAL(38,0) | 否 | `uq_sys_webhook_log_webhook_event` 首列、`idx_sys_webhook_log_webhook_occurred` 首列 | 订阅标识（逻辑外键 → `sys_webhook.id`，同库） |
 | `event_id` | VARCHAR(64) | 否 | `uq_sys_webhook_log_webhook_event` 次列 | 事件标识（信封 `event_id`；幂等键） |
 | `event` | VARCHAR(128) | 否 | — | 事件名（`{域}.{动作}`） |
-| `payload` | TEXT | 否 | — | 事件载荷快照（敏感键掩码为 `***` 后序列化、超 8192 字符截断并加标记的 JSON 文本） |
+| `payload` | TEXT | 否 | — | 推送脱敏信封 JSON 快照（固定五字段 `event_id`/`type`/`tenant_id`/`occurred_at`/`payload`；敏感键掩码为 `***`；超 8192 字符时把信封 `payload` 置换为合法 JSON 截断标记对象，最终文本不超上限） |
 | `url` | VARCHAR(1024) | 否 | — | 本次推送目标地址（推送当时的回调地址快照） |
 | `status` | VARCHAR(16) | 否 | 默认 `pending` | 推送状态（`pending` 待推送 / 待重试、`success` 成功、`failed` 重试耗尽失败） |
 | `retry_count` | INT | 否 | 默认 0 | 已重试次数 |
@@ -40,7 +40,7 @@
 | `deleted_at` | DATETIME | 是 | 软删除（NULL=未删） | 软删除时间 |
 | `version` | INT | 否 | 默认 1 | 乐观锁版本 |
 
-- **脱敏与截断**：`payload` 落库前按敏感键名单（复用 `[log]` 敏感名单 / `mask_sensitive`）掩码为 `***`，序列化后超 8192 字符截断并加截断标记；`error_msg` ≤512 字符；密钥 / 令牌明文不落本表（字段级审计与脱敏登记归 01_04）。
+- **脱敏与截断**：`payload` 为推送体同源的脱敏信封快照——按敏感键名单（复用 `[log]` 敏感名单 / `mask_sensitive`）递归掩码为 `***` 后序列化；超 8192 字符时将信封 `payload` 置换为合法 JSON 截断标记对象（`_truncated: true` / `original_length` / `preview`），最终文本不超上限且首次 / 重试 / 手动重试完全一致；`error_msg` 脱敏并截断 512 字符；密钥 / 令牌明文不落本表（字段级审计与脱敏登记归 01_04）。
 - **时间口径**：`occurred_at` 为事件发生时间（查询 / 统计 / 索引时间列），`created_at` 为记录写入时间；状态与重试语义（退避基数、最大重试次数、自动停用阈值）由 01_04 配置参数与 04_02 实现对齐。
 - **租户归属**：租户由所在租户库 `bms_open_{code}` 隐含承载，不设 `tenant_id`。
 - **明细列口径**：本表为推送记录（流水）表，订阅标识保留具名逻辑外键 `webhook_id`，不设 `mid`。
@@ -69,5 +69,6 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-12-23 | v1 | 新建（01_02 开放接口与网络回调数据库设计落地）：状态三态 + 重试次数 / 下次重试时间 + 载荷快照；4 个业务索引 + 唯一约束 `(webhook_id, event_id, deleted_at)` | minjian |
+| 2026-12-24 | v2 | `payload` 口径定稿（04_02）：改为推送脱敏信封 JSON 快照（固定五字段、超 8192 字符合法 JSON 截断标记对象，表结构不变） | minjian |
 
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套
