@@ -122,15 +122,16 @@ class TestOpenSettings(UnitCase):
 
     def test_bounds_accept_edges_and_reject_out_of_range(self) -> None:
         """每个字段允许区间端点通过；低于下限 / 高于上限均抛校验错误。"""
+        base = OpenSettings().model_dump()
         for attr, (low, high) in _BOUNDS.items():
-            valid = OpenSettings(**{**OpenSettings().model_dump(), attr: low})
+            valid = OpenSettings.model_validate({**base, attr: low})
             assert getattr(valid, attr) == low
-            valid_high = OpenSettings(**{**OpenSettings().model_dump(), attr: high})
+            valid_high = OpenSettings.model_validate({**base, attr: high})
             assert getattr(valid_high, attr) == high
             with pytest.raises(ValidationError):
-                OpenSettings(**{**OpenSettings().model_dump(), attr: low - 1})
+                OpenSettings.model_validate({**base, attr: low - 1})
             with pytest.raises(ValidationError):
-                OpenSettings(**{**OpenSettings().model_dump(), attr: high + 1})
+                OpenSettings.model_validate({**base, attr: high + 1})
 
     def test_settings_loads_open_section_and_env_override(self) -> None:
         """`Settings` 读取 `[open]` 配置节；`BMS_OPEN__*` 环境变量覆盖字段。"""
