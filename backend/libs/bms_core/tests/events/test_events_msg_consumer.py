@@ -31,7 +31,7 @@ from bms_core.core.exceptions import EventConsumeError
 from bms_core.events import msg_consumer as mc
 from bms_core.events.base import BatchConsumeOutcome, ConsumedTally, EventConsumer, EventEnvelope
 from bms_core.events.consumer_records import EventConsumerRecord
-from bms_core.events.contracts import EventContract, default_event_contract_registry
+from bms_core.events.contracts import EventContract, EventContractRegistry, default_event_contract_registry
 from bms_core.events.dead_letter import EventDeadLetterEntry
 from bms_core.events.msg_consumer import (
     MessageConsumer,
@@ -804,7 +804,10 @@ class TestPrepareAndProcess(UnitCase):
         assert "无处理器" in dead.entries[0].error_msg
 
     async def test_incompatible_version_goes_to_dead_letter(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import bms_core.events.contracts as contracts_module
+
         contract = EventContract(event_type="demo.compat.created", version="2.0.0")
+        monkeypatch.setattr(contracts_module, "_DEFAULT_REGISTRY", EventContractRegistry())
         default_event_contract_registry().register(contract)
         dead = _DeadLetters()
         group = _group(monkeypatch, dead_letters=dead)
