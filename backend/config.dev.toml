@@ -93,3 +93,7 @@ enabled = true
 host = "in_service"
 # dev 打开批次分段计时供容量基线采集（生产缺省 false）
 timing_enabled = true
+
+[open]
+# 本地开发允许回调地址指向内网 / 回环以便联调本地回调桩（生产保持 false）
+webhook_allow_private_hosts = true

@@ -28,6 +28,60 @@
         "title": "ApiResponse",
         "type": "object"
       },
+      "ApiResponse_BasePageResponse_WebhookItem__": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BasePageResponse_WebhookItem_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BasePageResponse[WebhookItem]]",
+        "type": "object"
+      },
+      "ApiResponse_BasePageResponse_WebhookLogItem__": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BasePageResponse_WebhookLogItem_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BasePageResponse[WebhookLogItem]]",
+        "type": "object"
+      },
       "ApiResponse_BranchRecoverView_": {
         "additionalProperties": false,
         "properties": {
@@ -161,6 +215,205 @@
           }
         },
         "title": "ApiResponse[OpenLogPage]",
+        "type": "object"
+      },
+      "ApiResponse_WebhookCreated_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebhookCreated"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[WebhookCreated]",
+        "type": "object"
+      },
+      "ApiResponse_WebhookDeleted_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebhookDeleted"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[WebhookDeleted]",
+        "type": "object"
+      },
+      "ApiResponse_WebhookItem_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebhookItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[WebhookItem]",
+        "type": "object"
+      },
+      "ApiResponse_WebhookLogItem_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebhookLogItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[WebhookLogItem]",
+        "type": "object"
+      },
+      "ApiResponse_WebhookSecretReset_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebhookSecretReset"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[WebhookSecretReset]",
+        "type": "object"
+      },
+      "BasePageResponse_WebhookItem_": {
+        "additionalProperties": false,
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/WebhookItem"
+            },
+            "title": "List",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size"
+        ],
+        "title": "BasePageResponse[WebhookItem]",
+        "type": "object"
+      },
+      "BasePageResponse_WebhookLogItem_": {
+        "additionalProperties": false,
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/WebhookLogItem"
+            },
+            "title": "List",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size"
+        ],
+        "title": "BasePageResponse[WebhookLogItem]",
         "type": "object"
       },
       "BranchExecuteRequest": {
@@ -622,6 +875,366 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WebhookCreateRequest": {
+        "additionalProperties": false,
+        "description": "创建订阅请求。",
+        "properties": {
+          "events": {
+            "description": "订阅事件名集合（1~200 条，须为已登记的可订阅事件）",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          },
+          "name": {
+            "description": "订阅名称",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "url": {
+            "description": "回调地址（仅 http / https，不得指向内网 / 回环）",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "events"
+        ],
+        "title": "WebhookCreateRequest",
+        "type": "object"
+      },
+      "WebhookCreated": {
+        "additionalProperties": false,
+        "description": "创建订阅响应（新密钥明文仅本次返回）。",
+        "properties": {
+          "created_at": {
+            "description": "创建时间（UTC）",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "events": {
+            "description": "订阅事件名集合",
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "fail_count": {
+            "description": "连续失败计数（推送成功清零）",
+            "minimum": 0.0,
+            "title": "Fail Count",
+            "type": "integer"
+          },
+          "id": {
+            "description": "订阅主键（雪花 ID）",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "订阅名称",
+            "title": "Name",
+            "type": "string"
+          },
+          "secret": {
+            "description": "HMAC 签名密钥明文（仅本次返回；请妥善保存，后续接口不回显）",
+            "title": "Secret",
+            "type": "string"
+          },
+          "status": {
+            "description": "状态（enabled / disabled）",
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "更新时间（UTC）",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "description": "回调地址",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "url",
+          "events",
+          "status",
+          "fail_count",
+          "created_at",
+          "updated_at",
+          "secret"
+        ],
+        "title": "WebhookCreated",
+        "type": "object"
+      },
+      "WebhookDeleted": {
+        "additionalProperties": false,
+        "description": "删除订阅响应（软删除）。",
+        "properties": {
+          "deleted": {
+            "description": "是否已删除（固定 true）",
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "订阅主键（雪花 ID）",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "deleted"
+        ],
+        "title": "WebhookDeleted",
+        "type": "object"
+      },
+      "WebhookItem": {
+        "additionalProperties": false,
+        "description": "订阅列表 / 更新响应项（永不包含密钥明文与密文）。",
+        "properties": {
+          "created_at": {
+            "description": "创建时间（UTC）",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "events": {
+            "description": "订阅事件名集合",
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "fail_count": {
+            "description": "连续失败计数（推送成功清零）",
+            "minimum": 0.0,
+            "title": "Fail Count",
+            "type": "integer"
+          },
+          "id": {
+            "description": "订阅主键（雪花 ID）",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "订阅名称",
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "description": "状态（enabled / disabled）",
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "更新时间（UTC）",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "description": "回调地址",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "url",
+          "events",
+          "status",
+          "fail_count",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "WebhookItem",
+        "type": "object"
+      },
+      "WebhookLogItem": {
+        "additionalProperties": false,
+        "description": "推送记录响应项（载荷为脱敏截断后的 JSON 文本原值）。",
+        "properties": {
+          "created_at": {
+            "description": "写入时间（UTC）",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error_msg": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次失败摘要（脱敏截断 ≤512 字符）",
+            "title": "Error Msg"
+          },
+          "event": {
+            "description": "事件名（{域}.{动作}）",
+            "title": "Event",
+            "type": "string"
+          },
+          "event_id": {
+            "description": "事件标识（幂等键）",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "id": {
+            "description": "推送记录主键（雪花 ID）",
+            "title": "Id",
+            "type": "string"
+          },
+          "next_retry_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "下次重试时间（UTC；成功或耗尽为空）",
+            "title": "Next Retry At"
+          },
+          "occurred_at": {
+            "description": "事件发生时间（UTC）",
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "payload": {
+            "description": "事件载荷快照（已脱敏、超 8192 字符截断的 JSON 文本）",
+            "title": "Payload",
+            "type": "string"
+          },
+          "retry_count": {
+            "description": "已重试次数",
+            "minimum": 0.0,
+            "title": "Retry Count",
+            "type": "integer"
+          },
+          "status": {
+            "description": "推送状态（pending / success / failed）",
+            "title": "Status",
+            "type": "string"
+          },
+          "url": {
+            "description": "本次推送地址",
+            "title": "Url",
+            "type": "string"
+          },
+          "webhook_id": {
+            "description": "订阅主键（雪花 ID）",
+            "title": "Webhook Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "webhook_id",
+          "event_id",
+          "event",
+          "payload",
+          "url",
+          "status",
+          "retry_count",
+          "occurred_at",
+          "created_at"
+        ],
+        "title": "WebhookLogItem",
+        "type": "object"
+      },
+      "WebhookSecretReset": {
+        "additionalProperties": false,
+        "description": "重置密钥响应（新密钥明文仅本次返回，旧密钥即时失效）。",
+        "properties": {
+          "id": {
+            "description": "订阅主键（雪花 ID）",
+            "title": "Id",
+            "type": "string"
+          },
+          "secret": {
+            "description": "新签名密钥明文（仅本次返回；请妥善保存）",
+            "title": "Secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "secret"
+        ],
+        "title": "WebhookSecretReset",
+        "type": "object"
+      },
+      "WebhookUpdateRequest": {
+        "additionalProperties": false,
+        "description": "更新订阅请求（PUT 全量替换四项必填）。",
+        "properties": {
+          "events": {
+            "description": "订阅事件名集合（1~200 条，须为已登记的可订阅事件）",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          },
+          "name": {
+            "description": "订阅名称",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "description": "订阅状态（enabled / disabled）",
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "url": {
+            "description": "回调地址（仅 http / https，不得指向内网 / 回环）",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "events",
+          "status"
+        ],
+        "title": "WebhookUpdateRequest",
         "type": "object"
       }
     }
@@ -1885,6 +2498,920 @@
         "summary": "Rollback Branch",
         "tags": [
           "txn"
+        ]
+      }
+    },
+    "/api/v1/webhooks": {
+      "get": {
+        "description": "网络回调订阅分页列表（状态 / 事件筛选）。\n\nArgs:\n    request: 请求对象（取租户库会话资源）。\n    tenant_ctx: 请求上下文租户。\n    page: 分页 / 排序参数。\n    status: 状态筛选（enabled / disabled）。\n    event: 事件名精确筛选。\n\nReturns:\n    ApiResponse: 分页订阅项（不含密钥）。",
+        "operationId": "list_webhooks_api_v1_webhooks_get",
+        "parameters": [
+          {
+            "description": "订阅状态筛选",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "订阅状态筛选",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "事件名筛选（精确）",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "事件名筛选（精确）",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "页码（从 1 起）",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码（从 1 起）",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数（默认 20，上限 200）",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "每页条数（默认 20，上限 200）",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "排序字段，逗号分隔多值（如 status,created_at）",
+            "in": "query",
+            "name": "order_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序字段，逗号分隔多值（如 status,created_at）",
+              "title": "Order By"
+            }
+          },
+          {
+            "description": "排序方向数组，与 order_by 位置一一对应",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序方向数组，与 order_by 位置一一对应",
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BasePageResponse_WebhookItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List Webhooks",
+        "tags": [
+          "webhooks"
+        ],
+        "x-error-codes": [
+          10001
+        ]
+      },
+      "post": {
+        "description": "创建网络回调订阅（返回一次性明文密钥）。\n\nArgs:\n    request: 请求对象（取租户库会话资源）。\n    req: 创建请求。\n    tenant_ctx: 请求上下文租户。\n\nReturns:\n    ApiResponse: 订阅项 + 一次性明文密钥。",
+        "operationId": "create_webhook_api_v1_webhooks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WebhookCreated_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Create Webhook",
+        "tags": [
+          "webhooks"
+        ],
+        "x-error-codes": [
+          10001,
+          82103,
+          82104
+        ]
+      }
+    },
+    "/api/v1/webhooks/{webhook_id}": {
+      "delete": {
+        "description": "软删除订阅（不连带日志；删除后子端点统一按订阅不存在拒绝）。\n\nArgs:\n    request: 请求对象（取租户库会话资源）。\n    webhook_id: 订阅主键。\n    tenant_ctx: 请求上下文租户。\n\nReturns:\n    ApiResponse: 删除结果（主键 + deleted=true）。",
+        "operationId": "delete_webhook_api_v1_webhooks__webhook_id__delete",
+        "parameters": [
+          {
+            "description": "网络回调订阅主键",
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "description": "网络回调订阅主键",
+              "title": "Webhook Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WebhookDeleted_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Delete Webhook",
+        "tags": [
+          "webhooks"
+        ],
+        "x-error-codes": [
+          82101
+        ]
+      },
+      "put": {
+        "description": "全量更新订阅（名称 / 回调地址 / 事件集合 / 状态）。\n\nArgs:\n    request: 请求对象（取租户库会话资源）。\n    req: 更新请求（四项必填）。\n    webhook_id: 订阅主键。\n    tenant_ctx: 请求上下文租户。\n\nReturns:\n    ApiResponse: 更新后的订阅项（不含密钥）。",
+        "operationId": "update_webhook_api_v1_webhooks__webhook_id__put",
+        "parameters": [
+          {
+            "description": "网络回调订阅主键",
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "description": "网络回调订阅主键",
+              "title": "Webhook Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WebhookItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Update Webhook",
+        "tags": [
+          "webhooks"
+        ],
+        "x-error-codes": [
+          10001,
+          82101,
+          82103,
+          82104
+        ]
+      }
+    },
+    "/api/v1/webhooks/{webhook_id}/logs": {
+      "get": {
+        "description": "推送记录分页查询（状态 / 事件筛选）。\n\nArgs:\n    request: 请求对象（取租户库会话资源）。\n    webhook_id: 订阅主键。\n    tenant_ctx: 请求上下文租户。\n    page: 分页 / 排序参数。\n    status: 推送状态筛选（pending / success / failed）。\n    event: 事件名精确筛选。\n\nReturns:\n    ApiResponse: 分页推送记录项（载荷为 JSON 文本原值）。",
+        "operationId": "list_webhook_logs_api_v1_webhooks__webhook_id__logs_get",
+        "parameters": [
+          {
+            "description": "网络回调订阅主键",
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "description": "网络回调订阅主键",
+              "title": "Webhook Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "推送状态筛选",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "success",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "推送状态筛选",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "事件名筛选（精确）",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "事件名筛选（精确）",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "页码（从 1 起）",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码（从 1 起）",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数（默认 20，上限 200）",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "每页条数（默认 20，上限 200）",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "排序字段，逗号分隔多值（如 status,created_at）",
+            "in": "query",
+            "name": "order_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序字段，逗号分隔多值（如 status,created_at）",
+              "title": "Order By"
+            }
+          },
+          {
+            "description": "排序方向数组，与 order_by 位置一一对应",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序方向数组，与 order_by 位置一一对应",
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BasePageResponse_WebhookLogItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List Webhook Logs",
+        "tags": [
+          "webhooks"
+        ],
+        "x-error-codes": [
+          10001,
+          82101
+        ]
+      }
+    },
+    "/api/v1/webhooks/{webhook_id}/logs/{log_id}/retry": {
+      "post": {
+        "description": "手动重试失败推送（重置为待重试，由 04_02 重试调度实际重推）。\n\nArgs:\n    request: 请求对象（取租户库会话资源）。\n    webhook_id: 订阅主键。\n    log_id: 推送记录主键。\n    tenant_ctx: 请求上下文租户。\n\nReturns:\n    ApiResponse: 更新后的推送记录项。",
+        "operationId": "retry_webhook_log_api_v1_webhooks__webhook_id__logs__log_id__retry_post",
+        "parameters": [
+          {
+            "description": "网络回调订阅主键",
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "description": "网络回调订阅主键",
+              "title": "Webhook Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "推送记录主键",
+            "in": "path",
+            "name": "log_id",
+            "required": true,
+            "schema": {
+              "description": "推送记录主键",
+              "title": "Log Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WebhookLogItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Retry Webhook Log",
+        "tags": [
+          "webhooks"
+        ],
+        "x-error-codes": [
+          82101,
+          82102,
+          82106,
+          82107
+        ]
+      }
+    },
+    "/api/v1/webhooks/{webhook_id}/reset-secret": {
+      "post": {
+        "description": "重置订阅签名密钥（旧密钥即时失效，新明文仅本次返回）。\n\nArgs:\n    request: 请求对象（取租户库会话资源）。\n    webhook_id: 订阅主键。\n    tenant_ctx: 请求上下文租户。\n\nReturns:\n    ApiResponse: 订阅主键与新密钥明文。",
+        "operationId": "reset_webhook_secret_api_v1_webhooks__webhook_id__reset_secret_post",
+        "parameters": [
+          {
+            "description": "网络回调订阅主键",
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "description": "网络回调订阅主键",
+              "title": "Webhook Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WebhookSecretReset_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Reset Webhook Secret",
+        "tags": [
+          "webhooks"
+        ],
+        "x-error-codes": [
+          82101,
+          82105
         ]
       }
     },

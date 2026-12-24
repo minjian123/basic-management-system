@@ -3,9 +3,11 @@
 - `NullPasswordHasher`：`hash` 抛 `ConfigError`；`verify` 恒 `False`；`needs_rehash` 恒 `True`。
 - `NullTokenCodec`：`encode` 抛 `ConfigError`；`decode` 抛 `AuthError`。
 - `NullSessionSecurity`：三方法均抛 `ConfigError`（未配置真实实现即拒绝）。
+- `NullSecretCipher`：`encrypt` / `decrypt` 均抛 `ConfigError`（未配置真实实现即拒绝）。
 
 口径：与 `NullCaptcha` / `NullMasker` 的「恒定通过」不同，安全原语的 Null 不得造成放行——
-`[password_hasher]` / `[token_codec]` / `[session_security]` 未显式配置真实实现时，认证链路应显式失败。
+`[password_hasher]` / `[token_codec]` / `[session_security]` / `[secret_cipher]` 未显式配置真实实现时，
+认证与加密链路应显式失败。
 """
 
 from __future__ import annotations
@@ -15,12 +17,14 @@ from bms_core.core.concurrent import ConcurrentStableDict
 from bms_core.core.exceptions import AuthError, ConfigError
 from bms_core.security.base import (
     BasePasswordHasher,
+    BaseSecretCipher,
     BaseSessionSecurity,
     BaseTokenCodec,
 )
 
 __all__ = [
     "NullPasswordHasher",
+    "NullSecretCipher",
     "NullSessionSecurity",
     "NullTokenCodec",
 ]
@@ -126,3 +130,29 @@ class NullSessionSecurity(BaseSessionSecurity, BaseNullObject):
             ConfigError: 未配置真实实现（40001）。
         """
         raise ConfigError(_MISSING_IMPLEMENTATION.format(plugin_key="session_security"))
+
+
+class NullSecretCipher(BaseSecretCipher, BaseNullObject):
+    """敏感数据加密缺省实现（fail-closed）。"""
+
+    def encrypt(self, plaintext: str) -> str:
+        """拒绝加密。
+
+        Args:
+            plaintext: 明文（未使用）。
+
+        Raises:
+            ConfigError: 未配置真实实现（40001）。
+        """
+        raise ConfigError(_MISSING_IMPLEMENTATION.format(plugin_key="secret_cipher"))
+
+    def decrypt(self, ciphertext: str) -> str:
+        """拒绝解密。
+
+        Args:
+            ciphertext: 密文（未使用）。
+
+        Raises:
+            ConfigError: 未配置真实实现（40001）。
+        """
+        raise ConfigError(_MISSING_IMPLEMENTATION.format(plugin_key="secret_cipher"))

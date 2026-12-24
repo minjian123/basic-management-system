@@ -367,6 +367,7 @@ log_threshold_days = 90                  # 调用日志热表保留 / 归档阈�
 log_retention_days = 180                 # 调用日志归档库保留天数（1~3650）
 alert_failure_rate_percent = 30          # 开放接口调用失败率告警阈值（百分比；1~100）
 alert_window_seconds = 60                # 开放接口调用失败率告警统计窗口（秒；10~3600）
+webhook_allow_private_hosts = false      # 网络回调地址私网 / 回环放行（部署级安全策略；默认关闭，可用 BMS_OPEN__WEBHOOK_ALLOW_PRIVATE_HOSTS 覆盖）
 
 [cache]
 # 缓存实现选择（插件化配置；redis = Redis Region（缺省，03_04 起 Redis 为基础能力）、memory = 进程内、空串 = null）
@@ -681,6 +682,16 @@ options = {}
 # 会话安全实现选择（插件化配置；default = 雪花会话 id + HMAC 指纹 + global 黑名单键、空串 = null 占位 fail-closed）
 provider = "default"
 options = {}
+
+[secret_cipher]
+# 敏感数据加密实现选择（插件化配置；aesgcm = AES-256-GCM 多密钥真实实现、空串 = null 占位 fail-closed）
+provider = "aesgcm"
+# 当前新加密密钥 kid（多把密钥时必填；单密钥可留空）
+active_kid = ""
+# 加密密钥集（kid → base64url 无填充 32 字节密钥；TOML 默认留空，密钥只经环境变量注入，不入 Git / 镜像）：
+#   BMS_SECRET_CIPHER__KEYS='{"k1":"<base64url 32 字节>"}'
+#   或按位 BMS_SECRET_CIPHER__KEYS__k1 / BMS_SECRET_CIPHER__ACTIVE_KID
+[secret_cipher.keys]
 
 [cors]
 # 允许来源（dev 覆盖放行前端开发服务器；test/prod 空，生产由 nginx 同源反代）

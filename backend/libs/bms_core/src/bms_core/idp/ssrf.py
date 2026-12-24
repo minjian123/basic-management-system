@@ -1,8 +1,8 @@
 """idp 能力域：外部 IdP 出站 URL 校验（SSRF 防护）。
 
 - `validate_outbound_url`：服务端出站地址（OIDC `issuer` / CAS `cas_server_url` / 企微与钉钉
-  `api_base_url`）协议白名单（http/https）+ 主机静态校验（禁 `localhost` / 字面内网 / 回环 /
-  链路本地 / 保留地址）；`allow_private_hosts=True` 时跳过主机校验（企业内网 IdP 合法场景）。
+  `api_base_url`）委托公共出站校验原语 `bms_core.outbound.safety`（协议白名单 + 主机静态校验，
+  `allow_private_hosts=True` 跳过主机校验），本域错误统一转译 `IdpConfigInvalidError`（20064）。
 - `validate_browser_url`：浏览器跳转地址（`redirect_uri` / `login_url` / `oauth_url`）仅校验
   http/https 协议与主机存在（非服务端出站，不做内网校验）。
 
@@ -11,11 +11,11 @@
 
 from __future__ import annotations
 
-import ipaddress
 from urllib.parse import urlsplit
 
 from bms_core.core.concurrent import ConcurrentStableSet
 from bms_core.core.exceptions import IdpConfigInvalidError
+from bms_core.outbound.safety import validate_outbound_url as _validate_shared_outbound_url
 
 __all__ = [
     "validate_browser_url",
@@ -23,11 +23,11 @@ __all__ = [
 ]
 
 _ALLOWED_SCHEMES: ConcurrentStableSet[str] = ConcurrentStableSet({"http", "https"})
-"""允许的 URL 协议（出站与浏览器跳转）。"""
+"""允许的 URL 协议（浏览器跳转校验）。"""
 
 
 def validate_outbound_url(url: str, *, allow_private_hosts: bool) -> str:
-    """校验服务端出站 URL（协议 + 主机静态校验）。
+    """校验服务端出站 URL（委托公共出站校验原语）。
 
     Args:
         url: 出站地址（如 `https://idp.example.com/realms/bms`）。
@@ -37,26 +37,13 @@ def validate_outbound_url(url: str, *, allow_private_hosts: bool) -> str:
         str: 去空白后的地址。
 
     Raises:
-        IdpConfigInvalidError: 地址为空 / 协议非 http(s) / 缺主机 / 命中禁止主机（`20064`）。
+        IdpConfigInvalidError: 地址为空 / 协议非 http(s) / 内嵌凭据 / 缺主机 / 端口非法 /
+            命中禁止主机（`20064`）。
     """
-    text = _normalize_url(url)
-    parts = urlsplit(text)
-    if parts.scheme.lower() not in _ALLOWED_SCHEMES:
-        raise IdpConfigInvalidError("出站地址协议不受支持（仅 http / https）")
-    host = (parts.hostname or "").lower()
-    if not host:
-        raise IdpConfigInvalidError("出站地址缺主机名")
-    if allow_private_hosts:
-        return text
-    if host == "localhost" or host.endswith(".localhost"):
-        raise IdpConfigInvalidError("出站地址禁止本机主机")
     try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return text
-    if not address.is_global:
-        raise IdpConfigInvalidError("出站地址禁止内网 / 保留地址")
-    return text
+        return _validate_shared_outbound_url(url, allow_private_hosts=allow_private_hosts)
+    except ValueError as exc:
+        raise IdpConfigInvalidError(str(exc)) from exc
 
 
 def validate_browser_url(url: str) -> str:

@@ -181,6 +181,9 @@ def _cleanup_redis_keys(url: str, prefix: str) -> int:
 
 
 def _generate_secrets() -> ConcurrentStableDict[str, object]:
+    import base64
+    import secrets
+
     from joserfc.jwk import RSAKey
 
     user_key = RSAKey.generate_key(2048, private=True)
@@ -189,6 +192,7 @@ def _generate_secrets() -> ConcurrentStableDict[str, object]:
     service_key = RSAKey.generate_key(2048, private=True)
     service_public = service_key.as_pem(private=False).decode()
     service_private = service_key.as_pem(private=True).decode()
+    cipher_key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii").rstrip("=")
     return ConcurrentStableDict(
         {
             "user": ConcurrentStableDict(
@@ -207,6 +211,7 @@ def _generate_secrets() -> ConcurrentStableDict[str, object]:
                     "private_key": service_private,
                 }
             ),
+            "secret_cipher": ConcurrentStableDict({"kid": "sc-test", "key": cipher_key}),
         }
     )
 
@@ -271,6 +276,9 @@ def build_host_environment(
     redis_url, redis_db, redis_prefix = _redis_settings(run_id)
     user_keys, user_kid = _secret_keys_json(cast("ConcurrentStableDict[str, object]", secrets["user"]))
     service_keys_json, service_kid = _secret_keys_json(cast("ConcurrentStableDict[str, object]", secrets["service"]))
+    cipher = cast("ConcurrentStableDict[str, object]", secrets["secret_cipher"])
+    cipher_kid = str(cipher["kid"])
+    cipher_keys_json = json.dumps({cipher_kid: str(cipher["key"])})
     archive_db = system_url_for(base, "bms_test_archive")
     instances: dict[str, list[str]] = {key: [f"http://127.0.0.1:{port}"] for key, port in ports.items()}
     instances["msg"] = [peer_url]
@@ -293,6 +301,8 @@ def build_host_environment(
             "BMS_SECURITY__ACTIVE_KID": user_kid,
             "BMS_SERVICE_TOKEN__KEYS": service_keys_json,
             "BMS_SERVICE_TOKEN__ACTIVE_KID": service_kid,
+            "BMS_SECRET_CIPHER__KEYS": cipher_keys_json,
+            "BMS_SECRET_CIPHER__ACTIVE_KID": cipher_kid,
             "BMS_TEST_RUN_ID": run_id,
             MANIFEST_ENV: str(default_manifest_path()),
             SECRETS_ENV: str(secrets_path(run_id)),

@@ -1166,6 +1166,20 @@ class ServiceTokenSettings(PluginSelection):
     """密钥集（kid → 密钥材料）；空集允许（仅校验方时只需公钥，签发时无可用私钥才拒）。"""
 
 
+class SecretCipherSettings(PluginSelection):
+    """敏感数据加密配置（`[secret_cipher]`；04_01）。
+
+    密钥集只经环境变量 `BMS_SECRET_CIPHER__KEYS`（kid → base64url 无填充 32 字节）/
+    `BMS_SECRET_CIPHER__ACTIVE_KID` 注入，不入 Git / 镜像；TOML 默认留空。
+    """
+
+    active_kid: str = ""
+    """当前新加密密钥 kid（多把密钥时必填；单密钥可留空自动选用）。"""
+
+    keys: Annotated[ConcurrentStableDict[str, str], CONTRACT_COLLECTION] = Field(default_factory=CONTRACT_STABLE_DICT)
+    """加密密钥集（kid → base64url 无填充 32 字节密钥）；空集允许装配，使用时 fail-closed。"""
+
+
 class LoginSettings(BaseSettings):
     """本地登录防爆破与验证码强制配置（`[login]`；阈值 / 窗口，敏感项无）。
 
@@ -1514,6 +1528,9 @@ class OpenSettings(BaseSettings):
 
     alert_window_seconds: int = Field(default=60, ge=10, le=3600)
     """开放接口调用失败率告警统计窗口（秒；全局固定窗口分桶）。"""
+
+    webhook_allow_private_hosts: bool = False
+    """网络回调地址私网 / 回环放行开关（部署级安全策略；`BMS_OPEN__WEBHOOK_ALLOW_PRIVATE_HOSTS` 覆盖）。"""
 
 
 class ArchiveSettings(BaseSettings):
@@ -2166,6 +2183,7 @@ class Settings(PydanticBaseSettings, BaseSettings):  # pyright: ignore[reportInc
     scope_checker: PluginSelection = Field(default_factory=PluginSelection)
     scope_resolver: ScopeResolverSettings = Field(default_factory=ScopeResolverSettings)
     search_index: PluginSelection = Field(default_factory=PluginSelection)
+    secret_cipher: SecretCipherSettings = Field(default_factory=SecretCipherSettings)
     service_client: ServiceClientSettings = Field(default_factory=ServiceClientSettings)
     service_token: ServiceTokenSettings = Field(default_factory=ServiceTokenSettings)
     session: SessionSettings = Field(default_factory=SessionSettings)

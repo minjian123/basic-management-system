@@ -72,6 +72,7 @@ __all__ = [
     "NotificationSessionCase",
     "OpenCase",
     "OpenDbCase",
+    "OpenSessionCase",
     "ReportCase",
     "ReportDbCase",
     "ReportSessionCase",
@@ -236,6 +237,21 @@ class WorkflowDbCase(ServiceDbCase):
 
 class OpenDbCase(ServiceDbCase):
     """开放接口服务库用例基类（`sys_webhook` / `sys_webhook_log` 落 open 服务租户库；`sys_open_log` 归平台审计域）。"""
+
+
+class OpenSessionCase(OpenDbCase):
+    """开放接口服务库 + 应用：先造数（提交）、再经管理面端点验证（04_01）。"""
+
+    service_key = "open"
+
+    @property
+    def http(self) -> httpx.AsyncClient:
+        """带认证头的 ASGI 客户端（与 `ApiCase.http` 同口径）。
+
+        Returns:
+            httpx.AsyncClient: 客户端。
+        """
+        return _http_of(self)
 
 
 class ReportSessionCase(ReportDbCase):

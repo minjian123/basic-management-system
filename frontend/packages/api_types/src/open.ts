@@ -307,6 +307,177 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Webhooks
+         * @description 网络回调订阅分页列表（状态 / 事件筛选）。
+         *
+         *     Args:
+         *         request: 请求对象（取租户库会话资源）。
+         *         tenant_ctx: 请求上下文租户。
+         *         page: 分页 / 排序参数。
+         *         status: 状态筛选（enabled / disabled）。
+         *         event: 事件名精确筛选。
+         *
+         *     Returns:
+         *         ApiResponse: 分页订阅项（不含密钥）。
+         */
+        get: operations["list_webhooks_api_v1_webhooks_get"];
+        put?: never;
+        /**
+         * Create Webhook
+         * @description 创建网络回调订阅（返回一次性明文密钥）。
+         *
+         *     Args:
+         *         request: 请求对象（取租户库会话资源）。
+         *         req: 创建请求。
+         *         tenant_ctx: 请求上下文租户。
+         *
+         *     Returns:
+         *         ApiResponse: 订阅项 + 一次性明文密钥。
+         */
+        post: operations["create_webhook_api_v1_webhooks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{webhook_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Webhook
+         * @description 全量更新订阅（名称 / 回调地址 / 事件集合 / 状态）。
+         *
+         *     Args:
+         *         request: 请求对象（取租户库会话资源）。
+         *         req: 更新请求（四项必填）。
+         *         webhook_id: 订阅主键。
+         *         tenant_ctx: 请求上下文租户。
+         *
+         *     Returns:
+         *         ApiResponse: 更新后的订阅项（不含密钥）。
+         */
+        put: operations["update_webhook_api_v1_webhooks__webhook_id__put"];
+        post?: never;
+        /**
+         * Delete Webhook
+         * @description 软删除订阅（不连带日志；删除后子端点统一按订阅不存在拒绝）。
+         *
+         *     Args:
+         *         request: 请求对象（取租户库会话资源）。
+         *         webhook_id: 订阅主键。
+         *         tenant_ctx: 请求上下文租户。
+         *
+         *     Returns:
+         *         ApiResponse: 删除结果（主键 + deleted=true）。
+         */
+        delete: operations["delete_webhook_api_v1_webhooks__webhook_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{webhook_id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Webhook Logs
+         * @description 推送记录分页查询（状态 / 事件筛选）。
+         *
+         *     Args:
+         *         request: 请求对象（取租户库会话资源）。
+         *         webhook_id: 订阅主键。
+         *         tenant_ctx: 请求上下文租户。
+         *         page: 分页 / 排序参数。
+         *         status: 推送状态筛选（pending / success / failed）。
+         *         event: 事件名精确筛选。
+         *
+         *     Returns:
+         *         ApiResponse: 分页推送记录项（载荷为 JSON 文本原值）。
+         */
+        get: operations["list_webhook_logs_api_v1_webhooks__webhook_id__logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{webhook_id}/logs/{log_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Webhook Log
+         * @description 手动重试失败推送（重置为待重试，由 04_02 重试调度实际重推）。
+         *
+         *     Args:
+         *         request: 请求对象（取租户库会话资源）。
+         *         webhook_id: 订阅主键。
+         *         log_id: 推送记录主键。
+         *         tenant_ctx: 请求上下文租户。
+         *
+         *     Returns:
+         *         ApiResponse: 更新后的推送记录项。
+         */
+        post: operations["retry_webhook_log_api_v1_webhooks__webhook_id__logs__log_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{webhook_id}/reset-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Webhook Secret
+         * @description 重置订阅签名密钥（旧密钥即时失效，新明文仅本次返回）。
+         *
+         *     Args:
+         *         request: 请求对象（取租户库会话资源）。
+         *         webhook_id: 订阅主键。
+         *         tenant_ctx: 请求上下文租户。
+         *
+         *     Returns:
+         *         ApiResponse: 订阅主键与新密钥明文。
+         */
+        post: operations["reset_webhook_secret_api_v1_webhooks__webhook_id__reset_secret_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -389,6 +560,34 @@ export interface components {
              */
             message: string;
         };
+        /** ApiResponse[BasePageResponse[WebhookItem]] */
+        ApiResponse_BasePageResponse_WebhookItem__: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["BasePageResponse_WebhookItem_"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[BasePageResponse[WebhookLogItem]] */
+        ApiResponse_BasePageResponse_WebhookLogItem__: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["BasePageResponse_WebhookLogItem_"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
         /** ApiResponse[BranchRecoverView] */
         ApiResponse_BranchRecoverView_: {
             /**
@@ -458,6 +657,98 @@ export interface components {
              * @default ok
              */
             message: string;
+        };
+        /** ApiResponse[WebhookCreated] */
+        ApiResponse_WebhookCreated_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["WebhookCreated"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[WebhookDeleted] */
+        ApiResponse_WebhookDeleted_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["WebhookDeleted"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[WebhookItem] */
+        ApiResponse_WebhookItem_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["WebhookItem"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[WebhookLogItem] */
+        ApiResponse_WebhookLogItem_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["WebhookLogItem"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[WebhookSecretReset] */
+        ApiResponse_WebhookSecretReset_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["WebhookSecretReset"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** BasePageResponse[WebhookItem] */
+        BasePageResponse_WebhookItem_: {
+            /** List */
+            list: components["schemas"]["WebhookItem"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+        };
+        /** BasePageResponse[WebhookLogItem] */
+        BasePageResponse_WebhookLogItem_: {
+            /** List */
+            list: components["schemas"]["WebhookLogItem"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
         };
         /**
          * BranchExecuteRequest
@@ -737,6 +1028,255 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * WebhookCreateRequest
+         * @description 创建订阅请求。
+         */
+        WebhookCreateRequest: {
+            /**
+             * Events
+             * @description 订阅事件名集合（1~200 条，须为已登记的可订阅事件）
+             */
+            events: string[];
+            /**
+             * Name
+             * @description 订阅名称
+             */
+            name: string;
+            /**
+             * Url
+             * @description 回调地址（仅 http / https，不得指向内网 / 回环）
+             */
+            url: string;
+        };
+        /**
+         * WebhookCreated
+         * @description 创建订阅响应（新密钥明文仅本次返回）。
+         */
+        WebhookCreated: {
+            /**
+             * Created At
+             * Format: date-time
+             * @description 创建时间（UTC）
+             */
+            created_at: string;
+            /**
+             * Events
+             * @description 订阅事件名集合
+             */
+            events: string[];
+            /**
+             * Fail Count
+             * @description 连续失败计数（推送成功清零）
+             */
+            fail_count: number;
+            /**
+             * Id
+             * @description 订阅主键（雪花 ID）
+             */
+            id: string;
+            /**
+             * Name
+             * @description 订阅名称
+             */
+            name: string;
+            /**
+             * Secret
+             * @description HMAC 签名密钥明文（仅本次返回；请妥善保存，后续接口不回显）
+             */
+            secret: string;
+            /**
+             * Status
+             * @description 状态（enabled / disabled）
+             */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             * @description 更新时间（UTC）
+             */
+            updated_at: string;
+            /**
+             * Url
+             * @description 回调地址
+             */
+            url: string;
+        };
+        /**
+         * WebhookDeleted
+         * @description 删除订阅响应（软删除）。
+         */
+        WebhookDeleted: {
+            /**
+             * Deleted
+             * @description 是否已删除（固定 true）
+             */
+            deleted: boolean;
+            /**
+             * Id
+             * @description 订阅主键（雪花 ID）
+             */
+            id: string;
+        };
+        /**
+         * WebhookItem
+         * @description 订阅列表 / 更新响应项（永不包含密钥明文与密文）。
+         */
+        WebhookItem: {
+            /**
+             * Created At
+             * Format: date-time
+             * @description 创建时间（UTC）
+             */
+            created_at: string;
+            /**
+             * Events
+             * @description 订阅事件名集合
+             */
+            events: string[];
+            /**
+             * Fail Count
+             * @description 连续失败计数（推送成功清零）
+             */
+            fail_count: number;
+            /**
+             * Id
+             * @description 订阅主键（雪花 ID）
+             */
+            id: string;
+            /**
+             * Name
+             * @description 订阅名称
+             */
+            name: string;
+            /**
+             * Status
+             * @description 状态（enabled / disabled）
+             */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             * @description 更新时间（UTC）
+             */
+            updated_at: string;
+            /**
+             * Url
+             * @description 回调地址
+             */
+            url: string;
+        };
+        /**
+         * WebhookLogItem
+         * @description 推送记录响应项（载荷为脱敏截断后的 JSON 文本原值）。
+         */
+        WebhookLogItem: {
+            /**
+             * Created At
+             * Format: date-time
+             * @description 写入时间（UTC）
+             */
+            created_at: string;
+            /**
+             * Error Msg
+             * @description 最近一次失败摘要（脱敏截断 ≤512 字符）
+             */
+            error_msg?: string | null;
+            /**
+             * Event
+             * @description 事件名（{域}.{动作}）
+             */
+            event: string;
+            /**
+             * Event Id
+             * @description 事件标识（幂等键）
+             */
+            event_id: string;
+            /**
+             * Id
+             * @description 推送记录主键（雪花 ID）
+             */
+            id: string;
+            /**
+             * Next Retry At
+             * @description 下次重试时间（UTC；成功或耗尽为空）
+             */
+            next_retry_at?: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             * @description 事件发生时间（UTC）
+             */
+            occurred_at: string;
+            /**
+             * Payload
+             * @description 事件载荷快照（已脱敏、超 8192 字符截断的 JSON 文本）
+             */
+            payload: string;
+            /**
+             * Retry Count
+             * @description 已重试次数
+             */
+            retry_count: number;
+            /**
+             * Status
+             * @description 推送状态（pending / success / failed）
+             */
+            status: string;
+            /**
+             * Url
+             * @description 本次推送地址
+             */
+            url: string;
+            /**
+             * Webhook Id
+             * @description 订阅主键（雪花 ID）
+             */
+            webhook_id: string;
+        };
+        /**
+         * WebhookSecretReset
+         * @description 重置密钥响应（新密钥明文仅本次返回，旧密钥即时失效）。
+         */
+        WebhookSecretReset: {
+            /**
+             * Id
+             * @description 订阅主键（雪花 ID）
+             */
+            id: string;
+            /**
+             * Secret
+             * @description 新签名密钥明文（仅本次返回；请妥善保存）
+             */
+            secret: string;
+        };
+        /**
+         * WebhookUpdateRequest
+         * @description 更新订阅请求（PUT 全量替换四项必填）。
+         */
+        WebhookUpdateRequest: {
+            /**
+             * Events
+             * @description 订阅事件名集合（1~200 条，须为已登记的可订阅事件）
+             */
+            events: string[];
+            /**
+             * Name
+             * @description 订阅名称
+             */
+            name: string;
+            /**
+             * Status
+             * @description 订阅状态（enabled / disabled）
+             * @enum {string}
+             */
+            status: "enabled" | "disabled";
+            /**
+             * Url
+             * @description 回调地址（仅 http / https，不得指向内网 / 回环）
+             */
+            url: string;
         };
     };
     responses: never;
@@ -1497,6 +2037,575 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_BranchStateView_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    list_webhooks_api_v1_webhooks_get: {
+        parameters: {
+            query?: {
+                /** @description 订阅状态筛选 */
+                status?: ("enabled" | "disabled") | null;
+                /** @description 事件名筛选（精确） */
+                event?: string | null;
+                /** @description 页码（从 1 起） */
+                page?: number;
+                /** @description 每页条数（默认 20，上限 200） */
+                size?: number;
+                /** @description 排序字段，逗号分隔多值（如 status,created_at） */
+                order_by?: string | null;
+                /** @description 排序方向数组，与 order_by 位置一一对应 */
+                order?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BasePageResponse_WebhookItem__"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    create_webhook_api_v1_webhooks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_WebhookCreated_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    update_webhook_api_v1_webhooks__webhook_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 网络回调订阅主键 */
+                webhook_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_WebhookItem_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    delete_webhook_api_v1_webhooks__webhook_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 网络回调订阅主键 */
+                webhook_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_WebhookDeleted_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    list_webhook_logs_api_v1_webhooks__webhook_id__logs_get: {
+        parameters: {
+            query?: {
+                /** @description 推送状态筛选 */
+                status?: ("pending" | "success" | "failed") | null;
+                /** @description 事件名筛选（精确） */
+                event?: string | null;
+                /** @description 页码（从 1 起） */
+                page?: number;
+                /** @description 每页条数（默认 20，上限 200） */
+                size?: number;
+                /** @description 排序字段，逗号分隔多值（如 status,created_at） */
+                order_by?: string | null;
+                /** @description 排序方向数组，与 order_by 位置一一对应 */
+                order?: string[] | null;
+            };
+            header?: never;
+            path: {
+                /** @description 网络回调订阅主键 */
+                webhook_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BasePageResponse_WebhookLogItem__"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    retry_webhook_log_api_v1_webhooks__webhook_id__logs__log_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 网络回调订阅主键 */
+                webhook_id: number;
+                /** @description 推送记录主键 */
+                log_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_WebhookLogItem_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    reset_webhook_secret_api_v1_webhooks__webhook_id__reset_secret_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 网络回调订阅主键 */
+                webhook_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_WebhookSecretReset_"];
                 };
             };
             /** @description 未认证 */

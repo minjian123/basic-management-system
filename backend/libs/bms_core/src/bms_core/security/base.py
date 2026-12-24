@@ -1,11 +1,13 @@
-"""security 能力域：安全原语（口令哈希 / 令牌编解码 / 会话安全）插件契约。
+"""security 能力域：安全原语（口令哈希 / 令牌编解码 / 会话安全 / 敏感数据加密）插件契约。
 
-- 三能力域：`password_hasher`（口令哈希）/ `token_codec`（令牌编解码）/ `session_security`（会话安全）——
-  各一插件键、各带真实实现与 fail-closed 的 Null 实现（`security/null.py`）。
+- 四能力域：`password_hasher`（口令哈希）/ `token_codec`（令牌编解码）/ `session_security`（会话安全）/
+  `secret_cipher`（敏感数据加密，04_01）——各一插件键、各带真实实现与 fail-closed 的 Null 实现
+  （`security/null.py`）。
 - `BaseSecurity`：安全域中间层（统一密钥只走环境变量 / Secret、签名算法白名单、不落日志）。
-- 提供者：`get_password_hasher` / `get_token_codec` / `get_session_security`（应用级单例，经配置解析实现）。
+- 提供者：`get_password_hasher` / `get_token_codec` / `get_session_security` / `get_secret_cipher`
+  （应用级单例，经配置解析实现）。
 - 真实实现：`Pbkdf2PasswordHasher`（`security/pbkdf2.py`）、`JwtTokenCodec`（`security/jwt.py`）、
-  `DefaultSessionSecurity`（`security/session.py`）。
+  `DefaultSessionSecurity`（`security/session.py`）、`AesGcmSecretCipher`（`security/aesgcm.py`）。
 
 与相邻域分工：`bms_core/password`（策略判定）、`bms_core/session`（会话存储）只做策略 / 存取，
 不持有哈希、令牌与会话标识语义；本域原语为纯计算 / 无外部依赖（密钥与配置由装配注入）。
@@ -24,10 +26,12 @@ from bms_core.core.plugin import DEFAULT_CONTRACT_VERSION, NULL_PLUGIN_NAME, Bas
 
 __all__ = [
     "BasePasswordHasher",
+    "BaseSecretCipher",
     "BaseSecurity",
     "BaseSessionSecurity",
     "BaseTokenCodec",
     "get_password_hasher",
+    "get_secret_cipher",
     "get_session_security",
     "get_token_codec",
 ]
@@ -161,6 +165,47 @@ class BaseSessionSecurity(BaseSecurity, ABC):
         """
 
 
+class BaseSecretCipher(BaseSecurity, ABC):
+    """敏感数据加密契约：敏感字段加密存储（AES-256-GCM 多密钥真实实现见 `security/aesgcm.py`）。
+
+    口径：密文自描述算法版本与密钥标识（`enc:v1:{kid}:{base64url(nonce|密文|tag)}`），
+    明文与密钥不落日志；实现异常统一 `ConfigError`（40001），不携带明文 / 密文原文。
+    """
+
+    key: str = "secret_cipher"
+    plugin_key: str = "secret_cipher"
+    plugin_name: str = NULL_PLUGIN_NAME
+    contract_version: str = DEFAULT_CONTRACT_VERSION
+
+    @abstractmethod
+    def encrypt(self, plaintext: str) -> str:
+        """加密明文（每次生成唯一随机 nonce）。
+
+        Args:
+            plaintext: 明文（如网络回调签名密钥）。
+
+        Returns:
+            str: 密文串（带算法版本与密钥标识）。
+
+        Raises:
+            ConfigError: 加密密钥未配置 / 配置非法（40001）。
+        """
+
+    @abstractmethod
+    def decrypt(self, ciphertext: str) -> str:
+        """解密密文（按密文内密钥标识选键，支持多密钥并存）。
+
+        Args:
+            ciphertext: 密文串。
+
+        Returns:
+            str: 明文。
+
+        Raises:
+            ConfigError: 格式非法 / 密钥未登记 / 认证校验失败（40001）。
+        """
+
+
 def get_password_hasher(request: Request) -> BasePasswordHasher:
     """取应用级口令哈希实现（依赖注入提供者）。
 
@@ -217,5 +262,25 @@ def get_session_security(request: Request) -> BaseSessionSecurity:
             "session_security",
             settings.session_security.provider,
             expected_version=BaseSessionSecurity.contract_version,
+        ),
+    )
+
+
+def get_secret_cipher(request: Request) -> BaseSecretCipher:
+    """取应用级敏感数据加密实现（依赖注入提供者）。
+
+    Args:
+        request: 请求对象。
+
+    Returns:
+        BaseSecretCipher: 应用装配的加密实现实例。
+    """
+    settings = cast("Settings", request.app.state.settings)
+    return cast(
+        "BaseSecretCipher",
+        resolve_plugin(
+            "secret_cipher",
+            settings.secret_cipher.provider,
+            expected_version=BaseSecretCipher.contract_version,
         ),
     )

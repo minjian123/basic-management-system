@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import uuid
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
@@ -57,8 +58,8 @@ _SKIP_COLUMNS: ConcurrentStableSet[str] = ConcurrentStableSet(("updated_at", "ve
 _installed = False
 """是否已挂载监听（幂等标记）。"""
 
-_CAPTURED: ConcurrentStableSet[tuple[str, str, str]] = ConcurrentStableSet()
-"""显式捕获与 ORM 捕获的去重键集合（`(表, 记录主键, 字段)`；测试可重置）。"""
+_CAPTURED: ContextVar[ConcurrentStableSet[tuple[str, str, str]] | None] = ContextVar("bms_audit_captured", default=None)
+"""显式捕获与 ORM 捕获的去重键集合（按请求 / 任务上下文隔离；`(表, 记录主键, 字段)`）。"""
 
 
 @dataclass(frozen=True)
@@ -72,8 +73,22 @@ class _PendingChange(BaseValueObject):
     new_value: object
 
 
+def _captured_keys() -> ConcurrentStableSet[tuple[str, str, str]]:
+    """取当前上下文的去重键集合（懒建）。
+
+    Returns:
+        ConcurrentStableSet[tuple[str, str, str]]: 去重键集合。
+    """
+    captured = _CAPTURED.get()
+    if captured is None:
+        created: ConcurrentStableSet[tuple[str, str, str]] = ConcurrentStableSet()
+        _CAPTURED.set(created)
+        return created
+    return captured
+
+
 def reserve_capture_key(table: str, model_id: int | str | None, field: str) -> bool:
-    """占位一条捕获键（ORM 捕获与显式留痕共用，保证同键只记一次）。
+    """占位一条捕获键（ORM 捕获与显式留痕共用，保证同一请求上下文内同键只记一次）。
 
     Args:
         table: 逻辑表名。
@@ -83,10 +98,11 @@ def reserve_capture_key(table: str, model_id: int | str | None, field: str) -> b
     Returns:
         bool: 首次占位 True；已存在（重复捕获）False。
     """
+    captured = _captured_keys()
     key = (table, str(model_id or ""), field)
-    if key in _CAPTURED:
+    if key in captured:
         return False
-    _CAPTURED.add(key)
+    captured.add(key)
     return True
 
 
@@ -298,5 +314,5 @@ def is_field_audit_installed() -> bool:
 
 
 def reset_capture_state() -> None:
-    """重置去重键集合（**测试隔离用**）。"""
-    _CAPTURED.clear()
+    """重置当前上下文的去重键集合（**测试隔离用**）。"""
+    _CAPTURED.set(None)

@@ -8,10 +8,12 @@ from bms_core.audit.tables import register_audited_tables
 from bms_core.collaboration.usage import CapabilityUsage
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import Settings
+from bms_core.events.consumer_records import EventConsumerRecord
 from bms_open import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __version__
 from bms_open.api.router import api_router
 from bms_open.capabilities import OPEN_CAPABILITY_USAGES
 from bms_open.domains.open.api.open_gateway import open_api_router
+from bms_open.domains.open.services.webhook_consumer import event_consumer_records as webhook_push_consumer_records
 
 AUDITED_TABLES_OPEN: ConcurrentStableList[str] = ConcurrentStableList(("sys_webhook",))
 """本服务纳入字段级审计的关键表（订阅配置；`sys_webhook_log` 高频流水不纳入，`sys_open_log` 硬排除）。"""
@@ -30,7 +32,7 @@ class ApplicationFactory(BaseServiceApplicationFactory):
         """登记本服务库的字段级审计表（01_04）：`sys_webhook` 订阅配置变更自动留痕。
 
         Args:
-            settings: 应用配置（保持四个能力 provider 选择原值）。
+            settings: 应用配置（保持既有能力 provider 选择原值）。
         """
         _ = settings
         register_audited_tables(AUDITED_TABLES_OPEN)
@@ -60,3 +62,11 @@ class ApplicationFactory(BaseServiceApplicationFactory):
             ConcurrentStableList[APIRouter]: 业务聚合路由（内部 `/api/v1`）+ 开放网关路由（`/api/open/v1`）。
         """
         return ConcurrentStableList([api_router, open_api_router])
+
+    def event_consumer_records(self) -> ConcurrentStableList[EventConsumerRecord]:
+        """本服务自持的事件消费组声明（网络回调推送组 `webhook-push`，04_01）。
+
+        Returns:
+            ConcurrentStableList[EventConsumerRecord]: 消费组声明（按可订阅事件清单动态派生）。
+        """
+        return webhook_push_consumer_records()

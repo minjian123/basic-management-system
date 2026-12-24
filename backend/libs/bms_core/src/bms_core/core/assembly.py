@@ -169,7 +169,8 @@ from bms_core.resource_scope.resolver import BaseScopeResolver, SourceScopeResol
 from bms_core.scope.base import DataScope
 from bms_core.scope.rbac import register_rbac_data_scope
 from bms_core.search.base import BaseSearchIndex
-from bms_core.security.base import BasePasswordHasher, BaseSessionSecurity, BaseTokenCodec
+from bms_core.security.aesgcm import AesGcmSecretCipherFactory
+from bms_core.security.base import BasePasswordHasher, BaseSecretCipher, BaseSessionSecurity, BaseTokenCodec
 from bms_core.security.jwt import JwtTokenCodecFactory
 from bms_core.security.pbkdf2 import Pbkdf2PasswordHasherFactory
 from bms_core.security.session import DefaultSessionSecurityFactory
@@ -351,6 +352,7 @@ PLUGIN_WIRINGS: ConcurrentStableList[PluginWiring] = ConcurrentStableList(
         PluginWiring("password_hasher", BasePasswordHasher, "password_hasher", "password_hasher"),
         PluginWiring("token_codec", BaseTokenCodec, "token_codec", "token_codec"),
         PluginWiring("session_security", BaseSessionSecurity, "session_security", "session_security"),
+        PluginWiring("secret_cipher", BaseSecretCipher, "secret_cipher", "secret_cipher"),
         PluginWiring("dict_cache_region", DictCacheRegion, "dict_cache_region", "dict_cache_region"),
         PluginWiring("i18n_cache_region", I18nCacheRegion, "i18n_cache_region", "i18n_cache_region"),
         PluginWiring("locale_registry", BaseLocaleRegistry, "locale_registry", "locale_registry"),
@@ -520,6 +522,7 @@ def register_platform_plugins(settings: Settings, app: FastAPI, resources: Resou
     register_plugin("password_hasher", "pbkdf2", Pbkdf2PasswordHasherFactory(settings))
     register_plugin("token_codec", "jwt", JwtTokenCodecFactory(settings))
     register_plugin("session_security", "default", DefaultSessionSecurityFactory(settings))
+    register_plugin("secret_cipher", "aesgcm", AesGcmSecretCipherFactory(settings))
     register_plugin("captcha", "default", DefaultCaptchaFactory(settings))
     register_plugin("password_policy", "default", DefaultPasswordPolicyFactory(settings))
     register_plugin("token_verifier", "unified", UnifiedTokenVerifierFactory(settings))
