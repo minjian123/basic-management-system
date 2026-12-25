@@ -31,7 +31,7 @@ from bms_core.core.concurrent import (
     ConcurrentStableList,
 )
 from bms_core.core.config import get_settings
-from bms_core.core.exceptions import ConfigError, ServiceUnavailableError
+from bms_core.core.exceptions import ConfigError, JobError, ServiceUnavailableError
 from bms_core.core.paths import resolve_backend_root
 from bms_core.core.roots import BaseValueObject
 from bms_core.jobs.client import JobInternalClient, build_service_client
@@ -50,6 +50,7 @@ __all__ = [
     "run_cleanup_export_artifacts",
     "run_cleanup_orphan_parts",
     "run_cleanup_print_artifacts",
+    "run_daily_full_backup",
     "run_expire_notices",
     "run_precreate_shard_tables",
     "run_purge_deleted_tenants",
@@ -105,6 +106,12 @@ AUDIT_SHARD_ENSURE_PATH = "/api/v1/platform/internal/audit/shards/ensure"
 SHARD_PRECREATE_PATH = "/api/v1/platform/internal/shards/precreate"
 """分片表通用预创建内部端点（02_03，platform 服务；按分片注册表已启用项驱动）。"""
 
+BACKUP_DISPATCH_PATH = "/api/v1/platform/internal/backups/dispatch"
+"""备份任务到期派发内部端点（05_01，platform 服务；05_03 每日备份任务调用）。"""
+
+BACKUP_CLEANUP_JOB_TYPE = "platform.backup.cleanup"
+"""备份过期清理作业类型（05_02 登记；05_03 每日备份任务提交）。"""
+
 AUDIT_LOG_TYPES: ConcurrentStableList[str] = ConcurrentStableList(("operation", "login", "data_audit", "open"))
 """巡检覆盖的审计日志类型（06_01 操作 / 登录；06_02 字段级变更；01_02 开放接口调用）。"""
 
@@ -150,6 +157,7 @@ _TASK_OWNERS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "scan_workflow_events": "03_05（经 workflow.event.scan 作业执行）",
         "scan_workflow_task_timeouts": "04_02（经 workflow.task.scan 作业执行）",
         "scan_webhook_retries": "04_02（经 open.webhook.retry 作业执行）",
+        "daily_full_backup": "13（备份管理；派发到期备份任务并提交清理作业）",
     }
 )
 """任务代码 → 归口任务（追溯元数据，不进 `sys_task`、不进数据文件）。"""
@@ -649,3 +657,52 @@ async def run_expire_notices(ctx: TaskContext) -> TaskResult:
         return TaskResult.failed(message, output=message)
     expired = int(str(data.get("expired", 0)))
     return TaskResult.success(f"公告过期下线 {expired} 条", output=f"expired={expired}")
+
+
+async def run_daily_full_backup(ctx: TaskContext) -> TaskResult:
+    """每日全量备份（触发型：派发到期备份任务并提交备份过期清理作业）。
+
+    ① 调平台内部派发端点：扫描到期启用 `sys_backup_task`、条件抢占并提交
+    `platform.backup.run` 作业；无启用任务时由派发服务兜底创建 / 启用默认每日全量备份任务；
+    ② 向平台提交 `platform.backup.cleanup` 作业（UTC 日全局幂等键，多租户任务行重复触发
+    只落一条作业）；派发部分失败仍照常提交清理并返回失败，交任务调度按策略重试。
+
+    Args:
+        ctx: 执行上下文（取租户主键透传服务调用）。
+
+    Returns:
+        TaskResult: 成功带派发计数与清理作业主键；下游不可用或派发部分失败为失败。
+    """
+    body: ConcurrentStableDict[str, object] = ConcurrentStableDict()
+    ok, message, data = await _post_platform(
+        path=BACKUP_DISPATCH_PATH,
+        body=body,
+        ctx=ctx,
+        label="备份任务派发",
+    )
+    if not ok:
+        return TaskResult.failed(message, output=message)
+    scanned = int(str(data.get("scanned", 0) or 0))
+    dispatched = int(str(data.get("dispatched", 0) or 0))
+    skipped = int(str(data.get("skipped", 0) or 0))
+    failed = int(str(data.get("failed", 0) or 0))
+    summary = f"scanned={scanned}; dispatched={dispatched}; skipped={skipped}; failed={failed}"
+    today = datetime.now(UTC).date().isoformat()
+    try:
+        client = JobInternalClient(build_service_client())
+        cleanup_job_id = await client.submit(
+            service_key=PLATFORM_SERVICE_KEY,
+            job_type=BACKUP_CLEANUP_JOB_TYPE,
+            payload=ConcurrentStableDict[str, object](),
+            idempotency_key=f"{BACKUP_CLEANUP_JOB_TYPE}:global:{today}",
+            tenant_id=None,
+        )
+    except (ServiceUnavailableError, JobError) as exc:
+        return TaskResult.failed(f"备份清理作业提交失败：{exc}", output=summary)
+    summary = f"{summary}; cleanup_job_id={cleanup_job_id}"
+    if failed:
+        return TaskResult.failed(f"备份任务派发部分失败：{failed} 个任务派发失败", output=summary)
+    return TaskResult.success(
+        f"已派发备份任务（派发 {dispatched} / 扫描 {scanned}）并提交清理作业 {cleanup_job_id}",
+        output=summary,
+    )

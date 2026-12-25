@@ -55,4 +55,4 @@ async def dispatch_backups(uow: UowDep, lock: LockDep) -> ApiResponse[BackupDisp
         runner=build_runner(),
         lock=lock,
     )
-    return ApiResponse.ok(await service.dispatch())
+    return ApiResponse.ok(await service.dispatch(ensure_default=True))

@@ -12,6 +12,9 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import cast
 
+from sqlalchemy.exc import IntegrityError
+
+from bms_core.config.backup_config import BackupConfig
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.logging import get_logger
 from bms_core.core.roots import BaseFrameworkObject
@@ -23,9 +26,11 @@ from bms_core.lock.base import BaseDistributedLock
 from bms_core.models.platform.backup import (
     BACKUP_LOG_STATUS_RUNNING,
     BACKUP_LOG_STATUS_SKIPPED,
+    BACKUP_TARGET_DB,
     BACKUP_TASK_STATUS_ENABLED,
     BACKUP_TRIGGER_SCHEDULE,
     SysBackupLog,
+    SysBackupTask,
 )
 from bms_core.tasks.cron import next_fire, parse_cron
 from bms_platform.domains.backup.repositories.task import BackupLogRepository, BackupTaskRepository
@@ -35,12 +40,27 @@ from bms_platform.domains.backup.schemas.backup import (
 )
 from bms_platform.domains.backup.services.task import BACKUP_RUN_JOB_TYPE, BACKUP_TASK_LOCK_TTL, backup_task_lock_key
 
-__all__ = ["BACKUP_DISPATCH_BATCH_SIZE", "BackupDispatchService"]
+__all__ = [
+    "BACKUP_DISPATCH_BATCH_SIZE",
+    "DEFAULT_BACKUP_TASK_CRON",
+    "DEFAULT_BACKUP_TASK_NAME",
+    "DEFAULT_BACKUP_TASK_REMARK",
+    "BackupDispatchService",
+]
 
 _LOGGER = get_logger("bms")
 
 BACKUP_DISPATCH_BATCH_SIZE = 100
 """单轮派发候选上限。"""
+
+DEFAULT_BACKUP_TASK_NAME = "每日全量备份"
+"""无启用任务时兜底创建的默认备份任务名称（唯一性判重键）。"""
+
+DEFAULT_BACKUP_TASK_CRON = "0 2 * * *"
+"""默认备份任务调度表达式（UTC 每日 02:00）。"""
+
+DEFAULT_BACKUP_TASK_REMARK = "系统默认每日全量备份（无启用备份任务时兜底）"
+"""默认备份任务备注。"""
 
 _SKIPPED_RUNNING_MESSAGE = "同任务执行中"
 
@@ -87,13 +107,19 @@ class BackupDispatchService(BaseFrameworkObject):
         self._clock = clock if clock is not None else _utc_now
         self._batch_size = batch_size
 
-    async def dispatch(self) -> BackupDispatchResult:
+    async def dispatch(self, *, ensure_default: bool = False) -> BackupDispatchResult:
         """扫描并派发全部到期备份任务。
+
+        Args:
+            ensure_default: 无启用任务时是否兜底创建 / 重新启用默认每日全量备份任务
+                （内部派发端点传 True；服务默认 False 保持 05_01 纯派发语义）。
 
         Returns:
             BackupDispatchResult: 扫描 / 派发 / 跳过 / 失败计数与失败明细。
         """
         now = self._clock()
+        if ensure_default:
+            await self._ensure_default_task(now)
         async with self._uow.begin():
             candidates = await self._tasks.list_due(now=now, limit=self._batch_size)
             task_ids = ConcurrentStableList(int(item.id) for item in candidates)
@@ -124,6 +150,38 @@ class BackupDispatchService(BaseFrameworkObject):
             failed=failed,
             failures=failures,
         )
+
+    async def _ensure_default_task(self, now: datetime) -> None:
+        """无启用任务时幂等创建 / 重新启用默认每日全量备份任务并置为到期。
+
+        Args:
+            now: 当前时刻（UTC naive）。
+        """
+        try:
+            async with self._uow.begin():
+                if await self._tasks.has_enabled():
+                    return
+                existing = await self._tasks.get_by_name(DEFAULT_BACKUP_TASK_NAME)
+                if existing is not None:
+                    enabled = await self._tasks.enable_due(int(existing.id), now=now)
+                    _LOGGER.warning("backup_default_task_enabled", task_id=int(existing.id), changed=enabled)
+                    return
+                config = await BackupConfig.load(None)
+                created = await self._tasks.add(
+                    SysBackupTask(
+                        name=DEFAULT_BACKUP_TASK_NAME,
+                        cron=DEFAULT_BACKUP_TASK_CRON,
+                        target=BACKUP_TARGET_DB,
+                        retention_days=config.default_retention_days,
+                        status=BACKUP_TASK_STATUS_ENABLED,
+                        next_run_at=now,
+                        last_run_at=None,
+                        remark=DEFAULT_BACKUP_TASK_REMARK,
+                    )
+                )
+                _LOGGER.warning("backup_default_task_created", task_id=int(created.id))
+        except IntegrityError:
+            _LOGGER.warning("backup_default_task_conflict")
 
     async def _dispatch_one(self, task_id: int, now: datetime) -> tuple[str, str | None]:
         """派发单个到期任务（独立短锁与事务）。

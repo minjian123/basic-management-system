@@ -19,6 +19,8 @@ from bms_core.schemas.pagination import BasePageResponse
 __all__ = [
     "BackupDispatchFailure",
     "BackupDispatchResult",
+    "BackupLogItem",
+    "BackupLogPage",
     "BackupTaskCreateRequest",
     "BackupTaskItem",
     "BackupTaskPage",
@@ -48,6 +50,37 @@ class BackupTaskItem(BaseSchema):
 
 class BackupTaskPage(BasePageResponse[BackupTaskItem]):
     """备份任务分页响应。"""
+
+
+class BackupLogItem(BaseSchema):
+    """备份执行记录条目（查询列表 / 恢复演练登记响应同构）。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: SnowflakeIdStr = Field(description="执行记录主键")
+    task_id: SnowflakeIdStr = Field(description="备份任务主键")
+    task_name: str | None = Field(default=None, description="备份任务名称（任务已软删为空）")
+    target: str = Field(description="执行时目标快照（db / minio）")
+    trigger_source: str = Field(description="触发来源（schedule / manual）")
+    status: str = Field(description="执行状态（running / success / failed / skipped）")
+    file_key: str | None = Field(default=None, description="备份产物对象 key（不返回本地路径）")
+    size: int | None = Field(default=None, description="备份产物字节数")
+    cost_time: int | None = Field(default=None, description="耗时（毫秒）")
+    started_at: datetime | None = Field(default=None, description="实际开始时间（UTC）")
+    finished_at: datetime | None = Field(default=None, description="完成时间（UTC）")
+    error_msg: str | None = Field(default=None, description="失败摘要（已脱敏并按 512 截断）")
+    retention_until: datetime | None = Field(default=None, description="产物保留到期时刻（UTC）")
+    disposed_at: datetime | None = Field(default=None, description="过期产物清理时刻（UTC）")
+    restore_verified_at: datetime | None = Field(
+        default=None, description="恢复演练验证时间（UTC；仅成功状态记录可登记）"
+    )
+    created_at: datetime = Field(description="创建时间（UTC）")
+    updated_at: datetime = Field(description="更新时间（UTC）")
+    version: int = Field(description="乐观锁版本")
+
+
+class BackupLogPage(BasePageResponse[BackupLogItem]):
+    """备份执行记录分页响应。"""
 
 
 class BackupTaskCreateRequest(BaseSchema):

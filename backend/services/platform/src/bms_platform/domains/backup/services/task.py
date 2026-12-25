@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import cast
@@ -58,6 +57,7 @@ from bms_platform.domains.backup.schemas.backup import (
     BackupTaskUpdateRequest,
     BackupTriggerResult,
 )
+from bms_platform.domains.backup.services.common import validate_idempotency_key as _validate_idempotency_key
 
 __all__ = [
     "BACKUP_RUN_JOB_TYPE",
@@ -93,8 +93,6 @@ _NAME_MAX_LENGTH = 128
 _REMARK_MAX_LENGTH = 4000
 _RETENTION_MIN_DAYS = 1
 _RETENTION_MAX_DAYS = 3650
-_IDEMPOTENCY_KEY_MAX_LENGTH = 64
-_IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[A-Za-z0-9._:-]+$")
 
 
 def backup_task_lock_key(task_id: int) -> str:
@@ -605,25 +603,3 @@ def _validate_remark(raw: str | None) -> str | None:
     if raw is not None and len(raw) > _REMARK_MAX_LENGTH:
         raise ParamError(f"备份备注最长 {_REMARK_MAX_LENGTH} 个字符")
     return raw
-
-
-def _validate_idempotency_key(raw: str | None) -> str | None:
-    """校验请求头幂等键（去空白后 1~64、字符集受限）。
-
-    Args:
-        raw: 原始请求头值。
-
-    Returns:
-        str | None: 归一化幂等键；空表示未携带。
-
-    Raises:
-        ParamError: 形态非法（`10001`）。
-    """
-    if raw is None:
-        return None
-    key = raw.strip()
-    if not key:
-        return None
-    if len(key) > _IDEMPOTENCY_KEY_MAX_LENGTH or not _IDEMPOTENCY_KEY_PATTERN.fullmatch(key):
-        raise ParamError("幂等键须为 1~64 位字母数字或 . _ : -")
-    return key

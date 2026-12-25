@@ -65,6 +65,8 @@ _REQUIRED_PATHS = (
     "/backup/tasks",
     "/backup/tasks/{task_id}",
     "/backup/tasks/{task_id}/run",
+    "/backup/logs",
+    "/backup/logs/{log_id}/restore-verify",
     "/platform/internal/backups/dispatch",
 )
 

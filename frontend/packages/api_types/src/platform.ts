@@ -604,6 +604,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backup/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Logs
+         * @description 备份执行记录列表（分页 + 任务 / 目标 / 状态 / 开始时间范围筛选，固定主键倒序）。
+         *
+         *     需要 `backup:query` 权限。
+         *
+         *     Args:
+         *         uow: 平台库工作单元。
+         *         page: 分页参数。
+         *         idempotency: 幂等存储（服务构造依赖）。
+         *         task_id: 备份任务主键筛选。
+         *         target: 目标筛选。
+         *         status: 状态筛选。
+         *         started_from: 开始时间下限（UTC）。
+         *         started_to: 开始时间上限（UTC）。
+         *
+         *     Returns:
+         *         ApiResponse[BackupLogPage]: 统一响应，data 为执行记录分页结果。
+         */
+        get: operations["list_logs_api_v1_backup_logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup/logs/{log_id}/restore-verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Verify
+         * @description 恢复演练登记（仅成功记录；可选幂等键回放首次结果；写操作自动留痕）。
+         *
+         *     需要 `backup:manage` 权限。
+         *
+         *     Args:
+         *         log_id: 执行记录主键。
+         *         uow: 平台库工作单元。
+         *         idempotency: 幂等存储。
+         *         idempotency_key: 幂等键请求头（可选）。
+         *
+         *     Returns:
+         *         ApiResponse[BackupLogItem]: 统一响应，data 为登记后的执行记录条目。
+         */
+        post: operations["restore_verify_api_v1_backup_logs__log_id__restore_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/backup/tasks": {
         parameters: {
             query?: never;
@@ -7102,6 +7168,34 @@ export interface components {
              */
             message: string;
         };
+        /** ApiResponse[BackupLogItem] */
+        ApiResponse_BackupLogItem_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["BackupLogItem"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[BackupLogPage] */
+        ApiResponse_BackupLogPage_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["BackupLogPage"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
         /** ApiResponse[BackupTaskItem] */
         ApiResponse_BackupTaskItem_: {
             /**
@@ -9441,6 +9535,118 @@ export interface components {
              * @description 已有执行中 / 锁被占 / 抢占失败跳过数
              */
             skipped: number;
+        };
+        /**
+         * BackupLogItem
+         * @description 备份执行记录条目（查询列表 / 恢复演练登记响应同构）。
+         */
+        BackupLogItem: {
+            /**
+             * Cost Time
+             * @description 耗时（毫秒）
+             */
+            cost_time?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             * @description 创建时间（UTC）
+             */
+            created_at: string;
+            /**
+             * Disposed At
+             * @description 过期产物清理时刻（UTC）
+             */
+            disposed_at?: string | null;
+            /**
+             * Error Msg
+             * @description 失败摘要（已脱敏并按 512 截断）
+             */
+            error_msg?: string | null;
+            /**
+             * File Key
+             * @description 备份产物对象 key（不返回本地路径）
+             */
+            file_key?: string | null;
+            /**
+             * Finished At
+             * @description 完成时间（UTC）
+             */
+            finished_at?: string | null;
+            /**
+             * Id
+             * @description 执行记录主键
+             */
+            id: string;
+            /**
+             * Restore Verified At
+             * @description 恢复演练验证时间（UTC；仅成功状态记录可登记）
+             */
+            restore_verified_at?: string | null;
+            /**
+             * Retention Until
+             * @description 产物保留到期时刻（UTC）
+             */
+            retention_until?: string | null;
+            /**
+             * Size
+             * @description 备份产物字节数
+             */
+            size?: number | null;
+            /**
+             * Started At
+             * @description 实际开始时间（UTC）
+             */
+            started_at?: string | null;
+            /**
+             * Status
+             * @description 执行状态（running / success / failed / skipped）
+             */
+            status: string;
+            /**
+             * Target
+             * @description 执行时目标快照（db / minio）
+             */
+            target: string;
+            /**
+             * Task Id
+             * @description 备份任务主键
+             */
+            task_id: string;
+            /**
+             * Task Name
+             * @description 备份任务名称（任务已软删为空）
+             */
+            task_name?: string | null;
+            /**
+             * Trigger Source
+             * @description 触发来源（schedule / manual）
+             */
+            trigger_source: string;
+            /**
+             * Updated At
+             * Format: date-time
+             * @description 更新时间（UTC）
+             */
+            updated_at: string;
+            /**
+             * Version
+             * @description 乐观锁版本
+             */
+            version: number;
+        };
+        /**
+         * BackupLogPage
+         * @description 备份执行记录分页响应。
+         */
+        BackupLogPage: {
+            /** List */
+            list: components["schemas"]["BackupLogItem"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
         };
         /**
          * BackupTaskCreateRequest
@@ -20815,6 +21021,178 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_DataChangeItem_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    list_logs_api_v1_backup_logs_get: {
+        parameters: {
+            query?: {
+                /** @description 备份任务主键精确筛选 */
+                task_id?: number | null;
+                /** @description 目标精确筛选（db / minio） */
+                target?: string | null;
+                /** @description 状态精确筛选（running / success / failed / skipped） */
+                status?: string | null;
+                /** @description 开始时间下限（UTC，闭区间） */
+                started_from?: string | null;
+                /** @description 开始时间上限（UTC，闭区间） */
+                started_to?: string | null;
+                /** @description 页码（从 1 起） */
+                page?: number;
+                /** @description 每页条数（默认 20，上限 200） */
+                size?: number;
+                /** @description 排序字段，逗号分隔多值（如 status,created_at） */
+                order_by?: string | null;
+                /** @description 排序方向数组，与 order_by 位置一一对应 */
+                order?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BackupLogPage_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    restore_verify_api_v1_backup_logs__log_id__restore_verify_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 幂等键（可选；重复登记回放首次结果） */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                log_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BackupLogItem_"];
                 };
             };
             /** @description 未认证 */

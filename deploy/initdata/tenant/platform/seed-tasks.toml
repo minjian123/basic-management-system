@@ -68,3 +68,8 @@ values = { form_key = "task", name = "待办超时提醒扫描", handler = "bms_
 table = "sys_task"
 key = { code = "scan_webhook_retries" }
 values = { form_key = "task", name = "网络回调推送重试扫描", handler = "bms_core.tasks.builtin:run_scan_webhook_retries", cron = "* * * * *", status = "enabled", enabled = true, remark = "扫描到期网络回调推送记录并重试投递（经 open.webhook.retry 作业执行）" }
+
+[[rows]]
+table = "sys_task"
+key = { code = "daily_full_backup" }
+values = { form_key = "task", name = "每日全量备份", handler = "bms_core.tasks.builtin:run_daily_full_backup", cron = "* * * * *", status = "enabled", enabled = true, remark = "按 sys_backup_task 到期派发备份作业（无启用任务时兜底每日全量备份）并提交清理作业" }

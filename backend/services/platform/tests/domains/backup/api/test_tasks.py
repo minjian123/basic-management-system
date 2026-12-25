@@ -268,10 +268,11 @@ class TestBackupTaskRunApi(_BackupApiCase):
         assert missing.status_code == 404 and missing.json()["code"] == 10002
 
     async def test_internal_dispatch_auth_and_service_call(self) -> None:
-        """内部派发端点：用户票据拒 401；服务令牌调用返回汇总。"""
+        """内部派发端点：用户票据拒 401；服务令牌调用返回汇总（有启用任务不触发兜底）。"""
         denied = await self.http.post(_DISPATCH_API)
         assert denied.status_code == 401
 
+        await self.create_task(name=self.slug("dispatch_guard"), cron="0 3 * * *")
         async with service_http("platform", "identity") as client:
             response = await client.post(_DISPATCH_API)
         body = response.json()

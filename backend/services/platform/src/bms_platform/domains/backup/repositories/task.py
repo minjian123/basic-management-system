@@ -136,6 +136,68 @@ class BackupTaskRepository(BaseFrameworkObject):
         )
         return ConcurrentStableList(rows), total
 
+    async def names_by_ids(self, task_ids: ConcurrentStableList[int]) -> ConcurrentStableDict[int, str]:
+        """按主键批量取未软删任务名称（列表补 `task_name` 用）。
+
+        Args:
+            task_ids: 任务主键清单。
+
+        Returns:
+            ConcurrentStableDict[int, str]: 任务主键 → 名称（缺失 / 已软删不出现）。
+        """
+        mapping: ConcurrentStableDict[int, str] = ConcurrentStableDict()
+        if not task_ids:
+            return mapping
+        result = await self._session.execute(
+            select(SysBackupTask.id, SysBackupTask.name).where(
+                SysBackupTask.id.in_(tuple(task_ids)),
+                SysBackupTask.deleted_at.is_(None),
+            )
+        )
+        for row in result.all():
+            mapping.set(int(row[0]), str(row[1]))
+        return mapping
+
+    async def has_enabled(self) -> bool:
+        """是否存在启用且未软删的任务（兜底判定）。
+
+        Returns:
+            bool: 存在 True。
+        """
+        result = await self._session.execute(
+            select(SysBackupTask.id)
+            .where(
+                SysBackupTask.status == BACKUP_TASK_STATUS_ENABLED,
+                SysBackupTask.deleted_at.is_(None),
+            )
+            .limit(1)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def enable_due(self, task_id: int, *, now: datetime) -> bool:
+        """把停用任务重新启用并置为当前到期（默认全量兜底）。
+
+        Args:
+            task_id: 任务主键。
+            now: 当前时刻（UTC naive）。
+
+        Returns:
+            bool: 命中未软删任务并更新 True。
+        """
+        statement = (
+            update(SysBackupTask)
+            .where(SysBackupTask.id == task_id, SysBackupTask.deleted_at.is_(None))
+            .values(
+                status=BACKUP_TASK_STATUS_ENABLED,
+                next_run_at=now,
+                updated_at=now,
+                updated_by=current_user_id.get(),
+                version=SysBackupTask.version + 1,
+            )
+        )
+        result = cast("CursorResult[Any]", await self._session.execute(statement))
+        return result.rowcount == 1
+
     async def add(self, task: SysBackupTask) -> SysBackupTask:
         """新增任务并 flush（取得主键与默认字段）。
 
@@ -289,6 +351,89 @@ class BackupLogRepository(BaseFrameworkObject):
             select(SysBackupLog).where(SysBackupLog.id == log_id, SysBackupLog.deleted_at.is_(None))
         )
         return result.scalar_one_or_none()
+
+    async def page_filtered(
+        self,
+        *,
+        page: int,
+        size: int,
+        task_id: int | None = None,
+        target: str | None = None,
+        status: str | None = None,
+        started_from: datetime | None = None,
+        started_to: datetime | None = None,
+    ) -> tuple[ConcurrentStableList[SysBackupLog], int]:
+        """按任务 / 目标 / 状态 / 开始时间范围筛选分页（固定主键倒序）。
+
+        Args:
+            page: 页码（从 1 起）。
+            size: 每页条数。
+            task_id: 备份任务主键精确筛选。
+            target: 目标精确匹配。
+            status: 状态精确匹配。
+            started_from: 开始时间下限（UTC 闭区间）。
+            started_to: 开始时间上限（UTC 闭区间）。
+
+        Returns:
+            tuple[ConcurrentStableList[SysBackupLog], int]: （当页记录, 总数）。
+        """
+        conditions: ConcurrentStableList[Any] = ConcurrentStableList((SysBackupLog.deleted_at.is_(None),))
+        if task_id is not None:
+            conditions.add(SysBackupLog.task_id == task_id)
+        if target:
+            conditions.add(SysBackupLog.target == target)
+        if status:
+            conditions.add(SysBackupLog.status == status)
+        if started_from is not None:
+            conditions.add(SysBackupLog.started_at >= started_from)
+        if started_to is not None:
+            conditions.add(SysBackupLog.started_at <= started_to)
+        total = int(
+            (
+                await self._session.execute(select(func.count()).select_from(SysBackupLog).where(*conditions))
+            ).scalar_one()
+        )
+        rows = (
+            (
+                await self._session.execute(
+                    select(SysBackupLog)
+                    .where(*conditions)
+                    .order_by(SysBackupLog.id.desc())
+                    .offset((page - 1) * size)
+                    .limit(size)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return ConcurrentStableList(rows), total
+
+    async def mark_restore_verified(self, log_id: int, *, now: datetime) -> bool:
+        """条件登记恢复演练验证时间（仅成功且未软删记录）。
+
+        Args:
+            log_id: 执行记录主键。
+            now: 验证时刻（UTC naive）。
+
+        Returns:
+            bool: 原为 `success` 并成功登记 True（非成功 / 已删 / 不存在 False）。
+        """
+        statement = (
+            update(SysBackupLog)
+            .where(
+                SysBackupLog.id == log_id,
+                SysBackupLog.status == BACKUP_LOG_STATUS_SUCCESS,
+                SysBackupLog.deleted_at.is_(None),
+            )
+            .values(
+                restore_verified_at=now,
+                updated_at=now,
+                updated_by=current_user_id.get(),
+                version=SysBackupLog.version + 1,
+            )
+        )
+        result = cast("CursorResult[Any]", await self._session.execute(statement))
+        return result.rowcount == 1
 
     async def has_running(self, task_id: int) -> bool:
         """同任务是否存在执行中（`running`）记录。
