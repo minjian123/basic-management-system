@@ -604,6 +604,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backup/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tasks
+         * @description 备份任务列表（分页 + 名称 / 状态 / 目标筛选，固定 id 倒序）。
+         *
+         *     需要 `backup:query` 权限。
+         *
+         *     Args:
+         *         uow: 平台库工作单元。
+         *         page: 分页参数。
+         *         config_source: 系统参数取数来源。
+         *         lock: 应用分布式锁（服务构造依赖）。
+         *         idempotency: 幂等存储（服务构造依赖）。
+         *         limiter: 限流器（服务构造依赖）。
+         *         name: 名称关键字。
+         *         status: 状态筛选。
+         *         target: 目标筛选。
+         *
+         *     Returns:
+         *         ApiResponse[BackupTaskPage]: 统一响应，data 为任务分页结果。
+         */
+        get: operations["list_tasks_api_v1_backup_tasks_get"];
+        put?: never;
+        /**
+         * Create Task
+         * @description 新增备份任务（校验名称 / cron / 目标 / 保留期 / 状态，重名 94001）。
+         *
+         *     需要 `backup:manage` 权限；写操作自动留痕。
+         *
+         *     Args:
+         *         request: 新增请求。
+         *         uow: 平台库工作单元。
+         *         config_source: 系统参数取数来源（缺省保留期）。
+         *         lock: 应用分布式锁（服务构造依赖）。
+         *         idempotency: 幂等存储（服务构造依赖）。
+         *         limiter: 限流器（服务构造依赖）。
+         *
+         *     Returns:
+         *         ApiResponse[BackupTaskItem]: 统一响应，data 为新建任务。
+         */
+        post: operations["create_task_api_v1_backup_tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Task
+         * @description 修改备份任务（乐观锁 version，含启停）。
+         *
+         *     需要 `backup:manage` 权限；写操作自动留痕。
+         *
+         *     Args:
+         *         task_id: 任务主键。
+         *         request: 修改请求（`version` 必填）。
+         *         uow: 平台库工作单元。
+         *         config_source: 系统参数取数来源。
+         *         lock: 应用分布式锁（服务构造依赖）。
+         *         idempotency: 幂等存储（服务构造依赖）。
+         *         limiter: 限流器（服务构造依赖）。
+         *
+         *     Returns:
+         *         ApiResponse[BackupTaskItem]: 统一响应，data 为修改后的任务。
+         */
+        put: operations["update_task_api_v1_backup_tasks__task_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup/tasks/{task_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Task
+         * @description 手动触发一次备份（幂等键去重 / 回放、限流、同任务并发保护、写记录并提交作业）。
+         *
+         *     需要 `backup:trigger` 权限；写操作自动留痕。
+         *
+         *     Args:
+         *         task_id: 任务主键。
+         *         uow: 平台库工作单元。
+         *         config_source: 系统参数取数来源。
+         *         lock: 应用分布式锁。
+         *         idempotency: 幂等存储。
+         *         limiter: 限流器。
+         *         tenant: 当前租户上下文（限流键租户位）。
+         *         idempotency_key: 幂等键请求头（可选）。
+         *
+         *     Returns:
+         *         ApiResponse[BackupTriggerResult]: 统一响应，data 为任务 / 执行记录 / 作业主键。
+         */
+        post: operations["run_task_api_v1_backup_tasks__task_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses": {
         parameters: {
             query?: never;
@@ -4308,6 +4430,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/platform/internal/backups/dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dispatch Backups
+         * @description 派发全部到期备份任务（服务令牌鉴权）。
+         *
+         *     Args:
+         *         uow: 平台库工作单元。
+         *         lock: 应用分布式锁（同任务短锁）。
+         *
+         *     Returns:
+         *         ApiResponse[BackupDispatchResult]: 统一响应，data 为扫描 / 派发 / 跳过 / 失败汇总。
+         */
+        post: operations["dispatch_backups_api_v1_platform_internal_backups_dispatch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/platform/internal/capability-grants": {
         parameters: {
             query?: never;
@@ -6939,6 +7088,62 @@ export interface components {
              */
             message: string;
         };
+        /** ApiResponse[BackupDispatchResult] */
+        ApiResponse_BackupDispatchResult_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["BackupDispatchResult"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[BackupTaskItem] */
+        ApiResponse_BackupTaskItem_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["BackupTaskItem"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[BackupTaskPage] */
+        ApiResponse_BackupTaskPage_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["BackupTaskPage"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[BackupTriggerResult] */
+        ApiResponse_BackupTriggerResult_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["BackupTriggerResult"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
         /** ApiResponse[BasePageResponse[AssignedUserItem]] */
         ApiResponse_BasePageResponse_AssignedUserItem__: {
             /**
@@ -9189,6 +9394,237 @@ export interface components {
              * @description 登录账号
              */
             username: string;
+        };
+        /**
+         * BackupDispatchFailure
+         * @description 调度派发失败明细。
+         */
+        BackupDispatchFailure: {
+            /**
+             * Error
+             * @description 异常类名（不含堆栈与敏感值）
+             */
+            error: string;
+            /**
+             * Task Id
+             * @description 备份任务主键
+             */
+            task_id: string;
+        };
+        /**
+         * BackupDispatchResult
+         * @description 调度派发结果汇总。
+         */
+        BackupDispatchResult: {
+            /**
+             * Dispatched
+             * @description 成功建记录并提交作业数
+             */
+            dispatched: number;
+            /**
+             * Failed
+             * @description 提交或锁异常失败数
+             */
+            failed: number;
+            /**
+             * Failures
+             * @description 失败明细（按任务主键定位）
+             */
+            failures: components["schemas"]["BackupDispatchFailure"][];
+            /**
+             * Scanned
+             * @description 本轮到期候选数
+             */
+            scanned: number;
+            /**
+             * Skipped
+             * @description 已有执行中 / 锁被占 / 抢占失败跳过数
+             */
+            skipped: number;
+        };
+        /**
+         * BackupTaskCreateRequest
+         * @description 新增备份任务（字段校验在服务层按业务错误码返回）。
+         */
+        BackupTaskCreateRequest: {
+            /**
+             * Cron
+             * @description 调度表达式（标准 5 段 UTC）
+             * @default
+             */
+            cron: string;
+            /**
+             * Name
+             * @description 任务名称（去首尾空白后 1~128 字符，唯一）
+             * @default
+             */
+            name: string;
+            /**
+             * Remark
+             * @description 备注（最长 4000 字符）
+             */
+            remark?: string | null;
+            /**
+             * Retention Days
+             * @description 保留天数（缺省取 BackupConfig 默认值）
+             */
+            retention_days?: number | null;
+            /**
+             * Status
+             * @description 初始状态（enabled / disabled）
+             * @default enabled
+             */
+            status: string;
+            /**
+             * Target
+             * @description 备份目标（db / minio）
+             * @default db
+             */
+            target: string;
+        };
+        /**
+         * BackupTaskItem
+         * @description 备份任务条目（列表 / 新增 / 修改同构）。
+         */
+        BackupTaskItem: {
+            /**
+             * Created At
+             * Format: date-time
+             * @description 创建时间（UTC）
+             */
+            created_at: string;
+            /**
+             * Cron
+             * @description 调度表达式（标准 5 段 UTC）
+             */
+            cron: string;
+            /**
+             * Id
+             * @description 任务主键
+             */
+            id: string;
+            /**
+             * Last Run At
+             * @description 最近一次触发 / 派发时间（UTC）
+             */
+            last_run_at?: string | null;
+            /**
+             * Name
+             * @description 任务名称（唯一）
+             */
+            name: string;
+            /**
+             * Next Run At
+             * @description 下次到期时间（UTC；停用为 null）
+             */
+            next_run_at?: string | null;
+            /**
+             * Remark
+             * @description 备注
+             */
+            remark?: string | null;
+            /**
+             * Retention Days
+             * @description 备份产物保留天数
+             */
+            retention_days: number;
+            /**
+             * Status
+             * @description 任务状态（enabled / disabled）
+             */
+            status: string;
+            /**
+             * Target
+             * @description 备份目标（db / minio）
+             */
+            target: string;
+            /**
+             * Updated At
+             * Format: date-time
+             * @description 更新时间（UTC）
+             */
+            updated_at: string;
+            /**
+             * Version
+             * @description 乐观锁版本
+             */
+            version: number;
+        };
+        /**
+         * BackupTaskPage
+         * @description 备份任务分页响应。
+         */
+        BackupTaskPage: {
+            /** List */
+            list: components["schemas"]["BackupTaskItem"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * BackupTaskUpdateRequest
+         * @description 修改备份任务（乐观锁：`version` 必填；省略字段不修改）。
+         */
+        BackupTaskUpdateRequest: {
+            /**
+             * Cron
+             * @description 调度表达式（标准 5 段 UTC）
+             */
+            cron?: string | null;
+            /**
+             * Name
+             * @description 任务名称（去首尾空白后 1~128 字符，唯一）
+             */
+            name?: string | null;
+            /**
+             * Remark
+             * @description 备注（最长 4000 字符）
+             */
+            remark?: string | null;
+            /**
+             * Retention Days
+             * @description 保留天数（1~3650）
+             */
+            retention_days?: number | null;
+            /**
+             * Status
+             * @description 任务状态（enabled / disabled；启停）
+             */
+            status?: string | null;
+            /**
+             * Target
+             * @description 备份目标（db / minio）
+             */
+            target?: string | null;
+            /**
+             * Version
+             * @description 乐观锁版本（取当前条目的 version）
+             */
+            version: number;
+        };
+        /**
+         * BackupTriggerResult
+         * @description 手动触发结果（执行记录已落库并提交作业）。
+         */
+        BackupTriggerResult: {
+            /**
+             * Job Id
+             * @description 平台作业主键
+             */
+            job_id: string;
+            /**
+             * Log Id
+             * @description 本次执行记录主键
+             */
+            log_id: string;
+            /**
+             * Task Id
+             * @description 备份任务主键
+             */
+            task_id: string;
         };
         /** BasePageResponse[AssignedUserItem] */
         BasePageResponse_AssignedUserItem_: {
@@ -20379,6 +20815,332 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_DataChangeItem_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    list_tasks_api_v1_backup_tasks_get: {
+        parameters: {
+            query?: {
+                /** @description 任务名称关键字（模糊匹配） */
+                name?: string | null;
+                /** @description 状态筛选（enabled / disabled） */
+                status?: string | null;
+                /** @description 目标筛选（db / minio） */
+                target?: string | null;
+                /** @description 页码（从 1 起） */
+                page?: number;
+                /** @description 每页条数（默认 20，上限 200） */
+                size?: number;
+                /** @description 排序字段，逗号分隔多值（如 status,created_at） */
+                order_by?: string | null;
+                /** @description 排序方向数组，与 order_by 位置一一对应 */
+                order?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BackupTaskPage_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    create_task_api_v1_backup_tasks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupTaskCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BackupTaskItem_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    update_task_api_v1_backup_tasks__task_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupTaskUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BackupTaskItem_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    run_task_api_v1_backup_tasks__task_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 幂等键（可选；重复触发回放首次结果） */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BackupTriggerResult_"];
                 };
             };
             /** @description 未认证 */
@@ -31790,6 +32552,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_VerifyResult_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    dispatch_backups_api_v1_platform_internal_backups_dispatch_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BackupDispatchResult_"];
                 };
             };
             /** @description 未认证 */

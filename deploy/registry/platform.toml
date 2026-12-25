@@ -1021,6 +1021,19 @@ payload_version = "1.0.0"
 status = "enabled"
 
 [[jobs]]
+job_type = "platform.backup.run"
+service = "platform"
+domain = "backup"
+handler = "bms_platform.domains.backup.jobs:BackupRunJob"
+description = "执行备份任务（任务 / 记录 / 幂等标识；05_01 占位，05_02 替换真实执行器）"
+timeout_seconds = 3600
+max_attempts = 4
+backoff_seconds = 30
+concurrency = 1
+payload_version = "1.0.0"
+status = "enabled"
+
+[[jobs]]
 job_type = "notification.mail.send"
 service = "notification"
 domain = "notification"

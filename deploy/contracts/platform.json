@@ -436,6 +436,114 @@
         "title": "ApiResponse[ArchiveTriggerResult]",
         "type": "object"
       },
+      "ApiResponse_BackupDispatchResult_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupDispatchResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BackupDispatchResult]",
+        "type": "object"
+      },
+      "ApiResponse_BackupTaskItem_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupTaskItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BackupTaskItem]",
+        "type": "object"
+      },
+      "ApiResponse_BackupTaskPage_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupTaskPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BackupTaskPage]",
+        "type": "object"
+      },
+      "ApiResponse_BackupTriggerResult_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupTriggerResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BackupTriggerResult]",
+        "type": "object"
+      },
       "ApiResponse_BasePageResponse_AssignedUserItem__": {
         "additionalProperties": false,
         "properties": {
@@ -4671,6 +4779,381 @@
           "status"
         ],
         "title": "AssignedUserItem",
+        "type": "object"
+      },
+      "BackupDispatchFailure": {
+        "additionalProperties": false,
+        "description": "调度派发失败明细。",
+        "properties": {
+          "error": {
+            "description": "异常类名（不含堆栈与敏感值）",
+            "title": "Error",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "备份任务主键",
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "error"
+        ],
+        "title": "BackupDispatchFailure",
+        "type": "object"
+      },
+      "BackupDispatchResult": {
+        "additionalProperties": false,
+        "description": "调度派发结果汇总。",
+        "properties": {
+          "dispatched": {
+            "description": "成功建记录并提交作业数",
+            "title": "Dispatched",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "提交或锁异常失败数",
+            "title": "Failed",
+            "type": "integer"
+          },
+          "failures": {
+            "description": "失败明细（按任务主键定位）",
+            "items": {
+              "$ref": "#/components/schemas/BackupDispatchFailure"
+            },
+            "title": "Failures",
+            "type": "array"
+          },
+          "scanned": {
+            "description": "本轮到期候选数",
+            "title": "Scanned",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "已有执行中 / 锁被占 / 抢占失败跳过数",
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scanned",
+          "dispatched",
+          "skipped",
+          "failed",
+          "failures"
+        ],
+        "title": "BackupDispatchResult",
+        "type": "object"
+      },
+      "BackupTaskCreateRequest": {
+        "additionalProperties": false,
+        "description": "新增备份任务（字段校验在服务层按业务错误码返回）。",
+        "properties": {
+          "cron": {
+            "default": "",
+            "description": "调度表达式（标准 5 段 UTC）",
+            "title": "Cron",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "任务名称（去首尾空白后 1~128 字符，唯一）",
+            "title": "Name",
+            "type": "string"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "备注（最长 4000 字符）",
+            "title": "Remark"
+          },
+          "retention_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "保留天数（缺省取 BackupConfig 默认值）",
+            "title": "Retention Days"
+          },
+          "status": {
+            "default": "enabled",
+            "description": "初始状态（enabled / disabled）",
+            "title": "Status",
+            "type": "string"
+          },
+          "target": {
+            "default": "db",
+            "description": "备份目标（db / minio）",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "title": "BackupTaskCreateRequest",
+        "type": "object"
+      },
+      "BackupTaskItem": {
+        "additionalProperties": false,
+        "description": "备份任务条目（列表 / 新增 / 修改同构）。",
+        "properties": {
+          "created_at": {
+            "description": "创建时间（UTC）",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "cron": {
+            "description": "调度表达式（标准 5 段 UTC）",
+            "title": "Cron",
+            "type": "string"
+          },
+          "id": {
+            "description": "任务主键",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次触发 / 派发时间（UTC）",
+            "title": "Last Run At"
+          },
+          "name": {
+            "description": "任务名称（唯一）",
+            "title": "Name",
+            "type": "string"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "下次到期时间（UTC；停用为 null）",
+            "title": "Next Run At"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "备注",
+            "title": "Remark"
+          },
+          "retention_days": {
+            "description": "备份产物保留天数",
+            "title": "Retention Days",
+            "type": "integer"
+          },
+          "status": {
+            "description": "任务状态（enabled / disabled）",
+            "title": "Status",
+            "type": "string"
+          },
+          "target": {
+            "description": "备份目标（db / minio）",
+            "title": "Target",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "更新时间（UTC）",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "description": "乐观锁版本",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "cron",
+          "target",
+          "retention_days",
+          "status",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "BackupTaskItem",
+        "type": "object"
+      },
+      "BackupTaskPage": {
+        "additionalProperties": false,
+        "description": "备份任务分页响应。",
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/BackupTaskItem"
+            },
+            "title": "List",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size"
+        ],
+        "title": "BackupTaskPage",
+        "type": "object"
+      },
+      "BackupTaskUpdateRequest": {
+        "additionalProperties": false,
+        "description": "修改备份任务（乐观锁：`version` 必填；省略字段不修改）。",
+        "properties": {
+          "cron": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "调度表达式（标准 5 段 UTC）",
+            "title": "Cron"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "任务名称（去首尾空白后 1~128 字符，唯一）",
+            "title": "Name"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "备注（最长 4000 字符）",
+            "title": "Remark"
+          },
+          "retention_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "保留天数（1~3650）",
+            "title": "Retention Days"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "任务状态（enabled / disabled；启停）",
+            "title": "Status"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "备份目标（db / minio）",
+            "title": "Target"
+          },
+          "version": {
+            "description": "乐观锁版本（取当前条目的 version）",
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "BackupTaskUpdateRequest",
+        "type": "object"
+      },
+      "BackupTriggerResult": {
+        "additionalProperties": false,
+        "description": "手动触发结果（执行记录已落库并提交作业）。",
+        "properties": {
+          "job_id": {
+            "description": "平台作业主键",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "log_id": {
+            "description": "本次执行记录主键",
+            "title": "Log Id",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "备份任务主键",
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "log_id",
+          "job_id"
+        ],
+        "title": "BackupTriggerResult",
         "type": "object"
       },
       "BasePageResponse_AssignedUserItem_": {
@@ -22592,6 +23075,514 @@
         ]
       }
     },
+    "/api/v1/backup/tasks": {
+      "get": {
+        "description": "备份任务列表（分页 + 名称 / 状态 / 目标筛选，固定 id 倒序）。\n\n需要 `backup:query` 权限。\n\nArgs:\n    uow: 平台库工作单元。\n    page: 分页参数。\n    config_source: 系统参数取数来源。\n    lock: 应用分布式锁（服务构造依赖）。\n    idempotency: 幂等存储（服务构造依赖）。\n    limiter: 限流器（服务构造依赖）。\n    name: 名称关键字。\n    status: 状态筛选。\n    target: 目标筛选。\n\nReturns:\n    ApiResponse[BackupTaskPage]: 统一响应，data 为任务分页结果。",
+        "operationId": "list_tasks_api_v1_backup_tasks_get",
+        "parameters": [
+          {
+            "description": "任务名称关键字（模糊匹配）",
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "任务名称关键字（模糊匹配）",
+              "title": "Name"
+            }
+          },
+          {
+            "description": "状态筛选（enabled / disabled）",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "状态筛选（enabled / disabled）",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "目标筛选（db / minio）",
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "目标筛选（db / minio）",
+              "title": "Target"
+            }
+          },
+          {
+            "description": "页码（从 1 起）",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码（从 1 起）",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数（默认 20，上限 200）",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "每页条数（默认 20，上限 200）",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "排序字段，逗号分隔多值（如 status,created_at）",
+            "in": "query",
+            "name": "order_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序字段，逗号分隔多值（如 status,created_at）",
+              "title": "Order By"
+            }
+          },
+          {
+            "description": "排序方向数组，与 order_by 位置一一对应",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "排序方向数组，与 order_by 位置一一对应",
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BackupTaskPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "List Tasks",
+        "tags": [
+          "backup"
+        ]
+      },
+      "post": {
+        "description": "新增备份任务（校验名称 / cron / 目标 / 保留期 / 状态，重名 94001）。\n\n需要 `backup:manage` 权限；写操作自动留痕。\n\nArgs:\n    request: 新增请求。\n    uow: 平台库工作单元。\n    config_source: 系统参数取数来源（缺省保留期）。\n    lock: 应用分布式锁（服务构造依赖）。\n    idempotency: 幂等存储（服务构造依赖）。\n    limiter: 限流器（服务构造依赖）。\n\nReturns:\n    ApiResponse[BackupTaskItem]: 统一响应，data 为新建任务。",
+        "operationId": "create_task_api_v1_backup_tasks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupTaskCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BackupTaskItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Create Task",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backup/tasks/{task_id}": {
+      "put": {
+        "description": "修改备份任务（乐观锁 version，含启停）。\n\n需要 `backup:manage` 权限；写操作自动留痕。\n\nArgs:\n    task_id: 任务主键。\n    request: 修改请求（`version` 必填）。\n    uow: 平台库工作单元。\n    config_source: 系统参数取数来源。\n    lock: 应用分布式锁（服务构造依赖）。\n    idempotency: 幂等存储（服务构造依赖）。\n    limiter: 限流器（服务构造依赖）。\n\nReturns:\n    ApiResponse[BackupTaskItem]: 统一响应，data 为修改后的任务。",
+        "operationId": "update_task_api_v1_backup_tasks__task_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupTaskUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BackupTaskItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Update Task",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/v1/backup/tasks/{task_id}/run": {
+      "post": {
+        "description": "手动触发一次备份（幂等键去重 / 回放、限流、同任务并发保护、写记录并提交作业）。\n\n需要 `backup:trigger` 权限；写操作自动留痕。\n\nArgs:\n    task_id: 任务主键。\n    uow: 平台库工作单元。\n    config_source: 系统参数取数来源。\n    lock: 应用分布式锁。\n    idempotency: 幂等存储。\n    limiter: 限流器。\n    tenant: 当前租户上下文（限流键租户位）。\n    idempotency_key: 幂等键请求头（可选）。\n\nReturns:\n    ApiResponse[BackupTriggerResult]: 统一响应，data 为任务 / 执行记录 / 作业主键。",
+        "operationId": "run_task_api_v1_backup_tasks__task_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "幂等键（可选；重复触发回放首次结果）",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "幂等键（可选；重复触发回放首次结果）",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BackupTriggerResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Run Task",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
     "/api/v1/businesses": {
       "get": {
         "description": "业务权限码清单（租户侧可见、只读）。\n\nArgs:\n    uow: 请求级工作单元。\n    outbox: 发件箱存储。\n    cache: 缓存 Region。\n\nReturns:\n    ApiResponse: 统一响应，data 为业务码清单。",
@@ -38534,6 +39525,106 @@
         "summary": "Verify Chain",
         "tags": [
           "audit-internal"
+        ]
+      }
+    },
+    "/api/v1/platform/internal/backups/dispatch": {
+      "post": {
+        "description": "派发全部到期备份任务（服务令牌鉴权）。\n\nArgs:\n    uow: 平台库工作单元。\n    lock: 应用分布式锁（同任务短锁）。\n\nReturns:\n    ApiResponse[BackupDispatchResult]: 统一响应，data 为扫描 / 派发 / 跳过 / 失败汇总。",
+        "operationId": "dispatch_backups_api_v1_platform_internal_backups_dispatch_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BackupDispatchResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Dispatch Backups",
+        "tags": [
+          "backup-internal"
         ]
       }
     },

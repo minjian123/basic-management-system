@@ -17,6 +17,8 @@ from bms_platform.domains.archive.api import logs as archive_logs_api
 from bms_platform.domains.archive.api import policies as archive_policies_api
 from bms_platform.domains.audit.api import chain as audit_chain_api
 from bms_platform.domains.audit.api import data_changes as audit_data_change_api
+from bms_platform.domains.backup.api import internal as backup_internal_api
+from bms_platform.domains.backup.api import tasks as backup_tasks_api
 from bms_platform.domains.dashboard.api import badges as dashboard_badges_api
 from bms_platform.domains.dashboard.api import cards as dashboard_cards_api
 from bms_platform.domains.dashboard.api import layout as dashboard_layout_api
@@ -186,6 +188,9 @@ api_router = mount_service_routers(
             help_packages_api.router,
             # 系统监控（03_01）：依赖状态 / Grafana 入口
             monitor_api.router,
+            # 备份管理（05_01）：任务配置 / 启停 / 手动触发 + 服务内部调度派发
+            backup_tasks_api.router,
+            backup_internal_api.router,
         ]
     )
 )

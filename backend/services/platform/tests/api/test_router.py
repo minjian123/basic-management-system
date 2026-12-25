@@ -62,6 +62,10 @@ _REQUIRED_PATHS = (
     "/monitor/cache/stats",
     "/monitor/cache/clean",
     "/monitor/cache/refresh",
+    "/backup/tasks",
+    "/backup/tasks/{task_id}",
+    "/backup/tasks/{task_id}/run",
+    "/platform/internal/backups/dispatch",
 )
 
 
