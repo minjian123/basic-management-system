@@ -44,13 +44,13 @@ _EXPECTED_TABLES: ConcurrentStableFrozenDict[str, int] = ConcurrentStableFrozenD
         "sys_action_i18n": 72,
         "sys_business": 44,
         "sys_business_i18n": 88,
-        "sys_button": 55,
+        "sys_button": 58,
         "sys_field": 32,
         "sys_field_i18n": 64,
-        "sys_form": 17,
-        "sys_menu": 33,
-        "sys_menu_form": 28,
-        "sys_menu_i18n": 66,
+        "sys_form": 18,
+        "sys_menu": 34,
+        "sys_menu_form": 29,
+        "sys_menu_i18n": 68,
         "sys_permission": 127,
     }
 )
@@ -198,7 +198,7 @@ class TestMenuDataFile(UnitCase):
         """期望行只覆盖有稳定自然键的三类（业务码 / 动作码 / 菜单）。"""
         rows = menu_seed.expected_rows()
 
-        assert len(rows) == 44 + 36 + 33
+        assert len(rows) == 44 + 36 + 34
         assert {row.table for row in rows} == {"sys_business", "sys_action", "sys_menu"}
         menu = next(row for row in rows if row.table == "sys_menu" and row.key["path"] == "/sys")
         assert menu.values["name"] == "系统管理"

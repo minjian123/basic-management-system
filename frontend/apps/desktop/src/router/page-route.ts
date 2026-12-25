@@ -67,6 +67,14 @@ export const FORM_PAGE_DECLARATIONS: FormPageDeclaration[] = [
     meta: { keepAlive: true },
     list: () => import('@/views/system/form/FormView.vue'),
   },
+  {
+    formKey: 'task',
+    title: '任务调度',
+    path: '/platform/tasks',
+    name: 'PlatformTask',
+    meta: { keepAlive: true },
+    list: () => import('@/views/system/task/TaskView.vue'),
+  },
 ]
 
 pageRoute.declareAll(FORM_PAGE_DECLARATIONS)

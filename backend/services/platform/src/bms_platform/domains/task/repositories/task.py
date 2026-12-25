@@ -108,18 +108,23 @@ class TaskLogRepository(BaseDbRepository[SysTaskLog]):
     model = SysTaskLog
     sortable_fields = ConcurrentStableSet({"id", "started_at"})
 
-    async def page_by_task(self, *, task_id: int, page: int, size: int) -> tuple[ConcurrentStableList[SysTaskLog], int]:
-        """按任务取执行记录（按开始时间倒序）。
+    async def page_by_task(
+        self, *, task_id: int, page: int, size: int, status: str | None = None
+    ) -> tuple[ConcurrentStableList[SysTaskLog], int]:
+        """按任务取执行记录（按开始时间倒序；可按执行状态筛选）。
 
         Args:
             task_id: 任务主键。
             page: 页码（从 1 起）。
             size: 每页条数。
+            status: 执行状态筛选（缺省不过滤）。
 
         Returns:
             tuple[ConcurrentStableList[SysTaskLog], int]: （当页记录, 总数）。
         """
         statement = self._select().where(self._column("task_id") == task_id)
+        if status:
+            statement = statement.where(self._column("status") == status)
         total = int((await self._session.execute(select(func.count()).select_from(statement.subquery()))).scalar_one())
         rows = (
             (

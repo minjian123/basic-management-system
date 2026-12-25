@@ -2348,6 +2348,23 @@ table = "sys_menu_i18n"
 key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/platform/backup" }, column = "id" } }, locale = "en-US" }
 values = { name = "Backup management" }
 
+# ---- 任务调度菜单（阶段十三 06_01）----
+
+[[rows]]
+table = "sys_menu"
+key = { path = "/platform/tasks" }
+values = { parent_id = { "$ref" = { table = "sys_menu", key = { path = "/platform" }, column = "id" } }, name = "任务调度", component = "platform/tasks", icon = "el:clock", sort = 7, hidden = false, status = "enabled", help_key = "platform:tasks:::" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/platform/tasks" }, column = "id" } }, locale = "zh-CN" }
+values = { name = "任务调度" }
+
+[[rows]]
+table = "sys_menu_i18n"
+key = { mid = { "$ref" = { table = "sys_menu", key = { path = "/platform/tasks" }, column = "id" } }, locale = "en-US" }
+values = { name = "Task scheduling" }
+
 # ---- 表单与菜单关联（sys_form / sys_menu_form；表单键为业务码主键，关联键内嵌套引用）----
 
 [[rows]]
@@ -2573,6 +2590,16 @@ values = {}
 [[rows]]
 table = "sys_menu_form"
 key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/platform/backup" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "backup" }, column = "id" } } }, column = "id" } } }
+values = {}
+
+[[rows]]
+table = "sys_form"
+key = { business_id = { "$ref" = { table = "sys_business", key = { code = "task" }, column = "id" } } }
+values = { component = "platform/tasks", status = "enabled" }
+
+[[rows]]
+table = "sys_menu_form"
+key = { menu_id = { "$ref" = { table = "sys_menu", key = { path = "/platform/tasks" }, column = "id" } }, form_id = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "task" }, column = "id" } } }, column = "id" } } }
 values = {}
 
 # ---- 按钮（sys_button；权限码缺失的组合按 0 落库，与迁移前一致）----
@@ -2851,6 +2878,21 @@ values = { name = "配置", type = "toolbar", sort = 2, status = "enabled", help
 table = "sys_button"
 key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "backup" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "backup" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "trigger" }, column = "id" } } }, column = "id" } } }
 values = { name = "手动备份", type = "interface", sort = 3, status = "enabled", help_key = "platform:backup:backup::trigger" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "task" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "task" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "query" }, column = "id" } } }, column = "id" } } }
+values = { name = "查询", type = "toolbar", sort = 1, status = "enabled", help_key = "platform:task:task::query" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "task" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "task" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "manage" }, column = "id" } } }, column = "id" } } }
+values = { name = "维护", type = "toolbar", sort = 2, status = "enabled", help_key = "platform:task:task::manage" }
+
+[[rows]]
+table = "sys_button"
+key = { mid = { "$ref" = { table = "sys_form", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "task" }, column = "id" } } }, column = "id" } }, permission_id = { "$ref" = { table = "sys_permission", key = { business_id = { "$ref" = { table = "sys_business", key = { code = "task" }, column = "id" } }, action_id = { "$ref" = { table = "sys_action", key = { code = "trigger" }, column = "id" } } }, column = "id" } } }
+values = { name = "手动触发", type = "toolbar", sort = 3, status = "enabled", help_key = "platform:task:task::trigger" }
 
 # ---- 字段（sys_field + 文案附表；字段键为表单主键 + 字段键，含两层嵌套引用）----
 

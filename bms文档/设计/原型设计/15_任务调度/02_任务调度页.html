@@ -1,0 +1,1126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>原型 · 任务调度页</title>
+<link rel="stylesheet" href="../资源/vendor/element-plus.css">
+<link rel="stylesheet" href="../资源/原型样式.css">
+<style>
+  .ep-page { background: #fff; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; }
+  .ep-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .ep-toolbar .ep-side { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+  .ep-filter { margin-bottom: 12px; }
+  .ep-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .proto-demo-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #f6f8fa; border: 1px dashed #afb8c1; border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; font-size: 12px; color: #57606a; }
+  .proto-demo-bar .proto-demo-label { font-weight: 600; color: #24292f; }
+  .task-name { display: flex; flex-direction: column; gap: 2px; }
+  .task-name__main { font-weight: 600; color: #1f2328; }
+  .task-name__sub { color: #8c959f; font-size: 12px; font-family: Consolas, "Cascadia Mono", monospace; }
+  .task-cron { display: flex; flex-direction: column; gap: 2px; }
+  .task-cron__expr { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; }
+  .task-cron__desc { color: #8c959f; font-size: 12px; }
+  .task-status { display: inline-flex; align-items: center; gap: 6px; }
+  .task-status__text { font-size: 12px; color: #57606a; }
+  .task-status__text.is-on { color: #529b2e; }
+  .drawer-foot { display: flex; justify-content: flex-end; gap: 8px; }
+  .form-hint { color: #8c959f; font-size: 12px; line-height: 1.6; margin-top: 4px; }
+  .form-error { color: #cf222e; font-size: 12px; line-height: 1.6; margin-top: 4px; }
+  .cron-box { border: 1px solid #eaeef2; border-radius: 6px; padding: 10px 12px; background: #f6f8fa; }
+  .cron-segs { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 8px; }
+  .cron-seg { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #57606a; }
+  .cron-seg .el-input { width: 84px; }
+  .cron-templates { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .cron-expr { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; background: #fff; border: 1px solid #d0d7de; border-left-width: 2px; border-radius: 4px; padding: 4px 8px; }
+  .cron-expr.is-valid { border-left-color: #529b2e; }
+  .cron-expr.is-invalid { border-left-color: #cf222e; }
+  .cron-desc { color: #8c959f; font-size: 12px; margin-top: 4px; }
+  .log-summary--error { color: #cf222e; }
+  .log-summary--muted { color: #8c959f; }
+  .log-empty-hint { color: #8c959f; font-size: 12px; }
+  .log-table .cell { font-size: 12px; }
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <span class="pb-crumb"><a href="01_设计说明.html">← 返回设计说明</a></span>
+  <span class="pb-name">任务调度 · 任务调度页</span>
+</div>
+
+<div class="proto-frame">
+  <div class="proto-note">
+    本页为任务调度单界面可交互原型：列表页（三段式、无操作列、状态内联开关）+ 新建 / 编辑抽屉（640px）+
+    执行记录抽屉（720px）+ 手动触发确认 + 空态 / 加载态 / 错误态 + 权限显隐与帮助入口。
+    <b>工具栏</b>：新增 / 手动触发 / 执行记录 / 删除 / 刷新 / 关闭 / 帮助（无权限的动作不显示）；
+    <b>无操作列</b>，双击行打开编辑抽屉；启停走状态列开关；手动触发 / 执行记录 / 删除走工具栏选中态动作。
+    顶部「原型演示」控制条仅用于评审切换权限、页面场景与后端拒绝场景，<b>不进入最终页面</b>。
+  </div>
+
+  <div id="app">
+    <div class="proto-demo-bar">
+      <span class="proto-demo-label">原型演示（仅评审用）</span>
+      <span>权限：
+        <el-select v-model="demoPerm" size="small" style="width: 132px">
+          <el-option label="全部权限" value="all"></el-option>
+          <el-option label="仅查询" value="query"></el-option>
+          <el-option label="查询＋维护" value="manage"></el-option>
+          <el-option label="查询＋触发" value="trigger"></el-option>
+          <el-option label="无权限" value="none"></el-option>
+        </el-select>
+      </span>
+      <span>页面场景：
+        <el-select v-model="demoScene" size="small" style="width: 132px">
+          <el-option label="正常列表" value="normal"></el-option>
+          <el-option label="空态" value="empty"></el-option>
+          <el-option label="加载中" value="loading"></el-option>
+          <el-option label="加载失败" value="error"></el-option>
+        </el-select>
+      </span>
+      <span>后端拒绝场景：
+        <el-select v-model="demoReject" size="small" style="width: 190px">
+          <el-option label="不拒绝（正常成功）" value="none"></el-option>
+          <el-option label="触发冷却（70006）" value="trigger_cooldown"></el-option>
+          <el-option label="cron 非法（70002）" value="cron_invalid"></el-option>
+          <el-option label="版本冲突（10004）" value="version_conflict"></el-option>
+        </el-select>
+      </span>
+      <span class="proto-hint">当前权限：{{ permLabel }}</span>
+    </div>
+
+    <div class="ep-page">
+      <!-- ① 工具栏：左侧 新增 / 手动触发 / 执行记录 / 删除 / 刷新 / 关闭；右侧 帮助 -->
+      <div class="ep-toolbar">
+        <el-button v-if="can('task:manage')" type="primary" @click="openCreate">新增</el-button>
+        <el-button v-if="can('task:trigger')" :disabled="selection.length === 0" @click="triggerSelected">手动触发</el-button>
+        <el-button v-if="can('task:query')" :disabled="selection.length === 0" @click="logsSelected">执行记录</el-button>
+        <el-button v-if="can('task:manage')" type="danger" plain :disabled="selection.length === 0" @click="deleteSelected">删除</el-button>
+        <el-button @click="reload">刷新</el-button>
+        <el-button @click="closePage">关闭</el-button>
+        <span class="ep-side">
+          <span v-if="selection.length > 0" class="proto-hint">已选 {{ selection.length }} 项</span>
+          <span v-if="!can('task:manage') && !can('task:trigger')" class="proto-hint">当前权限仅可查看</span>
+          <el-button @click="helpVisible = true">帮助</el-button>
+        </span>
+      </div>
+
+      <!-- ② 筛选区：名称关键字（240px）+ 状态；≤3 项不折叠；查询 / 重置在条件行末 -->
+      <el-form class="ep-filter" label-position="top" @submit.prevent>
+        <el-row :gutter="16">
+          <el-col :span="8">
+            <el-form-item label="任务名称">
+              <el-input
+                v-model="query.name"
+                placeholder="任务名称关键字"
+                clearable
+                style="width: 240px"
+                @keyup.enter="applyFilter"
+              ></el-input>
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="状态">
+              <el-select v-model="query.status" placeholder="全部" clearable style="width: 100%">
+                <el-option label="启用" value="enabled"></el-option>
+                <el-option label="停用" value="disabled"></el-option>
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item style="margin-top: 30px">
+              <el-button type="primary" @click="applyFilter">查询</el-button>
+              <el-button @click="resetFilter">重置</el-button>
+            </el-form-item>
+          </el-col>
+        </el-row>
+      </el-form>
+
+      <!-- ③ 加载态 -->
+      <div v-if="demoScene === 'loading'" style="padding: 8px 0">
+        <el-skeleton :rows="5" animated></el-skeleton>
+        <div class="proto-hint" style="margin-top: 8px">载入中…</div>
+      </div>
+
+      <!-- ④ 错误态 -->
+      <div v-else-if="demoScene === 'error'" style="padding: 24px 0">
+        <el-alert
+          type="error"
+          title="任务列表加载失败"
+          description="网络异常或服务暂不可用，请稍后重试。"
+          :closable="false"
+          show-icon
+        ></el-alert>
+        <div style="margin-top: 12px; text-align: center">
+          <el-button type="primary" @click="reload">重试</el-button>
+        </div>
+      </div>
+
+      <!-- ⑤ 空态 -->
+      <el-empty v-else-if="filteredRows.length === 0" description="暂无任务">
+        <el-button v-if="can('task:manage')" type="primary" @click="openCreate">新增任务</el-button>
+        <span v-if="demoScene === 'empty' && applied.name !== '' || applied.status !== ''" class="proto-hint">
+          可点击「重置」清空筛选条件
+        </span>
+      </el-empty>
+
+      <!-- ⑥ 表格：多选列 · 任务名称（含代码）· 状态内联开关 · 调度周期 · 最近执行 · 下次执行；无操作列 -->
+      <template v-else>
+        <el-table :data="pageRows" border row-key="id" @selection-change="onSelectionChange" @row-dblclick="openEdit">
+          <el-table-column type="selection" width="48"></el-table-column>
+          <el-table-column label="任务名称" min-width="220">
+            <template #default="{ row }">
+              <div class="task-name">
+                <span class="task-name__main">{{ row.name }}</span>
+                <span class="task-name__sub">{{ row.code }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="130">
+            <template #default="{ row }">
+              <div class="task-status">
+                <el-switch
+                  :model-value="row.status === 'enabled'"
+                  :disabled="!can('task:manage')"
+                  @change="value => toggleStatus(row, value)"
+                ></el-switch>
+                <span class="task-status__text" :class="{ 'is-on': row.status === 'enabled' }">
+                  {{ row.status === 'enabled' ? '启用' : '停用' }}
+                </span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="调度周期" min-width="210">
+            <template #default="{ row }">
+              <div v-if="row.cron" class="task-cron">
+                <span class="task-cron__expr">{{ row.cron }}</span>
+                <span class="task-cron__desc">{{ describeCron(row.cron) }}</span>
+              </div>
+              <span v-else class="proto-hint">仅手动触发</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="最近执行" width="175">
+            <template #default="{ row }">{{ formatTime(row.last_run_at) }}</template>
+          </el-table-column>
+          <el-table-column label="下次执行" width="175">
+            <template #default="{ row }">{{ formatTime(row.next_run_at) }}</template>
+          </el-table-column>
+        </el-table>
+
+        <div class="ep-bar">
+          <div class="proto-hint">双击行打开编辑抽屉；启停走状态开关；手动触发 / 执行记录 / 删除经工具栏选中态动作</div>
+          <el-pagination
+            background
+            layout="total, sizes, jumper, prev, pager, next"
+            :total="filteredRows.length"
+            :page-size="query.size"
+            :current-page="query.page"
+            :page-sizes="[10, 20, 50]"
+            @current-change="onPage"
+            @size-change="onSize"
+          ></el-pagination>
+        </div>
+      </template>
+    </div>
+
+    <!-- 新建 / 编辑抽屉：640px -->
+    <el-drawer
+      v-model="form.visible"
+      :title="form.mode === 'create' ? '新建任务' : '编辑任务'"
+      size="640"
+      :close-on-click-modal="false"
+      :before-close="beforeFormClose"
+    >
+      <el-form label-position="top" @submit.prevent>
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="任务代码" required>
+              <el-input
+                v-model="form.code"
+                :disabled="form.mode === 'edit'"
+                maxlength="64"
+                placeholder="如 cleanup_orphan_parts"
+              ></el-input>
+              <div v-if="form.mode === 'edit'" class="form-hint">任务代码创建后不可修改</div>
+              <div v-if="errors.code" class="form-error">{{ errors.code }}</div>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="任务名称" required>
+              <el-input v-model="form.name" maxlength="128" placeholder="任务名（唯一）"></el-input>
+              <div v-if="errors.name" class="form-error">{{ errors.name }}</div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-form-item label="执行体" required>
+          <el-select v-model="form.handler" filterable placeholder="选择内置执行体" style="width: 100%">
+            <el-option v-for="item in handlerOptions" :key="item.path" :label="item.label" :value="item.path"></el-option>
+          </el-select>
+          <div v-if="form.handler" class="form-hint" style="font-family: Consolas, monospace">执行体路径：{{ form.handler }}</div>
+          <div v-else class="form-hint">仅可选择内置白名单执行体；提交时由后端再次校验</div>
+          <div v-if="errors.handler" class="form-error">{{ errors.handler }}</div>
+        </el-form-item>
+
+        <el-form-item label="调度方式" required>
+          <!-- 新建：可切换定时调度 / 仅手动触发 -->
+          <template v-if="form.mode === 'create'">
+            <el-radio-group v-model="form.scheduleMode">
+              <el-radio label="cron">定时调度</el-radio>
+              <el-radio label="manual">仅手动触发</el-radio>
+            </el-radio-group>
+            <div v-if="form.scheduleMode === 'manual'" class="form-hint">
+              仅手动触发：不配置 Cron，任务仍可在列表经「手动触发」执行。
+            </div>
+          </template>
+          <!-- 编辑：原有 cron 固定不可清空 -->
+          <template v-else-if="form.originalHasCron">
+            <el-tag type="success" effect="plain">定时调度</el-tag>
+            <div class="form-hint">已配置 Cron 的任务暂不支持改为「仅手动触发」；需要停止调度请使用停用。</div>
+          </template>
+          <!-- 编辑：原仅手动任务可按需开启定时 -->
+          <template v-else>
+            <el-checkbox v-model="form.cronEnabled">配置定时调度</el-checkbox>
+            <div class="form-hint">
+              {{ form.cronEnabled ? '开启后按下方 Cron 表达式定时调度。' : '当前为仅手动触发（未配置 Cron）；勾选后可补配定时调度。' }}
+            </div>
+          </template>
+        </el-form-item>
+
+        <!-- Cron 编辑器（分段输入 + 模板 + 可读描述 + 校验） -->
+        <el-form-item v-if="showCronEditor" label="Cron 表达式" required>
+          <div class="cron-box" style="width: 100%">
+            <div class="cron-segs">
+              <label v-for="seg in cronSegmentDefs" :key="seg.key" class="cron-seg">
+                <span>{{ seg.label }}</span>
+                <el-input v-model="cronSegs[seg.key]" size="small"></el-input>
+              </label>
+            </div>
+            <div class="cron-templates">
+              <el-button
+                v-for="tpl in cronTemplates"
+                :key="tpl.key"
+                size="small"
+                @click="applyCronTemplate(tpl.expression)"
+              >
+                {{ tpl.label }}
+              </el-button>
+            </div>
+            <div class="cron-expr" :class="cronValid ? 'is-valid' : 'is-invalid'">{{ cronExpression }}</div>
+            <div class="cron-desc">{{ cronDescription }}</div>
+            <div v-if="cronError" class="form-error">{{ cronError }}</div>
+          </div>
+        </el-form-item>
+
+        <el-form-item label="参数（JSON，选填）">
+          <el-input
+            v-model="form.argsText"
+            type="textarea"
+            :rows="4"
+            placeholder='JSON 对象或数组，如 {"limit": 100}；留空表示无参'
+          ></el-input>
+          <div v-if="argsError" class="form-error">{{ argsError }}</div>
+          <div v-else class="form-hint">须为合法 JSON；顶层只接受对象（{...}）或数组（[...]），留空视为无参。</div>
+        </el-form-item>
+
+        <el-form-item label="备注">
+          <el-input v-model="form.remark" maxlength="256" show-word-limit placeholder="备注（选填，≤256 字）"></el-input>
+        </el-form-item>
+
+        <el-form-item v-if="form.mode === 'create'" label="初始状态">
+          <el-select v-model="form.status" style="width: 100%">
+            <el-option label="启用" value="enabled"></el-option>
+            <el-option label="停用" value="disabled"></el-option>
+          </el-select>
+          <div class="form-hint">停用任务创建后不参与定时调度，但仍可手动触发。</div>
+        </el-form-item>
+        <div v-else class="form-hint">
+          启停请使用列表「状态」开关；手动触发不受启停状态限制。
+        </div>
+      </el-form>
+
+      <template #footer>
+        <div class="drawer-foot">
+          <el-button :disabled="form.saving" @click="requestCloseForm">取消</el-button>
+          <el-button type="primary" :loading="form.saving" @click="saveForm">保存</el-button>
+        </div>
+      </template>
+    </el-drawer>
+
+    <!-- 执行记录抽屉：720px -->
+    <el-drawer v-model="logDrawer.visible" :title="logDrawerTitle" size="720">
+      <div class="ep-toolbar" style="margin-bottom: 12px">
+        <el-select v-model="logDrawer.status" placeholder="全部状态" clearable style="width: 160px">
+          <el-option label="全部" value=""></el-option>
+          <el-option label="运行中" value="running"></el-option>
+          <el-option label="成功" value="success"></el-option>
+          <el-option label="失败" value="failed"></el-option>
+          <el-option label="跳过" value="skipped"></el-option>
+        </el-select>
+        <el-button type="primary" @click="applyLogFilter">查询</el-button>
+        <el-button @click="resetLogFilter">重置</el-button>
+        <el-button @click="reloadLogs">刷新</el-button>
+        <span class="ep-side proto-hint">按开始时间倒序；默认 20 条/页</span>
+      </div>
+
+      <el-alert
+        v-if="logDrawer.error"
+        type="error"
+        title="执行记录加载失败"
+        description="请稍后重试。"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+      ></el-alert>
+
+      <el-table v-if="filteredLogs.length > 0" :data="pagedLogs" border row-key="id" class="log-table">
+        <el-table-column label="状态" width="74">
+          <template #default="{ row }">
+            <el-tag size="small" :type="logStatusTag(row.status)">{{ logStatusText(row.status) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="触发来源" width="72">
+          <template #default="{ row }">{{ triggerSourceLabel(row.trigger_source) }}</template>
+        </el-table-column>
+        <el-table-column label="开始时间（UTC）" width="130">
+          <template #default="{ row }">{{ formatTime(row.started_at) }}</template>
+        </el-table-column>
+        <el-table-column label="结束时间（UTC）" width="130">
+          <template #default="{ row }">{{ formatTime(row.finished_at) }}</template>
+        </el-table-column>
+        <el-table-column label="耗时" width="70">
+          <template #default="{ row }">{{ formatCost(row.cost_time) }}</template>
+        </el-table-column>
+        <el-table-column label="重试" width="56" align="center">
+          <template #default="{ row }">{{ row.retry_count }}</template>
+        </el-table-column>
+        <el-table-column label="错误信息 / 结果摘要" min-width="146">
+          <template #default="{ row }">
+            <span v-if="row.status === 'failed'" class="log-summary--error">{{ row.error_msg || '—' }}</span>
+            <span v-else-if="row.status === 'success' || row.status === 'skipped'" class="log-summary--muted">{{ row.result || '—' }}</span>
+            <span v-else class="log-summary--muted">—</span>
+          </template>
+        </el-table-column>
+        <template #empty>
+          <span class="log-empty-hint">{{ logDrawer.appliedStatus === '' ? '暂无执行记录' : '该状态下暂无执行记录' }}</span>
+        </template>
+      </el-table>
+
+      <el-empty
+        v-else-if="!logDrawer.error"
+        :description="logDrawer.appliedStatus === '' ? '暂无执行记录' : '该状态下暂无执行记录'"
+      >
+        <el-button v-if="logDrawer.appliedStatus !== ''" @click="resetLogFilter">查看全部状态</el-button>
+      </el-empty>
+
+      <div class="ep-bar">
+        <span class="proto-hint">共 {{ filteredLogs.length }} 条</span>
+        <el-pagination
+          background
+          layout="total, sizes, prev, pager, next, jumper"
+          :total="filteredLogs.length"
+          :page-size="logDrawer.size"
+          :current-page="logDrawer.page"
+          :page-sizes="[10, 20, 50]"
+          @current-change="onLogPage"
+          @size-change="onLogSize"
+        ></el-pagination>
+      </div>
+    </el-drawer>
+
+    <!-- 帮助长文阅读对话框（640px） -->
+    <el-dialog v-model="helpVisible" title="帮助 · 任务调度" width="640px" top="8vh">
+      <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px">
+        <el-tag size="small" type="success">模块级</el-tag>
+        <el-tag size="small" type="info">平台内置</el-tag>
+      </div>
+      <div style="max-height: 60vh; overflow: auto; font-size: 13px; line-height: 1.85; color: #1f2328">
+        <h3 style="font-size: 15px; margin: 0 0 6px">任务调度</h3>
+        <p>用于查看与维护定时任务定义、启停调度、手动触发执行，并查询每次执行记录。</p>
+        <h4 style="font-size: 13px; margin: 10px 0 4px">常用操作</h4>
+        <ul style="margin: 6px 0 6px 20px; padding: 0">
+          <li><b>新增 / 编辑</b>：双击任务行打开编辑抽屉；任务代码创建后不可修改。</li>
+          <li><b>启停</b>：状态开关切换；停用后不再产生新的调度执行，已入队执行不受影响。</li>
+          <li><b>手动触发</b>：选中一行后点击；不受启停状态限制；短时间重复触发会被冷却拦截。</li>
+          <li><b>执行记录</b>：选中一行后打开抽屉，可按状态筛选并分页查看耗时、错误信息与起止时间。</li>
+          <li><b>删除</b>：可多选；删除后任务定义下线，执行记录保留可查。</li>
+        </ul>
+        <h4 style="font-size: 13px; margin: 10px 0 4px">权限说明</h4>
+        <p>查询需任务查询权限；新增 / 编辑 / 删除 / 启停需任务维护权限；手动触发需任务触发权限；按钮按权限显隐，后端强制校验。</p>
+      </div>
+      <template #footer>
+        <div style="display: flex; align-items: center; justify-content: space-between">
+          <el-button size="small" text @click="toast('刷新当前页面帮助')">刷新</el-button>
+          <div>
+            <el-button size="small" @click="toast('打开帮助中心（归帮助内容任务）')">帮助中心</el-button>
+            <el-button size="small" type="primary" @click="helpVisible = false">关闭</el-button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
+  </div>
+</div>
+
+<script src="../资源/vendor/vue.global.prod.js"></script>
+<script src="../资源/vendor/element-plus.min.js"></script>
+<script src="../资源/vendor/zh-cn.js"></script>
+<script>
+  var { createApp, ref, reactive, computed } = Vue;
+  var ElMessage = ElementPlus.ElMessage;
+  var ElMessageBox = ElementPlus.ElMessageBox;
+
+  // —— 演示数据：以内置任务为主（启用 / 停用、有 / 无 cron）——
+  var BUILTIN_HANDLERS = [
+    { code: 'cleanup_orphan_parts', name: '孤儿分片清理', path: 'bms_core.tasks.builtin:run_cleanup_orphan_parts' },
+    { code: 'cleanup_export_artifacts', name: '导出产物清理', path: 'bms_core.tasks.builtin:run_cleanup_export_artifacts' },
+    { code: 'cleanup_print_artifacts', name: '打印产物清理', path: 'bms_core.tasks.builtin:run_cleanup_print_artifacts' },
+    { code: 'archive_audit_logs', name: '审计日志归档', path: 'bms_core.tasks.builtin:run_archive_audit_logs' },
+    { code: 'cleanup_archive_files', name: '归档文件清理', path: 'bms_core.tasks.builtin:run_cleanup_archive_files' },
+    { code: 'precreate_shard_tables', name: '分片表预创建', path: 'bms_core.tasks.builtin:run_precreate_shard_tables' },
+    { code: 'verify_audit_chain', name: '审计链校验', path: 'bms_core.tasks.builtin:run_verify_audit_chain' },
+    { code: 'purge_soft_deleted', name: '软删除残留物理清理', path: 'bms_core.tasks.builtin:run_purge_soft_deleted' },
+    { code: 'purge_deleted_tenants', name: '注销租户清理', path: 'bms_core.tasks.builtin:run_purge_deleted_tenants' },
+    { code: 'expire_notices', name: '公告过期下线', path: 'bms_core.tasks.builtin:run_expire_notices' },
+    { code: 'scan_workflow_events', name: '流程定时事件扫描', path: 'bms_core.tasks.builtin:run_scan_workflow_events' },
+    { code: 'scan_workflow_task_timeouts', name: '待办超时提醒扫描', path: 'bms_core.tasks.builtin:run_scan_workflow_task_timeouts' },
+    { code: 'scan_webhook_retries', name: '网络回调推送重试扫描', path: 'bms_core.tasks.builtin:run_scan_webhook_retries' },
+    { code: 'daily_full_backup', name: '每日全量备份', path: 'bms_core.tasks.builtin:run_daily_full_backup' }
+  ];
+
+  // —— 与 Cron 编辑器同口径的轻量解析 / 描述 / 校验（原型演示用）——
+  var CRON_TEMPLATES = [
+    { key: 'every-minute', label: '每分钟', expression: '* * * * *' },
+    { key: 'hourly', label: '每小时', expression: '0 * * * *' },
+    { key: 'daily', label: '每天 0 点', expression: '0 0 * * *' },
+    { key: 'weekly-monday', label: '每周一 09:00', expression: '0 9 * * 1' },
+    { key: 'monthly', label: '每月 1 日 0 点', expression: '0 0 1 * *' }
+  ];
+  var CRON_SEGMENTS = [
+    { key: 'minute', label: '分' },
+    { key: 'hour', label: '时' },
+    { key: 'day', label: '日' },
+    { key: 'month', label: '月' },
+    { key: 'week', label: '周' }
+  ];
+  var CRON_FIELD_LABELS = ['分', '时', '日', '月', '周'];
+  var CRON_RANGES = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
+  var WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+  function parseCron(expression) {
+    var parts = String(expression || '').trim().split(/\s+/);
+    if (parts.length !== 5 || parts.join('') === '') return null;
+    return { minute: parts[0], hour: parts[1], day: parts[2], month: parts[3], week: parts[4] };
+  }
+  function formatCron(fields) {
+    return [fields.minute, fields.hour, fields.day, fields.month, fields.week].join(' ');
+  }
+  function isValidSegment(segment, min, max) {
+    if (segment === '') return false;
+    return segment.split(',').every(function (part) {
+      var chunks = part.split('/');
+      if (chunks.length > 2) return false;
+      var base = chunks[0];
+      var step = chunks[1];
+      if (step !== undefined && (!/^\d+$/.test(step) || Number(step) <= 0)) return false;
+      if (base === '*') return true;
+      var range = base.split('-');
+      if (range.length > 2) return false;
+      var numbers = range.map(function (item) { return /^\d+$/.test(item) ? Number(item) : NaN; });
+      if (numbers.some(function (item) { return Number.isNaN(item); })) return false;
+      return numbers.every(function (item) { return item >= min && item <= max; });
+    });
+  }
+  function validateCron(expression) {
+    var fields = parseCron(expression);
+    if (!fields) return { valid: false, message: '需为 5 段 cron（分 时 日 月 周）' };
+    var values = [fields.minute, fields.hour, fields.day, fields.month, fields.week];
+    for (var i = 0; i < values.length; i += 1) {
+      if (!isValidSegment(values[i], CRON_RANGES[i][0], CRON_RANGES[i][1])) {
+        return { valid: false, message: CRON_FIELD_LABELS[i] + '段非法' };
+      }
+    }
+    return { valid: true };
+  }
+  function describeCron(expression) {
+    var fields = parseCron(expression);
+    if (!fields) return '';
+    var minute = fields.minute, hour = fields.hour, day = fields.day, month = fields.month, week = fields.week;
+    if (minute === '*' && hour === '*' && day === '*' && month === '*' && week === '*') return '每分钟';
+    var hasTime = /^\d+$/.test(minute) && /^\d+$/.test(hour);
+    var time = hasTime ? ('0' + hour).slice(-2) + ':' + ('0' + minute).slice(-2) : '';
+    if (week !== '*') {
+      var weekName = /^\d+$/.test(week) ? WEEK_NAMES[Number(week) % 7] : '周(' + week + ')';
+      return time ? '每' + weekName + ' ' + time : '每' + weekName;
+    }
+    if (day !== '*') {
+      var dayName = /^\d+$/.test(day) ? day + ' 日' : day;
+      return time ? '每月 ' + dayName + ' ' + time : '每月 ' + dayName;
+    }
+    if (hasTime) return '每天 ' + time;
+    if (minute === '0' && hour === '*') return '每小时整点';
+    if (minute !== '*' && hour === '*') return '每小时第 ' + minute + ' 分';
+    return time ? '每天 ' + time : expression;
+  }
+  function formatTime(value) {
+    if (!value) return '—';
+    return String(value).replace('T', ' ').slice(0, 19);
+  }
+  function formatCost(value) {
+    if (value === null || value === undefined) return '—';
+    return value + ' ms';
+  }
+  function logStatusText(status) {
+    if (status === 'running') return '运行中';
+    if (status === 'success') return '成功';
+    if (status === 'failed') return '失败';
+    if (status === 'skipped') return '跳过';
+    return status || '—';
+  }
+  function logStatusTag(status) {
+    if (status === 'running') return 'warning';
+    if (status === 'success') return 'success';
+    if (status === 'failed') return 'danger';
+    if (status === 'skipped') return 'info';
+    return 'info';
+  }
+  function triggerSourceLabel(source) {
+    if (source === 'schedule') return '定时';
+    if (source === 'manual') return '手动';
+    return source || '—';
+  }
+
+  var app = createApp({
+    template: document.getElementById('app').outerHTML.replace(/<div id="app">/, '<div>').replace(/<\/div>\s*$/, ''),
+    setup: function () {
+      // —— 原型演示控制 ——
+      var demoPerm = ref('all');
+      var demoScene = ref('normal');
+      var demoReject = ref('none');
+      var permCodes = computed(function () {
+        if (demoPerm.value === 'all') return ['task:query', 'task:manage', 'task:trigger'];
+        if (demoPerm.value === 'query') return ['task:query'];
+        if (demoPerm.value === 'manage') return ['task:query', 'task:manage'];
+        if (demoPerm.value === 'trigger') return ['task:query', 'task:trigger'];
+        return [];
+      });
+      var permLabel = computed(function () {
+        var map = { all: '全部权限', query: '仅查询', manage: '查询＋维护', trigger: '查询＋触发', none: '无权限' };
+        return map[demoPerm.value] || demoPerm.value;
+      });
+      function can(code) { return permCodes.value.indexOf(code) >= 0; }
+
+      // —— 列表数据 ——
+      var rows = ref([
+        {
+          id: '1', code: 'cleanup_orphan_parts', name: '孤儿分片清理',
+          handler: 'bms_core.tasks.builtin:run_cleanup_orphan_parts', cron: '0 3 * * *', args: null,
+          status: 'enabled', last_run_at: '2026-12-25T03:00:02', next_run_at: '2026-12-26T03:00:00',
+          remark: '回收上传中断遗留的分片对象与超期上传中记录', version: 1
+        },
+        {
+          id: '2', code: 'archive_audit_logs', name: '审计日志归档',
+          handler: 'bms_core.tasks.builtin:run_archive_audit_logs', cron: '0 4 * * *', args: null,
+          status: 'enabled', last_run_at: '2026-12-25T04:00:01', next_run_at: '2026-12-26T04:00:00',
+          remark: '按归档策略迁移四类审计日志（热表 → 归档库 → 对象存储）', version: 1
+        },
+        {
+          id: '3', code: 'precreate_shard_tables', name: '分片表预创建',
+          handler: 'bms_core.tasks.builtin:run_precreate_shard_tables', cron: '0 5 25 * *', args: null,
+          status: 'enabled', last_run_at: '2026-12-25T05:00:00', next_run_at: '2026-12-25T05:00:00',
+          remark: '按分片注册表已启用项提前创建分片表（如 sys_operation_log_yyyyMM）', version: 1
+        },
+        {
+          id: '4', code: 'daily_full_backup', name: '每日全量备份',
+          handler: 'bms_core.tasks.builtin:run_daily_full_backup', cron: '* * * * *', args: null,
+          status: 'enabled', last_run_at: '2026-12-25T10:14:00', next_run_at: '2026-12-25T10:15:00',
+          remark: '按 sys_backup_task 到期派发备份作业（无启用任务时兜底每日全量备份）并提交清理作业', version: 1
+        },
+        {
+          id: '5', code: 'expire_notices', name: '公告过期下线',
+          handler: 'bms_core.tasks.builtin:run_expire_notices', cron: '0 * * * *', args: null,
+          status: 'disabled', last_run_at: '2026-12-24T22:00:00', next_run_at: null,
+          remark: '扫描到期公告并置为下线', version: 1
+        },
+        {
+          id: '6', code: 'manual_export_cleanup', name: '导出产物清理（手工）',
+          handler: 'bms_core.tasks.builtin:run_cleanup_export_artifacts', cron: null,
+          args: '{"limit": 100}', status: 'enabled', last_run_at: '2026-12-24T10:20:00', next_run_at: null,
+          remark: '仅手动触发的运营清理任务', version: 1
+        }
+      ]);
+
+      var query = reactive({ name: '', status: '', page: 1, size: 20 });
+      var applied = reactive({ name: '', status: '' });
+      var selection = ref([]);
+
+      var filteredRows = computed(function () {
+        if (demoScene.value === 'empty') return [];
+        var needle = applied.name.trim().toLowerCase();
+        return rows.value.filter(function (row) {
+          var kwOk = needle === '' || row.name.toLowerCase().indexOf(needle) >= 0 || row.code.toLowerCase().indexOf(needle) >= 0;
+          var stOk = applied.status === '' || row.status === applied.status;
+          return kwOk && stOk;
+        });
+      });
+      var pageRows = computed(function () {
+        if (demoScene.value === 'loading' || demoScene.value === 'error') return [];
+        var start = (query.page - 1) * query.size;
+        return filteredRows.value.slice(start, start + query.size);
+      });
+
+      function toast(msg, type) { ElMessage({ message: msg, type: type || 'success' }); }
+      function applyFilter() {
+        applied.name = query.name;
+        applied.status = query.status;
+        query.page = 1;
+        selection.value = [];
+        ElMessage({ message: '筛选完成：命中 ' + filteredRows.value.length + ' 条', type: 'success' });
+      }
+      function resetFilter() {
+        query.name = '';
+        query.status = '';
+        applied.name = '';
+        applied.status = '';
+        query.page = 1;
+        selection.value = [];
+        demoScene.value = demoScene.value === 'empty' ? 'normal' : demoScene.value;
+      }
+      function onPage(page) { query.page = page; }
+      function onSize(size) { query.size = size; query.page = 1; }
+      function onSelectionChange(value) { selection.value = value; }
+      function reload() {
+        if (demoScene.value === 'error') demoScene.value = 'normal';
+        if (demoScene.value === 'loading') demoScene.value = 'normal';
+        ElMessage.success('已刷新');
+      }
+      function closePage() { toast('原型演示：关闭当前模块页面（返回）'); }
+
+      // —— 状态开关（停用二次确认；冲突模拟）——
+      function applyToggle(row, next) {
+        if (demoReject.value === 'version_conflict') {
+          ElMessage.error('数据已被他人修改（10004），请刷新后重试');
+          return;
+        }
+        row.status = next ? 'enabled' : 'disabled';
+        row.next_run_at = next && row.cron ? '2026-12-26T03:00:00' : null;
+        ElMessage.success(next ? '已启用调度' : '已停用调度');
+      }
+      function toggleStatus(row, next) {
+        if (!can('task:manage')) {
+          ElMessage.error('无任务维护权限');
+          return;
+        }
+        if (!next) {
+          ElMessageBox.confirm(
+            '停用后将不再产生新的调度执行（已入队执行不受影响），确认停用「' + row.name + '」？',
+            '停用确认',
+            { type: 'warning', confirmButtonText: '停用', cancelButtonText: '取消' }
+          ).then(function () {
+            applyToggle(row, false);
+          }).catch(function () { /* 取消：开关回到原状态 */ });
+          return;
+        }
+        applyToggle(row, true);
+      }
+
+      // —— 手动触发（确认 + 70006 冷却提示）——
+      function requireSingle(label) {
+        if (selection.value.length !== 1) {
+          ElMessage.error('请选择一行（' + label + '不支持批量）');
+          return null;
+        }
+        return selection.value[0];
+      }
+      function confirmTrigger(row) {
+        return ElMessageBox.confirm(
+          '确认手动触发任务「' + row.name + '」？将立即提交执行一次，不受启停状态限制。',
+          '手动触发',
+          { type: 'warning', confirmButtonText: '触发', cancelButtonText: '取消' }
+        );
+      }
+      function doTrigger(row) {
+        if (demoReject.value === 'trigger_cooldown') {
+          ElMessage.error('手动触发过于频繁，请稍后再试（70006）');
+          return;
+        }
+        ElMessage.success('已提交执行（记录编号：演示编号），执行结果请在执行记录中查看');
+      }
+      function triggerSelected() {
+        if (!can('task:trigger')) {
+          ElMessage.error('无任务触发权限');
+          return;
+        }
+        var row = requireSingle('手动触发');
+        if (!row) return;
+        confirmTrigger(row).then(function () { doTrigger(row); }).catch(function () {});
+      }
+
+      // —— 删除（可多选；danger 二次确认）——
+      function deleteSelected() {
+        if (!can('task:manage')) {
+          ElMessage.error('无任务维护权限');
+          return;
+        }
+        if (selection.value.length === 0) {
+          ElMessage.error('请选择至少一个任务');
+          return;
+        }
+        var targets = selection.value.slice();
+        ElMessageBox.confirm(
+          '确认删除选中的 ' + targets.length + ' 个任务定义？删除后任务不再参与调度，执行记录保留可查。',
+          '删除任务',
+          { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' }
+        ).then(function () {
+          var ids = targets.map(function (item) { return item.id; });
+          rows.value = rows.value.filter(function (row) { return ids.indexOf(row.id) < 0; });
+          selection.value = [];
+          ElMessage.success('已删除 ' + targets.length + ' 个任务定义');
+        }).catch(function () {});
+      }
+
+      // —— 执行记录抽屉 ——
+      var LOG_STATUSES = ['running', 'success', 'failed', 'skipped'];
+      function logsOf(taskId) {
+        var all = [
+          {
+            id: taskId + '-l1', task_id: taskId, run_id: 'run-a1b2c3d4e5f6', trigger_source: 'manual',
+            status: 'running', retry_count: 0, started_at: '2026-12-25T10:15:00', finished_at: null,
+            cost_time: null, result: null, error_msg: null
+          },
+          {
+            id: taskId + '-l2', task_id: taskId, run_id: 'run-b2c3d4e5f6a7', trigger_source: 'schedule',
+            status: 'success', retry_count: 0, started_at: '2026-12-25T03:00:00', finished_at: '2026-12-25T03:00:02',
+            cost_time: 2080, result: '已清理 3 个孤儿分片', error_msg: null
+          },
+          {
+            id: taskId + '-l3', task_id: taskId, run_id: 'run-c3d4e5f6a7b8', trigger_source: 'schedule',
+            status: 'failed', retry_count: 3, started_at: '2026-12-24T03:00:00', finished_at: '2026-12-24T03:00:05',
+            cost_time: 5020, result: null, error_msg: '对象存储超时：重试 3 次后仍失败（Object storage timeout）'
+          },
+          {
+            id: taskId + '-l4', task_id: taskId, run_id: 'run-d4e5f6a7b8c9', trigger_source: 'schedule',
+            status: 'skipped', retry_count: 0, started_at: '2026-12-23T03:00:00', finished_at: '2026-12-23T03:00:00',
+            cost_time: 12, result: '归口 03_01（文件管理）；清理策略定稿后在此实现', error_msg: null
+          },
+          {
+            id: taskId + '-l5', task_id: taskId, run_id: 'run-e5f6a7b8c9d0', trigger_source: 'manual',
+            status: 'success', retry_count: 1, started_at: '2026-12-22T10:30:00', finished_at: '2026-12-22T10:30:01',
+            cost_time: 860, result: '手动触发完成', error_msg: null
+          }
+        ];
+        if (taskId === '1') return all;
+        if (taskId === '2') return [all[0], all[1], all[2]];
+        return [all[1], all[3], all[4]];
+      }
+      var logDrawer = reactive({
+        visible: false, task: null, status: '', appliedStatus: '', page: 1, size: 20, error: false
+      });
+      var logDrawerTitle = computed(function () {
+        return logDrawer.task ? ('执行记录 · ' + logDrawer.task.name) : '执行记录';
+      });
+      var allLogs = computed(function () {
+        return logDrawer.task ? logsOf(logDrawer.task.id) : [];
+      });
+      var filteredLogs = computed(function () {
+        if (logDrawer.error) return [];
+        if (logDrawer.appliedStatus === '') return allLogs.value;
+        return allLogs.value.filter(function (item) { return item.status === logDrawer.appliedStatus; });
+      });
+      var pagedLogs = computed(function () {
+        var start = (logDrawer.page - 1) * logDrawer.size;
+        return filteredLogs.value.slice(start, start + logDrawer.size);
+      });
+      function openLogs(task) {
+        logDrawer.task = task;
+        logDrawer.status = '';
+        logDrawer.appliedStatus = '';
+        logDrawer.page = 1;
+        logDrawer.size = 20;
+        logDrawer.error = false;
+        logDrawer.visible = true;
+      }
+      function logsSelected() {
+        var row = requireSingle('执行记录');
+        if (!row) return;
+        openLogs(row);
+      }
+      function applyLogFilter() {
+        logDrawer.appliedStatus = logDrawer.status || '';
+        logDrawer.page = 1;
+        logDrawer.error = false;
+      }
+      function resetLogFilter() {
+        logDrawer.status = '';
+        logDrawer.appliedStatus = '';
+        logDrawer.page = 1;
+      }
+      function reloadLogs() {
+        logDrawer.error = false;
+        ElMessage.success('执行记录已刷新');
+      }
+      function onLogPage(page) { logDrawer.page = page; }
+      function onLogSize(size) { logDrawer.size = size; logDrawer.page = 1; }
+
+      // —— 新建 / 编辑抽屉 ——
+      var form = reactive({
+        visible: false, mode: 'create', id: null, code: '', name: '', handler: '',
+        scheduleMode: 'cron', cronEnabled: false, originalHasCron: false,
+        argsText: '', remark: '', status: 'enabled', version: 1, saving: false
+      });
+      var errors = reactive({ code: '', name: '', handler: '' });
+      var cronSegs = reactive({ minute: '0', hour: '0', day: '*', month: '*', week: '*' });
+      var baseline = ref('');
+
+      var handlerOptions = computed(function () {
+        var options = BUILTIN_HANDLERS.map(function (item) {
+          return { path: item.path, label: item.name + '（' + item.code + '）' };
+        });
+        if (form.handler && !options.some(function (item) { return item.path === form.handler; })) {
+          options.unshift({ path: form.handler, label: '当前执行体（未在内置目录中）' });
+        }
+        return options;
+      });
+
+      var showCronEditor = computed(function () {
+        if (form.mode === 'create') return form.scheduleMode === 'cron';
+        if (form.originalHasCron) return true;
+        return form.cronEnabled;
+      });
+      var cronExpression = computed(function () { return formatCron(cronSegs); });
+      var cronValidation = computed(function () { return validateCron(cronExpression.value); });
+      var cronValid = computed(function () { return cronValidation.value.valid; });
+      var cronError = computed(function () {
+        if (!showCronEditor.value) return '';
+        if (cronExpression.value.trim() === '') return '请输入 Cron 表达式';
+        return cronValidation.value.valid ? '' : (cronValidation.value.message || 'Cron 表达式非法');
+      });
+      var cronDescription = computed(function () {
+        return cronExpression.value.trim() === '' ? '—' : describeCron(cronExpression.value);
+      });
+
+      function argsErrorText() {
+        var text = form.argsText.trim();
+        if (text === '') return '';
+        try {
+          var parsed = JSON.parse(text);
+          if (parsed !== null && typeof parsed === 'object') return '';
+        } catch (e) {
+          return '任务参数不是合法 JSON';
+        }
+        return '任务参数顶层须为 JSON 对象或数组';
+      }
+      var argsError = computed(function () {
+        // 依赖 argsText 的响应式变化
+        void form.argsText;
+        return argsErrorText();
+      });
+
+      function setCronSegments(expression) {
+        var parsed = parseCron(expression) || { minute: '0', hour: '0', day: '*', month: '*', week: '*' };
+        cronSegs.minute = parsed.minute;
+        cronSegs.hour = parsed.hour;
+        cronSegs.day = parsed.day;
+        cronSegs.month = parsed.month;
+        cronSegs.week = parsed.week;
+      }
+      function applyCronTemplate(expression) {
+        setCronSegments(expression);
+      }
+      function snapshotForm() {
+        return JSON.stringify({
+          code: form.code,
+          name: form.name,
+          handler: form.handler,
+          scheduleMode: form.scheduleMode,
+          cronEnabled: form.cronEnabled,
+          originalHasCron: form.originalHasCron,
+          argsText: form.argsText,
+          remark: form.remark,
+          status: form.status,
+          cron: showCronEditor.value ? cronExpression.value : ''
+        });
+      }
+      function isDirty() { return snapshotForm() !== baseline.value; }
+
+      function resetFormErrors() {
+        errors.code = '';
+        errors.name = '';
+        errors.handler = '';
+      }
+      function openCreate() {
+        if (!can('task:manage')) {
+          ElMessage.error('无任务维护权限');
+          return;
+        }
+        resetFormErrors();
+        form.mode = 'create';
+        form.id = null;
+        form.code = '';
+        form.name = '';
+        form.handler = '';
+        form.scheduleMode = 'cron';
+        form.cronEnabled = false;
+        form.originalHasCron = false;
+        form.argsText = '';
+        form.remark = '';
+        form.status = 'enabled';
+        form.version = 1;
+        form.saving = false;
+        setCronSegments('0 0 * * *');
+        baseline.value = snapshotForm();
+        form.visible = true;
+      }
+      function openEdit(row) {
+        if (!can('task:manage')) {
+          ElMessage.error('无任务维护权限');
+          return;
+        }
+        resetFormErrors();
+        form.mode = 'edit';
+        form.id = row.id;
+        form.code = row.code;
+        form.name = row.name;
+        form.handler = row.handler;
+        form.originalHasCron = row.cron !== null && row.cron !== undefined && row.cron !== '';
+        form.scheduleMode = form.originalHasCron ? 'cron' : 'manual';
+        form.cronEnabled = false;
+        form.argsText = row.args || '';
+        form.remark = row.remark || '';
+        form.status = row.status;
+        form.version = row.version;
+        form.saving = false;
+        setCronSegments(row.cron || '0 0 * * *');
+        baseline.value = snapshotForm();
+        form.visible = true;
+      }
+      function validateForm() {
+        resetFormErrors();
+        var codeOk = form.code.trim() !== '';
+        var nameOk = form.name.trim() !== '';
+        var handlerOk = form.handler.trim() !== '';
+        errors.code = codeOk ? '' : '请输入任务代码';
+        errors.name = nameOk ? '' : '请输入任务名称';
+        errors.handler = handlerOk ? '' : '请选择执行体';
+        var cronOk = !showCronEditor.value || (cronExpression.value.trim() !== '' && cronValidation.value.valid);
+        var argsOk = argsError.value === '';
+        return codeOk && nameOk && handlerOk && cronOk && argsOk;
+      }
+      function saveForm() {
+        if (form.saving) return;
+        if (!validateForm()) {
+          if (argsError.value) ElMessage.error(argsError.value);
+          else if (cronError.value) ElMessage.error(cronError.value);
+          return;
+        }
+        if (demoReject.value === 'cron_invalid' && showCronEditor.value) {
+          ElMessage.error('任务 Cron 表达式非法（70002）');
+          return;
+        }
+        if (demoReject.value === 'version_conflict' && form.mode === 'edit') {
+          ElMessage.error('任务定义已被他人修改，请刷新后重试（10004）');
+          form.visible = false;
+          ElMessage.success('已重新加载最新任务列表');
+          return;
+        }
+        form.saving = true;
+        var payload = {
+          code: form.code.trim(),
+          name: form.name.trim(),
+          handler: form.handler.trim(),
+          args: form.argsText.trim() === '' ? null : form.argsText.trim(),
+          remark: form.remark.trim() === '' ? null : form.remark.trim()
+        };
+        if (showCronEditor.value) payload.cron = cronExpression.value.trim();
+        else if (form.mode === 'create') payload.cron = null;
+        setTimeout(function () {
+          if (form.mode === 'create') {
+            var nextId = String(Math.max.apply(null, rows.value.map(function (item) { return Number(item.id); })) + 1);
+            rows.value.unshift({
+              id: nextId, code: payload.code, name: payload.name, handler: payload.handler,
+              cron: payload.cron === undefined ? null : payload.cron, args: payload.args,
+              status: form.status, last_run_at: null, next_run_at: payload.cron ? '2026-12-26T00:00:00' : null,
+              remark: payload.remark, version: 1
+            });
+            ElMessage.success('任务已创建');
+          } else {
+            var target = rows.value.find(function (item) { return item.id === form.id; });
+            if (target) {
+              target.name = payload.name;
+              target.handler = payload.handler;
+              target.args = payload.args;
+              target.remark = payload.remark;
+              if (payload.cron !== undefined) target.cron = payload.cron;
+              target.version = target.version + 1;
+            }
+            ElMessage.success('任务已保存');
+          }
+          form.saving = false;
+          form.visible = false;
+        }, 180);
+      }
+      function requestCloseForm() {
+        if (form.saving) return;
+        if (!isDirty()) {
+          form.visible = false;
+          return;
+        }
+        ElMessageBox.confirm('当前表单存在未保存变更，确认放弃并关闭？', '关闭确认', {
+          type: 'warning', confirmButtonText: '放弃变更', cancelButtonText: '继续编辑'
+        }).then(function () {
+          form.visible = false;
+        }).catch(function () {});
+      }
+      function beforeFormClose(done) {
+        if (form.saving) return;
+        if (!isDirty()) {
+          done();
+          return;
+        }
+        ElMessageBox.confirm('当前表单存在未保存变更，确认放弃并关闭？', '关闭确认', {
+          type: 'warning', confirmButtonText: '放弃变更', cancelButtonText: '继续编辑'
+        }).then(function () { done(); }).catch(function () {});
+      }
+
+      // —— 帮助对话框 ——
+      var helpVisible = ref(false);
+
+      // —— 评审直达：?open=form|edit|logs|trigger|empty|loading|error|help（挂载后延时打开，保证抽屉转场完整）——
+      var openParam = new URLSearchParams(location.search).get('open');
+      if (openParam === 'empty' || openParam === 'loading' || openParam === 'error') {
+        demoScene.value = openParam;
+      } else if (openParam !== null && openParam !== '') {
+        setTimeout(function () {
+          if (openParam === 'form') {
+            openCreate();
+          } else if (openParam === 'edit') {
+            openEdit(rows.value[0]);
+          } else if (openParam === 'logs') {
+            openLogs(rows.value[0]);
+          } else if (openParam === 'trigger') {
+            confirmTrigger(rows.value[0]).then(function () { doTrigger(rows.value[0]); }).catch(function () {});
+          } else if (openParam === 'help') {
+            helpVisible.value = true;
+          }
+        }, 200);
+      }
+
+      return {
+        demoPerm, demoScene, demoReject, permLabel, can,
+        rows, query, applied, selection, filteredRows, pageRows,
+        toast, applyFilter, resetFilter, onPage, onSize, onSelectionChange, reload, closePage,
+        toggleStatus, triggerSelected, deleteSelected,
+        formatTime, formatCost, logStatusText, logStatusTag, triggerSourceLabel, describeCron,
+        logDrawer, logDrawerTitle, allLogs, filteredLogs, pagedLogs,
+        openLogs, logsSelected, applyLogFilter, resetLogFilter, reloadLogs, onLogPage, onLogSize,
+        form, errors, handlerOptions, showCronEditor, cronSegments: CRON_SEGMENTS, cronSegs,
+        cronTemplates: CRON_TEMPLATES, cronExpression, cronValid, cronError, cronDescription,
+        argsError, applyCronTemplate, openCreate, openEdit, saveForm, requestCloseForm, beforeFormClose,
+        helpVisible
+      };
+    }
+  });
+  app.use(ElementPlus, { locale: ElementPlusLocaleZhCn });
+  app.mount('#app');
+</script>
+
+</body>
+</html>

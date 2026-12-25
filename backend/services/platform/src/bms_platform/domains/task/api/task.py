@@ -21,7 +21,14 @@ from bms_core.schemas.common import ApiResponse
 from bms_core.schemas.pagination import BasePageQuery
 from bms_core.tasks.signal import TaskChangeSignal
 from bms_platform.domains.task.repositories.task import TaskLogRepository, TaskRepository
-from bms_platform.domains.task.schemas.task import TaskCreateRequest, TaskUpdateRequest
+from bms_platform.domains.task.schemas.task import (
+    TaskCreateRequest,
+    TaskItem,
+    TaskLogPage,
+    TaskPage,
+    TaskTriggerResult,
+    TaskUpdateRequest,
+)
 from bms_platform.domains.task.services.task import TaskService
 from bms_platform.jobs import build_runner
 
@@ -40,6 +47,7 @@ UowDep = Annotated[UnitOfWork, Depends(get_uow)]
 PageDep = Annotated[BasePageQuery, Depends(page_query)]
 NameQuery = Annotated[str | None, Query(description="任务名关键字（模糊匹配）")]
 StatusQuery = Annotated[str | None, Query(description="状态筛选（enabled/disabled）")]
+LogStatusQuery = Annotated[str | None, Query(description="执行状态筛选（running/success/failed/skipped）")]
 
 
 def _service(uow: UnitOfWork) -> TaskService:
@@ -62,7 +70,9 @@ def _service(uow: UnitOfWork) -> TaskService:
 
 
 @router.get("", dependencies=[_REQUIRE_QUERY])
-async def list_tasks(uow: UowDep, page: PageDep, name: NameQuery = None, status: StatusQuery = None) -> ApiResponse:
+async def list_tasks(
+    uow: UowDep, page: PageDep, name: NameQuery = None, status: StatusQuery = None
+) -> ApiResponse[TaskPage]:
     """任务列表（分页 + 名称 / 状态筛选）。
 
     Args:
@@ -79,7 +89,7 @@ async def list_tasks(uow: UowDep, page: PageDep, name: NameQuery = None, status:
 
 
 @router.post("", dependencies=[_REQUIRE_MANAGE])
-async def create_task(uow: UowDep, request: TaskCreateRequest) -> ApiResponse:
+async def create_task(uow: UowDep, request: TaskCreateRequest) -> ApiResponse[TaskItem]:
     """新建任务（校验 cron / 参数 / handler 白名单与唯一性）。
 
     Args:
@@ -93,7 +103,7 @@ async def create_task(uow: UowDep, request: TaskCreateRequest) -> ApiResponse:
 
 
 @router.put("/{task_id}", dependencies=[_REQUIRE_MANAGE])
-async def update_task(uow: UowDep, task_id: int, request: TaskUpdateRequest) -> ApiResponse:
+async def update_task(uow: UowDep, task_id: int, request: TaskUpdateRequest) -> ApiResponse[TaskItem]:
     """修改任务（乐观锁：`version` 不匹配即并发冲突）。
 
     Args:
@@ -108,7 +118,7 @@ async def update_task(uow: UowDep, task_id: int, request: TaskUpdateRequest) -> 
 
 
 @router.delete("/{task_id}", dependencies=[_REQUIRE_MANAGE])
-async def delete_task(uow: UowDep, task_id: int) -> ApiResponse:
+async def delete_task(uow: UowDep, task_id: int) -> ApiResponse[None]:
     """删除任务（软删除；执行记录保留）。
 
     Args:
@@ -123,7 +133,7 @@ async def delete_task(uow: UowDep, task_id: int) -> ApiResponse:
 
 
 @router.post("/{task_id}/enable", dependencies=[_REQUIRE_MANAGE])
-async def enable_task(uow: UowDep, task_id: int) -> ApiResponse:
+async def enable_task(uow: UowDep, task_id: int) -> ApiResponse[TaskItem]:
     """启用定时调度（重算下次到期）。
 
     Args:
@@ -137,7 +147,7 @@ async def enable_task(uow: UowDep, task_id: int) -> ApiResponse:
 
 
 @router.post("/{task_id}/disable", dependencies=[_REQUIRE_MANAGE])
-async def disable_task(uow: UowDep, task_id: int) -> ApiResponse:
+async def disable_task(uow: UowDep, task_id: int) -> ApiResponse[TaskItem]:
     """停用定时调度（清空下次到期，不再产生执行记录）。
 
     Args:
@@ -151,7 +161,7 @@ async def disable_task(uow: UowDep, task_id: int) -> ApiResponse:
 
 
 @router.post("/{task_id}/trigger", dependencies=[_REQUIRE_TRIGGER])
-async def trigger_task(uow: UowDep, task_id: int) -> ApiResponse:
+async def trigger_task(uow: UowDep, task_id: int) -> ApiResponse[TaskTriggerResult]:
     """手动触发一次（不受启停限制；冷却窗口内拒绝）。
 
     Args:
@@ -165,15 +175,18 @@ async def trigger_task(uow: UowDep, task_id: int) -> ApiResponse:
 
 
 @router.get("/{task_id}/logs", dependencies=[_REQUIRE_QUERY])
-async def list_task_logs(uow: UowDep, task_id: int, page: PageDep) -> ApiResponse:
-    """任务执行记录（分页，按开始时间倒序）。
+async def list_task_logs(
+    uow: UowDep, task_id: int, page: PageDep, status: LogStatusQuery = None
+) -> ApiResponse[TaskLogPage]:
+    """任务执行记录（分页，按开始时间倒序；可按执行状态筛选）。
 
     Args:
         uow: 工作单元。
         task_id: 任务主键。
         page: 分页参数。
+        status: 执行状态筛选（running/success/failed/skipped；缺省不过滤）。
 
     Returns:
         ApiResponse: 统一响应，data 为分页结果。
     """
-    return ApiResponse.ok(await _service(uow).logs_page(task_id, page=page.page, size=page.size))
+    return ApiResponse.ok(await _service(uow).logs_page(task_id, page=page.page, size=page.size, status=status))

@@ -7,6 +7,7 @@
 import {
   BaseFormToolbar,
   BaseListToolbar,
+  TOOLBAR_HELP_KEY,
   type ToolbarAction,
   type ToolbarActionOverride,
   type ToolbarGroups,
@@ -124,7 +125,8 @@ export function useBaseToolbar(options: UseBaseToolbarOptions = {}): UseBaseTool
 
   return {
     left: computed(() => groups.value.left),
-    right: computed(() => groups.value.right),
+    // 帮助入口统一由具体件的 HelpEntry 承担（不渲染基类内建帮助动作按钮，避免双帮助按钮）
+    right: computed(() => groups.value.right.filter((action) => action.key !== TOOLBAR_HELP_KEY)),
     overflow: computed(() => groups.value.overflow),
     visible,
     helpVisible,

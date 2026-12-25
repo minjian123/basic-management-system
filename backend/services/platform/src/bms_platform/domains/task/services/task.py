@@ -35,7 +35,10 @@ from bms_core.db.unit_of_work import UnitOfWork
 from bms_core.jobs.runner import JobRunner
 from bms_core.jobs.spec import JobSubmission
 from bms_core.models.platform.task import (
+    TASK_RUN_FAILED,
     TASK_RUN_RUNNING,
+    TASK_RUN_SKIPPED,
+    TASK_RUN_SUCCESS,
     TASK_STATUS_DISABLED,
     TASK_STATUS_ENABLED,
     TASK_TRIGGER_MANUAL,
@@ -58,12 +61,15 @@ from bms_platform.domains.task.schemas.task import (
     TaskUpdateRequest,
 )
 
-__all__ = ["TASK_STATUSES", "TaskService"]
+__all__ = ["TASK_LOG_STATUSES", "TASK_STATUSES", "TaskService"]
 
 _LOGGER = get_logger("bms")
 
 TASK_STATUSES = ConcurrentStableList([TASK_STATUS_ENABLED, TASK_STATUS_DISABLED])
 """任务状态取值域（`sys_task.status`）。"""
+
+TASK_LOG_STATUSES = ConcurrentStableList([TASK_RUN_RUNNING, TASK_RUN_SUCCESS, TASK_RUN_FAILED, TASK_RUN_SKIPPED])
+"""执行记录状态取值域（`sys_task_log.status`）。"""
 
 TRIGGER_KEY_PREFIX = "bms:global:task:trigger"
 """手动触发冷却键前缀（默认文档口径；实际键经 `runtime_key_prefix()` 派生）。"""
@@ -128,23 +134,27 @@ class TaskService(BaseFrameworkObject):
         page_items: ConcurrentStableList[TaskItem] = ConcurrentStableList(TaskItem.model_validate(row) for row in rows)
         return TaskPage(list=page_items, total=total, page=page, size=size)
 
-    async def logs_page(self, task_id: int, *, page: int, size: int) -> TaskLogPage:
-        """分页查询某任务的执行记录。
+    async def logs_page(self, task_id: int, *, page: int, size: int, status: str | None = None) -> TaskLogPage:
+        """分页查询某任务的执行记录（可按执行状态筛选）。
 
         Args:
             task_id: 任务主键。
             page: 页码。
             size: 每页条数。
+            status: 执行状态筛选（running/success/failed/skipped；缺省不过滤）。
 
         Returns:
             TaskLogPage: 分页结果。
 
         Raises:
             TaskNotFoundError: 任务不存在（`70001`）。
+            ParamError: 执行状态取值非法（`10001`）。
         """
+        if status is not None and status not in TASK_LOG_STATUSES:
+            raise ParamError(f"执行状态值非法：{status}")
         async with self._uow.begin():
             await self._require(task_id)
-            rows, total = await self._logs.page_by_task(task_id=task_id, page=page, size=size)
+            rows, total = await self._logs.page_by_task(task_id=task_id, page=page, size=size, status=status)
         log_items: ConcurrentStableList[TaskLogItem] = ConcurrentStableList(
             TaskLogItem.model_validate(row) for row in rows
         )

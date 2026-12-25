@@ -34,7 +34,7 @@
   {
     "code_reason": "",
     "data_file": "platform/platform/seed-menu.toml",
-    "data_sha256": "d4017f9b31d4325b711d3b4cb151d72ef1bac8863406758bd55529477e7a36af",
+    "data_sha256": "0629c6613a331d74bcce80afbf78d7ef2b3328bcef2ee45fb29e4924d907251b",
     "db_kind": "platform",
     "declared_version": 1,
     "environments": [

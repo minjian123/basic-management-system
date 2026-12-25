@@ -70,6 +70,8 @@ describe('ListToolbar 列表工具栏（09_02）', () => {
     })
     expect(wrapper.find('[data-test="toolbar-more"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="help-entry"]').exists()).toBe(true)
+    // 帮助统一由 HelpEntry 承担：不再渲染基类内建帮助动作按钮（防重复帮助按钮）。
+    expect(wrapper.find('[data-test="toolbar-help"]').exists()).toBe(false)
 
     await wrapper.find('[data-test="help-entry"]').trigger('click')
     await flushPromises()
@@ -122,5 +124,6 @@ describe('FormToolbar 表单工具栏（09_02）', () => {
     await wrapper.find('[data-test="user-record-save"]').trigger('click')
     expect(wrapper.emitted('action')?.[0]).toEqual(['save'])
     expect(wrapper.find('[data-test="help-entry"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="toolbar-help"]').exists()).toBe(false)
   })
 })

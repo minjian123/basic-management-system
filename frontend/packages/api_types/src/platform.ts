@@ -6225,12 +6225,13 @@ export interface paths {
         };
         /**
          * List Task Logs
-         * @description 任务执行记录（分页，按开始时间倒序）。
+         * @description 任务执行记录（分页，按开始时间倒序；可按执行状态筛选）。
          *
          *     Args:
          *         uow: 工作单元。
          *         task_id: 任务主键。
          *         page: 分页参数。
+         *         status: 执行状态筛选（running/success/failed/skipped；缺省不过滤）。
          *
          *     Returns:
          *         ApiResponse: 统一响应，data 为分页结果。
@@ -8829,6 +8830,62 @@ export interface components {
              */
             code: number;
             data?: components["schemas"]["RolePermissions"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[TaskItem] */
+        ApiResponse_TaskItem_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["TaskItem"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[TaskLogPage] */
+        ApiResponse_TaskLogPage_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["TaskLogPage"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[TaskPage] */
+        ApiResponse_TaskPage_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["TaskPage"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[TaskTriggerResult] */
+        ApiResponse_TaskTriggerResult_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["TaskTriggerResult"] | null;
             /**
              * Message
              * @default ok
@@ -18414,6 +18471,172 @@ export interface components {
              * @default enabled
              */
             status: string;
+        };
+        /**
+         * TaskItem
+         * @description 任务定义（列表 / 详情同构）。
+         */
+        TaskItem: {
+            /**
+             * Args
+             * @description 参数原文（JSON 对象或数组）
+             */
+            args?: string | null;
+            /**
+             * Code
+             * @description 任务代码（唯一）
+             */
+            code: string;
+            /**
+             * Cron
+             * @description 调度表达式（NULL=仅手动触发）
+             */
+            cron?: string | null;
+            /**
+             * Handler
+             * @description 执行体（`module:attr`）
+             */
+            handler: string;
+            /**
+             * Id
+             * @description 任务主键
+             */
+            id: string;
+            /**
+             * Last Run At
+             * @description 最近一次派发时间（UTC）
+             */
+            last_run_at?: string | null;
+            /**
+             * Name
+             * @description 任务名（唯一）
+             */
+            name: string;
+            /**
+             * Next Run At
+             * @description 下次到期时间（UTC）
+             */
+            next_run_at?: string | null;
+            /**
+             * Remark
+             * @description 备注
+             */
+            remark?: string | null;
+            /**
+             * Status
+             * @description 状态（enabled/disabled）
+             */
+            status: string;
+            /**
+             * Version
+             * @description 乐观锁版本
+             */
+            version: number;
+        };
+        /**
+         * TaskLogItem
+         * @description 执行记录。
+         */
+        TaskLogItem: {
+            /**
+             * Cost Time
+             * @description 耗时（毫秒）
+             */
+            cost_time?: number | null;
+            /**
+             * Error Msg
+             * @description 错误摘要
+             */
+            error_msg?: string | null;
+            /**
+             * Finished At
+             * @description 结束时间（UTC）
+             */
+            finished_at?: string | null;
+            /**
+             * Id
+             * @description 记录主键
+             */
+            id: string;
+            /**
+             * Result
+             * @description 成功输出摘要
+             */
+            result?: string | null;
+            /**
+             * Retry Count
+             * @description 已重试次数
+             */
+            retry_count: number;
+            /**
+             * Run Id
+             * @description 本次执行标识
+             */
+            run_id?: string | null;
+            /**
+             * Started At
+             * @description 开始时间（UTC）
+             */
+            started_at?: string | null;
+            /**
+             * Status
+             * @description 执行状态（running/success/failed/skipped）
+             */
+            status: string;
+            /**
+             * Task Id
+             * @description 任务主键
+             */
+            task_id: string;
+            /**
+             * Trigger Source
+             * @description 触发来源（schedule/manual）
+             */
+            trigger_source: string;
+        };
+        /**
+         * TaskLogPage
+         * @description 执行记录分页响应。
+         */
+        TaskLogPage: {
+            /** List */
+            list: components["schemas"]["TaskLogItem"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * TaskPage
+         * @description 任务列表分页响应。
+         */
+        TaskPage: {
+            /** List */
+            list: components["schemas"]["TaskItem"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * TaskTriggerResult
+         * @description 手动触发结果（已落记录并入队）。
+         */
+        TaskTriggerResult: {
+            /**
+             * Log Id
+             * @description 执行记录主键
+             */
+            log_id: string;
+            /**
+             * Run Id
+             * @description 本次执行标识
+             */
+            run_id: string;
         };
         /**
          * TaskUpdateRequest
@@ -37713,7 +37936,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse"];
+                    "application/json": components["schemas"]["ApiResponse_TaskPage_"];
                 };
             };
             /** @description 未认证 */
@@ -37791,7 +38014,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse"];
+                    "application/json": components["schemas"]["ApiResponse_TaskItem_"];
                 };
             };
             /** @description 未认证 */
@@ -37871,7 +38094,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse"];
+                    "application/json": components["schemas"]["ApiResponse_TaskItem_"];
                 };
             };
             /** @description 未认证 */
@@ -37947,7 +38170,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse"];
+                    "application/json": components["schemas"]["ApiResponse_NoneType_"];
                 };
             };
             /** @description 未认证 */
@@ -38023,7 +38246,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse"];
+                    "application/json": components["schemas"]["ApiResponse_TaskItem_"];
                 };
             };
             /** @description 未认证 */
@@ -38099,7 +38322,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse"];
+                    "application/json": components["schemas"]["ApiResponse_TaskItem_"];
                 };
             };
             /** @description 未认证 */
@@ -38161,6 +38384,8 @@ export interface operations {
     list_task_logs_api_v1_tasks__task_id__logs_get: {
         parameters: {
             query?: {
+                /** @description 执行状态筛选（running/success/failed/skipped） */
+                status?: string | null;
                 /** @description 页码（从 1 起） */
                 page?: number;
                 /** @description 每页条数（默认 20，上限 200） */
@@ -38184,7 +38409,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse"];
+                    "application/json": components["schemas"]["ApiResponse_TaskLogPage_"];
                 };
             };
             /** @description 未认证 */
@@ -38260,7 +38485,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse"];
+                    "application/json": components["schemas"]["ApiResponse_TaskTriggerResult_"];
                 };
             };
             /** @description 未认证 */
