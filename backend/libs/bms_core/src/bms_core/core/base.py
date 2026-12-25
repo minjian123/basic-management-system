@@ -180,6 +180,8 @@ class BaseObject:
                 (
                     (
                         key,
+                        # 仅启用 ID 转换且键符合 ID 规则、值恰为 int 时转字符串（bool 不误转）；
+                        # 其余值递归处理，并传递同一开关以继续处理嵌套结构。
                         str(item)
                         if stringify_id_values and is_id_key(key) and type(item) is int
                         else cls._convert(item, stringify_id_values=stringify_id_values),
