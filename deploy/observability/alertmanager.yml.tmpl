@@ -37,3 +37,7 @@ inhibit_rules:
   - source_matchers: ['priority="P1"']
     target_matchers: ['priority="P3"']
     equal: ["service", "topic"]
+  # 备份：严重级压制同服务 / 目标的备份警告级（规则名分名称，补显式配对；03_02）。
+  - source_matchers: ['severity="critical"', 'component="backup"']
+    target_matchers: ['severity="warning"', 'component="backup"']
+    equal: ["service", "target"]

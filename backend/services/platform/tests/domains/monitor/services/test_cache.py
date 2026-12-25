@@ -35,6 +35,7 @@ from bms_core.core.exceptions import (
 )
 from bms_core.lock.base import BaseDistributedLock
 from bms_core.lock.null import NullDistributedLock
+from bms_core.metrics.null import NullMetrics
 from bms_platform.domains.monitor.api.monitor import clean_cache, get_cache_stats, refresh_cache
 from bms_platform.domains.monitor.schemas.cache import MonitorCacheCleanRequest, MonitorCacheRefreshRequest
 from bms_platform.domains.monitor.services.cache import (
@@ -612,7 +613,7 @@ class TestCacheEndpoints(PlatformUnitCase):
         """统计端点：统一响应 + 读审计声明。"""
         with patch("bms_core.cache.admin.shared_async_client", return_value=self.info_redis):
             request = _request()
-            response = await get_cache_stats(request, _source())
+            response = await get_cache_stats(request, _source(), NullMetrics())
 
         assert response.code == 0
         assert _api_data(response)["scan_limit"] == 10000
@@ -624,7 +625,7 @@ class TestCacheEndpoints(PlatformUnitCase):
             patch("bms_core.cache.admin.shared_async_client", return_value=self.info_redis),
             patch("bms_platform.domains.monitor.services.cache.current_tenant_id_str", return_value=None),
         ):
-            response = await clean_cache(MonitorCacheCleanRequest(prefix="dict"), _source())
+            response = await clean_cache(MonitorCacheCleanRequest(prefix="dict"), _source(), NullMetrics())
 
         assert response.code == 0
         assert _api_data(response)["prefix"] == "dict"
@@ -632,15 +633,18 @@ class TestCacheEndpoints(PlatformUnitCase):
     async def test_clean_cache_endpoint_raises_on_invalid_prefix(self) -> None:
         """清理端点：非法前缀直接抛 93102。"""
         with pytest.raises(CachePrefixInvalidError):
-            await clean_cache(MonitorCacheCleanRequest(prefix=""), _source())
+            await clean_cache(MonitorCacheCleanRequest(prefix=""), _source(), NullMetrics())
 
     async def test_refresh_cache_endpoint_optional_body_and_explicit_domains(self) -> None:
         """刷新端点：可省略请求体 / 显式域，按配置生效域执行。"""
         source = _source(ConcurrentStableFrozenDict({CACHE_REFRESH_DOMAINS_KEY: "dict"}))
         with patch("bms_core.cache.admin.shared_async_client", return_value=self.info_redis):
-            response_none = await refresh_cache(source, NullDistributedLock())
+            response_none = await refresh_cache(source, NullDistributedLock(), NullMetrics())
             response_req = await refresh_cache(
-                source, NullDistributedLock(), MonitorCacheRefreshRequest(domains=ConcurrentStableList(("dict",)))
+                source,
+                NullDistributedLock(),
+                NullMetrics(),
+                MonitorCacheRefreshRequest(domains=ConcurrentStableList(("dict",))),
             )
 
         assert _api_data(response_none)["results"][0]["domain"] == "dict"

@@ -76,6 +76,11 @@ METRIC_DOCS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "bms_webhook_push_total": "网络回调推送尝试数（按结果 success / failed / retry）。",
         "bms_webhook_push_backlog": "网络回调待重试 / 待投递积压数（gauge）。",
         "bms_webhook_auto_disabled_total": "网络回调连续失败自动停用订阅次数。",
+        "bms_backup_run_total": "备份执行次数（按服务 / 目标 / 结果）。",
+        "bms_backup_run_duration_seconds": "备份执行耗时（秒；按服务 / 目标 / 结果）。",
+        "bms_backup_last_success_timestamp_seconds": "最近一次备份成功完成时刻（Unix 秒；按服务 / 目标）。",
+        "bms_backup_cleanup_total": "备份记录清理 / 超时回收执行次数（按服务 / 结果）。",
+        "bms_cache_admin_total": "缓存管理操作次数（按服务 / 操作 / 结果）。",
     }
 )
 """候选指标名 → HELP 文档（未登记名回退通用文案）。"""

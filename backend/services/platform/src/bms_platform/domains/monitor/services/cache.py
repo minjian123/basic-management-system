@@ -5,7 +5,9 @@
   跳过版本计数器与域内互斥锁；部分失败继续剩余批次后 `93105`；
 - **刷新**：9 个已登记热数据域逐域分布式锁（`wait=0`，未获锁 `skipped/locked`）→ 删值键 → 递增既有版本键；
   某域失败继续其余域后 `93106`；Redis 不可用统一 `93104`；
-- **留痕**：`OperationAuditMiddleware` 自动记录写操作，结构化 INFO 日志记录操作人 / 前缀 / 数量，warning 日志告警。
+- **留痕**：`OperationAuditMiddleware` 自动记录写操作，结构化 INFO 日志记录操作人 / 前缀 / 数量，warning 日志告警；
+- **指标**：`bms_cache_admin_total{operation,result}`（03_02）统计操作成功 / 失败，仅前置校验之后执行的操作计入，
+  前置校验拒绝（93101 ~ 93103）不计数；指标记录异常只告警不阻断业务。
 """
 
 from __future__ import annotations
@@ -25,7 +27,11 @@ from bms_core.cache.admin import (
 )
 from bms_core.config.base import BaseConfigSource
 from bms_core.config.monitor_config import MonitorConfig
-from bms_core.core.concurrent import ConcurrentStableFrozenList, ConcurrentStableList
+from bms_core.core.concurrent import (
+    ConcurrentStableDict,
+    ConcurrentStableFrozenList,
+    ConcurrentStableList,
+)
 from bms_core.core.context import get_current_user_id
 from bms_core.core.exceptions import (
     CacheCleanFailedError,
@@ -40,6 +46,8 @@ from bms_core.core.roots import BaseFrameworkObject
 from bms_core.db.tenant import current_tenant_id_str
 from bms_core.lock.base import BaseDistributedLock, build_lock_key
 from bms_core.lock.null import NullDistributedLock
+from bms_core.metrics.base import BaseMetrics
+from bms_core.metrics.null import NullMetrics
 from bms_platform.domains.monitor.schemas.cache import (
     MonitorCacheCleanView,
     MonitorCacheDomainItem,
@@ -50,18 +58,42 @@ from bms_platform.domains.monitor.schemas.cache import (
 )
 
 __all__ = [
+    "CACHE_ADMIN_METRIC",
     "CACHE_CATEGORY_CACHE",
     "CACHE_CATEGORY_PERSISTENT",
     "CACHE_CATEGORY_UNKNOWN",
+    "CACHE_OP_CLEAN",
+    "CACHE_OP_REFRESH",
+    "CACHE_OP_STATS",
     "CACHE_REASON_LOCKED",
     "CACHE_REFRESH_LOCK_TTL",
     "CACHE_REFRESH_LOCK_WAIT",
+    "CACHE_RESULT_FAILED",
+    "CACHE_RESULT_SUCCESS",
     "CACHE_STATUS_REFRESHED",
     "CACHE_STATUS_SKIPPED",
     "MonitorCacheService",
 ]
 
 _LOGGER = get_logger("bms")
+
+CACHE_ADMIN_METRIC = "bms_cache_admin_total"
+"""缓存管理操作计数指标名（counter；labels `operation` / `result`）。"""
+
+CACHE_OP_STATS = "stats"
+"""缓存管理操作：统计。"""
+
+CACHE_OP_CLEAN = "clean"
+"""缓存管理操作：按前缀清理。"""
+
+CACHE_OP_REFRESH = "refresh"
+"""缓存管理操作：热数据刷新。"""
+
+CACHE_RESULT_SUCCESS = "success"
+"""缓存管理操作结果：成功。"""
+
+CACHE_RESULT_FAILED = "failed"
+"""缓存管理操作结果：失败。"""
 
 CACHE_CATEGORY_CACHE = "cache"
 """统计分类：可清理缓存域。"""
@@ -100,6 +132,7 @@ class MonitorCacheService(BaseFrameworkObject):
         client: AsyncRedis | None = None,
         config_source: BaseConfigSource | None = None,
         lock: BaseDistributedLock | None = None,
+        metrics: BaseMetrics | None = None,
     ) -> None:
         """初始化。
 
@@ -107,10 +140,27 @@ class MonitorCacheService(BaseFrameworkObject):
             client: 异步 Redis 客户端（None 表示经共享客户端懒取）。
             config_source: 系统参数取数来源（None 表示全部回落 `[monitor]` 设置）。
             lock: 分布式锁（None 表示占位锁；端点始终注入应用分布式锁）。
+            metrics: 指标记录器（None 表示空操作占位；端点注入应用指标器）。
         """
         self._admin = CacheAdminClient(client)
         self._config_source = config_source
         self._lock = lock if lock is not None else NullDistributedLock()
+        self._metrics = metrics if metrics is not None else NullMetrics()
+
+    async def _record_metric(self, operation: str, *, failed: bool) -> None:
+        """记录缓存管理操作计数（异常只告警，不阻断业务）。
+
+        Args:
+            operation: 操作名（`stats` / `clean` / `refresh`）。
+            failed: 是否失败。
+        """
+        labels: ConcurrentStableDict[str, str] = ConcurrentStableDict(
+            {"operation": operation, "result": CACHE_RESULT_FAILED if failed else CACHE_RESULT_SUCCESS}
+        )
+        try:
+            await self._metrics.counter(CACHE_ADMIN_METRIC, value=1.0, labels=labels)
+        except Exception as exc:
+            _LOGGER.warning("monitor_cache_metrics_failed", operation=operation, error_type=type(exc).__name__)
 
     async def stats(self) -> MonitorCacheStatsView:
         """缓存统计（当前租户 + global 键分布、实例级内存 / 总键数、有效白名单 / 刷新域）。
@@ -125,6 +175,7 @@ class MonitorCacheService(BaseFrameworkObject):
         try:
             snapshot = await self._admin.stats(tenant=current_tenant_id_str(), scan_limit=CACHE_STATS_SCAN_LIMIT)
         except Exception as exc:
+            await self._record_metric(CACHE_OP_STATS, failed=True)
             _LOGGER.warning("monitor_cache_dependency_unavailable", action="stats", error_type=type(exc).__name__)
             raise CacheDependencyUnavailableError() from exc
         items: ConcurrentStableList[MonitorCacheDomainItem] = ConcurrentStableList()
@@ -138,6 +189,7 @@ class MonitorCacheService(BaseFrameworkObject):
                     refreshable=entry.domain in refresh_domains,
                 )
             )
+        await self._record_metric(CACHE_OP_STATS, failed=False)
         return MonitorCacheStatsView(
             scanned_keys=snapshot.scanned_keys,
             scan_limit=CACHE_STATS_SCAN_LIMIT,
@@ -182,12 +234,14 @@ class MonitorCacheService(BaseFrameworkObject):
             await self._admin.ping()
             result = await self._admin.clean_domain(prefix, tenant=tenant)
         except Exception as exc:
+            await self._record_metric(CACHE_OP_CLEAN, failed=True)
             if is_redis_unavailable_error(exc):
                 _LOGGER.warning("monitor_cache_dependency_unavailable", action="clean", error_type=type(exc).__name__)
                 raise CacheDependencyUnavailableError() from exc
             _LOGGER.warning("monitor_cache_clean_failed", prefix=prefix, error_type=type(exc).__name__)
             raise CacheCleanFailedError() from exc
         if result.failed > 0:
+            await self._record_metric(CACHE_OP_CLEAN, failed=True)
             _LOGGER.warning(
                 "monitor_cache_clean_failed",
                 prefix=prefix,
@@ -197,6 +251,7 @@ class MonitorCacheService(BaseFrameworkObject):
                 failed=result.failed,
             )
             raise CacheCleanFailedError()
+        await self._record_metric(CACHE_OP_CLEAN, failed=False)
         _LOGGER.info(
             "monitor_cache_cleaned",
             operator=get_current_user_id(),
@@ -232,11 +287,13 @@ class MonitorCacheService(BaseFrameworkObject):
         targets = _resolve_refresh_targets(domains, enabled)
         if not targets:
             _LOGGER.warning("monitor_cache_refresh_no_domain")
+            await self._record_metric(CACHE_OP_REFRESH, failed=False)
             return MonitorCacheRefreshView(results=ConcurrentStableList())
         tenant = current_tenant_id_str()
         try:
             await self._admin.ping()
         except Exception as exc:
+            await self._record_metric(CACHE_OP_REFRESH, failed=True)
             _LOGGER.warning("monitor_cache_dependency_unavailable", action="refresh", error_type=type(exc).__name__)
             raise CacheDependencyUnavailableError() from exc
         results: ConcurrentStableList[MonitorCacheRefreshDomainResult] = ConcurrentStableList()
@@ -248,6 +305,7 @@ class MonitorCacheService(BaseFrameworkObject):
                 token = await self._lock.acquire(lock_key, ttl=CACHE_REFRESH_LOCK_TTL, wait=CACHE_REFRESH_LOCK_WAIT)
             except Exception as exc:
                 if is_redis_unavailable_error(exc):
+                    await self._record_metric(CACHE_OP_REFRESH, failed=True)
                     _LOGGER.warning(
                         "monitor_cache_dependency_unavailable",
                         action="refresh",
@@ -286,6 +344,7 @@ class MonitorCacheService(BaseFrameworkObject):
                 version = await self._admin.bump_domain_version(domain, tenant=tenant)
             except Exception as exc:
                 if is_redis_unavailable_error(exc):
+                    await self._record_metric(CACHE_OP_REFRESH, failed=True)
                     _LOGGER.warning(
                         "monitor_cache_dependency_unavailable",
                         action="refresh",
@@ -318,8 +377,10 @@ class MonitorCacheService(BaseFrameworkObject):
                         error_type=type(exc).__name__,
                     )
         if failed:
+            await self._record_metric(CACHE_OP_REFRESH, failed=True)
             _LOGGER.warning("monitor_cache_refresh_failed", failed=",".join(failed))
             raise CacheRefreshFailedError()
+        await self._record_metric(CACHE_OP_REFRESH, failed=False)
         _LOGGER.info(
             "monitor_cache_refreshed",
             operator=get_current_user_id(),

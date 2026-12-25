@@ -1,0 +1,110 @@
+# 备份 / 缓存监控告警规则单测（03_02）：备份每日成功阈值、备份失败窗口、缓存管理失败窗口。
+# 执行：promtool test rules deploy/observability/rules/tests/bms-backup.test.yml
+# 说明：本文件为声明式规则单测资产；开发期本机无 promtool / Docker 时不在本地执行，归 CI / 部署阶段复核。
+rule_files:
+  - ../bms-slo.yml
+
+evaluation_interval: 1m
+
+tests:
+  # ---- 备份每日成功：25h 不触发；27h 触发警告（严重未达 48h）；49h 触发严重 ----
+  - name: 备份每日成功阈值（警告26h/严重48h）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_backup_last_success_timestamp_seconds{service="platform",target="db"}'
+        values: "1796083200x5000"
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: BmsBackupDailySuccessWarning
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: BmsBackupDailySuccessWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: backup
+              service: platform
+              target: db
+            exp_annotations:
+              summary: "备份最近成功距今超 26 小时（platform / db）"
+              description: "每日备份 SLO 逼近阈值（任务每日 02:00 执行，留 2 小时执行余量）；检查备份任务状态、作业中心与执行记录。"
+      - eval_time: 27h
+        alertname: BmsBackupDailySuccessCritical
+        exp_alerts: []
+      - eval_time: 49h
+        alertname: BmsBackupDailySuccessCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: backup
+              service: platform
+              target: db
+            exp_annotations:
+              summary: "备份最近成功距今超 48 小时（platform / db）"
+              description: "已错过第二个每日备份周期（备份每日成功 SLO 未达成）；立即排查备份任务 / 执行器 / 对象存储并补做备份。"
+
+  # ---- 备份失败（警告）：1h 内任一次失败尝试触发；6h 内未达 4 次不触发严重 ----
+  - name: 备份失败警告（1h内任一次失败尝试）
+    interval: 1m
+    input_series:
+      - series: 'bms_backup_run_total{service="platform",target="db",result="failed"}'
+        values: "0x10 1x60"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: BmsBackupRunFailedWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: backup
+              service: platform
+              target: db
+            exp_annotations:
+              summary: "备份执行失败尝试（platform / db）"
+              description: "最近 1 小时内出现备份失败尝试（可能仍在重试）；查看 backup_run_failed 日志与 sys_backup_log 执行记录。"
+      - eval_time: 20m
+        alertname: BmsBackupRunFailedCritical
+        exp_alerts: []
+
+  # ---- 备份失败（严重）：6h 内失败尝试 ≥4 次触发 ----
+  - name: 备份失败严重（6h内失败≥4次）
+    interval: 1m
+    input_series:
+      - series: 'bms_backup_run_total{service="platform",target="minio",result="failed"}'
+        values: "0x10 1x10 2x10 3x10 4x200"
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: BmsBackupRunFailedCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: backup
+              service: platform
+              target: minio
+            exp_annotations:
+              summary: "备份执行 6 小时内失败 ≥4 次（platform / minio）"
+              description: "失败尝试达到一轮最大重试上限（1 次首试 + 3 次重试）；检查执行器 / 对象存储 / 数据库连通性与备份任务配置。"
+
+  # ---- 缓存管理失败：10 分钟内失败增量 >0 持续 5 分钟触发；无失败不触发 ----
+  - name: 缓存管理操作失败警告（10分钟窗口）
+    interval: 1m
+    input_series:
+      - series: 'bms_cache_admin_total{service="platform",operation="clean",result="failed"}'
+        values: "0x10 1x200"
+      - series: 'bms_cache_admin_total{service="platform",operation="stats",result="success"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 21m
+        alertname: BmsCacheAdminFailedWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: cache
+              service: platform
+              operation: clean
+            exp_annotations:
+              summary: "缓存管理操作失败（platform / clean）"
+              description: "最近 10 分钟缓存统计 / 清理 / 刷新出现失败；检查 Redis 依赖状态与 monitor_cache_* 日志。"
+      - eval_time: 5m
+        alertname: BmsCacheAdminFailedWarning
+        exp_alerts: []

@@ -1,0 +1,172 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "graphTooltip": 1,
+  "title": "BMS 备份与缓存",
+  "uid": "bms-backup",
+  "tags": ["bms", "observability", "backup", "cache"],
+  "timezone": "browser",
+  "time": {"from": "now-24h", "to": "now"},
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "服务",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "query": {"query": "label_values(bms_request_total, service)", "refId": "BMS-Var-Service"},
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "最近备份成功距今（小时；阈值 26 / 48）",
+      "description": "bms_backup_last_success_timestamp_seconds 距今小时数；26h 警告 / 48h 严重（与 BmsBackupDailySuccess* 同阈值）。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "h",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {"color": "green", "value": null},
+              {"color": "orange", "value": 26},
+              {"color": "red", "value": 48}
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "(time() - max by (service, target) (bms_backup_last_success_timestamp_seconds{service=~\"$service\"})) / 3600",
+          "legendFormat": "{{service}} / {{target}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "备份执行次数（近 24 小时，按目标 / 结果）",
+      "description": "bms_backup_run_total 按 target / result 增量；失败尝试计入 failed，供失败告警与失败率参考。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (service, target, result) (increase(bms_backup_run_total{service=~\"$service\"}[24h]))",
+          "legendFormat": "{{target}} / {{result}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "备份失败率（近 6 小时，阈值 20% / 50%）",
+      "description": "失败尝试 / 全部尝试（bms_backup_run_total）；单次失败后重试成功仍会体现，结合失败告警判断。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 8},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {"color": "green", "value": null},
+              {"color": "orange", "value": 0.2},
+              {"color": "red", "value": 0.5}
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (service, target) (increase(bms_backup_run_total{result=\"failed\",service=~\"$service\"}[6h])) / clamp_min(sum by (service, target) (increase(bms_backup_run_total{service=~\"$service\"}[6h])), 1e-9)",
+          "legendFormat": "{{service}} / {{target}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "备份耗时 P95（秒，按目标）",
+      "description": "bms_backup_run_duration_seconds 直方图 P95。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 8},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "histogram_quantile(0.95, sum by (le, service, target) (rate(bms_backup_run_duration_seconds_bucket{service=~\"$service\"}[6h])))",
+          "legendFormat": "{{service}} / {{target}} P95"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "备份记录清理结果（近 24 小时，按结果）",
+      "description": "bms_backup_cleanup_total 按 result 增量（超时回收 / 过期产物清理）。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 8},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (service, result) (increase(bms_backup_cleanup_total{service=~\"$service\"}[24h]))",
+          "legendFormat": "{{result}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "缓存管理操作结果（近 1 小时，按操作 / 结果）",
+      "description": "bms_cache_admin_total 按 operation（stats / clean / refresh）与 result 增量。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (service, operation, result) (increase(bms_cache_admin_total{service=~\"$service\"}[1h]))",
+          "legendFormat": "{{operation}} / {{result}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "缓存管理失败次数（近 10 分钟，按操作；阈值 0）",
+      "description": "bms_cache_admin_total{result=\"failed\"} 增量；与 BmsCacheAdminFailedWarning（10m>0 持续 5m）同口径。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (service, operation) (increase(bms_cache_admin_total{result=\"failed\",service=~\"$service\"}[10m]))",
+          "legendFormat": "{{operation}}"
+        }
+      ]
+    }
+  ]
+}

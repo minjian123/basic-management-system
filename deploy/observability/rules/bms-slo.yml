@@ -140,9 +140,64 @@ groups:
           summary: "死信超过 24 小时未处置（{{ $labels.source }} / {{ $labels.db_key }}）"
           description: "需求 11-1：死信进库后 24 小时内必须处置；核对死信看板并重投或忽略。"
 
+  # 备份管理（03_02）：备份每日成功 SLO（警告 26h / 严重 48h，每日 02:00 任务留 2 小时余量）；
+  # 备份失败（警告 1h 任一次失败尝试 / 严重 6h 失败尝试 ≥4 次，对齐最大尝试 1 + max_retries=3）。
+  # 规则单测：rules/tests/bms-backup.test.yml（promtool test rules；本机无 promtool 时归 CI / 部署复核）。
+  - name: bms-backup
+    rules:
+      - alert: BmsBackupDailySuccessWarning
+        expr: (time() - max by (service, target) (bms_backup_last_success_timestamp_seconds)) > 93600
+        for: 5m
+        labels:
+          severity: warning
+          component: backup
+        annotations:
+          summary: "备份最近成功距今超 26 小时（{{ $labels.service }} / {{ $labels.target }}）"
+          description: "每日备份 SLO 逼近阈值（任务每日 02:00 执行，留 2 小时执行余量）；检查备份任务状态、作业中心与执行记录。"
+      - alert: BmsBackupDailySuccessCritical
+        expr: (time() - max by (service, target) (bms_backup_last_success_timestamp_seconds)) > 172800
+        for: 5m
+        labels:
+          severity: critical
+          component: backup
+        annotations:
+          summary: "备份最近成功距今超 48 小时（{{ $labels.service }} / {{ $labels.target }}）"
+          description: "已错过第二个每日备份周期（备份每日成功 SLO 未达成）；立即排查备份任务 / 执行器 / 对象存储并补做备份。"
+      - alert: BmsBackupRunFailedWarning
+        expr: sum by (service, target) (increase(bms_backup_run_total{result="failed"}[1h])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: backup
+        annotations:
+          summary: "备份执行失败尝试（{{ $labels.service }} / {{ $labels.target }}）"
+          description: "最近 1 小时内出现备份失败尝试（可能仍在重试）；查看 backup_run_failed 日志与 sys_backup_log 执行记录。"
+      - alert: BmsBackupRunFailedCritical
+        expr: sum by (service, target) (increase(bms_backup_run_total{result="failed"}[6h])) >= 4
+        for: 5m
+        labels:
+          severity: critical
+          component: backup
+        annotations:
+          summary: "备份执行 6 小时内失败 ≥4 次（{{ $labels.service }} / {{ $labels.target }}）"
+          description: "失败尝试达到一轮最大重试上限（1 次首试 + 3 次重试）；检查执行器 / 对象存储 / 数据库连通性与备份任务配置。"
+
+  # 缓存管理（03_02）：操作失败仅警告级；Redis 依赖不可用由 BmsDependencyNotReady（critical）覆盖。
+  - name: bms-cache
+    rules:
+      - alert: BmsCacheAdminFailedWarning
+        expr: sum by (service, operation) (increase(bms_cache_admin_total{result="failed"}[10m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: cache
+        annotations:
+          summary: "缓存管理操作失败（{{ $labels.service }} / {{ $labels.operation }}）"
+          description: "最近 10 分钟缓存统计 / 清理 / 刷新出现失败；检查 Redis 依赖状态与 monitor_cache_* 日志。"
+
 # 业务链路 SLO 锚点（留位登记，规则实体待业务端点实现后落地；架构 31「可用性目标与 SLO」）：
 # - 登录成功率 ≥ 99.9%（阶段六 认证与会话）
 # - 审批提交成功率 ≥ 99.95%（工作流阶段）
 # - Socket.IO 待办推送延迟 P95 ≤ 2s（实时推送阶段）
-# - 备份任务每日成功（运维阶段）
+# - 备份任务每日成功已由 03_02 bms-backup 组实体化（警告 26h / 严重 48h；失败尝试 1h / 6h）。
 # 落地时按对应服务请求指标（route 模板）补规则，阈值随阶段十四压测复核。
