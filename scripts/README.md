@@ -18,7 +18,7 @@
 | `tools/perf/` | 全量耗时测量（`test_perf_baseline.py`：分批全量跑 / 最慢项 / 写库微基准三张表 + 基线 `deploy/perf/test_perf_baseline.json`；显式 `.py` 文件分批、批间串行，不需要守卫逃生开关，覆盖率只走 engkit 采集插件） |
 | `tools/base_check/` | 基座与边界护栏：`check_base.py`、`check_backend_base.py`、`check_service_boundaries.py`、`check_bare_collections.py`、`check_docs_scope.py`、`check_prototype_review.py`、`check_env_example.py`、`check_links.py`（链接自洽，**本地手工跑**，不挂 CI） |
 | `tools/check_docs/` | 项目文档状态一致性核对（`check_status.py`：需求 / 任务 / 计划三处，同挂 `base-integrity`） |
-| `tools/governance/` | 治理脚本（`collect_metrics.py` 阶段度量 + 用例统计、`review_stage.py` 阶段末复盘清单、`boundary_metrics.py` 越界 / 跨库 / 例外计数、`check_release.py` 发布检查只读报告：CI / 迁移与建表 / 当日备份 / 契约快照 + 不可用降级 / 严格模式 / JSON） |
+| `tools/governance/` | 治理脚本（`collect_metrics.py` 阶段度量 + 用例统计、`review_stage.py` 阶段末复盘清单、`boundary_metrics.py` 越界 / 跨库 / 例外计数、`check_release.py` 发布检查只读报告：CI / 迁移与建表 / 当日备份 / 契约快照 + 不可用降级 / 严格模式 / JSON、`drill_restore.py` 恢复演练治理：备份产物恢复至临时目标校验清理、在用路径护栏、RTO / RPO 只报告对照、`--record` 显式经 05-03 接口登记、`--json` / 脱敏） |
 | `tools/deploy/` | 服务编排与发布部署（`release.py`：bootstrap / deploy / rollback，在部署机执行；`stop_services.py`：开发期停业务栈、保留基础设施） |
 | `tools/docker/` | 本地镜像拉取辅助（`拉取镜像` + `镜像清单.txt`：Python 单一实现，Linux `.sh` / Windows `.bat` 薄包装） |
 | `tools/observability/` | 可观测部署辅助（`render_alertmanager.py` 从 `deploy/.env` 渲染配置；产物不入库） |
@@ -46,6 +46,8 @@ python3 scripts/tools/perf/test_perf_baseline.py all   # 全量耗时测量（�
 python3 scripts/tools/base_check/check_links.py               # 链接自洽（本地手工）
 python3 scripts/tools/deps/外置依赖.py                         # 依赖外置态复位（Windows：scripts\tools\deps\外置依赖.bat）
 python3 scripts/tools/governance/check_release.py              # 发布检查只读报告（5 项；缺数据源降级不可用；--strict / --json）
+python3 scripts/tools/governance/drill_restore.py --archive tmp/backup.tar.gz              # 恢复演练只读报告（临时目标恢复校验清理；--object-key / --log-id 三选一）
+python3 scripts/tools/governance/drill_restore.py --log-id <记录主键> --record --json       # 演练通过后经 05-03 登记接口登记（显式 --record）
 ```
 
 ## 文档导航
