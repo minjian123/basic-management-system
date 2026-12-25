@@ -356,5 +356,10 @@ class TestConsistency(UnitCase):
             for info in pkgutil.iter_modules(package.__path__, prefix=f"{package.__name__}."):
                 importlib.import_module(info.name)
         table_names = ConcurrentStableSet(str(name) for name in Base.metadata.tables)
-        assert "ai_chat_log" not in table_names
+        bms_core_ai_tables = ConcurrentStableSet(
+            str(getattr(mapper.class_, "__tablename__", ""))
+            for mapper in Base.registry.mappers
+            if mapper.class_.__module__.startswith("bms_core.")
+        )
+        assert "ai_chat_log" not in bms_core_ai_tables, "基座不应声明 ai_chat_log 模型（预留登记位属阶段十九）"
         assert "sys_audit_shard" in table_names

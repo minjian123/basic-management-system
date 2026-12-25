@@ -30,8 +30,7 @@ from bms_core.core.exceptions import (
 )
 from bms_core.lock.base import BaseDistributedLock
 from bms_core.lock.null import NullDistributedLock
-from bms_core.metrics.base import MetricLabels
-from bms_core.metrics.null import NullMetrics
+from bms_core.metrics.base import BaseMetrics, MetricLabels
 from bms_platform.domains.monitor.api.monitor import clean_cache, get_cache_stats, refresh_cache
 from bms_platform.domains.monitor.schemas.cache import MonitorCacheCleanRequest, MonitorCacheRefreshRequest
 from bms_platform.domains.monitor.services.cache import (
@@ -50,7 +49,19 @@ pytestmark = pytest.mark.kiwi_id(3652)
 _TENANT = "123"
 
 
-class _RecordingMetrics(NullMetrics):
+class _NullTestMetrics(BaseMetrics):
+    """测试用指标基类：继承 BaseMetrics（不继承 BaseNullObject，避免被插件注册表当作 metrics:null 候选）。"""
+
+    async def gauge(self, name: str, *, value: float, labels: MetricLabels | None = None) -> None:
+        """空操作。"""
+        del name, value, labels
+
+    async def histogram(self, name: str, *, value: float, labels: MetricLabels | None = None) -> None:
+        """空操作。"""
+        del name, value, labels
+
+
+class _RecordingMetrics(_NullTestMetrics):
     """记录计数器调用的指标替身。"""
 
     def __init__(self) -> None:
@@ -72,7 +83,7 @@ class _RecordingMetrics(NullMetrics):
         return self.counters[-1]
 
 
-class _FailingMetrics(NullMetrics):
+class _FailingMetrics(_NullTestMetrics):
     """计数恒抛异常（验证指标记录失败不阻断业务）。"""
 
     async def counter(self, name: str, *, value: float = 1.0, labels: MetricLabels | None = None) -> None:
@@ -193,7 +204,7 @@ class _CacheMetricsCase(PlatformUnitCase):
 
     def service(
         self,
-        metrics: NullMetrics,
+        metrics: BaseMetrics,
         *,
         source: BaseConfigSource | None = None,
         client: object | None = None,
