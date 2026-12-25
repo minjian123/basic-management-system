@@ -10,6 +10,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any, ClassVar, cast
 
 from sqlalchemy.orm.exc import StaleDataError
@@ -24,7 +25,7 @@ from bms_core.schemas.cursor import decode_cursor_for, encode_cursor
 from bms_core.schemas.pagination import BaseCursorQuery, BasePageQuery
 from bms_core.schemas.sorting import BaseSortQuery, SortSpec
 from bms_core.scope.base import DataScope
-from bms_core.sharding.base import ShardingRouter
+from bms_core.sharding.base import ShardBinding, ShardingRouter
 
 
 class BaseRepository[ModelT](BaseObject, ABC):
@@ -204,18 +205,31 @@ class BaseRepository[ModelT](BaseObject, ABC):
         """
         self._data_scope = scope
 
-    def _resolve_shard(self, logical_table: str) -> str:
-        """分片路由钩子：经 `ShardingRouter` 解析物理表（未注入则不路由）。
+    def _resolve_shard_binding(self, logical_table: str, *, shard_key: str | datetime) -> ShardBinding:
+        """分片路由钩子：经 `ShardingRouter` 解析物理绑定（显式携带分片键，未注入原样返回）。
 
         Args:
             logical_table: 逻辑表名。
+            shard_key: 分片键（月份键 `yyyyMM` 或时间 `datetime`）。
+
+        Returns:
+            ShardBinding: 物理库 / 表绑定；未注入路由时 `default` + 逻辑表名。
+        """
+        if self._sharding_router is None:
+            return ShardBinding(db_key="default", physical_table=logical_table)
+        return self._sharding_router.resolve(logical_table, shard_key=shard_key)
+
+    def _resolve_shard(self, logical_table: str, *, shard_key: str | datetime) -> str:
+        """分片路由薄壳：返回物理表名（内部经 `_resolve_shard_binding`）。
+
+        Args:
+            logical_table: 逻辑表名。
+            shard_key: 分片键（月份键 `yyyyMM` 或时间 `datetime`）。
 
         Returns:
             str: 物理表名。
         """
-        if self._sharding_router is None:
-            return logical_table
-        return self._sharding_router.resolve(logical_table).physical_table
+        return self._resolve_shard_binding(logical_table, shard_key=shard_key).physical_table
 
     @asynccontextmanager
     async def _guard_version(self) -> AsyncGenerator[None]:

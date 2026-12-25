@@ -30,7 +30,7 @@ class TestNullRouter(UnitCase):
         """给了分片键也不改变结果（占位不路由）。"""
         router = NullShardingRouter()
 
-        assert router.resolve("biz_order", shard_key=42).physical_table == "biz_order"
+        assert router.resolve("biz_order", shard_key="202611").physical_table == "biz_order"
 
     async def test_is_sharding_port(self) -> None:
         """是合法分片端口实现（装配可直接取用）。"""

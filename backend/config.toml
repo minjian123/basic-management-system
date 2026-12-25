@@ -71,6 +71,10 @@ precreate_months_ahead = 1
 # 链校验巡检默认最近月数（含当月）
 chain_verify_months = 2
 
+[sharding]
+# 分片路由能力选择（通用按月分片；默认真实实现 monthly，显式 null 可关闭；不得留空 / 未知实现启动拒启）
+provider = "monthly"
+
 [health]
 # 就绪探针单项检查超时（毫秒）
 check_timeout_ms = 2000

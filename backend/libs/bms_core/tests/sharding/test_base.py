@@ -7,10 +7,16 @@
 
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
+from types import SimpleNamespace
+from typing import cast
+
 import pytest
+from fastapi import Request
 
 from bms_core.core.plugin import DEFAULT_CONTRACT_VERSION, NULL_PLUGIN_NAME
-from bms_core.sharding.base import ShardBinding, ShardingRouter
+from bms_core.sharding.base import ShardBinding, ShardingRouter, get_sharding_router
+from bms_core.sharding.null import NullShardingRouter
 from bms_core.testing.case import UnitCase
 
 pytestmark = pytest.mark.kiwi_id(2738)
@@ -32,6 +38,13 @@ class TestBinding(UnitCase):
 
         assert (binding.db_key, binding.physical_table) == ("tenant_t1", "biz_order_202611")
 
+    async def test_is_frozen_value_object(self) -> None:
+        """绑定结果冻结不可写（值对象）。"""
+        binding = ShardBinding()
+
+        with pytest.raises(FrozenInstanceError):
+            binding.db_key = "changed"  # pyright: ignore[reportAttributeAccessIssue]
+
 
 class TestPort(UnitCase):
     """端口：标识与抽象面。"""
@@ -46,3 +59,16 @@ class TestPort(UnitCase):
     async def test_abstract_surface(self) -> None:
         """端口面只有 `resolve` 一个方法。"""
         assert ShardingRouter.__abstractmethods__ == frozenset({"resolve"})
+
+    async def test_dependency_reads_app_state(self) -> None:
+        """依赖读取取应用装配的 `app.state.sharding_router`，公共依赖导出同源。"""
+        from bms_core.api.deps import get_sharding_router as exported_getter
+
+        router = NullShardingRouter()
+        request = cast(
+            "Request",
+            SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(sharding_router=router))),
+        )
+
+        assert get_sharding_router(request) is router
+        assert exported_getter is get_sharding_router

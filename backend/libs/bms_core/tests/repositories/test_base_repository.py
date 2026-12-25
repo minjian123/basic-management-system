@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, cast
 
 import pytest
@@ -121,18 +122,20 @@ class _Repo(BaseRepository[_Item]):
 
 
 class _Router:
-    """分片路由替身（只实现解析）。"""
+    """分片路由替身（只实现解析，记录显式分片键）。"""
 
-    def resolve(self, logical_table: str) -> ShardBinding:
+    def resolve(self, logical_table: str, *, shard_key: str | datetime | None = None) -> ShardBinding:
         """解析到物理表。
 
         Args:
             logical_table: 逻辑表名。
+            shard_key: 分片键（替身拼入物理表名以便断言显式传入）。
 
         Returns:
             ShardBinding: 绑定。
         """
-        return ShardBinding(db_key="default", physical_table=f"{logical_table}_202611")
+        suffix = shard_key if isinstance(shard_key, str) else "202611"
+        return ShardBinding(db_key="platform", physical_table=f"{logical_table}_{suffix}")
 
 
 class TestContract(UnitCase):
@@ -282,12 +285,18 @@ class TestHooks(UnitCase):
         assert repo._data_scope is scope  # pyright: ignore[reportPrivateUsage]
 
     async def test_shard_routing(self) -> None:
-        """未注入路由即逻辑表名；注入后解析为物理表。"""
+        """未注入路由即逻辑表名；注入后按显式分片键解析（绑定钩子 + 物理表薄壳）。"""
         repo = _Repo()
-        assert repo._resolve_shard("biz_order") == "biz_order"  # pyright: ignore[reportPrivateUsage]
+        assert repo._resolve_shard_binding("biz_order", shard_key="202611") == ShardBinding(  # pyright: ignore[reportPrivateUsage]
+            db_key="default", physical_table="biz_order"
+        )
+        assert repo._resolve_shard("biz_order", shard_key="202611") == "biz_order"  # pyright: ignore[reportPrivateUsage]
 
         repo._sharding_router = cast("Any", _Router())  # pyright: ignore[reportPrivateUsage]
-        assert repo._resolve_shard("biz_order") == "biz_order_202611"  # pyright: ignore[reportPrivateUsage]
+        assert repo._resolve_shard_binding("biz_order", shard_key="202611") == ShardBinding(  # pyright: ignore[reportPrivateUsage]
+            db_key="platform", physical_table="biz_order_202611"
+        )
+        assert repo._resolve_shard("biz_order", shard_key="202611") == "biz_order_202611"  # pyright: ignore[reportPrivateUsage]
 
     async def test_version_guard_translates_conflict(self) -> None:
         """版本冲突转业务错（409 语义）；正常路径原样通过。"""

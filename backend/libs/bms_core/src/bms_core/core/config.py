@@ -828,6 +828,36 @@ class PluginSelection(BaseSettings):
     """非敏感选项（键位由各实现解读；密钥不入配置 / 不入日志）。"""
 
 
+class ShardingSettings(PluginSelection):
+    """分片路由能力选择（`[sharding]`；02_01）：默认按月真实实现，空串拒启。
+
+    `provider` 可配 `monthly`（真实按月分片）或 `null`（显式关闭 / 占位）；不得留空或纯空白，
+    否则配置校验失败拒启（不静默降级为 `null`）。未知实现名 / 契约版本不兼容由插件装配拒启。
+    """
+
+    provider: str = "monthly"
+    """实现名（`monthly` 真实按月路由 / `null` 显式关闭；不得留空）。"""
+
+    @field_validator("provider")
+    @classmethod
+    def _validate_provider(cls, value: str) -> str:
+        """校验 provider 非空（空白即拒启，不静默降级）。
+
+        Args:
+            value: 配置值。
+
+        Returns:
+            str: 去首尾空白后的实现名。
+
+        Raises:
+            ValueError: 空串或纯空白。
+        """
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("sharding.provider 不得为空（应显式配置 monthly 或 null）")
+        return stripped
+
+
 class HelpPackageSettings(BaseSettings):
     """帮助包装载配置（`[help_package]`；12_01）。
 
@@ -2260,7 +2290,7 @@ class Settings(PydanticBaseSettings, BaseSettings):  # pyright: ignore[reportInc
     session: SessionSettings = Field(default_factory=SessionSettings)
     session_security: PluginSelection = Field(default_factory=PluginSelection)
     session_store: PluginSelection = Field(default_factory=PluginSelection)
-    sharding: PluginSelection = Field(default_factory=PluginSelection)
+    sharding: ShardingSettings = Field(default_factory=ShardingSettings)
     sms: SmsSettings = Field(default_factory=SmsSettings)
     sso: SsoSettings = Field(default_factory=SsoSettings)
     storage: PluginSelection = Field(default_factory=PluginSelection)

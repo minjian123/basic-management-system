@@ -401,7 +401,7 @@ PLUGIN_WIRINGS: ConcurrentStableList[PluginWiring] = ConcurrentStableList(
             "dashboard_card_registry", BaseDashboardCardRegistry, "dashboard_card_registry", "dashboard_card_registry"
         ),
         PluginWiring("data_scope", DataScope, "data_scope", None),
-        PluginWiring("sharding", ShardingRouter, "sharding", None),
+        PluginWiring("sharding", ShardingRouter, "sharding", "sharding_router"),
         PluginWiring("cache", CacheRegion, "cache", "cache"),
         PluginWiring("audit", AuditCapturer, "audit", "audit"),
         PluginWiring("task", BaseTask, "task", "task"),
@@ -459,6 +459,8 @@ def register_platform_plugins(settings: Settings, app: FastAPI, resources: Resou
         import_module(module)
     # 链路真实实现（`otel`，零参可实例化）：导入即经继承自动登记
     import_module("bms_core.tracing.otel")
+    # 分片真实实现（按月路由，零参可实例化）：导入即经继承自动登记
+    import_module("bms_core.sharding.monthly")
     register_platform_event_contracts()
     # 真实 RBAC 权限校验与数据范围（04_01 下沉基座）：实现随基座分发，服务侧只需登记数据来源
     register_rbac_permission(settings)

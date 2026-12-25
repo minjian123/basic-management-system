@@ -22,6 +22,8 @@ from bms_core.audit.events import normalize_occurred_at
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.id_bits import EPOCH_MS, TIMESTAMP_SHIFT
 from bms_core.models.base import SnowflakeId
+from bms_core.sharding.months import month_key, month_shift, parse_month
+from bms_core.sharding.registry import physical_table_name
 
 __all__ = [
     "DATA_AUDIT_RECORD_FIELDS",
@@ -148,59 +150,8 @@ _RECORD_FIELDS: ConcurrentStableDict[str, ConcurrentStableList[str]] = Concurren
 )
 
 
-def month_key(value: datetime) -> str:
-    """取时间所在月（`yyyyMM`）。
-
-    Args:
-        value: 时间（UTC naive / 带时区均可）。
-
-    Returns:
-        str: `yyyyMM`。
-    """
-    normalized = normalize_occurred_at(value)
-    return f"{normalized.year:04d}{normalized.month:02d}"
-
-
-def parse_month(month: str) -> tuple[int, int]:
-    """解析 `yyyyMM`。
-
-    Args:
-        month: 月份键。
-
-    Returns:
-        tuple[int, int]: （年，月）。
-
-    Raises:
-        ValueError: 形态非法或月份越界。
-    """
-    if len(month) != 6 or not month.isdigit():
-        raise ValueError(f"月份键非法（应为 yyyyMM）：{month!r}")
-    year, month_number = int(month[:4]), int(month[4:])
-    if not 1 <= month_number <= 12:
-        raise ValueError(f"月份键非法（月份越界）：{month!r}")
-    return year, month_number
-
-
-def month_shift(month: str, delta: int) -> str:
-    """月份加减。
-
-    Args:
-        month: 起始月份（`yyyyMM`）。
-        delta: 偏移（正数向后、负数向前）。
-
-    Returns:
-        str: 目标月份。
-
-    Raises:
-        ValueError: 起始月份非法。
-    """
-    year, month_number = parse_month(month)
-    index = year * 12 + (month_number - 1) + delta
-    return f"{index // 12:04d}{index % 12 + 1:02d}"
-
-
 def shard_table_name(log_type: str, month: str) -> str:
-    """分片物理表名（`{逻辑表名}_{yyyyMM}`）。
+    """分片物理表名（`{逻辑表名}_{yyyyMM}`；模板与月份口径经分片注册表同源）。
 
     Args:
         log_type: 日志类型。
@@ -211,8 +162,9 @@ def shard_table_name(log_type: str, month: str) -> str:
 
     Raises:
         KeyError: 日志类型未登记。
+        ParamError: 注册表未登记该逻辑表 / 月份或渲染结果非法（10001）。
     """
-    return f"{LOGIC_TABLES[log_type]}_{month}"
+    return physical_table_name(LOGIC_TABLES[log_type], month)
 
 
 def shard_of_id(record_id: int) -> str:

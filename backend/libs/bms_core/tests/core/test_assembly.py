@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
 from bms_core.audit.db_capturer import DbAuditCapturer
 from bms_core.boundary.table import TableOwnershipGuard
@@ -153,6 +153,9 @@ from bms_core.servicecall.base import (
 from bms_core.servicecall.http import HttpServiceClient
 from bms_core.session.memory import MemorySessionStore
 from bms_core.session.redis import RedisSessionStore
+from bms_core.sharding.base import get_sharding_router
+from bms_core.sharding.monthly import MonthlyShardingRouter
+from bms_core.sharding.null import NullShardingRouter
 from bms_core.storage.base import STORAGE_BUCKET
 from bms_core.storage.local import DEFAULT_ROOT, LocalObjectStorage
 from bms_core.storage.minio import MinioObjectStorage
@@ -1030,3 +1033,46 @@ class TestAssemblyFlow(AssemblyCase):
             await resources.aclose()
         assert set(providers) == set(BASE_PLUGIN_KEYS)
         assert providers.get("redis_client") == "redis"
+
+
+class TestShardingAssembly(AssemblyCase):
+    """分片路由装配：默认 monthly、可切 null、未知 provider 拒启与依赖读取。"""
+
+    async def test_default_provider_is_monthly_and_dependency_reads_state(self) -> None:
+        """默认装配 monthly 并落 `app.state.sharding_router`；依赖读取返回同一实例。"""
+        self.register_platform()
+        app = _state_app()
+        resources = ResourceManager()
+        try:
+            providers = await assemble_plugins(app, self.cfg, resources, only=ConcurrentStableList(["sharding"]))
+            state = cast("Any", app.state)
+            assert providers.get("sharding") == "monthly"
+            assert isinstance(state.sharding_router, MonthlyShardingRouter)
+            request = cast("Request", SimpleNamespace(app=SimpleNamespace(state=state)))
+            assert get_sharding_router(request) is state.sharding_router
+        finally:
+            await resources.aclose()
+
+    async def test_null_provider_switch(self) -> None:
+        """显式配置 `provider="null"` 解析到占位实现。"""
+        self.register_platform()
+        self.monkeypatch.setattr(self.cfg.sharding, "provider", "null")
+        app = _state_app()
+        resources = ResourceManager()
+        try:
+            providers = await assemble_plugins(app, self.cfg, resources, only=ConcurrentStableList(["sharding"]))
+            assert providers.get("sharding") == "null"
+            assert isinstance(cast("Any", app.state).sharding_router, NullShardingRouter)
+        finally:
+            await resources.aclose()
+
+    async def test_unknown_provider_rejected(self) -> None:
+        """未知 provider 在装配期抛 `PluginError` 拒启。"""
+        self.register_platform()
+        self.monkeypatch.setattr(self.cfg.sharding, "provider", "missing")
+        resources = ResourceManager()
+        try:
+            with pytest.raises(PluginError, match="sharding"):
+                await assemble_plugins(_state_app(), self.cfg, resources, only=ConcurrentStableList(["sharding"]))
+        finally:
+            await resources.aclose()
