@@ -3715,6 +3715,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/monitor/dependencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dependencies
+         * @description 依赖状态查询（DB / Redis / MinIO 及既有 catalog 等非必需项）。
+         *
+         *     需要 `monitor:view` 权限；单项失败按项返回不使整个请求 5xx。
+         *
+         *     Args:
+         *         request: 请求对象（声明读取审计）。
+         *         registry: 应用装配的健康检查注册表。
+         *
+         *     Returns:
+         *         ApiResponse[MonitorDependenciesView]: 统一响应，data 为依赖状态视图。
+         */
+        get: operations["get_dependencies_api_v1_monitor_dependencies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitor/grafana": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Grafana
+         * @description Grafana 入口配置解析（启用 / 未启用与原因；敏感值不返回）。
+         *
+         *     需要 `monitor:view` 权限。
+         *
+         *     Args:
+         *         request: 请求对象（声明读取审计）。
+         *         config_source: 系统参数取数来源（租户值优先，缺失 / 非法回落 `[monitor]`）。
+         *
+         *     Returns:
+         *         ApiResponse[MonitorGrafanaView]: 统一响应，data 为 Grafana 入口视图。
+         */
+        get: operations["get_grafana_api_v1_monitor_grafana_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operation-logs": {
         parameters: {
             query?: never;
@@ -7949,6 +8007,34 @@ export interface components {
              */
             code: number;
             data?: components["schemas"]["MessagesPayload"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[MonitorDependenciesView] */
+        ApiResponse_MonitorDependenciesView_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["MonitorDependenciesView"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[MonitorGrafanaView] */
+        ApiResponse_MonitorGrafanaView_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["MonitorGrafanaView"] | null;
             /**
              * Message
              * @default ok
@@ -15105,6 +15191,89 @@ export interface components {
              * @default false
              */
             tenant_base: boolean;
+        };
+        /**
+         * MonitorDependenciesView
+         * @description 依赖状态查询结果。
+         */
+        MonitorDependenciesView: {
+            /**
+             * Checks
+             * @description 依赖检查项结果（注册顺序稳定）
+             */
+            checks: components["schemas"]["MonitorDependencyItem"][];
+            /**
+             * Ok
+             * @description 全部必需依赖项是否健康
+             */
+            ok: boolean;
+        };
+        /**
+         * MonitorDependencyItem
+         * @description 单个依赖检查项结果。
+         */
+        MonitorDependencyItem: {
+            /**
+             * Error
+             * @description 未健康时的异常类名；健康为 null
+             */
+            error?: string | null;
+            /**
+             * Name
+             * @description 依赖项标识（database / redis / minio / catalog 等）
+             */
+            name: string;
+            /**
+             * Ok
+             * @description 检查项是否健康
+             */
+            ok: boolean;
+            /**
+             * Required
+             * @description 是否参与整体就绪判定（catalog 等非必需项为 false）
+             */
+            required: boolean;
+        };
+        /**
+         * MonitorGrafanaView
+         * @description Grafana 入口配置解析结果。
+         */
+        MonitorGrafanaView: {
+            /**
+             * Base Url
+             * @description 规范化 Grafana 基址（不含凭据）；未启用为 null
+             */
+            base_url?: string | null;
+            /**
+             * Dashboard Path
+             * @description 规范化默认看板路径；未启用为 null
+             */
+            dashboard_path?: string | null;
+            /**
+             * Embed Enabled
+             * @description 是否偏好嵌入形态（来自配置）
+             */
+            embed_enabled: boolean;
+            /**
+             * Enabled
+             * @description 入口是否可用（开关开启且基址合法非空）
+             */
+            enabled: boolean;
+            /**
+             * Mode
+             * @description 入口形态：iframe / redirect；未启用为 null
+             */
+            mode?: string | null;
+            /**
+             * Reason
+             * @description 未启用原因码：disabled / base_url_missing；启用为 null
+             */
+            reason?: string | null;
+            /**
+             * Url
+             * @description 看板地址（规范化基址 + 看板路径）；未启用为 null
+             */
+            url?: string | null;
         };
         /**
          * MyMenuButton
@@ -29694,6 +29863,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    get_dependencies_api_v1_monitor_dependencies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MonitorDependenciesView_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    get_grafana_api_v1_monitor_grafana_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MonitorGrafanaView_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
                 };
             };
             /** @description 限流 */

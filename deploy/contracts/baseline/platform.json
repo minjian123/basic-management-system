@@ -2677,6 +2677,60 @@
         "title": "ApiResponse[MessagesPayload]",
         "type": "object"
       },
+      "ApiResponse_MonitorDependenciesView_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonitorDependenciesView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[MonitorDependenciesView]",
+        "type": "object"
+      },
+      "ApiResponse_MonitorGrafanaView_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonitorGrafanaView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[MonitorGrafanaView]",
+        "type": "object"
+      },
       "ApiResponse_MyMenuResponse_": {
         "additionalProperties": false,
         "properties": {
@@ -14267,6 +14321,153 @@
           "status"
         ],
         "title": "ModuleResponse",
+        "type": "object"
+      },
+      "MonitorDependenciesView": {
+        "additionalProperties": false,
+        "description": "依赖状态查询结果。",
+        "properties": {
+          "checks": {
+            "description": "依赖检查项结果（注册顺序稳定）",
+            "items": {
+              "$ref": "#/components/schemas/MonitorDependencyItem"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "ok": {
+            "description": "全部必需依赖项是否健康",
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "checks"
+        ],
+        "title": "MonitorDependenciesView",
+        "type": "object"
+      },
+      "MonitorDependencyItem": {
+        "additionalProperties": false,
+        "description": "单个依赖检查项结果。",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "未健康时的异常类名；健康为 null",
+            "title": "Error"
+          },
+          "name": {
+            "description": "依赖项标识（database / redis / minio / catalog 等）",
+            "title": "Name",
+            "type": "string"
+          },
+          "ok": {
+            "description": "检查项是否健康",
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "required": {
+            "description": "是否参与整体就绪判定（catalog 等非必需项为 false）",
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "ok",
+          "required"
+        ],
+        "title": "MonitorDependencyItem",
+        "type": "object"
+      },
+      "MonitorGrafanaView": {
+        "additionalProperties": false,
+        "description": "Grafana 入口配置解析结果。",
+        "properties": {
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "规范化 Grafana 基址（不含凭据）；未启用为 null",
+            "title": "Base Url"
+          },
+          "dashboard_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "规范化默认看板路径；未启用为 null",
+            "title": "Dashboard Path"
+          },
+          "embed_enabled": {
+            "description": "是否偏好嵌入形态（来自配置）",
+            "title": "Embed Enabled",
+            "type": "boolean"
+          },
+          "enabled": {
+            "description": "入口是否可用（开关开启且基址合法非空）",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "入口形态：iframe / redirect；未启用为 null",
+            "title": "Mode"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "未启用原因码：disabled / base_url_missing；启用为 null",
+            "title": "Reason"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "看板地址（规范化基址 + 看板路径）；未启用为 null",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "enabled",
+          "embed_enabled"
+        ],
+        "title": "MonitorGrafanaView",
         "type": "object"
       },
       "MyMenuButton": {
@@ -35705,6 +35906,150 @@
         "summary": "Get Module",
         "tags": [
           "module"
+        ]
+      }
+    },
+    "/api/v1/monitor/dependencies": {
+      "get": {
+        "description": "依赖状态查询（DB / Redis / MinIO 及既有 catalog 等非必需项）。\n\n需要 `monitor:view` 权限；单项失败按项返回不使整个请求 5xx。\n\nArgs:\n    request: 请求对象（声明读取审计）。\n    registry: 应用装配的健康检查注册表。\n\nReturns:\n    ApiResponse[MonitorDependenciesView]: 统一响应，data 为依赖状态视图。",
+        "operationId": "get_dependencies_api_v1_monitor_dependencies_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MonitorDependenciesView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Get Dependencies",
+        "tags": [
+          "monitor"
+        ]
+      }
+    },
+    "/api/v1/monitor/grafana": {
+      "get": {
+        "description": "Grafana 入口配置解析（启用 / 未启用与原因；敏感值不返回）。\n\n需要 `monitor:view` 权限。\n\nArgs:\n    request: 请求对象（声明读取审计）。\n    config_source: 系统参数取数来源（租户值优先，缺失 / 非法回落 `[monitor]`）。\n\nReturns:\n    ApiResponse[MonitorGrafanaView]: 统一响应，data 为 Grafana 入口视图。",
+        "operationId": "get_grafana_api_v1_monitor_grafana_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MonitorGrafanaView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Get Grafana",
+        "tags": [
+          "monitor"
         ]
       }
     },

@@ -8,7 +8,7 @@
 
 from bms_core.core.capability import BaseNullObject
 from bms_core.core.concurrent import ConcurrentStableDict
-from bms_core.core.exceptions import NotFoundError
+from bms_core.core.exceptions import NotFoundError, ServiceUnavailableError
 from bms_core.storage.base import (
     DEFAULT_PART_SIZE,
     DEFAULT_PRESIGN_TTL,
@@ -94,6 +94,14 @@ class NullObjectStorage(BaseObjectStorage, BaseNullObject):
             PresignedUrl: 占位预签名结果（url 为 `NULL_PRESIGNED_URL`）。
         """
         return PresignedUrl(url=NULL_PRESIGNED_URL, expires_in=expires_in, method=method)
+
+    async def ping(self) -> None:
+        """对象存储能力未启用（null 占位）：明确不可用。
+
+        Raises:
+            ServiceUnavailableError: 恒抛（`10007` / 503），供健康检查回传明确不可用状态。
+        """
+        raise ServiceUnavailableError("对象存储能力未启用（provider=null）")
 
 
 class NullMultipartUpload(BaseMultipartUpload, BaseNullObject):

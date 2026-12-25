@@ -14,7 +14,7 @@ import hashlib
 from datetime import timedelta
 from typing import Any
 
-from bms_core.core.exceptions import NotFoundError
+from bms_core.core.exceptions import NotFoundError, ServiceUnavailableError
 from bms_core.storage.base import (
     DEFAULT_PRESIGN_TTL,
     STORAGE_BUCKET,
@@ -137,6 +137,17 @@ class MinioObjectStorage(BaseObjectStorage):
         else:
             url = await asyncio.to_thread(client.presigned_get_object, self._bucket, key, expires)
         return PresignedUrl(url=str(url), expires_in=expires_in, method=method)
+
+    async def ping(self) -> None:
+        """连通性探测：经 SDK `bucket_exists` 做真实 HTTP 请求；桶不存在记为不可用。
+
+        Raises:
+            ServiceUnavailableError: 桶不存在或不可访问。
+        """
+        client = self._ensure_client()
+        exists = await asyncio.to_thread(client.bucket_exists, self._bucket)
+        if not exists:
+            raise ServiceUnavailableError("MinIO 存储桶不存在或不可访问")
 
     def _ensure_client(self) -> Any:
         """惰性导入 SDK 并构造客户端（不建连）。

@@ -40,6 +40,7 @@ from bms_platform.domains.log.api.logs import login_router as login_log_api
 from bms_platform.domains.log.api.logs import router as operation_log_api
 from bms_platform.domains.menu_form.api import form_key, menu
 from bms_platform.domains.menu_form.api import help as menu_help
+from bms_platform.domains.monitor.api import monitor as monitor_api
 from bms_platform.domains.permission_meta.api import icon, permission, permission_meta
 from bms_platform.domains.platform_config.api import configs, internal_config, query_scheme
 from bms_platform.domains.platform_registry.api import (
@@ -183,6 +184,8 @@ api_router = mount_service_routers(
             help_reader_api.router,
             help_manage_api.router,
             help_packages_api.router,
+            # 系统监控（03_01）：依赖状态 / Grafana 入口
+            monitor_api.router,
         ]
     )
 )

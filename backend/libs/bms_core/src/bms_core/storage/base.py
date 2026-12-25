@@ -217,6 +217,16 @@ class BaseObjectStorage(BasePluggable, ABC):
             PresignedUrl: 预签名结果。
         """
 
+    async def ping(self) -> None:
+        """探测对象存储可用性（健康检查统一入口；非抽象默认视为可用）。
+
+        远程实现应覆写为真实连通探测；不可用时抛出异常（异常类名由健康检查聚合层回传，
+        不向调用方泄露地址 / 凭据 / 堆栈）。
+
+        Returns:
+            None: 可用时正常返回。
+        """
+
 
 class BaseMultipartUpload(BasePluggable, ABC):
     """分片上传契约：初始化 / 分片 / 合并 / 取消 / 秒传判定（分片状态机与孤儿回收归上层）。"""

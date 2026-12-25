@@ -5,6 +5,8 @@
 - `DatabaseHealthCheck`：`database` 检查项——经 `EngineRegistry` 取平台引擎（本服务平台库）执行 `SELECT 1`。
 - `CatalogHealthCheck`：`catalog` 检查项——服务目录快照可达性（`platform` 本地权威 / 其余服务经契约）；
   **非必需项**（`required=False`）：失败只标记降级可见，不产生 503（06_01）。
+- `MinioHealthCheck`：`minio` 检查项——经统一对象存储能力域 (`BaseObjectStorage.ping`) 探测；
+  `provider=null` / 未装配时明确不可用（`ServiceUnavailableError`）；**必需项**（与 database / redis 一致）。
 - 检查项**不自行捕获异常**：IO 异常 / 超时统一由 `BaseHealthCheckRegistry.aggregate` 兜底为异常类名，
   避免各检查项重复 try/except 与错误泄漏口径漂移；检查项 `name` 取 `DEPENDENCIES`（与降级 / 熔断 / 指标同源）。
 """
@@ -16,10 +18,12 @@ from redis.asyncio import Redis
 from sqlalchemy import text
 
 from bms_core.core.capability import BaseAsyncResource
+from bms_core.core.exceptions import ServiceUnavailableError
 from bms_core.db.registry import PLATFORM_DB_KEY, EngineRegistry
 from bms_core.health.base import BaseHealthCheck, HealthCheckResult
+from bms_core.storage.base import BaseObjectStorage
 
-__all__ = ["CATALOG_CHECK_KEY", "CatalogHealthCheck", "DatabaseHealthCheck", "RedisHealthCheck"]
+__all__ = ["CATALOG_CHECK_KEY", "CatalogHealthCheck", "DatabaseHealthCheck", "MinioHealthCheck", "RedisHealthCheck"]
 
 CATALOG_CHECK_KEY = "catalog"
 """服务目录检查项键（`/readyz` 消费方按此键联动 `bms_catalog_degraded` 指标；08_02）。"""
@@ -116,6 +120,46 @@ class DatabaseHealthCheck(BaseHealthCheck):
         engine = await self._registry.get(PLATFORM_DB_KEY)
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
+        return HealthCheckResult(name=self.key, ok=True)
+
+
+class MinioHealthCheck(BaseHealthCheck):
+    """`minio` 检查项：经统一对象存储能力域 `ping` 探测（必需项）。"""
+
+    def __init__(self, app: FastAPI) -> None:
+        """初始化。
+
+        Args:
+            app: 应用实例（检查时从 `app.state.object_storage` 取统一对象存储实例，避免装配顺序耦合）。
+        """
+        self._app = app
+
+    @property
+    def key(self) -> str:
+        """检查项键（取 `DEPENDENCIES` 的 `minio`）。"""
+        return "minio"
+
+    def describe(self) -> str:
+        """元信息描述。
+
+        Returns:
+            str: 检查项说明。
+        """
+        return f"对象存储健康检查（{self.key}）"
+
+    async def check(self) -> HealthCheckResult:
+        """经对象存储能力域执行连通探测。
+
+        Returns:
+            HealthCheckResult: 就绪结果；异常由聚合层兜底为异常类名。
+
+        Raises:
+            ServiceUnavailableError: 对象存储能力未装配。
+        """
+        storage = getattr(getattr(self._app, "state", None), "object_storage", None)
+        if not isinstance(storage, BaseObjectStorage):
+            raise ServiceUnavailableError("对象存储能力未装配")
+        await storage.ping()
         return HealthCheckResult(name=self.key, ok=True)
 
 

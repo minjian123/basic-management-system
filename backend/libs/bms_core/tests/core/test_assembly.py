@@ -695,13 +695,14 @@ class TestCapabilityFactories(AssemblyCase):
         assert isinstance(built, DefaultCaptcha)
         assert isinstance(DefaultPasswordPolicyFactory(self.cfg).create(), DefaultPasswordPolicy)
 
-    async def test_health_registry_registers_three_checks(self) -> None:
-        """健康检查注册表：内存 / 目录三项检查全部登记（资源表另给，不动装配态）。"""
+    async def test_health_registry_registers_four_checks(self) -> None:
+        """健康检查注册表：redis / database / minio / catalog 四项检查全部登记（资源表另给，不动装配态）。"""
         resources = ResourceManager()
         built = HealthCheckRegistryFactory(self.cfg, self.platform, resources).create()
         assert isinstance(built, HealthCheckRegistry)
-        assert len(built.checks()) == 3
-        assert len({check.key for check in built.checks()}) == 3
+        assert len(built.checks()) == 4
+        assert len({check.key for check in built.checks()}) == 4
+        assert "minio" in {check.key for check in built.checks()}
 
 
 class TestStateSlotFactories(AssemblyCase):
