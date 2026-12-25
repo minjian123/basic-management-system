@@ -1124,7 +1124,7 @@ module = "backend/libs/bms_core/src/bms_core/services/table_registry.py"
 const = "TABLE_OWNERSHIP"
 owner_every_service = "*"
 infrastructure_tables = ["sys_outbox", "sys_event_consumed", "sys_event_dead_letter"]
-exempt_modules = ["services/table_registry.py", "registry/forms.py"]
+exempt_modules = ["services/table_registry.py", "registry/forms.py", "sharding/registry.py"]
 no_domain_tables = ["demo"]
 
 # 服务目录（服务标识与表前缀登记）
