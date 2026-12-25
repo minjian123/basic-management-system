@@ -49,7 +49,6 @@ from bms_core.jobs.runner import JobRunner
 from bms_core.jobs.spec import JobSubmission
 from bms_core.lock.base import BaseDistributedLock
 from bms_core.models.platform.backup import (
-    BACKUP_LOG_STATUS_FAILED,
     BACKUP_LOG_STATUS_RUNNING,
     BACKUP_TARGET_MINIO,
     BACKUP_TASK_STATUS_DISABLED,
@@ -59,7 +58,7 @@ from bms_core.models.platform.backup import (
     SysBackupTask,
 )
 from bms_core.ratelimit.base import BaseRateLimiter, RateLimitDecision, RateLimitRule
-from bms_platform.domains.backup.jobs import BACKUP_PLACEHOLDER_MESSAGE, BackupRunJob
+from bms_platform.domains.backup.jobs import BackupRunJob
 from bms_platform.domains.backup.repositories.task import BackupLogRepository, BackupTaskRepository
 from bms_platform.domains.backup.schemas.backup import (
     BackupTaskCreateRequest,
@@ -761,35 +760,10 @@ class TestTaskTrigger(_BackupServiceCase):
         assert len(idempotency.released) == 1
 
 
-class TestPlaceholderJob(_BackupServiceCase):
-    """`platform.backup.run` 最小占位 handler。"""
+class TestRunJobFallbacks(_BackupServiceCase):
+    """`platform.backup.run` handler 负载校验与旧占位收敛方法保留。"""
 
-    async def test_placeholder_marks_running_log_failed(self) -> None:
-        """有 log_id 且记录 running：收敛 failed 并返回不可重试失败。"""
-        task = await self.create_task(suffix="ph")
-        log = await self.seed_log(int(task.id), status=BACKUP_LOG_STATUS_RUNNING)
-        ctx = JobContext(
-            job_id=1,
-            job_type=BACKUP_RUN_JOB_TYPE,
-            service_key="platform",
-            db_key="platform_platform",
-            payload=ConcurrentStableDict({"log_id": int(log.id)}),
-            open_session=lambda: _yield_session(self.session),
-        )
-
-        result = await BackupRunJob().run(ctx)
-
-        assert isinstance(result, JobResult)
-        assert result.status == "failed" and result.retryable is False
-        assert result.message == BACKUP_PLACEHOLDER_MESSAGE
-        assert result.output is not None and result.output.get("log_id") == int(log.id)
-        fresh = await BackupLogRepository(self.session).get(int(log.id))
-        assert fresh is not None
-        assert fresh.status == BACKUP_LOG_STATUS_FAILED
-        assert fresh.error_msg == BACKUP_PLACEHOLDER_MESSAGE
-        assert fresh.finished_at is not None
-
-    async def test_placeholder_missing_or_invalid_log_id(self) -> None:
+    async def test_run_job_missing_or_invalid_log_id(self) -> None:
         """缺 log_id / 非整数 log_id 不访问会话，返回不可重试失败。"""
         payloads: ConcurrentStableList[ConcurrentStableDict[str, object]] = ConcurrentStableList(
             (
@@ -809,24 +783,14 @@ class TestPlaceholderJob(_BackupServiceCase):
 
             result = await BackupRunJob().run(ctx)
 
+            assert isinstance(result, JobResult)
             assert result.status == "failed" and result.retryable is False
-            assert result.output is not None and "placeholder" in result.output
+            assert result.message == "备份作业负载缺少有效 log_id"
 
-    async def test_placeholder_non_running_and_truncation(self) -> None:
-        """记录不存在也返回失败；失败记录再次收敛返回 False；错误摘要按 512 截断。"""
+    async def test_mark_placeholder_failed_truncation_and_idempotency(self) -> None:
+        """旧收敛仓储方法：首次命中截断 512，再次收敛返回 False（非 running）。"""
         task = await self.create_task(suffix="ph2")
         log = await self.seed_log(int(task.id), status=BACKUP_LOG_STATUS_RUNNING)
-        ctx = JobContext(
-            job_id=2,
-            job_type=BACKUP_RUN_JOB_TYPE,
-            service_key="platform",
-            db_key="platform_platform",
-            payload=ConcurrentStableDict({"log_id": 9000000000000000999}),
-            open_session=lambda: _yield_session(self.session),
-        )
-        missing = await BackupRunJob().run(ctx)
-        assert missing.status == "failed"
-
         repo = BackupLogRepository(self.session)
         updated = await repo.mark_placeholder_failed(int(log.id), message="x" * 600, now=_FIXED_NOW)
         await self.session.commit()

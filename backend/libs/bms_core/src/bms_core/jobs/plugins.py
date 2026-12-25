@@ -32,14 +32,19 @@ def ensure_job_plugins(settings: Settings | None = None) -> None:
     ):
         import_module(module)
     from bms_core.core.assembly import (
+        Dm8BackupExecutorFactory,
         HttpServiceClientFactory,
         HttpxHttpClientFactory,
         HttpxWebhookSenderFactory,
+        LocalBackupExecutorFactory,
         LocalMultipartUploadFactory,
         LocalObjectStorageFactory,
         MinioMultipartUploadFactory,
         MinioObjectStorageFactory,
+        MysqlBackupExecutorFactory,
+        PostgresBackupExecutorFactory,
         PrometheusMetricsFactory,
+        RedisDistributedLockFactory,
         RedisRateLimiterFactory,
     )
     from bms_core.oauth.jwt import JwtServiceTokenIssuerFactory
@@ -48,6 +53,11 @@ def ensure_job_plugins(settings: Settings | None = None) -> None:
     registrations = (
         ("object_storage", "local", LocalObjectStorageFactory(resolved)),
         ("object_storage", "minio", MinioObjectStorageFactory(resolved)),
+        ("backup_executor", "local", LocalBackupExecutorFactory(resolved)),
+        ("backup_executor", "mysql", MysqlBackupExecutorFactory(resolved)),
+        ("backup_executor", "postgres", PostgresBackupExecutorFactory(resolved)),
+        ("backup_executor", "dm8", Dm8BackupExecutorFactory(resolved)),
+        ("distributed_lock", "redis", RedisDistributedLockFactory(resolved)),
         ("multipart_upload", "local", LocalMultipartUploadFactory(resolved)),
         ("multipart_upload", "minio", MinioMultipartUploadFactory(resolved)),
         ("rate_limiter", "redis", RedisRateLimiterFactory(resolved)),

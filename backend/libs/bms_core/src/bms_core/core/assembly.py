@@ -21,6 +21,7 @@ from bms_core.archive.base import BaseArchivePolicy, BaseArchiveQueryRouter
 from bms_core.audit.base import AuditCapturer
 from bms_core.audit.db_capturer import DbAuditCapturer
 from bms_core.audit.hashchain import BaseHashChain
+from bms_core.backup.base import BACKUP_EXECUTOR_KEY, BaseBackupExecutor
 from bms_core.boundary.base import BaseDataOwnershipGuard
 from bms_core.boundary.directory import known_prefixes, known_services, known_tables
 from bms_core.boundary.exceptions import load_exceptions, validate_exceptions
@@ -360,6 +361,7 @@ PLUGIN_WIRINGS: ConcurrentStableList[PluginWiring] = ConcurrentStableList(
         PluginWiring("data_source", BaseDataSource, "data_source", "data_source"),
         PluginWiring("dict_translator", BaseDictTranslator, "dict_translator", "dict_translator"),
         PluginWiring("object_storage", BaseObjectStorage, "storage", "object_storage"),
+        PluginWiring("backup_executor", BaseBackupExecutor, "backup_executor", "backup_executor"),
         PluginWiring("multipart_upload", BaseMultipartUpload, "multipart_upload", "multipart_upload"),
         PluginWiring("llm_provider", BaseLlmProvider, "llm_provider", "llm_provider"),
         PluginWiring("search_index", BaseSearchIndex, "search_index", "search_index"),
@@ -474,6 +476,10 @@ def register_platform_plugins(settings: Settings, app: FastAPI, resources: Resou
     register_plugin("health_check_registry", "local", HealthCheckRegistryFactory(settings, app, resources))
     register_plugin("object_storage", "local", LocalObjectStorageFactory(settings))
     register_plugin("object_storage", "minio", MinioObjectStorageFactory(settings))
+    register_plugin("backup_executor", "local", LocalBackupExecutorFactory(settings))
+    register_plugin("backup_executor", "mysql", MysqlBackupExecutorFactory(settings))
+    register_plugin("backup_executor", "postgres", PostgresBackupExecutorFactory(settings))
+    register_plugin("backup_executor", "dm8", Dm8BackupExecutorFactory(settings))
     register_plugin("multipart_upload", "local", LocalMultipartUploadFactory(settings))
     register_plugin("multipart_upload", "minio", MinioMultipartUploadFactory(settings))
     register_plugin("redis_client", "redis", RedisRedisClientFactory(settings))
@@ -897,6 +903,187 @@ class MinioObjectStorageFactory(BasePluginFactory[BaseObjectStorage]):
             secret_key=minio_settings.secret_key,
             bucket=cast("str", bucket),
             secure=minio_settings.secure,
+        )
+
+
+def _backup_executor_option_str(options: ConcurrentStableDict[str, object], key: str, default: str) -> str:
+    """取 `[backup_executor].options` 非空字符串项（缺省 / 空白回落缺省值）。
+
+    Args:
+        options: 执行器选项映射。
+        key: 选项键。
+        default: 缺省值。
+
+    Returns:
+        str: 选项值或缺省值。
+    """
+    raw = options.get(key)
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return default
+
+
+def _backup_executor_option_int(options: ConcurrentStableDict[str, object], key: str, default: int) -> int:
+    """取 `[backup_executor].options` 正整数项（非法 / 非正回落缺省值）。
+
+    Args:
+        options: 执行器选项映射。
+        key: 选项键。
+        default: 缺省值。
+
+    Returns:
+        int: 选项值或缺省值。
+    """
+    raw = options.get(key)
+    if isinstance(raw, bool):
+        return default
+    value = 0
+    if isinstance(raw, (int, float)):
+        value = int(raw)
+    elif isinstance(raw, str) and raw.strip():
+        try:
+            value = int(raw.strip())
+        except ValueError:
+            return default
+    return value if value > 0 else default
+
+
+class LocalBackupExecutorFactory(BasePluginFactory[BaseBackupExecutor]):
+    """本地备份执行器工厂（SQLite / 本地文件真实实现）。"""
+
+    plugin_key: str = BACKUP_EXECUTOR_KEY
+    plugin_name: str = "local"
+
+    def __init__(self, settings: Settings) -> None:
+        """初始化。
+
+        Args:
+            settings: 应用配置。
+        """
+        self._settings = settings
+
+    def create(self, options: None = None) -> BaseBackupExecutor:
+        """构造本地备份执行器。
+
+        Args:
+            options: 未使用（零参口径）。
+
+        Returns:
+            BaseBackupExecutor: 本地备份执行器。
+        """
+        from bms_core.backup.local import LocalBackupExecutor
+
+        return LocalBackupExecutor()
+
+
+class MysqlBackupExecutorFactory(BasePluginFactory[BaseBackupExecutor]):
+    """MySQL dump 执行器工厂（工具路径 / 超时取 `[backup_executor].options`）。"""
+
+    plugin_key: str = BACKUP_EXECUTOR_KEY
+    plugin_name: str = "mysql"
+
+    def __init__(self, settings: Settings) -> None:
+        """初始化。
+
+        Args:
+            settings: 应用配置。
+        """
+        self._settings = settings
+
+    def create(self, options: None = None) -> BaseBackupExecutor:
+        """构造 MySQL 备份执行器。
+
+        Args:
+            options: 未使用（零参口径）。
+
+        Returns:
+            BaseBackupExecutor: MySQL dump 执行器。
+        """
+        from bms_core.backup.dump import DEFAULT_DUMP_TIMEOUT_SECONDS
+        from bms_core.backup.mysql import MysqlBackupExecutor
+
+        raw_options = self._settings.backup_executor.options
+        return MysqlBackupExecutor(
+            binary=_backup_executor_option_str(raw_options, "mysqldump_bin", "mysqldump"),
+            settings=self._settings,
+            dump_timeout_seconds=_backup_executor_option_int(
+                raw_options, "dump_timeout_seconds", DEFAULT_DUMP_TIMEOUT_SECONDS
+            ),
+        )
+
+
+class PostgresBackupExecutorFactory(BasePluginFactory[BaseBackupExecutor]):
+    """PostgreSQL dump 执行器工厂（工具路径 / 超时取 `[backup_executor].options`）。"""
+
+    plugin_key: str = BACKUP_EXECUTOR_KEY
+    plugin_name: str = "postgres"
+
+    def __init__(self, settings: Settings) -> None:
+        """初始化。
+
+        Args:
+            settings: 应用配置。
+        """
+        self._settings = settings
+
+    def create(self, options: None = None) -> BaseBackupExecutor:
+        """构造 PostgreSQL 备份执行器。
+
+        Args:
+            options: 未使用（零参口径）。
+
+        Returns:
+            BaseBackupExecutor: PostgreSQL dump 执行器。
+        """
+        from bms_core.backup.dump import DEFAULT_DUMP_TIMEOUT_SECONDS
+        from bms_core.backup.postgres import PostgresBackupExecutor
+
+        raw_options = self._settings.backup_executor.options
+        return PostgresBackupExecutor(
+            binary=_backup_executor_option_str(raw_options, "pg_dump_bin", "pg_dump"),
+            settings=self._settings,
+            dump_timeout_seconds=_backup_executor_option_int(
+                raw_options, "dump_timeout_seconds", DEFAULT_DUMP_TIMEOUT_SECONDS
+            ),
+        )
+
+
+class Dm8BackupExecutorFactory(BasePluginFactory[BaseBackupExecutor]):
+    """达梦 DM8 dexp 执行器工厂（工具路径 / 临时目录 / 超时取 `[backup_executor].options`）。"""
+
+    plugin_key: str = BACKUP_EXECUTOR_KEY
+    plugin_name: str = "dm8"
+
+    def __init__(self, settings: Settings) -> None:
+        """初始化。
+
+        Args:
+            settings: 应用配置。
+        """
+        self._settings = settings
+
+    def create(self, options: None = None) -> BaseBackupExecutor:
+        """构造达梦 DM8 备份执行器。
+
+        Args:
+            options: 未使用（零参口径）。
+
+        Returns:
+            BaseBackupExecutor: DM8 dump 执行器。
+        """
+        from bms_core.backup.dm8 import Dm8BackupExecutor
+        from bms_core.backup.dump import DEFAULT_DUMP_TIMEOUT_SECONDS
+
+        raw_options = self._settings.backup_executor.options
+        raw_workdir = raw_options.get("workdir")
+        workdir = raw_workdir.strip() if isinstance(raw_workdir, str) and raw_workdir.strip() else None
+        return Dm8BackupExecutor(
+            binary=_backup_executor_option_str(raw_options, "dexp_bin", "dexp"),
+            settings=self._settings,
+            workdir=workdir,
+            dump_timeout_seconds=_backup_executor_option_int(
+                raw_options, "dump_timeout_seconds", DEFAULT_DUMP_TIMEOUT_SECONDS
+            ),
         )
 
 

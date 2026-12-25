@@ -92,6 +92,10 @@ METRIC_NAMES: ConcurrentStableList[str] = ConcurrentStableList(
         "bms_webhook_push_total",
         "bms_webhook_push_backlog",
         "bms_webhook_auto_disabled_total",
+        "bms_backup_run_total",
+        "bms_backup_run_duration_seconds",
+        "bms_backup_last_success_timestamp_seconds",
+        "bms_backup_cleanup_total",
     )
 )
 """候选指标名清单（架构「指标采集」节六类 + 服务边界跨库访问计数 + 发件箱投递 + 库数量 + 阶段度量）：
@@ -110,7 +114,9 @@ METRIC_NAMES: ConcurrentStableList[str] = ConcurrentStableList(
 工作流引擎（01_02）：执行计数与延迟（`operation` / `result`）、快照错误计数（`reason`）/
 开放接口调用（03_02）：调用量 / 失败 / 限流（`method` / `status`）、失败率告警计数与配额告警 / 超限计数 /
 网络回调推送（04_02）：投递尝试计数（`result` ∈ success / failed / retry，成功率与失败率由此派生）、
-积压待重试数（gauge）与连续失败自动停用计数。"""
+积压待重试数（gauge）与连续失败自动停用计数 /
+备份执行（05_02）：执行计数（`target` / `result`）、耗时直方图（`target` / `result`）、
+最近成功完成时间（gauge，`target`）与清理结果计数（`result`，供备份成功 SLO 规则消费）。"""
 
 MetricLabels = Mapping[str, str]
 """指标标签集（维度键值，如 `{"route": "/api/v1/users", "method": "GET"}`）。"""

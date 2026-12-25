@@ -14,6 +14,7 @@ import hashlib
 from datetime import timedelta
 from typing import Any
 
+from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.exceptions import NotFoundError, ServiceUnavailableError
 from bms_core.storage.base import (
     DEFAULT_PRESIGN_TTL,
@@ -148,6 +149,32 @@ class MinioObjectStorage(BaseObjectStorage):
         exists = await asyncio.to_thread(client.bucket_exists, self._bucket)
         if not exists:
             raise ServiceUnavailableError("MinIO 存储桶不存在或不可访问")
+
+    async def list_keys(self, prefix: str = "") -> ConcurrentStableList[str]:
+        """按前缀列举桶内对象 key（SDK `list_objects` 递归列举，返回升序列表）。
+
+        Args:
+            prefix: 对象 key 前缀（空串表示全部）。
+
+        Returns:
+            ConcurrentStableList[str]: 命中的对象 key 列表（升序）。
+        """
+        client = self._ensure_client()
+        return await asyncio.to_thread(self._list_sync, client, prefix)
+
+    def _list_sync(self, client: Any, prefix: str) -> ConcurrentStableList[str]:
+        """同步列举对象 key（线程内执行）。
+
+        Args:
+            client: MinIO 客户端。
+            prefix: 对象 key 前缀。
+
+        Returns:
+            ConcurrentStableList[str]: 命中的对象 key 列表（升序）。
+        """
+        objects = client.list_objects(self._bucket, prefix=prefix or None, recursive=True)
+        keys = sorted(str(item.object_name) for item in objects)
+        return ConcurrentStableList(keys)
 
     def _ensure_client(self) -> Any:
         """惰性导入 SDK 并构造客户端（不建连）。

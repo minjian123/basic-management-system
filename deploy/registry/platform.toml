@@ -1025,9 +1025,22 @@ job_type = "platform.backup.run"
 service = "platform"
 domain = "backup"
 handler = "bms_platform.domains.backup.jobs:BackupRunJob"
-description = "执行备份任务（任务 / 记录 / 幂等标识；05_01 占位，05_02 替换真实执行器）"
+description = "执行备份任务（任务 / 记录 / 幂等标识；真实执行器）"
 timeout_seconds = 3600
 max_attempts = 4
+backoff_seconds = 30
+concurrency = 1
+payload_version = "1.0.0"
+status = "enabled"
+
+[[jobs]]
+job_type = "platform.backup.cleanup"
+service = "platform"
+domain = "backup"
+handler = "bms_platform.domains.backup.jobs:BackupCleanupJob"
+description = "回收超时备份记录并清理过期备份产物（回填 disposed_at 留痕）"
+timeout_seconds = 1800
+max_attempts = 3
 backoff_seconds = 30
 concurrency = 1
 payload_version = "1.0.0"

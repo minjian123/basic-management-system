@@ -7,7 +7,7 @@
 """
 
 from bms_core.core.capability import BaseNullObject
-from bms_core.core.concurrent import ConcurrentStableDict
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.exceptions import NotFoundError, ServiceUnavailableError
 from bms_core.storage.base import (
     DEFAULT_PART_SIZE,
@@ -102,6 +102,18 @@ class NullObjectStorage(BaseObjectStorage, BaseNullObject):
             ServiceUnavailableError: 恒抛（`10007` / 503），供健康检查回传明确不可用状态。
         """
         raise ServiceUnavailableError("对象存储能力未启用（provider=null）")
+
+    async def list_keys(self, prefix: str = "") -> ConcurrentStableList[str]:
+        """占位实现不列举对象（恒定返回空列表）。
+
+        Args:
+            prefix: 对象 key 前缀（占位忽略）。
+
+        Returns:
+            ConcurrentStableList[str]: 空列表。
+        """
+        del prefix
+        return ConcurrentStableList()
 
 
 class NullMultipartUpload(BaseMultipartUpload, BaseNullObject):

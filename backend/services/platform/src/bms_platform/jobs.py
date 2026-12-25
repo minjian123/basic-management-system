@@ -26,7 +26,7 @@ from bms_core.jobs.spec import JobTypeSpec
 from bms_core.jobs.worker import JobWorker
 from bms_core.workerid.lease import worker_id_lease_sync
 from bms_platform.domains.archive.jobs import ArchiveCleanupJob, ArchiveRunJob
-from bms_platform.domains.backup.jobs import BackupRunJob
+from bms_platform.domains.backup.jobs import BackupCleanupJob, BackupRunJob
 from bms_platform.domains.import_export.export_jobs import ExportCleanupJob, ExportExecuteJob
 from bms_platform.domains.import_export.jobs import ImportExecuteJob
 from bms_platform.domains.recycle.jobs import RecyclePurgeJob
@@ -54,6 +54,7 @@ def job_handlers() -> ConcurrentStableDict[str, BaseJobHandler]:
             ArchiveCleanupJob.job_type: ArchiveCleanupJob(),
             RecyclePurgeJob.job_type: RecyclePurgeJob(),
             BackupRunJob.job_type: BackupRunJob(),
+            BackupCleanupJob.job_type: BackupCleanupJob(),
         }
     )
 
@@ -148,9 +149,20 @@ def job_specs() -> ConcurrentStableDict[str, JobTypeSpec]:
                 service_key=SERVICE_KEY,
                 domain_key="backup",
                 handler="bms_platform.domains.backup.jobs:BackupRunJob",
-                description="执行备份任务（任务 / 记录 / 幂等标识；05_01 占位，05_02 替换真实执行器）",
+                description="执行备份任务（任务 / 记录 / 幂等标识；真实执行器）",
                 timeout_seconds=3600,
                 max_attempts=4,
+                backoff_seconds=30,
+                concurrency=1,
+            ),
+            "platform.backup.cleanup": JobTypeSpec(
+                job_type="platform.backup.cleanup",
+                service_key=SERVICE_KEY,
+                domain_key="backup",
+                handler="bms_platform.domains.backup.jobs:BackupCleanupJob",
+                description="回收超时备份记录并清理过期备份产物（回填 disposed_at 留痕）",
+                timeout_seconds=1800,
+                max_attempts=3,
                 backoff_seconds=30,
                 concurrency=1,
             ),

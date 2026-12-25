@@ -53,7 +53,7 @@ class TestRegistration(UnitCase):
     """登记：四套实现、按需冻结、冻结后忽略重复登记。"""
 
     def test_registers_required_implementations(self) -> None:
-        """登记存储 / 分片 / 限流 / 服务令牌 / 服务间调用工厂（worker 解析依赖）。"""
+        """登记存储 / 备份执行器 / 分布式锁 / 分片 / 限流 / 服务令牌 / 服务间调用工厂（worker 解析依赖）。"""
         recorded, builds = _install(self.monkeypatch)
 
         ensure_job_plugins(Settings())
@@ -62,6 +62,11 @@ class TestRegistration(UnitCase):
         assert pairs == [
             ("object_storage", "local"),
             ("object_storage", "minio"),
+            ("backup_executor", "local"),
+            ("backup_executor", "mysql"),
+            ("backup_executor", "postgres"),
+            ("backup_executor", "dm8"),
+            ("distributed_lock", "redis"),
             ("multipart_upload", "local"),
             ("multipart_upload", "minio"),
             ("rate_limiter", "redis"),

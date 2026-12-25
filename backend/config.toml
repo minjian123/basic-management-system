@@ -397,6 +397,12 @@ retry_backoff_seconds = 30               # 失败重试退避基数（秒；1~36
 failure_alert_enabled = true             # 备份失败告警开关
 offsite_storage_enabled = false          # 异机存储开关（真机联调归部署阶段）
 
+[backup_executor]
+# 备份执行器实现选择（插件化配置；local = SQLite / 本地文件真实实现（缺省）、mysql / postgres / dm8 = dump 工具封装；
+# 不得留空，未知实现装配期拒启；连接信息取 [database]，口令仅经环境变量注入，不写本文件）
+provider = "local"
+options = {}
+
 [cache]
 # 缓存实现选择（插件化配置；redis = Redis Region（缺省，03_04 起 Redis 为基础能力）、memory = 进程内、空串 = null）
 provider = "redis"

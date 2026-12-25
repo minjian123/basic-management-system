@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+import sqlite3
 import tempfile
 import uuid
 from collections.abc import AsyncGenerator
@@ -47,7 +48,13 @@ if TYPE_CHECKING:
 
     from bms_core.db.bootstrap import SchemaOutcome
 
-__all__ = ["apply_temporary_schema", "temporary_databases", "temporary_sqlite_url"]
+__all__ = [
+    "apply_temporary_schema",
+    "create_temporary_sqlite_file",
+    "sqlite_file_url",
+    "temporary_databases",
+    "temporary_sqlite_url",
+]
 
 _DB_PREFIX = "bms_tmp"
 """临时库名前缀（与三个常驻测试库 `bms_test_*` 区分，便于人工识别与清理）。"""
@@ -154,3 +161,47 @@ async def temporary_sqlite_url(name: str = "probe", *, include_path: bool = True
         yield "sqlite+aiosqlite://"
     finally:
         shutil.rmtree(directory, ignore_errors=True)
+
+
+def sqlite_file_url(path: Path) -> str:
+    """把指定临时路径转为 SQLite 文件连接串（仅供本地备份提供者 / 方言能力用例，不建引擎）。
+
+    Args:
+        path: 临时目录下的库文件路径。
+
+    Returns:
+        str: `sqlite+aiosqlite:///<路径>` 连接串。
+    """
+    return f"sqlite+aiosqlite:///{Path(path).as_posix()}"
+
+
+def create_temporary_sqlite_file(path: Path) -> Path:
+    """创建带最小表的临时 SQLite 库文件（仅允许系统临时目录下的一次性文件）。
+
+    供本地备份执行器真实备份 / 恢复用例使用：库文件只存在于 pytest 临时目录，不接入测试套件库、
+    不触碰共享 PostgreSQL 库；写入 `demo` 表与一行 `alpha` 数据，供恢复数据一致性断言。
+
+    Args:
+        path: 临时库文件路径（必须位于系统临时目录下）。
+
+    Returns:
+        Path: 创建后的库文件路径。
+
+    Raises:
+        ValueError: 路径不在系统临时目录下。
+    """
+    target = Path(path)
+    resolved = target.resolve()
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    cache_root = (Path.cwd() / ".cache").resolve()
+    if not (resolved.is_relative_to(temp_root) or resolved.is_relative_to(cache_root)):
+        raise ValueError("临时 SQLite 库文件只允许位于系统临时目录或仓库 .cache/ 临时目录")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(str(target))
+    try:
+        connection.execute("CREATE TABLE demo (id INTEGER PRIMARY KEY, name TEXT)")
+        connection.execute("INSERT INTO demo (name) VALUES ('alpha')")
+        connection.commit()
+    finally:
+        connection.close()
+    return target

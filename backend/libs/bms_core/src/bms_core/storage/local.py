@@ -11,7 +11,9 @@ import asyncio
 import hashlib
 import os
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote, unquote
 
+from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.exceptions import NotFoundError
 from bms_core.storage.base import DEFAULT_PRESIGN_TTL, BaseObjectStorage, PresignedUrl, StoredObject
 
@@ -119,6 +121,43 @@ class LocalObjectStorage(BaseObjectStorage):
         absolute = await asyncio.to_thread(path.resolve)
         return PresignedUrl(url=absolute.as_uri(), expires_in=expires_in, method=method)
 
+    async def list_keys(self, prefix: str = "") -> ConcurrentStableList[str]:
+        """按前缀列举本地对象 key（遍历根目录下文件，按相对 POSIX 路径升序）。
+
+        Args:
+            prefix: 对象 key 前缀（空串表示全部）。
+
+        Returns:
+            ConcurrentStableList[str]: 命中的对象 key 列表（升序）。
+
+        Raises:
+            ValueError: 前缀非法（绝对路径 / 含 `..`）。
+        """
+        candidate = PurePosixPath(prefix) if prefix else None
+        if candidate is not None and (candidate.is_absolute() or ".." in candidate.parts):
+            raise ValueError(f"非法对象 key 前缀：{prefix!r}")
+        return await asyncio.to_thread(self._list_keys_sync, prefix)
+
+    def _list_keys_sync(self, prefix: str) -> ConcurrentStableList[str]:
+        """遍历根目录收集匹配前缀的文件 key（线程内执行）。
+
+        Args:
+            prefix: 对象 key 前缀。
+
+        Returns:
+            ConcurrentStableList[str]: 命中的对象 key 列表（升序）。
+        """
+        if not self._root.is_dir():
+            return ConcurrentStableList()
+        keys: ConcurrentStableList[str] = ConcurrentStableList()
+        for path in sorted(self._root.rglob("*")):
+            if not path.is_file():
+                continue
+            decoded = "/".join(unquote(part) for part in path.relative_to(self._root).parts)
+            if decoded.startswith(prefix):
+                keys.add(decoded)
+        return ConcurrentStableList(sorted(keys))
+
     def path_of(self, key: str) -> Path:
         """把对象 key 映射为根目录下的文件路径（分片实现复用同一 key 空间 / 安全校验）。
 
@@ -148,7 +187,10 @@ class LocalObjectStorage(BaseObjectStorage):
         candidate = PurePosixPath(key)
         if not key or candidate.is_absolute() or ".." in candidate.parts:
             raise ValueError(f"非法对象 key：{key!r}")
-        return self._root.joinpath(*candidate.parts)
+        # 逻辑 key 可含 Windows 文件名非法字符（如 `bms:global:backups:...`）：逐段做路径安全转义，
+        # 读取列举时反向解码还原逻辑 key，避免在 Windows 本地存储落盘失败且保持跨平台一致。
+        encoded = [quote(part, safe="._-") for part in candidate.parts]
+        return self._root.joinpath(*encoded)
 
     def _write_atomic(self, path: Path, data: bytes) -> None:
         """原子写（同目录临时文件 + `os.replace`）。

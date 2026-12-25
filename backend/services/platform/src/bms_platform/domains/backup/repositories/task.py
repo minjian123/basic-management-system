@@ -19,6 +19,7 @@ from bms_core.db.session import DbSession
 from bms_core.models.platform.backup import (
     BACKUP_LOG_STATUS_FAILED,
     BACKUP_LOG_STATUS_RUNNING,
+    BACKUP_LOG_STATUS_SUCCESS,
     BACKUP_TASK_STATUS_ENABLED,
     SysBackupLog,
     SysBackupTask,
@@ -329,7 +330,7 @@ class BackupLogRepository(BaseFrameworkObject):
         message: str,
         now: datetime,
     ) -> bool:
-        """占位 handler 将仍为 `running` 的记录收敛为 `failed`。
+        """占位 handler 将仍为 `running` 的记录收敛为 `failed`（05_01 占位过渡保留）。
 
         Args:
             log_id: 执行记录主键。
@@ -350,6 +351,263 @@ class BackupLogRepository(BaseFrameworkObject):
                 status=BACKUP_LOG_STATUS_FAILED,
                 error_msg=_truncate_error(message),
                 finished_at=now,
+                updated_at=now,
+                updated_by=current_user_id.get(),
+                version=SysBackupLog.version + 1,
+            )
+        )
+        result = cast("CursorResult[Any]", await self._session.execute(statement))
+        return result.rowcount == 1
+
+    async def mark_started(self, log_id: int, *, now: datetime) -> bool:
+        """记录实际开始时间（条件：`running` 且 `started_at` 为空，重试不覆盖）。
+
+        Args:
+            log_id: 执行记录主键。
+            now: 开始时刻（UTC naive）。
+
+        Returns:
+            bool: 命中并写入 True（已写开始时间 / 非 running 返回 False）。
+        """
+        statement = (
+            update(SysBackupLog)
+            .where(
+                SysBackupLog.id == log_id,
+                SysBackupLog.status == BACKUP_LOG_STATUS_RUNNING,
+                SysBackupLog.started_at.is_(None),
+                SysBackupLog.deleted_at.is_(None),
+            )
+            .values(
+                started_at=now,
+                updated_at=now,
+                updated_by=current_user_id.get(),
+                version=SysBackupLog.version + 1,
+            )
+        )
+        result = cast("CursorResult[Any]", await self._session.execute(statement))
+        return result.rowcount == 1
+
+    async def mark_retry_failed(self, log_id: int, *, message: str, now: datetime) -> bool:
+        """可重试失败：写脱敏错误摘要但保持 `running`（避免重试间隙被并发触发绕过）。
+
+        Args:
+            log_id: 执行记录主键。
+            message: 脱敏后的失败摘要（按 512 截断）。
+            now: 更新时刻（UTC naive）。
+
+        Returns:
+            bool: 命中并更新 True。
+        """
+        statement = (
+            update(SysBackupLog)
+            .where(
+                SysBackupLog.id == log_id,
+                SysBackupLog.status == BACKUP_LOG_STATUS_RUNNING,
+                SysBackupLog.deleted_at.is_(None),
+            )
+            .values(
+                error_msg=_truncate_error(message),
+                updated_at=now,
+                updated_by=current_user_id.get(),
+                version=SysBackupLog.version + 1,
+            )
+        )
+        result = cast("CursorResult[Any]", await self._session.execute(statement))
+        return result.rowcount == 1
+
+    async def mark_success(
+        self,
+        log_id: int,
+        *,
+        file_key: str,
+        size: int,
+        cost_time: int,
+        started_at: datetime,
+        finished_at: datetime,
+        retention_until: datetime,
+        now: datetime,
+    ) -> bool:
+        """成功收敛：写产物 key / 大小 / 耗时 / 起止时间 / 保留到期并清空错误摘要。
+
+        Args:
+            log_id: 执行记录主键。
+            file_key: 备份产物对象 key。
+            size: 备份产物字节数。
+            cost_time: 耗时（毫秒）。
+            started_at: 实际开始时间（UTC naive）。
+            finished_at: 完成时间（UTC naive）。
+            retention_until: 产物保留到期时刻（UTC naive）。
+            now: 更新时刻（UTC naive）。
+
+        Returns:
+            bool: 记录原为 `running` 并成功收敛 True。
+        """
+        statement = (
+            update(SysBackupLog)
+            .where(
+                SysBackupLog.id == log_id,
+                SysBackupLog.status == BACKUP_LOG_STATUS_RUNNING,
+                SysBackupLog.deleted_at.is_(None),
+            )
+            .values(
+                status=BACKUP_LOG_STATUS_SUCCESS,
+                file_key=file_key,
+                size=size,
+                cost_time=cost_time,
+                started_at=started_at,
+                finished_at=finished_at,
+                retention_until=retention_until,
+                error_msg=None,
+                updated_at=now,
+                updated_by=current_user_id.get(),
+                version=SysBackupLog.version + 1,
+            )
+        )
+        result = cast("CursorResult[Any]", await self._session.execute(statement))
+        return result.rowcount == 1
+
+    async def mark_failed(
+        self,
+        log_id: int,
+        *,
+        message: str,
+        cost_time: int,
+        finished_at: datetime,
+        now: datetime,
+    ) -> bool:
+        """终态失败收敛：写失败状态 / 脱敏摘要 / 耗时 / 完成时间（`running` 条件更新）。
+
+        Args:
+            log_id: 执行记录主键。
+            message: 脱敏后的失败摘要（按 512 截断）。
+            cost_time: 耗时（毫秒）。
+            finished_at: 完成时间（UTC naive）。
+            now: 更新时刻（UTC naive）。
+
+        Returns:
+            bool: 记录原为 `running` 并成功收敛 True。
+        """
+        statement = (
+            update(SysBackupLog)
+            .where(
+                SysBackupLog.id == log_id,
+                SysBackupLog.status == BACKUP_LOG_STATUS_RUNNING,
+                SysBackupLog.deleted_at.is_(None),
+            )
+            .values(
+                status=BACKUP_LOG_STATUS_FAILED,
+                error_msg=_truncate_error(message),
+                cost_time=cost_time,
+                finished_at=finished_at,
+                updated_at=now,
+                updated_by=current_user_id.get(),
+                version=SysBackupLog.version + 1,
+            )
+        )
+        result = cast("CursorResult[Any]", await self._session.execute(statement))
+        return result.rowcount == 1
+
+    async def mark_timeout_reclaimed(
+        self,
+        log_id: int,
+        *,
+        message: str,
+        cost_time: int,
+        finished_at: datetime,
+        now: datetime,
+    ) -> bool:
+        """超时 `running` 记录回收收敛为 `failed`（条件同 `mark_failed`）。
+
+        Args:
+            log_id: 执行记录主键。
+            message: 回收摘要（按 512 截断）。
+            cost_time: 耗时（毫秒）。
+            finished_at: 回收时刻（UTC naive）。
+            now: 更新时刻（UTC naive）。
+
+        Returns:
+            bool: 记录原为 `running` 并成功收敛 True。
+        """
+        return await self.mark_failed(log_id, message=message, cost_time=cost_time, finished_at=finished_at, now=now)
+
+    async def list_running_before(
+        self,
+        cutoff: datetime,
+        *,
+        limit: int,
+    ) -> ConcurrentStableList[SysBackupLog]:
+        """取超时 `running` 记录（按 `coalesce(started_at, created_at)` 早于阈值，`id ASC`）。
+
+        Args:
+            cutoff: 超时判定截止时刻（UTC naive）。
+            limit: 单批上限。
+
+        Returns:
+            ConcurrentStableList[SysBackupLog]: 候选记录。
+        """
+        statement = (
+            select(SysBackupLog)
+            .where(
+                SysBackupLog.status == BACKUP_LOG_STATUS_RUNNING,
+                SysBackupLog.deleted_at.is_(None),
+                func.coalesce(SysBackupLog.started_at, SysBackupLog.created_at) < cutoff,
+            )
+            .order_by(SysBackupLog.id.asc())
+            .limit(limit)
+        )
+        result = await self._session.execute(statement)
+        return ConcurrentStableList(result.scalars().all())
+
+    async def list_expired_success(
+        self,
+        now: datetime,
+        *,
+        limit: int,
+    ) -> ConcurrentStableList[SysBackupLog]:
+        """取过期成功记录（未清理、有产物 key 且 `retention_until <= now`）。
+
+        Args:
+            now: 当前时刻（UTC naive）。
+            limit: 单批上限。
+
+        Returns:
+            ConcurrentStableList[SysBackupLog]: 候选记录（`retention_until ASC, id ASC`）。
+        """
+        statement = (
+            select(SysBackupLog)
+            .where(
+                SysBackupLog.status == BACKUP_LOG_STATUS_SUCCESS,
+                SysBackupLog.deleted_at.is_(None),
+                SysBackupLog.disposed_at.is_(None),
+                SysBackupLog.retention_until.is_not(None),
+                SysBackupLog.retention_until <= now,
+                SysBackupLog.file_key.is_not(None),
+            )
+            .order_by(SysBackupLog.retention_until.asc(), SysBackupLog.id.asc())
+            .limit(limit)
+        )
+        result = await self._session.execute(statement)
+        return ConcurrentStableList(result.scalars().all())
+
+    async def mark_disposed(self, log_id: int, *, now: datetime) -> bool:
+        """回填过期产物清理时刻（条件：`disposed_at` 尚未回填，幂等依据）。
+
+        Args:
+            log_id: 执行记录主键。
+            now: 清理时刻（UTC naive）。
+
+        Returns:
+            bool: 本次命中并回填 True（已回填返回 False）。
+        """
+        statement = (
+            update(SysBackupLog)
+            .where(
+                SysBackupLog.id == log_id,
+                SysBackupLog.disposed_at.is_(None),
+                SysBackupLog.deleted_at.is_(None),
+            )
+            .values(
+                disposed_at=now,
                 updated_at=now,
                 updated_by=current_user_id.get(),
                 version=SysBackupLog.version + 1,

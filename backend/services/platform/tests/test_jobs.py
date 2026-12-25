@@ -28,6 +28,7 @@ _EXPECTED_JOB_TYPES = (
     "platform.archive.cleanup",
     "platform.recycle.purge",
     "platform.backup.run",
+    "platform.backup.cleanup",
 )
 
 
@@ -35,7 +36,7 @@ class TestJobDeclarations(PlatformUnitCase):
     """处理器与类型声明。"""
 
     def test_handlers_and_specs_aligned(self) -> None:
-        """八个处理器与八条声明同名同数，且声明的处理器路径指向该处理器类。"""
+        """九个处理器与九条声明同名同数，且声明的处理器路径指向该处理器类。"""
         handlers = job_handlers()
         specs = job_specs()
 

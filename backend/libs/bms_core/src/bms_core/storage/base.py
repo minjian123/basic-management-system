@@ -27,6 +27,7 @@ from typing import cast
 from fastapi import Request
 from pydantic import Field
 
+from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import Settings
 from bms_core.core.objects import BaseValueObject
 from bms_core.core.plugin import DEFAULT_CONTRACT_VERSION, NULL_PLUGIN_NAME, BasePluggable, resolve_plugin
@@ -226,6 +227,21 @@ class BaseObjectStorage(BasePluggable, ABC):
         Returns:
             None: 可用时正常返回。
         """
+
+    async def list_keys(self, prefix: str = "") -> ConcurrentStableList[str]:
+        """按前缀列举对象 key（非抽象扩展，默认不支持列举时返回空列表）。
+
+        备份对象范围枚举与过期对象盘点经统一能力域取清单；远程实现应覆写为真实列举，
+        返回按 key 升序排列的列表。
+
+        Args:
+            prefix: 对象 key 前缀（空串表示全部）。
+
+        Returns:
+            ConcurrentStableList[str]: 命中的对象 key 列表（升序）。
+        """
+        del prefix
+        return ConcurrentStableList()
 
 
 class BaseMultipartUpload(BasePluggable, ABC):

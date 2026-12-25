@@ -1630,6 +1630,37 @@ class BackupSettings(BaseSettings):
     """异机存储开关（真机 / 云备份联调归部署阶段）。"""
 
 
+class BackupExecutorSettings(PluginSelection):
+    """备份执行器能力选择（`[backup_executor]`；05_02）。
+
+    插件化配置：`local`（SQLite / 本地文件真实实现，缺省）、`mysql` / `postgres` / `dm8`（dump 命令封装）；
+    `provider` 不得留空或纯空白（空串 / 未知实现由配置校验或插件装配拒启，不静默降级）；
+    `options` 只放非敏感项（dump 工具路径、临时目录等），连接信息取 `[database]`，口令仅经环境变量注入。
+    """
+
+    provider: str = "local"
+    """实现名（`local` / `mysql` / `postgres` / `dm8`；不得留空）。"""
+
+    @field_validator("provider")
+    @classmethod
+    def _validate_provider(cls, value: str) -> str:
+        """校验 provider 非空（空白即拒启，不静默降级）。
+
+        Args:
+            value: 配置值。
+
+        Returns:
+            str: 去首尾空白后的实现名。
+
+        Raises:
+            ValueError: 空串或纯空白。
+        """
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("backup_executor.provider 不得为空（应显式配置 local / mysql / postgres / dm8）")
+        return stripped
+
+
 class ArchiveSettings(BaseSettings):
     """归档管理运行参数（`[archive]`；14_01）。
 
@@ -2192,6 +2223,8 @@ class Settings(PydanticBaseSettings, BaseSettings):  # pyright: ignore[reportInc
     """系统监控与缓存管理运行参数（TOML 段 `[monitor]`；01_02）。"""
     backup: BackupSettings = Field(default_factory=BackupSettings)
     """备份管理运行参数（TOML 段 `[backup]`；01_02）。"""
+    backup_executor: BackupExecutorSettings = Field(default_factory=BackupExecutorSettings)
+    """备份执行器能力选择（TOML 段 `[backup_executor]`；05_02）。"""
     archive_options: ArchiveSettings = Field(default_factory=ArchiveSettings, validation_alias="archive")
     """归档执行与查询参数（TOML 段 `[archive]`；字段名不叫 `archive` 以免与插件名混淆）。"""
     recycle_options: RecycleSettings = Field(default_factory=RecycleSettings, validation_alias="recycle")
