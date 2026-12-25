@@ -100,7 +100,10 @@ AUDIT_VERIFY_PATH = "/api/v1/platform/internal/audit/verify"
 """审计链校验内部端点（06_01，platform 服务）。"""
 
 AUDIT_SHARD_ENSURE_PATH = "/api/v1/platform/internal/audit/shards/ensure"
-"""审计分片预创建内部端点（06_01，platform 服务）。"""
+"""审计分片预创建内部端点（06_01，platform 服务；兼容保留，不再由内置任务调用）。"""
+
+SHARD_PRECREATE_PATH = "/api/v1/platform/internal/shards/precreate"
+"""分片表通用预创建内部端点（02_03，platform 服务；按分片注册表已启用项驱动）。"""
 
 AUDIT_LOG_TYPES: ConcurrentStableList[str] = ConcurrentStableList(("operation", "login", "data_audit", "open"))
 """巡检覆盖的审计日志类型（06_01 操作 / 登录；06_02 字段级变更；01_02 开放接口调用）。"""
@@ -139,7 +142,7 @@ _TASK_OWNERS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "cleanup_print_artifacts": "04_03（经 print.artifact.cleanup 作业执行）",
         "archive_audit_logs": "14_01（归档管理，经 platform.archive.run 作业执行）",
         "cleanup_archive_files": "14_01（归档管理，经 platform.archive.cleanup 作业执行）",
-        "precreate_shard_tables": "06_01（审计日志分片）、13（其余分片表）",
+        "precreate_shard_tables": "13（分片规则与租户演练；按分片注册表已启用项通用预创建，覆盖四类审计日志）",
         "verify_audit_chain": "06_01 / 06_02（日志与审计）",
         "purge_soft_deleted": "13（回收站）、14（归档）",
         "purge_deleted_tenants": "04_03（经 tenant.purge.scan 作业执行）",
@@ -410,22 +413,69 @@ async def _post_service(
     return True, "", ConcurrentStableDict[str, object](cast("dict[str, object]", data))
 
 
-async def run_precreate_shard_tables(ctx: TaskContext) -> TaskResult:
-    """分片表预创建（触发型：审计日志分片，06_01）。
+def _data_csv(data: ConcurrentStableDict[str, object], key: str) -> str:
+    """把响应 data 中的列表 / 标量字段拼成 CSV 摘要。
 
     Args:
-        ctx: 执行上下文（本执行体只提交请求，建表 / 台账全在 platform 日志域）。
+        data: 响应 data（JSON 对象）。
+        key: 字段名（`types` / `months`）。
 
     Returns:
-        TaskResult: 成功带创建月份；下游不可用为失败（由调度器按策略重试提交）。
+        str: CSV 文本（缺失或 None 返回空串）。
+    """
+    raw = data.get(key)
+    if isinstance(raw, (list, tuple)):
+        return ",".join(str(item) for item in cast("list[object] | tuple[object, ...]", raw))
+    if raw is None:
+        return ""
+    return str(raw)
+
+
+def _failure_summary(data: ConcurrentStableDict[str, object], failed: int) -> str:
+    """拼装预创建失败摘要（类型@月份（错误））。
+
+    Args:
+        data: 响应 data（含 `failures` 列表）。
+        failed: 失败项计数（无明细时回落文本）。
+
+    Returns:
+        str: 失败摘要文本。
+    """
+    raw = data.get("failures")
+    if isinstance(raw, (list, tuple)):
+        parts = [
+            f"{item.get('type_key') or item.get('logical_table')}@{item.get('month')}（{item.get('error')}）"
+            for item in cast("list[dict[str, object]]", raw)
+        ]
+        if parts:
+            return "；".join(parts)
+    return f"{failed} 个类型失败"
+
+
+async def run_precreate_shard_tables(ctx: TaskContext) -> TaskResult:
+    """分片表预创建（触发型：按分片注册表已启用项通用预创建，02_03）。
+
+    Args:
+        ctx: 执行上下文（本执行体只提交请求，建表 / 台账 / 汇总在 platform 日志域）。
+
+    Returns:
+        TaskResult: 成功带新建 / 已存在计数与摘要；任一类型失败返回失败并保留摘要与
+        失败明细；下游不可用为失败（由调度器按策略重试提交）。
     """
     ahead = get_settings().audit_log.precreate_months_ahead
     body: ConcurrentStableDict[str, object] = ConcurrentStableDict({"months_ahead": ahead})
-    ok, message, data = await _post_platform(path=AUDIT_SHARD_ENSURE_PATH, body=body, ctx=ctx, label="审计分片预创建")
+    ok, message, data = await _post_platform(path=SHARD_PRECREATE_PATH, body=body, ctx=ctx, label="分片表预创建")
     if not ok:
         return TaskResult.failed(message, output=message)
-    months = data.get("months")
-    return TaskResult.success("审计分片已预创建", output=f"months={months}")
+    types = _data_csv(data, "types")
+    months = _data_csv(data, "months")
+    created = int(str(data.get("created", 0) or 0))
+    existing = int(str(data.get("existing", 0) or 0))
+    failed = int(str(data.get("failed", 0) or 0))
+    summary = f"types={types}; months={months}; created={created}; existing={existing}; failed={failed}"
+    if failed:
+        return TaskResult.failed(f"分片表预创建失败：{_failure_summary(data, failed)}", output=summary)
+    return TaskResult.success(f"分片表已预创建（新建 {created} / 已存在 {existing}）", output=summary)
 
 
 async def run_verify_audit_chain(ctx: TaskContext) -> TaskResult:

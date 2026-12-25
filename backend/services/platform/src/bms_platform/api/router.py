@@ -35,6 +35,7 @@ from bms_platform.domains.job.api import internal_job as internal_job_api
 from bms_platform.domains.job.api import job as job_api
 from bms_platform.domains.log.api import internal_audit as internal_audit_api
 from bms_platform.domains.log.api import internal_open_logs as internal_open_logs_api
+from bms_platform.domains.log.api import internal_shards as internal_shards_api
 from bms_platform.domains.log.api.logs import login_router as login_log_api
 from bms_platform.domains.log.api.logs import router as operation_log_api
 from bms_platform.domains.menu_form.api import form_key, menu
@@ -157,6 +158,8 @@ api_router = mount_service_routers(
             login_log_api,
             internal_audit_api.router,
             internal_open_logs_api.router,
+            # 通用分片表预创建（02_03）：按分片注册表已启用项驱动，服务间调用
+            internal_shards_api.router,
             # 审计合规（06_02）：字段级变更审计查询 + 链校验
             audit_data_change_api.router,
             audit_chain_api.router,

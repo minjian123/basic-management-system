@@ -2995,6 +2995,33 @@
         "title": "ApiResponse[PermissionSubjectResult]",
         "type": "object"
       },
+      "ApiResponse_PrecreateShardsResult_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrecreateShardsResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[PrecreateShardsResult]",
+        "type": "object"
+      },
       "ApiResponse_PresignedDownload_": {
         "additionalProperties": false,
         "properties": {
@@ -15711,6 +15738,113 @@
         "title": "PermissionUpdateRequest",
         "type": "object"
       },
+      "PrecreateShardFailure": {
+        "additionalProperties": false,
+        "description": "单类型预创建失败明细（类型至多一条失败项）。",
+        "properties": {
+          "error": {
+            "description": "失败摘要（含异常类型与消息，截断至 200 字符内）",
+            "title": "Error",
+            "type": "string"
+          },
+          "logical_table": {
+            "description": "逻辑表名",
+            "title": "Logical Table",
+            "type": "string"
+          },
+          "month": {
+            "description": "失败月份（yyyyMM）",
+            "title": "Month",
+            "type": "string"
+          },
+          "type_key": {
+            "description": "类型展示标识（审计取日志类型，非审计回落逻辑表名）",
+            "title": "Type Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "logical_table",
+          "type_key",
+          "month",
+          "error"
+        ],
+        "title": "PrecreateShardFailure",
+        "type": "object"
+      },
+      "PrecreateShardsRequest": {
+        "additionalProperties": false,
+        "description": "分片表通用预创建请求。",
+        "properties": {
+          "months_ahead": {
+            "default": 1,
+            "description": "提前月数（0 = 仅当月）",
+            "minimum": 0.0,
+            "title": "Months Ahead",
+            "type": "integer"
+          }
+        },
+        "title": "PrecreateShardsRequest",
+        "type": "object"
+      },
+      "PrecreateShardsResult": {
+        "additionalProperties": false,
+        "description": "分片表通用预创建结果（部分类型失败仍返回完整报告）。",
+        "properties": {
+          "created": {
+            "default": 0,
+            "description": "本次新建项计数",
+            "title": "Created",
+            "type": "integer"
+          },
+          "existing": {
+            "default": 0,
+            "description": "已存在项计数",
+            "title": "Existing",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "description": "失败项计数",
+            "title": "Failed",
+            "type": "integer"
+          },
+          "failures": {
+            "description": "失败明细（单类型至多一条）",
+            "items": {
+              "$ref": "#/components/schemas/PrecreateShardFailure"
+            },
+            "title": "Failures",
+            "type": "array"
+          },
+          "logical_tables": {
+            "description": "本次纳入的已启用逻辑表名（注册表顺序）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Logical Tables",
+            "type": "array"
+          },
+          "months": {
+            "description": "计划月份（yyyyMM，升序）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "types": {
+            "description": "本次纳入类型展示标识（注册表顺序）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Types",
+            "type": "array"
+          }
+        },
+        "title": "PrecreateShardsResult",
+        "type": "object"
+      },
       "PreferenceValueRequest": {
         "additionalProperties": false,
         "description": "偏好写入请求：`{value}`。",
@@ -21512,7 +21646,7 @@
     },
     "/api/v1/audit/data-changes": {
       "get": {
-        "description": "数据变更审计分页查询（表名 / 记录 / 操作人 / 域 / 字段 / 时间范围）。\n\nArgs:\n    session: 平台库只读会话。\n    page: 分页参数。\n    table_name: 被审计表名。\n    record_id: 被审计记录主键。\n    operator_id: 操作人主键。\n    domain_key: 业务域。\n    field: 变更字段名。\n    occurred_from: 事件时间下界。\n    occurred_to: 事件时间上界。\n\nReturns:\n    ApiResponse: 统一响应，data 为分页结果。",
+        "description": "数据变更审计分页查询（表名 / 记录 / 操作人 / 域 / 字段 / 时间范围）。\n\nArgs:\n    session: 平台库只读会话。\n    page: 分页参数。\n    metrics: 指标器（拒绝计数）。\n    table_name: 被审计表名。\n    record_id: 被审计记录主键。\n    operator_id: 操作人主键。\n    domain_key: 业务域。\n    field: 变更字段名。\n    occurred_from: 事件时间下界。\n    occurred_to: 事件时间上界。\n\nReturns:\n    ApiResponse: 统一响应，data 为分页结果。",
         "operationId": "list_data_changes_api_v1_audit_data_changes_get",
         "parameters": [
           {
@@ -21790,7 +21924,7 @@
     },
     "/api/v1/audit/data-changes/{record_id}": {
       "get": {
-        "description": "数据变更审计详情（含链字段 `prev_hash` / `record_hash`）。\n\nArgs:\n    session: 平台库只读会话。\n    record_id: 审计主键。\n\nReturns:\n    ApiResponse: 统一响应，data 为审计详情。\n\nRaises:\n    DataAuditLogNotFoundError: 记录不存在（90401 / 404）。",
+        "description": "数据变更审计详情（含链字段 `prev_hash` / `record_hash`）。\n\nArgs:\n    session: 平台库只读会话。\n    metrics: 指标器（拒绝计数）。\n    record_id: 审计主键。\n\nReturns:\n    ApiResponse: 统一响应，data 为审计详情。\n\nRaises:\n    DataAuditLogNotFoundError: 记录不存在（90401 / 404）。",
         "operationId": "get_data_change_api_v1_audit_data_changes__record_id__get",
         "parameters": [
           {
@@ -34402,7 +34536,7 @@
     },
     "/api/v1/login-logs": {
       "get": {
-        "description": "登录日志分页查询（用户名 / 状态 / IP / 时间范围）。\n\nArgs:\n    session: 平台库只读会话。\n    page: 分页参数。\n    username: 登录名（模糊）。\n    status: 结果。\n    ip: 客户端 IP。\n    occurred_from: 事件时间下界。\n    occurred_to: 事件时间上界。\n\nReturns:\n    ApiResponse: 统一响应，data 为分页结果。",
+        "description": "登录日志分页查询（用户名 / 状态 / IP / 时间范围）。\n\nArgs:\n    session: 平台库只读会话。\n    page: 分页参数。\n    metrics: 指标器（拒绝计数）。\n    username: 登录名（模糊）。\n    status: 结果。\n    ip: 客户端 IP。\n    occurred_from: 事件时间下界。\n    occurred_to: 事件时间上界。\n\nReturns:\n    ApiResponse: 统一响应，data 为分页结果。",
         "operationId": "list_login_logs_api_v1_login_logs_get",
         "parameters": [
           {
@@ -34644,7 +34778,7 @@
     },
     "/api/v1/login-logs/{record_id}": {
       "get": {
-        "description": "登录日志详情（含失败原因与哈希值）。\n\nArgs:\n    session: 平台库只读会话。\n    record_id: 日志主键。\n\nReturns:\n    ApiResponse: 统一响应，data 为日志详情。",
+        "description": "登录日志详情（含失败原因与哈希值）。\n\nArgs:\n    session: 平台库只读会话。\n    metrics: 指标器（拒绝计数）。\n    record_id: 日志主键。\n\nReturns:\n    ApiResponse: 统一响应，data 为日志详情。",
         "operationId": "get_login_log_api_v1_login_logs__record_id__get",
         "parameters": [
           {
@@ -35576,7 +35710,7 @@
     },
     "/api/v1/operation-logs": {
       "get": {
-        "description": "操作日志分页查询（用户 / 模块 / 动作 / 状态 / 时间范围）。\n\nArgs:\n    session: 平台库只读会话。\n    page: 分页参数。\n    user_id: 操作人主键。\n    module: 模块。\n    action: 动作 / 权限码。\n    status: HTTP 状态码。\n    occurred_from: 事件时间下界。\n    occurred_to: 事件时间上界。\n\nReturns:\n    ApiResponse: 统一响应，data 为分页结果。",
+        "description": "操作日志分页查询（用户 / 模块 / 动作 / 状态 / 时间范围）。\n\nArgs:\n    session: 平台库只读会话。\n    page: 分页参数。\n    metrics: 指标器（拒绝计数）。\n    user_id: 操作人主键。\n    module: 模块。\n    action: 动作 / 权限码。\n    status: HTTP 状态码。\n    occurred_from: 事件时间下界。\n    occurred_to: 事件时间上界。\n\nReturns:\n    ApiResponse: 统一响应，data 为分页结果。",
         "operationId": "list_operation_logs_api_v1_operation_logs_get",
         "parameters": [
           {
@@ -35836,7 +35970,7 @@
     },
     "/api/v1/operation-logs/{record_id}": {
       "get": {
-        "description": "操作日志详情（含哈希值）。\n\nArgs:\n    session: 平台库只读会话。\n    record_id: 日志主键。\n\nReturns:\n    ApiResponse: 统一响应，data 为日志详情。",
+        "description": "操作日志详情（含哈希值）。\n\nArgs:\n    session: 平台库只读会话。\n    metrics: 指标器（拒绝计数）。\n    record_id: 日志主键。\n\nReturns:\n    ApiResponse: 统一响应，data 为日志详情。",
         "operationId": "get_operation_log_api_v1_operation_logs__record_id__get",
         "parameters": [
           {
@@ -37093,7 +37227,7 @@
     },
     "/api/v1/platform/internal/audit/open-logs/query": {
       "post": {
-        "description": "查询开放接口调用日志明细分页与统计（只读能力）。\n\nArgs:\n    session: 平台库只读会话。\n    req: 查询请求（租户主键 + 筛选 + 排序白名单 + 分页）。\n\nReturns:\n    ApiResponse: 统一响应，data 为明细分页与统计。",
+        "description": "查询开放接口调用日志明细分页与统计（只读能力）。\n\nArgs:\n    session: 平台库只读会话。\n    metrics: 指标器（拒绝计数）。\n    req: 查询请求（租户主键 + 筛选 + 排序白名单 + 分页）。\n\nReturns:\n    ApiResponse: 统一响应，data 为明细分页与统计。",
         "operationId": "query_open_logs_api_v1_platform_internal_audit_open_logs_query_post",
         "parameters": [
           {
@@ -37203,7 +37337,7 @@
     },
     "/api/v1/platform/internal/audit/shards/ensure": {
       "post": {
-        "description": "确保审计分片存在（当月 + 未来 N 月，三类日志）。\n\nArgs:\n    session: 平台库会话。\n    metrics: 指标器（记录次月就绪信号）。\n    req: 预创建请求（提前月数）。\n\nReturns:\n    ApiResponse: 统一响应，data 为已确保月份。",
+        "description": "确保审计分片存在（当月 + 未来 N 月，四类日志；兼容委托通用预创建入口）。\n\nArgs:\n    session: 平台库会话。\n    metrics: 指标器（记录次月就绪信号）。\n    req: 预创建请求（提前月数）。\n\nReturns:\n    ApiResponse: 统一响应，data 为已确保月份。",
         "operationId": "ensure_shards_api_v1_platform_internal_audit_shards_ensure_post",
         "parameters": [
           {
@@ -38674,6 +38808,116 @@
         "summary": "Orchestrate Seeds",
         "tags": [
           "platform-internal"
+        ]
+      }
+    },
+    "/api/v1/platform/internal/shards/precreate": {
+      "post": {
+        "description": "按分片注册表已启用项预创建当月 / 提前月分片表。\n\nArgs:\n    session: 平台库主库会话。\n    metrics: 指标器（记录次月就绪信号）。\n    req: 预创建请求（提前月数）。\n\nReturns:\n    ApiResponse: 统一响应，data 为类型 / 月份 / 计数 / 失败明细报告。",
+        "operationId": "precreate_shards_api_v1_platform_internal_shards_precreate_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrecreateShardsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PrecreateShardsResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Precreate Shards",
+        "tags": [
+          "shard-internal"
         ]
       }
     },

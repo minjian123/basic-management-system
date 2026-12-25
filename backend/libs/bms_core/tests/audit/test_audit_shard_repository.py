@@ -51,6 +51,23 @@ class _Result:
         return iter(self._rows)
 
 
+class _Savepoint:
+    """保存点替身：记录进入次数与失败回滚（不连库）。"""
+
+    def __init__(self, session: Any) -> None:
+        self._session = session
+
+    async def __aenter__(self) -> object:
+        self._session.savepoints += 1
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+        del exc, tb
+        if exc_type is not None:
+            self._session.savepoint_rolled_back += 1
+        return False
+
+
 class _Session:
     """会话替身：按脚本回结果、记录语句与副作用（不建库、不连库）。"""
 
@@ -60,6 +77,8 @@ class _Session:
         self.added: ConcurrentStableList[object] = ConcurrentStableList()
         self.flushed = 0
         self.rolled_back = 0
+        self.savepoints = 0
+        self.savepoint_rolled_back = 0
         self.flush_error: Exception | None = None
 
     async def execute(self, statement: Any, *args: Any, **kwargs: Any) -> _Result:
@@ -77,6 +96,9 @@ class _Session:
 
     async def rollback(self) -> None:
         self.rolled_back += 1
+
+    def begin_nested(self) -> _Savepoint:
+        return _Savepoint(self)
 
 
 class _FakeMetaData:
@@ -102,6 +124,8 @@ class _SyncDouble:
         self.added: ConcurrentStableList[object] = ConcurrentStableList()
         self.flushed = 0
         self.rolled_back = 0
+        self.savepoints = 0
+        self.savepoint_rolled_back = 0
 
     async def execute(self, statement: Any) -> _Result:
         self.statements.append(statement)
@@ -116,9 +140,20 @@ class _SyncDouble:
     async def rollback(self) -> None:
         self.rolled_back += 1
 
+    def begin_nested(self) -> _Savepoint:
+        return _Savepoint(self)
+
     @property
     def raw(self) -> Any:
         return SimpleNamespace(get_bind=lambda: "bind-sentinel")
+
+
+class _AsyncDouble(_Session):
+    """异步档会话替身：提供 `run_sync` 以便经同一连接建表。"""
+
+    async def run_sync(self, fn: Any) -> Any:
+        fn(SimpleNamespace(connection=lambda: "async-conn"))
+        return None
 
 
 def _fake_shard_table(*args: Any) -> _FakeTable:
@@ -240,6 +275,80 @@ class TestEnsureShard(UnitCase):
         assert physical == "sys_operation_log_202611"
         assert session.rolled_back == 1
         del IntegrityError
+
+
+class TestEnsureShardOutcome(UnitCase):
+    """结果方法 `ensure_shard_outcome`：新建 / 已存在 / 并发冲突视为已存在（不整事务回滚）。"""
+
+    async def test_existing_ledger_returns_existing(self) -> None:
+        """台账已存在：返回 created=False，不建表、不写台账、不开保存点。"""
+        session = _Session(_Result(first=_ledger_row()))
+
+        outcome = await _repo(session).ensure_shard_outcome(LOG_TYPE_OPERATION, "202611")
+
+        assert outcome.physical_table == "sys_operation_log_202611"
+        assert outcome.created is False
+        assert len(session.statements) == 1
+        assert session.added == []
+        assert session.savepoints == 0
+
+    async def test_sync_path_creates_and_returns_created(self) -> None:
+        """同步档无台账：建表 + 保存点内写台账 → created=True。"""
+        self.monkeypatch.setattr(repo_module, "SyncSession", _SyncDouble)
+        session = _SyncDouble(_Result(first=None))
+        table = _FakeTable("sys_operation_log_202611")
+
+        def _table_for(*args: Any) -> _FakeTable:
+            del args
+            return table
+
+        self.monkeypatch.setattr(repo_module, "build_shard_table", _table_for)
+
+        outcome = await _repo(session).ensure_shard_outcome(LOG_TYPE_OPERATION, "202611")
+
+        assert outcome.physical_table == "sys_operation_log_202611"
+        assert outcome.created is True
+        assert table.metadata.calls
+        assert len(session.added) == 1
+        assert session.flushed == 1
+        assert session.savepoints == 1
+        assert session.savepoint_rolled_back == 0
+
+    async def test_async_path_creates_and_returns_created(self) -> None:
+        """异步档无台账：经同连接 `run_sync` 建表 + 保存点写台账 → created=True。"""
+        session = _AsyncDouble(_Result(first=None))
+        table = _FakeTable("sys_operation_log_202611")
+
+        def _table_for(*args: Any) -> _FakeTable:
+            del args
+            return table
+
+        self.monkeypatch.setattr(repo_module, "build_shard_table", _table_for)
+
+        outcome = await _repo(session).ensure_shard_outcome(LOG_TYPE_OPERATION, "202611")
+
+        assert outcome.physical_table == "sys_operation_log_202611"
+        assert outcome.created is True
+        assert table.metadata.calls[-1][0] == "async-conn"
+        assert len(session.added) == 1
+        assert session.savepoints == 1
+
+    async def test_concurrent_ledger_conflict_returns_existing_without_full_rollback(self) -> None:
+        """并发台账冲突：内层保存点回滚、created=False、外层会话不整事务回滚。"""
+        from sqlalchemy.exc import IntegrityError
+
+        session = _AsyncDouble(_Result(first=None))
+        session.flush_error = IntegrityError("insert", {}, Exception("dup"))
+        self.monkeypatch.setattr(repo_module, "build_shard_table", _fake_shard_table)
+
+        outcome = await _repo(session).ensure_shard_outcome(LOG_TYPE_OPERATION, "202611")
+
+        assert outcome.physical_table == "sys_operation_log_202611"
+        assert outcome.created is False
+        assert session.savepoints == 1
+        assert session.savepoint_rolled_back == 1
+        assert session.rolled_back == 0
+        assert len(session.added) == 1
 
 
 async def _raising_flush() -> None:

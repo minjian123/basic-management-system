@@ -23,16 +23,17 @@ from bms_core.core.concurrent import (
     ConcurrentStableFrozenList,
     ConcurrentStableList,
 )
+from bms_core.core.config import get_settings
 from bms_core.core.exceptions import ConfigError, ServiceUnavailableError
 from bms_core.seed.datafile import DataFileError, DataPackage, DataRow
 from bms_core.servicecall.base import BaseServiceClient, ServiceRequest, ServiceResponse
 from bms_core.tasks import builtin as builtin_module
 from bms_core.tasks.builtin import (
     AUDIT_LOG_TYPES,
-    AUDIT_SHARD_ENSURE_PATH,
     AUDIT_VERIFY_PATH,
     BUILTIN_TASK_SPECS,
     NOTICE_EXPIRE_PATH,
+    SHARD_PRECREATE_PATH,
     build_builtin_task_specs,
     builtin_spec_of,
     load_builtin_task_specs,
@@ -224,7 +225,7 @@ class TestCatalogSource(UnitCase):
         )
 
     def test_projects_rows_and_owner_map(self) -> None:
-        """数据行投影为任务定义；未登记归口时 owner 为空串。"""
+        """数据行投影为任务定义；未登记归口时 owner 为空串；预创建任务归口为 13 通用口径。"""
         row = self._row(
             key=ConcurrentStableFrozenDict({"code": "custom_task"}),
             values=ConcurrentStableFrozenDict(
@@ -241,6 +242,10 @@ class TestCatalogSource(UnitCase):
         assert specs[0].code == "custom_task"
         assert specs[0].owner == ""
         assert specs[0].summary == "说明"
+        precreate = builtin_spec_of("precreate_shard_tables")
+        assert precreate is not None
+        assert precreate.owner == "13（分片规则与租户演练；按分片注册表已启用项通用预创建，覆盖四类审计日志）"
+        assert precreate.summary == "按分片注册表已启用项提前创建分片表（如 sys_operation_log_yyyyMM）"
 
     def test_rejects_bad_rows(self) -> None:
         """目标表 / 代码 / 执行体任一非法即拒。"""
@@ -466,14 +471,91 @@ class TestEndpointTasks(_BuiltinCase):
     """触发型执行体：调内部端点并按响应判定。"""
 
     async def test_precreate_shard_tables_success(self) -> None:
-        """分片预创建成功带创建月份。"""
-        client = self.install(_ok({"code": 0, "data": {"months": "2026-02"}}))
+        """分片表预创建成功：调通用端点、摘要含类型 / 月份 / 新建与已存在计数。"""
+        client = self.install(
+            _ok(
+                {
+                    "code": 0,
+                    "data": {
+                        "types": ["operation", "login", "data_audit", "open"],
+                        "months": ["202612", "202701"],
+                        "created": 8,
+                        "existing": 0,
+                        "failed": 0,
+                        "failures": [],
+                    },
+                }
+            )
+        )
 
         result = await run_precreate_shard_tables(_context())
 
         assert result.status == "success"
-        assert "2026-02" in (result.output or "")
-        assert client.calls[0].path == AUDIT_SHARD_ENSURE_PATH
+        assert result.message == "分片表已预创建（新建 8 / 已存在 0）"
+        assert result.output == (
+            "types=operation,login,data_audit,open; months=202612,202701; created=8; existing=0; failed=0"
+        )
+        assert client.calls[0].path == SHARD_PRECREATE_PATH
+        assert client.calls[0].service == "platform"
+        assert int(str(_body(client.calls[0]).get("months_ahead"))) == get_settings().audit_log.precreate_months_ahead
+
+    async def test_precreate_shard_tables_partial_failure(self) -> None:
+        """部分类型失败：任务返回 failed，消息含失败类型 / 月份 / 错误摘要，output 保留计数。"""
+        self.install(
+            _ok(
+                {
+                    "code": 0,
+                    "data": {
+                        "types": ["operation", "login"],
+                        "months": ["202612"],
+                        "created": 1,
+                        "existing": 0,
+                        "failed": 1,
+                        "failures": [
+                            {
+                                "type_key": "login",
+                                "logical_table": "sys_login_log",
+                                "month": "202612",
+                                "error": "RuntimeError: 模拟建表失败",
+                            }
+                        ],
+                    },
+                }
+            )
+        )
+
+        result = await run_precreate_shard_tables(_context())
+
+        assert result.status == "failed"
+        assert result.message == "分片表预创建失败：login@202612（RuntimeError: 模拟建表失败）"
+        assert result.output == "types=operation,login; months=202612; created=1; existing=0; failed=1"
+
+    async def test_precreate_shard_tables_failure_with_legacy_string_fields(self) -> None:
+        """失败但缺失败明细 / 空失败列表回落计数；字符串 / 缺失字段解析兼容。"""
+        self.install(
+            _ok(
+                {
+                    "code": 0,
+                    "data": {"types": None, "months": "2026-02", "created": 0, "existing": 0, "failed": 2},
+                }
+            )
+        )
+
+        result = await run_precreate_shard_tables(_context())
+
+        assert result.status == "failed"
+        assert result.message == "分片表预创建失败：2 个类型失败"
+        assert result.output == "types=; months=2026-02; created=0; existing=0; failed=2"
+
+    async def test_precreate_shard_tables_failure_with_empty_failures_list(self) -> None:
+        """失败明细为空列表时回落计数文案（不拼空摘要）。"""
+        self.install(_ok({"code": 0, "data": {"failures": [], "failed": 1}}))
+
+        result = await run_precreate_shard_tables(_context())
+
+        assert result.status == "failed"
+        assert result.message == "分片表预创建失败：1 个类型失败"
+        assert result.output == "types=; months=; created=0; existing=0; failed=1"
 
     async def test_precreate_shard_tables_failure(self) -> None:
         """分片预创建失败返回失败（含下游消息）。"""

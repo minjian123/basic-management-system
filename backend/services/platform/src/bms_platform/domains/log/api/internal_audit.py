@@ -79,7 +79,7 @@ async def verify_chain(
 async def ensure_shards(
     session: DbDep, metrics: MetricsDep, req: EnsureShardsRequest
 ) -> ApiResponse[EnsureShardsResult]:
-    """确保审计分片存在（当月 + 未来 N 月，三类日志）。
+    """确保审计分片存在（当月 + 未来 N 月，四类日志；兼容委托通用预创建入口）。
 
     Args:
         session: 平台库会话。

@@ -552,6 +552,7 @@ export interface paths {
          *     Args:
          *         session: 平台库只读会话。
          *         page: 分页参数。
+         *         metrics: 指标器（拒绝计数）。
          *         table_name: 被审计表名。
          *         record_id: 被审计记录主键。
          *         operator_id: 操作人主键。
@@ -585,6 +586,7 @@ export interface paths {
          *
          *     Args:
          *         session: 平台库只读会话。
+         *         metrics: 指标器（拒绝计数）。
          *         record_id: 审计主键。
          *
          *     Returns:
@@ -3448,6 +3450,7 @@ export interface paths {
          *     Args:
          *         session: 平台库只读会话。
          *         page: 分页参数。
+         *         metrics: 指标器（拒绝计数）。
          *         username: 登录名（模糊）。
          *         status: 结果。
          *         ip: 客户端 IP。
@@ -3479,6 +3482,7 @@ export interface paths {
          *
          *     Args:
          *         session: 平台库只读会话。
+         *         metrics: 指标器（拒绝计数）。
          *         record_id: 日志主键。
          *
          *     Returns:
@@ -3725,6 +3729,7 @@ export interface paths {
          *     Args:
          *         session: 平台库只读会话。
          *         page: 分页参数。
+         *         metrics: 指标器（拒绝计数）。
          *         user_id: 操作人主键。
          *         module: 模块。
          *         action: 动作 / 权限码。
@@ -3757,6 +3762,7 @@ export interface paths {
          *
          *     Args:
          *         session: 平台库只读会话。
+         *         metrics: 指标器（拒绝计数）。
          *         record_id: 日志主键。
          *
          *     Returns:
@@ -4083,6 +4089,7 @@ export interface paths {
          *
          *     Args:
          *         session: 平台库只读会话。
+         *         metrics: 指标器（拒绝计数）。
          *         req: 查询请求（租户主键 + 筛选 + 排序白名单 + 分页）。
          *
          *     Returns:
@@ -4106,7 +4113,7 @@ export interface paths {
         put?: never;
         /**
          * Ensure Shards
-         * @description 确保审计分片存在（当月 + 未来 N 月，三类日志）。
+         * @description 确保审计分片存在（当月 + 未来 N 月，四类日志；兼容委托通用预创建入口）。
          *
          *     Args:
          *         session: 平台库会话。
@@ -4503,6 +4510,34 @@ export interface paths {
          *         ParamError: 参数非法（筛选引用了不存在的种子）。
          */
         post: operations["orchestrate_seeds_api_v1_platform_internal_seeds_orchestrate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/internal/shards/precreate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Precreate Shards
+         * @description 按分片注册表已启用项预创建当月 / 提前月分片表。
+         *
+         *     Args:
+         *         session: 平台库主库会话。
+         *         metrics: 指标器（记录次月就绪信号）。
+         *         req: 预创建请求（提前月数）。
+         *
+         *     Returns:
+         *         ApiResponse: 统一响应，data 为类型 / 月份 / 计数 / 失败明细报告。
+         */
+        post: operations["precreate_shards_api_v1_platform_internal_shards_precreate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8083,6 +8118,20 @@ export interface components {
              */
             code: number;
             data?: components["schemas"]["PermissionSubjectResult"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[PrecreateShardsResult] */
+        ApiResponse_PrecreateShardsResult_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["PrecreateShardsResult"] | null;
             /**
              * Message
              * @default ok
@@ -16003,6 +16052,88 @@ export interface components {
              * @enum {string}
              */
             status: "enabled" | "disabled";
+        };
+        /**
+         * PrecreateShardFailure
+         * @description 单类型预创建失败明细（类型至多一条失败项）。
+         */
+        PrecreateShardFailure: {
+            /**
+             * Error
+             * @description 失败摘要（含异常类型与消息，截断至 200 字符内）
+             */
+            error: string;
+            /**
+             * Logical Table
+             * @description 逻辑表名
+             */
+            logical_table: string;
+            /**
+             * Month
+             * @description 失败月份（yyyyMM）
+             */
+            month: string;
+            /**
+             * Type Key
+             * @description 类型展示标识（审计取日志类型，非审计回落逻辑表名）
+             */
+            type_key: string;
+        };
+        /**
+         * PrecreateShardsRequest
+         * @description 分片表通用预创建请求。
+         */
+        PrecreateShardsRequest: {
+            /**
+             * Months Ahead
+             * @description 提前月数（0 = 仅当月）
+             * @default 1
+             */
+            months_ahead: number;
+        };
+        /**
+         * PrecreateShardsResult
+         * @description 分片表通用预创建结果（部分类型失败仍返回完整报告）。
+         */
+        PrecreateShardsResult: {
+            /**
+             * Created
+             * @description 本次新建项计数
+             * @default 0
+             */
+            created: number;
+            /**
+             * Existing
+             * @description 已存在项计数
+             * @default 0
+             */
+            existing: number;
+            /**
+             * Failed
+             * @description 失败项计数
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Failures
+             * @description 失败明细（单类型至多一条）
+             */
+            failures?: components["schemas"]["PrecreateShardFailure"][];
+            /**
+             * Logical Tables
+             * @description 本次纳入的已启用逻辑表名（注册表顺序）
+             */
+            logical_tables?: string[];
+            /**
+             * Months
+             * @description 计划月份（yyyyMM，升序）
+             */
+            months?: string[];
+            /**
+             * Types
+             * @description 本次纳入类型展示标识（注册表顺序）
+             */
+            types?: string[];
         };
         /**
          * PreferenceValueRequest
@@ -31741,6 +31872,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    precreate_shards_api_v1_platform_internal_shards_precreate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrecreateShardsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PrecreateShardsResult_"];
                 };
             };
             /** @description 未认证 */

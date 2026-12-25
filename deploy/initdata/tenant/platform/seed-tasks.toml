@@ -32,7 +32,7 @@ values = { form_key = "task", name = "归档文件清理", handler = "bms_core.t
 [[rows]]
 table = "sys_task"
 key = { code = "precreate_shard_tables" }
-values = { form_key = "task", name = "分片表预创建", handler = "bms_core.tasks.builtin:run_precreate_shard_tables", cron = "0 5 25 * *", status = "enabled", enabled = true, remark = "提前创建下月分片表（sys_operation_log_yyyyMM 等）" }
+values = { form_key = "task", name = "分片表预创建", handler = "bms_core.tasks.builtin:run_precreate_shard_tables", cron = "0 5 25 * *", status = "enabled", enabled = true, remark = "按分片注册表已启用项提前创建分片表（如 sys_operation_log_yyyyMM）" }
 
 [[rows]]
 table = "sys_task"

@@ -1,4 +1,4 @@
-"""审计日志域包形状（Kiwi 3232）：五个常规包与十一个逻辑模块可导入。
+"""审计日志域包形状（Kiwi 3232）：五个常规包与十三个逻辑模块可导入。
 
 本域五个包全部带 `__init__.py`（根 / `api` / `repositories` / `schemas` / `services`），子包声明只放
 一行占位 docstring——**不承载运行期逻辑**，按层同构的选测若漏掉它们，导入期错误要等真跑才暴露。
@@ -28,8 +28,10 @@ _MODULES = (
     f"{_PACKAGE}.jobs",
     f"{_PACKAGE}.api.logs",
     f"{_PACKAGE}.api.internal_audit",
+    f"{_PACKAGE}.api.internal_shards",
     f"{_PACKAGE}.repositories.shard",
     f"{_PACKAGE}.schemas.log",
+    f"{_PACKAGE}.schemas.shard_precreate",
     f"{_PACKAGE}.services.query",
     f"{_PACKAGE}.services.shard_bootstrap",
     f"{_PACKAGE}.services.verify",
@@ -48,7 +50,7 @@ class TestLogPackageShape(PlatformUnitCase):
             assert module.__name__ == name
 
     async def test_domain_modules_importable(self) -> None:
-        """十一个逻辑模块逐个可导入且模块名一致。"""
+        """十三个逻辑模块逐个可导入且模块名一致。"""
         for name in _MODULES:
             module = importlib.import_module(name)
 

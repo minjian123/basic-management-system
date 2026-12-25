@@ -60,7 +60,13 @@ from bms_core.sharding.query import (
     validate_shard_query_spec,
 )
 
-__all__ = ["OPEN_LOG_SORT_FIELDS", "OPEN_LOG_SORT_ORDERS", "LogShardRepository", "OpenLogStatsRaw"]
+__all__ = [
+    "OPEN_LOG_SORT_FIELDS",
+    "OPEN_LOG_SORT_ORDERS",
+    "LogShardRepository",
+    "OpenLogStatsRaw",
+    "ShardEnsureOutcome",
+]
 
 OPEN_LOG_SORT_FIELDS: ConcurrentStableFrozenList[str] = ConcurrentStableFrozenList(
     ("occurred_at", "cost_time", "status", "id")
@@ -88,6 +94,17 @@ class OpenLogStatsRaw(BaseValueObject):
 
     cost_time_count: int = 0
     """带耗时记录的条数。"""
+
+
+@dataclass(frozen=True)
+class ShardEnsureOutcome(BaseValueObject):
+    """分片建表结果（物理表名 + 是否本次新建台账）。"""
+
+    physical_table: str
+    """物理表名。"""
+
+    created: bool
+    """是否本次新建（True = 新建并登记台账；False = 台账已存在 / 并发冲突视为已存在）。"""
 
 
 class LogShardRepository(BaseFrameworkObject):
@@ -264,6 +281,44 @@ class LogShardRepository(BaseFrameworkObject):
             await self._session.rollback()
             _LOGGER.debug("audit_shard_ledger_conflict", log_type=log_type, month=month)
         return physical
+
+    async def ensure_shard_outcome(self, log_type: str, month: str) -> ShardEnsureOutcome:
+        """确保某月分片表存在并返回是否本次新建（内层保存点吸收并发台账冲突）。
+
+        - 台账已存在：直接返回 `created=False`（不建表、不写台账）；
+        - 台账不存在：建物理表（`checkfirst` 幂等）→ 在保存点内登记 `sys_audit_shard` 台账；
+          并发实例已登记同月台账触发 `IntegrityError` 时保存点回滚并返回 `created=False`，
+          不使外层事务进入失败态；
+        - 既有 `ensure_shard` 行为与签名保持不变（写入 / 校验 / 归档调用面不感知本方法）。
+
+        Args:
+            log_type: 日志类型。
+            month: 月份键。
+
+        Returns:
+            ShardEnsureOutcome: 物理表名与是否本次新建。
+        """
+        physical = shard_table_name(log_type, month)
+        existing = await self._ledger_row(log_type, month)
+        if existing is not None:
+            return ShardEnsureOutcome(physical_table=physical, created=False)
+        table = build_shard_table(log_type, physical)
+        await self._create_table(table)
+        try:
+            async with self._session.begin_nested():
+                row = SysAuditShard(
+                    log_type=log_type,
+                    shard_month=month,
+                    physical_table=physical,
+                    status=SHARD_STATUS_ACTIVE,
+                )
+                self._session.add(row)
+                await self._session.flush()
+        except IntegrityError:
+            # 并发预创建：另一实例已登记同月台账 → 视为已存在（保存点已回滚，外层事务可用）
+            _LOGGER.debug("audit_shard_ledger_conflict", log_type=log_type, month=month)
+            return ShardEnsureOutcome(physical_table=physical, created=False)
+        return ShardEnsureOutcome(physical_table=physical, created=True)
 
     async def _create_table(self, table: Table) -> None:
         """幂等建表（按方言走同会话连接，避免 SQLite 跨连接锁）。"""
