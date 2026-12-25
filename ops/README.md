@@ -17,6 +17,7 @@
 | 能力 | 现状 | 归口 |
 | --- | --- | --- |
 | 租户库初始化 / 批量迁移 | 已实现于 `backend/ops/init_tenant.py` / `migrate_tenants.py`（开发期形态）；交付形态封装随部署阶段补充 | 部署发布阶段 |
+| 租户独立库路由与批量迁移演练 | 已实现于 `backend/ops/drill_tenant_routing.py`（SQLite 与 MySQL / PostgreSQL / 达梦 DM8 临时库，`bms_test_drill_<随机>` 前缀并自动清理）；步骤见《[租户独立库路由与批量迁移演练说明](../bms文档/资料/开发服务器/linux/租户独立库路由与批量迁移演练说明.md)》 | 阶段十三 `02_04`（手册收录归 07_04） |
 | 备份 / 恢复 | 备份脚本现运行于开发服务器 `~/deploy/backup/`（版本管理源 `scripts/tools/backup/`） | 运维阶段 |
 | 种子数据 | 与结构迁移分离，现为 `backend/ops/seed_*.py`（幂等） | 随各业务域 |
 

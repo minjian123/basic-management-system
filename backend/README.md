@@ -45,6 +45,12 @@ uv run python -m bms_platform          # 各服务启动入口（读 config 的 
 uv run pytest   # 全量用例（工作区根；含 Kiwi TCMS 用例 ID 标注）
 # 工程级范围：进入某工程目录 `uv run pytest` 只跑该工程（如 cd services/org / cd libs/bms_core），不落根全量
 
+# 租户独立库路由与批量迁移演练（SQLite / mjbk 三库临时库；bms_test 前缀随机命名并自动清理）：
+#   uv run python -m ops.drill_tenant_routing --dry-run --engine all
+#   uv run python -m ops.drill_tenant_routing --engine sqlite
+#   uv run python -m ops.drill_tenant_routing --engine all --require-all --report ../../tmp/02_04_drill_all.json
+# 详见《租户独立库路由与批量迁移演练说明》（bms文档/资料/开发服务器/linux/）
+
 # 服务运行镜像（按服务参数化；构建上下文 backend/，锁文件一致、非目标服务源码不入镜像）
 # CI 由服务子流水线 service-build / service-release 构建推送（deploy/ci/templates/backend-service.yml）
 docker build --provenance=false --build-arg SERVICE=platform -f backend/Dockerfile backend/ -t bms-platform:dev
@@ -119,7 +125,7 @@ backend/
 ├── typings/          # 局部类型存根（sortedcontainers / fakeredis，pyright stubPath）
 ├── benchmarks/       # 微基准（bench_collections.py，手动执行、CI 不跑）
 ├── tests_support/    # 测试共享脚手架（认证 / 菜单元数据 / 租户来源与 SQL 辅助）
-├── ops/              # 运维脚本：check_{modules,plugins,tables,contracts,budget} · contract_{snapshot,gate,smoke} · event_contracts · gateway_config · db_admin · init_schema · init_tenant · migrate_tenants · provision_tenant · dev_run · seed_*.py · test_db
+├── ops/              # 运维脚本：check_{modules,plugins,tables,contracts,budget} · contract_{snapshot,gate,smoke} · event_contracts · gateway_config · db_admin · drill_tenant_routing · init_schema · init_tenant · migrate_tenants · provision_tenant · dev_run · seed_*.py · test_db
 ├── libs/bms_core/    # 共享基座库（各服务复用；包 bms_core，src 布局）
 │   ├── pyproject.toml
 │   ├── src/bms_core/
