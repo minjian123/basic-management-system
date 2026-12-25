@@ -70,6 +70,7 @@ EXCLUDED_MODULES: ConcurrentStableFrozenSet[str] = ConcurrentStableFrozenSet(
         "ops.contract_snapshot",
         "ops.contract_smoke",
         "ops.dev_run",
+        "ops.drill_tenant_routing",
         "ops.event_contracts",
         "ops.export_errcodes",
         "ops.gateway_config",

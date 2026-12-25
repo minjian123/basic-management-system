@@ -24,13 +24,14 @@ import re
 from collections.abc import Generator
 from pathlib import Path
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
 from bms_core.core.objects import BaseFrameworkObject
 from bms_core.db.migration import MigrationSeries, has_revisions, unit_series
+from bms_core.db.sync import create_sync_engine
 
 _CREATE_TABLE_RE = re.compile(r"op\.create_table\(\s*[\"']([a-z0-9_]+)[\"']")
 _BATCH_TABLE_RE = re.compile(r"op\.batch_alter_table\(\s*[\"']([a-z0-9_]+)[\"']")
@@ -210,13 +211,16 @@ def library_lock(url: str) -> Generator[bool]:
 
     Yields:
         bool: 是否拿到锁（方言不支持时恒 True，由部署串行保证）。
+
+    同步锁连接经 `create_sync_engine` 建立（`mysql+aiomysql` 等异步驱动串会先换同后端同步驱动，
+    避免以异步驱动建同步引擎触发 `MissingGreenlet`）。
     """
     backend = make_url(url).get_backend_name()
     key = _LOCK_KEYS.get(backend)
     if key is None:
         yield True
         return
-    engine = create_engine(url, poolclass=NullPool, isolation_level="AUTOCOMMIT")
+    engine = create_sync_engine(url, poolclass=NullPool, isolation_level="AUTOCOMMIT")
     try:
         with engine.connect() as connection:
             if backend == "postgresql":
