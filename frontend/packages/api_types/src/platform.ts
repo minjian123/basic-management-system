@@ -3715,6 +3715,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/monitor/cache/clean": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clean Cache
+         * @description 按已登记缓存域前缀清理（形态 / 持久状态 / 白名单前置校验零删除）。
+         *
+         *     需要 `monitor:cache` 权限；写方法由操作日志中间件自动留痕。
+         *
+         *     Args:
+         *         req: 清理请求（`prefix` 为已登记缓存域前缀名）。
+         *         config_source: 系统参数取数来源（配置收窄白名单）。
+         *
+         *     Returns:
+         *         ApiResponse[MonitorCacheCleanView]: 统一响应，data 为清理结果。
+         */
+        post: operations["clean_cache_api_v1_monitor_cache_clean_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitor/cache/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Cache
+         * @description 热数据刷新（逐域互斥锁防击穿 + 删值键 + 既有版本键递增）。
+         *
+         *     需要 `monitor:cache` 权限；请求体可省略（按配置生效域全量刷新）或显式指定 `domains`。
+         *
+         *     Args:
+         *         config_source: 系统参数取数来源（配置收窄刷新域）。
+         *         lock: 应用分布式锁（逐域互斥防击穿）。
+         *         req: 刷新请求（可省略；`domains` 缺省 / 空表示全量）。
+         *
+         *     Returns:
+         *         ApiResponse[MonitorCacheRefreshView]: 统一响应，data 为逐域刷新结果。
+         */
+        post: operations["refresh_cache_api_v1_monitor_cache_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitor/cache/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Cache Stats
+         * @description 缓存统计（当前租户 + global 键分布、实例级内存 / 总键数、有效白名单 / 刷新域）。
+         *
+         *     需要 `monitor:view` 权限；读取进操作日志。
+         *
+         *     Args:
+         *         request: 请求对象（声明读取审计）。
+         *         config_source: 系统参数取数来源（租户值优先，缺失 / 非法回落 `[monitor]`）。
+         *
+         *     Returns:
+         *         ApiResponse[MonitorCacheStatsView]: 统一响应，data 为缓存统计视图。
+         */
+        get: operations["get_cache_stats_api_v1_monitor_cache_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/monitor/dependencies": {
         parameters: {
             query?: never;
@@ -8007,6 +8095,48 @@ export interface components {
              */
             code: number;
             data?: components["schemas"]["MessagesPayload"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[MonitorCacheCleanView] */
+        ApiResponse_MonitorCacheCleanView_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["MonitorCacheCleanView"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[MonitorCacheRefreshView] */
+        ApiResponse_MonitorCacheRefreshView_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["MonitorCacheRefreshView"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
+        /** ApiResponse[MonitorCacheStatsView] */
+        ApiResponse_MonitorCacheStatsView_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["MonitorCacheStatsView"] | null;
             /**
              * Message
              * @default ok
@@ -15191,6 +15321,212 @@ export interface components {
              * @default false
              */
             tenant_base: boolean;
+        };
+        /**
+         * MonitorCacheCleanRequest
+         * @description 按前缀清理请求。
+         */
+        MonitorCacheCleanRequest: {
+            /**
+             * Prefix
+             * @description 已登记缓存域前缀名（如 dict / config / i18n）
+             * @default
+             */
+            prefix: string;
+        };
+        /**
+         * MonitorCacheCleanView
+         * @description 按前缀清理结果。
+         */
+        MonitorCacheCleanView: {
+            /**
+             * Deleted
+             * @description 实际删除的键数
+             */
+            deleted: number;
+            /**
+             * Prefix
+             * @description 被清理的缓存域前缀
+             */
+            prefix: string;
+            /**
+             * Scanned
+             * @description 扫描命中的键总数
+             */
+            scanned: number;
+            /**
+             * Skipped
+             * @description 因版本计数器 / 域内互斥锁跳过的键数
+             */
+            skipped: number;
+        };
+        /**
+         * MonitorCacheDomainItem
+         * @description 单个缓存域的 key 分布汇总。
+         */
+        MonitorCacheDomainItem: {
+            /**
+             * Category
+             * @description 分类：cache 缓存域 / persistent 持久状态类 / unknown 未登记
+             */
+            category: string;
+            /**
+             * Cleanable
+             * @description 当前配置下是否允许清理
+             */
+            cleanable: boolean;
+            /**
+             * Domain
+             * @description 域标识（缓存域 / 持久状态前缀 / 未知域）
+             */
+            domain: string;
+            /**
+             * Key Count
+             * @description 该域命中的 key 数量
+             */
+            key_count: number;
+            /**
+             * Refreshable
+             * @description 当前配置下是否允许刷新
+             */
+            refreshable: boolean;
+        };
+        /**
+         * MonitorCacheMemoryView
+         * @description Redis 实例级内存统计（`INFO memory`）。
+         */
+        MonitorCacheMemoryView: {
+            /**
+             * Maxmemory Bytes
+             * @description 最大内存配置（字节；0 表示未限制）
+             */
+            maxmemory_bytes: number;
+            /**
+             * Maxmemory Human
+             * @description 最大内存配置（人类可读）
+             */
+            maxmemory_human: string;
+            /**
+             * Maxmemory Policy
+             * @description 内存淘汰策略
+             */
+            maxmemory_policy: string;
+            /**
+             * Used Memory Bytes
+             * @description 已用内存（字节）
+             */
+            used_memory_bytes: number;
+            /**
+             * Used Memory Human
+             * @description 已用内存（人类可读）
+             */
+            used_memory_human: string;
+        };
+        /**
+         * MonitorCacheRefreshDomainResult
+         * @description 单个刷新域的执行结果。
+         */
+        MonitorCacheRefreshDomainResult: {
+            /**
+             * Deleted
+             * @description 实际删除的键数
+             */
+            deleted: number;
+            /**
+             * Domain
+             * @description 刷新域标识
+             */
+            domain: string;
+            /**
+             * Reason
+             * @description 跳过原因码：locked；已刷新为 null
+             */
+            reason?: string | null;
+            /**
+             * Scanned
+             * @description 扫描命中的键总数
+             */
+            scanned: number;
+            /**
+             * Skipped
+             * @description 因版本计数器 / 域内互斥锁跳过的键数
+             */
+            skipped: number;
+            /**
+             * Status
+             * @description 执行状态：refreshed 已刷新 / skipped 已跳过
+             */
+            status: string;
+            /**
+             * Version
+             * @description 刷新后的主版本号；跳过为 null
+             */
+            version?: number | null;
+        };
+        /**
+         * MonitorCacheRefreshRequest
+         * @description 热数据刷新请求（可省略；缺省 / 空列表表示按配置生效域全量刷新）。
+         */
+        MonitorCacheRefreshRequest: {
+            /**
+             * Domains
+             * @description 显式刷新域清单（缺省按配置生效域全量刷新）
+             */
+            domains?: string[];
+        };
+        /**
+         * MonitorCacheRefreshView
+         * @description 热数据刷新结果。
+         */
+        MonitorCacheRefreshView: {
+            /**
+             * Results
+             * @description 逐域刷新结果（按请求顺序 / 配置登记顺序）
+             */
+            results: components["schemas"]["MonitorCacheRefreshDomainResult"][];
+        };
+        /**
+         * MonitorCacheStatsView
+         * @description 缓存统计视图。
+         */
+        MonitorCacheStatsView: {
+            /**
+             * Allowed Prefixes
+             * @description 配置收窄后的有效可清理前缀清单
+             */
+            allowed_prefixes: string[];
+            /**
+             * Domains
+             * @description 按域聚合的 key 分布（按登记表顺序稳定输出）
+             */
+            domains: components["schemas"]["MonitorCacheDomainItem"][];
+            /** @description 实例级内存统计 */
+            memory: components["schemas"]["MonitorCacheMemoryView"];
+            /**
+             * Refresh Domains
+             * @description 配置收窄后的有效热数据刷新域清单
+             */
+            refresh_domains: string[];
+            /**
+             * Scan Limit
+             * @description 扫描上限常量
+             */
+            scan_limit: number;
+            /**
+             * Scanned Keys
+             * @description 有界 SCAN 扫描到的唯一键数
+             */
+            scanned_keys: number;
+            /**
+             * Total Keys
+             * @description Redis DBSIZE（实例级总键数）
+             */
+            total_keys: number;
+            /**
+             * Truncated
+             * @description 是否因达到扫描上限而截断
+             */
+            truncated: boolean;
         };
         /**
          * MonitorDependenciesView
@@ -29863,6 +30199,227 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    clean_cache_api_v1_monitor_cache_clean_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitorCacheCleanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MonitorCacheCleanView_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    refresh_cache_api_v1_monitor_cache_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MonitorCacheRefreshRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MonitorCacheRefreshView_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    get_cache_stats_api_v1_monitor_cache_stats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MonitorCacheStatsView_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
                 };
             };
             /** @description 限流 */

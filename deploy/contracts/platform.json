@@ -2677,6 +2677,87 @@
         "title": "ApiResponse[MessagesPayload]",
         "type": "object"
       },
+      "ApiResponse_MonitorCacheCleanView_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonitorCacheCleanView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[MonitorCacheCleanView]",
+        "type": "object"
+      },
+      "ApiResponse_MonitorCacheRefreshView_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonitorCacheRefreshView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[MonitorCacheRefreshView]",
+        "type": "object"
+      },
+      "ApiResponse_MonitorCacheStatsView_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonitorCacheStatsView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[MonitorCacheStatsView]",
+        "type": "object"
+      },
       "ApiResponse_MonitorDependenciesView_": {
         "additionalProperties": false,
         "properties": {
@@ -14321,6 +14402,299 @@
           "status"
         ],
         "title": "ModuleResponse",
+        "type": "object"
+      },
+      "MonitorCacheCleanRequest": {
+        "additionalProperties": false,
+        "description": "按前缀清理请求。",
+        "properties": {
+          "prefix": {
+            "default": "",
+            "description": "已登记缓存域前缀名（如 dict / config / i18n）",
+            "title": "Prefix",
+            "type": "string"
+          }
+        },
+        "title": "MonitorCacheCleanRequest",
+        "type": "object"
+      },
+      "MonitorCacheCleanView": {
+        "additionalProperties": false,
+        "description": "按前缀清理结果。",
+        "properties": {
+          "deleted": {
+            "description": "实际删除的键数",
+            "title": "Deleted",
+            "type": "integer"
+          },
+          "prefix": {
+            "description": "被清理的缓存域前缀",
+            "title": "Prefix",
+            "type": "string"
+          },
+          "scanned": {
+            "description": "扫描命中的键总数",
+            "title": "Scanned",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "因版本计数器 / 域内互斥锁跳过的键数",
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prefix",
+          "scanned",
+          "deleted",
+          "skipped"
+        ],
+        "title": "MonitorCacheCleanView",
+        "type": "object"
+      },
+      "MonitorCacheDomainItem": {
+        "additionalProperties": false,
+        "description": "单个缓存域的 key 分布汇总。",
+        "properties": {
+          "category": {
+            "description": "分类：cache 缓存域 / persistent 持久状态类 / unknown 未登记",
+            "title": "Category",
+            "type": "string"
+          },
+          "cleanable": {
+            "description": "当前配置下是否允许清理",
+            "title": "Cleanable",
+            "type": "boolean"
+          },
+          "domain": {
+            "description": "域标识（缓存域 / 持久状态前缀 / 未知域）",
+            "title": "Domain",
+            "type": "string"
+          },
+          "key_count": {
+            "description": "该域命中的 key 数量",
+            "title": "Key Count",
+            "type": "integer"
+          },
+          "refreshable": {
+            "description": "当前配置下是否允许刷新",
+            "title": "Refreshable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "domain",
+          "category",
+          "key_count",
+          "cleanable",
+          "refreshable"
+        ],
+        "title": "MonitorCacheDomainItem",
+        "type": "object"
+      },
+      "MonitorCacheMemoryView": {
+        "additionalProperties": false,
+        "description": "Redis 实例级内存统计（`INFO memory`）。",
+        "properties": {
+          "maxmemory_bytes": {
+            "description": "最大内存配置（字节；0 表示未限制）",
+            "title": "Maxmemory Bytes",
+            "type": "integer"
+          },
+          "maxmemory_human": {
+            "description": "最大内存配置（人类可读）",
+            "title": "Maxmemory Human",
+            "type": "string"
+          },
+          "maxmemory_policy": {
+            "description": "内存淘汰策略",
+            "title": "Maxmemory Policy",
+            "type": "string"
+          },
+          "used_memory_bytes": {
+            "description": "已用内存（字节）",
+            "title": "Used Memory Bytes",
+            "type": "integer"
+          },
+          "used_memory_human": {
+            "description": "已用内存（人类可读）",
+            "title": "Used Memory Human",
+            "type": "string"
+          }
+        },
+        "required": [
+          "used_memory_bytes",
+          "used_memory_human",
+          "maxmemory_bytes",
+          "maxmemory_human",
+          "maxmemory_policy"
+        ],
+        "title": "MonitorCacheMemoryView",
+        "type": "object"
+      },
+      "MonitorCacheRefreshDomainResult": {
+        "additionalProperties": false,
+        "description": "单个刷新域的执行结果。",
+        "properties": {
+          "deleted": {
+            "description": "实际删除的键数",
+            "title": "Deleted",
+            "type": "integer"
+          },
+          "domain": {
+            "description": "刷新域标识",
+            "title": "Domain",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "跳过原因码：locked；已刷新为 null",
+            "title": "Reason"
+          },
+          "scanned": {
+            "description": "扫描命中的键总数",
+            "title": "Scanned",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "因版本计数器 / 域内互斥锁跳过的键数",
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "status": {
+            "description": "执行状态：refreshed 已刷新 / skipped 已跳过",
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "刷新后的主版本号；跳过为 null",
+            "title": "Version"
+          }
+        },
+        "required": [
+          "domain",
+          "status",
+          "scanned",
+          "deleted",
+          "skipped"
+        ],
+        "title": "MonitorCacheRefreshDomainResult",
+        "type": "object"
+      },
+      "MonitorCacheRefreshRequest": {
+        "additionalProperties": false,
+        "description": "热数据刷新请求（可省略；缺省 / 空列表表示按配置生效域全量刷新）。",
+        "properties": {
+          "domains": {
+            "description": "显式刷新域清单（缺省按配置生效域全量刷新）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Domains",
+            "type": "array"
+          }
+        },
+        "title": "MonitorCacheRefreshRequest",
+        "type": "object"
+      },
+      "MonitorCacheRefreshView": {
+        "additionalProperties": false,
+        "description": "热数据刷新结果。",
+        "properties": {
+          "results": {
+            "description": "逐域刷新结果（按请求顺序 / 配置登记顺序）",
+            "items": {
+              "$ref": "#/components/schemas/MonitorCacheRefreshDomainResult"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "MonitorCacheRefreshView",
+        "type": "object"
+      },
+      "MonitorCacheStatsView": {
+        "additionalProperties": false,
+        "description": "缓存统计视图。",
+        "properties": {
+          "allowed_prefixes": {
+            "description": "配置收窄后的有效可清理前缀清单",
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Prefixes",
+            "type": "array"
+          },
+          "domains": {
+            "description": "按域聚合的 key 分布（按登记表顺序稳定输出）",
+            "items": {
+              "$ref": "#/components/schemas/MonitorCacheDomainItem"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "memory": {
+            "$ref": "#/components/schemas/MonitorCacheMemoryView",
+            "description": "实例级内存统计"
+          },
+          "refresh_domains": {
+            "description": "配置收窄后的有效热数据刷新域清单",
+            "items": {
+              "type": "string"
+            },
+            "title": "Refresh Domains",
+            "type": "array"
+          },
+          "scan_limit": {
+            "description": "扫描上限常量",
+            "title": "Scan Limit",
+            "type": "integer"
+          },
+          "scanned_keys": {
+            "description": "有界 SCAN 扫描到的唯一键数",
+            "title": "Scanned Keys",
+            "type": "integer"
+          },
+          "total_keys": {
+            "description": "Redis DBSIZE（实例级总键数）",
+            "title": "Total Keys",
+            "type": "integer"
+          },
+          "truncated": {
+            "description": "是否因达到扫描上限而截断",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "scanned_keys",
+          "scan_limit",
+          "truncated",
+          "total_keys",
+          "memory",
+          "domains",
+          "allowed_prefixes",
+          "refresh_domains"
+        ],
+        "title": "MonitorCacheStatsView",
         "type": "object"
       },
       "MonitorDependenciesView": {
@@ -35906,6 +36280,269 @@
         "summary": "Get Module",
         "tags": [
           "module"
+        ]
+      }
+    },
+    "/api/v1/monitor/cache/clean": {
+      "post": {
+        "description": "按已登记缓存域前缀清理（形态 / 持久状态 / 白名单前置校验零删除）。\n\n需要 `monitor:cache` 权限；写方法由操作日志中间件自动留痕。\n\nArgs:\n    req: 清理请求（`prefix` 为已登记缓存域前缀名）。\n    config_source: 系统参数取数来源（配置收窄白名单）。\n\nReturns:\n    ApiResponse[MonitorCacheCleanView]: 统一响应，data 为清理结果。",
+        "operationId": "clean_cache_api_v1_monitor_cache_clean_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitorCacheCleanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MonitorCacheCleanView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Clean Cache",
+        "tags": [
+          "monitor"
+        ]
+      }
+    },
+    "/api/v1/monitor/cache/refresh": {
+      "post": {
+        "description": "热数据刷新（逐域互斥锁防击穿 + 删值键 + 既有版本键递增）。\n\n需要 `monitor:cache` 权限；请求体可省略（按配置生效域全量刷新）或显式指定 `domains`。\n\nArgs:\n    config_source: 系统参数取数来源（配置收窄刷新域）。\n    lock: 应用分布式锁（逐域互斥防击穿）。\n    req: 刷新请求（可省略；`domains` 缺省 / 空表示全量）。\n\nReturns:\n    ApiResponse[MonitorCacheRefreshView]: 统一响应，data 为逐域刷新结果。",
+        "operationId": "refresh_cache_api_v1_monitor_cache_refresh_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MonitorCacheRefreshRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MonitorCacheRefreshView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Refresh Cache",
+        "tags": [
+          "monitor"
+        ]
+      }
+    },
+    "/api/v1/monitor/cache/stats": {
+      "get": {
+        "description": "缓存统计（当前租户 + global 键分布、实例级内存 / 总键数、有效白名单 / 刷新域）。\n\n需要 `monitor:view` 权限；读取进操作日志。\n\nArgs:\n    request: 请求对象（声明读取审计）。\n    config_source: 系统参数取数来源（租户值优先，缺失 / 非法回落 `[monitor]`）。\n\nReturns:\n    ApiResponse[MonitorCacheStatsView]: 统一响应，data 为缓存统计视图。",
+        "operationId": "get_cache_stats_api_v1_monitor_cache_stats_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MonitorCacheStatsView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Get Cache Stats",
+        "tags": [
+          "monitor"
         ]
       }
     },

@@ -59,6 +59,9 @@ _REQUIRED_PATHS = (
     "/platform/internal/seeds/orchestrate",
     "/monitor/dependencies",
     "/monitor/grafana",
+    "/monitor/cache/stats",
+    "/monitor/cache/clean",
+    "/monitor/cache/refresh",
 )
 
 
