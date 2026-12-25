@@ -124,6 +124,21 @@ def normalize_collections(value: object) -> object:
     """
     if isinstance(value, Mapping):
         mapping = cast("Mapping[object, object]", value)
+        # 这行代码在递归归一化字典（或所有实现了映射接口的对象）。
+        #
+        # 其中：
+        # - `mapping.items()` 逐个取出映射的键和值，即 `(key, item)`。
+        # - `{...}` 中的写法是字典推导式：`for key, item in mapping.items()` 逐项遍历原映射，
+        #   冒号前的 `key` 是新字典的键，冒号后的 `normalize_collections(item)` 是对应的值。
+        #   每次循环生成一个键值项，全部遍历完成后组成新的内置 `dict`。
+        # - 键 `key` 保持不变；值 `item` 会调用 `normalize_collections()` 递归处理。
+        # - 如果值是嵌套字典、列表或基座集合类，递归会继续规整；如果值是普通标量，则原样返回。
+        #
+        # 例如，输入 `{"name": "张三", "roles": ["admin", "operator"]}` 时，
+        # 字典会被转换为新的普通 `dict`，嵌套列表和其中的元素也会递归处理。
+        # 这里刻意不处理键 `key`，主要是为了避免修改字典索引语义。
+        #
+        # 该逻辑用于把基座集合类型逐层转换成适合 JSON 序列化的内置容器。
         return {key: normalize_collections(item) for key, item in mapping.items()}
     if isinstance(value, (str, bytes, bytearray)):
         return value
