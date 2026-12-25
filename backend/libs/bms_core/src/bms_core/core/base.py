@@ -6,7 +6,7 @@ import dataclasses
 from collections.abc import Iterable, Mapping, Sequence, Set
 from typing import TYPE_CHECKING, Any, cast
 
-from bms_core.core.serialization import rebuild_mapping, rebuild_sequence, stable_json_dumps, stringify_ids
+from bms_core.core.serialization import is_id_key, rebuild_mapping, rebuild_sequence, stable_json_dumps
 
 if TYPE_CHECKING:
     # 运行期反向依赖：`core.concurrent -> core.base`（集合体系实现承 `BaseObject`），故此处仅类型期引用，
@@ -34,15 +34,11 @@ class BaseObject:
         Returns:
             ConcurrentStableDict[str, object]: 字段名到转换后值的映射。
         """
-        from bms_core.core.concurrent import ConcurrentStableDict
-
-        # 组装公开字段字典：`_public_fields()` 按「Pydantic 序列化器 → dataclass 声明字段 → 实例字典」
-        # 三级兜底取公开字段，逐值经 `_convert` 递归转换（嵌套 BaseObject/映射/序列同型重组），
-        # 再统一收进 `ConcurrentStableDict`（稳定有序、并发安全），作为后续 ID 字符串化的基础。
-        fields = ConcurrentStableDict({key: self._convert(value) for key, value in self._public_fields().items()})
-        # `stringify_ids` 递归把 `id` / `*_id` 的整型值转字符串（防雪花 ID 在 JS 端精度丢失），
-        # 并以同型重组保持并发集合类型；`cast` 仅是给类型检查看的返回类型提示，运行期无操作。
-        return cast("ConcurrentStableDict[str, object]", stringify_ids(fields))
+        # `_public_fields()` 按「Pydantic 序列化器 → dataclass 声明字段 → 实例字典」取公开字段；
+        # `_convert()` 在同一轮递归中转换嵌套对象 / 集合，并将 `id` / `*_id` 下的整型值转成字符串。
+        fields = self._convert(self._public_fields(), stringify_id_values=True)
+        # `cast` 仅提供返回类型提示，运行期无操作。
+        return cast("ConcurrentStableDict[str, object]", fields)
 
     def to_json(self, sort_keys: bool = True) -> str:
         """JSON 字符串（稳定序；不可序列化值降级 str）。
@@ -163,32 +159,51 @@ class BaseObject:
         )
 
     @classmethod
-    def _convert(cls, value: object) -> object:
+    def _convert(cls, value: object, *, stringify_id_values: bool = False) -> object:
         """递归转换字段值（嵌套 BaseObject/映射/序列逐层转换）。
 
         按 `collections.abc` 只读面识别映射 / 序列 / 集合（含基座集合类并**同型重组**）；
         `str` / `bytes` / `bytearray` 不参与识别；内置 `set` / `frozenset` 按列表输出。
+        `stringify_id_values` 开启时，在递归映射的同一轮中将 `id` / `*_id` 对应的精确整型值转成字符串。
 
         Args:
             value: 原始值。
+            stringify_id_values: 是否同时字符串化 ID 值（默认 False）。
 
         Returns:
             object: 转换后的值。
         """
         if isinstance(value, Mapping):
             mapping = cast("Mapping[object, object]", value)
-            return rebuild_mapping(mapping, ((key, cls._convert(item)) for key, item in mapping.items()))
+            return rebuild_mapping(
+                mapping,
+                (
+                    (
+                        key,
+                        str(item)
+                        if stringify_id_values and is_id_key(key) and type(item) is int
+                        else cls._convert(item, stringify_id_values=stringify_id_values),
+                    )
+                    for key, item in mapping.items()
+                ),
+            )
         if isinstance(value, (str, bytes, bytearray)):
             return value
         if isinstance(value, Sequence):
             sequence = cast("Sequence[object]", value)
-            return rebuild_sequence(sequence, (cls._convert(item) for item in sequence))
+            return rebuild_sequence(
+                sequence,
+                (cls._convert(item, stringify_id_values=stringify_id_values) for item in sequence),
+            )
         if isinstance(value, Set):
             members = cast("Set[object]", value)
             if isinstance(members, BaseObject):
-                return rebuild_sequence(members, (cls._convert(item) for item in members))
+                return rebuild_sequence(
+                    members,
+                    (cls._convert(item, stringify_id_values=stringify_id_values) for item in members),
+                )
             elements = cast("Iterable[object]", members)
-            return [cls._convert(item) for item in elements]
+            return [cls._convert(item, stringify_id_values=stringify_id_values) for item in elements]
         if isinstance(value, BaseObject):
             return value.to_dict()
         return value
