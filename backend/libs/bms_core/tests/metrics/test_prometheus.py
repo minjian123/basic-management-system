@@ -56,6 +56,7 @@ class TestConstants(UnitCase):
         assert SERVICE_LABEL == "service"
         assert list(DEFAULT_BUCKETS) == [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0]
         assert METRIC_DOCS["bms_request_total"].startswith("HTTP 请求总数")
+        assert METRIC_DOCS["bms_audit_shard_query_rejected_total"] == "审计分片查询拒绝次数（按日志类型与拒绝原因）。"
 
 
 class TestRecord(UnitCase):

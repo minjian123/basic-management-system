@@ -19,15 +19,17 @@ from bms_core.audit.observability import (
     METRIC_CHAIN_BROKEN,
     METRIC_CHAIN_VALID,
     METRIC_SHARD_NEXT_MONTH_READY,
+    METRIC_SHARD_QUERY_REJECTED,
     record_audit_write,
     record_chain_verify,
+    record_shard_query_rejected,
     record_shard_readiness,
 )
 from bms_core.core.concurrent import (
     ConcurrentStableFrozenDict,
     ConcurrentStableList,
 )
-from bms_core.metrics.base import BaseMetrics, MetricLabels
+from bms_core.metrics.base import METRIC_NAMES, BaseMetrics, MetricLabels
 from bms_core.testing.case import UnitCase
 
 pytestmark = pytest.mark.kiwi_id(3003)
@@ -72,6 +74,8 @@ class TestConstants(UnitCase):
         assert METRIC_CHAIN_VALID == "bms_audit_chain_valid"
         assert METRIC_CHAIN_BROKEN == "bms_audit_chain_broken_total"
         assert METRIC_SHARD_NEXT_MONTH_READY == "bms_audit_shard_next_month_ready"
+        assert METRIC_SHARD_QUERY_REJECTED == "bms_audit_shard_query_rejected_total"
+        assert METRIC_SHARD_QUERY_REJECTED in METRIC_NAMES
         assert GLOBAL_TENANT_LABEL == "global"
 
 
@@ -83,6 +87,7 @@ class TestWithoutMetrics(UnitCase):
         await record_audit_write(None, log_type="operation", tenant=GLOBAL_TENANT_LABEL, lag_seconds=1.0)
         await record_chain_verify(None, log_type="operation", valid=False)
         await record_shard_readiness(None, log_type="operation", ready=False)
+        await record_shard_query_rejected(None, log_type="open", reason="missing_shard_key")
 
 
 class TestWithMetrics(UnitCase):
@@ -131,3 +136,13 @@ class TestWithMetrics(UnitCase):
         await record_shard_readiness(metrics, log_type="operation", ready=False)
 
         assert [item[1] for item in metrics.gauges] == [1.0, 0.0]
+
+    async def test_shard_query_rejected_records_bounded_counter(self) -> None:
+        """分片查询拒绝落计数，标签仅日志类型与拒绝原因。"""
+        metrics = _RecordingMetrics()
+
+        await record_shard_query_rejected(metrics, log_type="open", reason="invalid_tenant")
+
+        assert list(metrics.counters) == [
+            (METRIC_SHARD_QUERY_REJECTED, {"log_type": "open", "reason": "invalid_tenant"})
+        ]

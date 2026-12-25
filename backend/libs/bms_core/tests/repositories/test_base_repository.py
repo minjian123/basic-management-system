@@ -18,13 +18,16 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
 from bms_core.core.context import read_only
-from bms_core.core.exceptions import ConcurrentConflictError
+from bms_core.core.exceptions import ConcurrentConflictError, ParamError
+from bms_core.db.keys import PLATFORM_DB_KEY
 from bms_core.db.routing import READ_BINDING, WRITE_BINDING
 from bms_core.repositories.base_repository import BaseRepository
 from bms_core.schemas.cursor import decode_cursor_for
 from bms_core.schemas.pagination import BaseCursorQuery, BasePageQuery
 from bms_core.schemas.sorting import BaseSortQuery, SortDirection, SortSpec
 from bms_core.sharding.base import ShardBinding
+from bms_core.sharding.monthly import MonthlyShardingRouter
+from bms_core.sharding.null import NullShardingRouter
 from bms_core.testing.case import UnitCase
 
 pytestmark = pytest.mark.kiwi_id(2750)
@@ -297,6 +300,52 @@ class TestHooks(UnitCase):
             db_key="platform", physical_table="biz_order_202611"
         )
         assert repo._resolve_shard("biz_order", shard_key="202611") == "biz_order_202611"  # pyright: ignore[reportPrivateUsage]
+        assert repo._resolve_shard_binding("biz_order", shard_key=None) == ShardBinding(  # pyright: ignore[reportPrivateUsage]
+            db_key="platform", physical_table="biz_order_202611"
+        )
+        assert repo._resolve_shard_binding("biz_order", shard_key="bad") == ShardBinding(  # pyright: ignore[reportPrivateUsage]
+            db_key="platform", physical_table="biz_order_bad"
+        )
+
+    async def test_registered_shard_requires_key_even_without_router(self) -> None:
+        """已登记 enabled 表：缺键 / 非法键拒绝（未注入 / Null 占位均 fail-closed）；合法键按既有占位透传。"""
+        repo = _Repo()
+
+        for bad_key in (None, "bad", "202613", cast("Any", 202611)):
+            with pytest.raises(ParamError):
+                repo._resolve_shard("sys_operation_log", shard_key=bad_key)  # pyright: ignore[reportPrivateUsage]
+        assert repo._resolve_shard_binding("sys_operation_log", shard_key="202611") == ShardBinding(  # pyright: ignore[reportPrivateUsage]
+            db_key="default", physical_table="sys_operation_log"
+        )
+        assert repo._resolve_shard("sys_operation_log", shard_key=datetime(2026, 11, 15)) == "sys_operation_log"  # pyright: ignore[reportPrivateUsage]
+
+        repo._sharding_router = cast("Any", NullShardingRouter())  # pyright: ignore[reportPrivateUsage]
+        with pytest.raises(ParamError):
+            repo._resolve_shard_binding("sys_login_log", shard_key=None)  # pyright: ignore[reportPrivateUsage]
+        assert repo._resolve_shard("sys_login_log", shard_key="202611") == "sys_login_log"  # pyright: ignore[reportPrivateUsage]
+
+        repo._sharding_router = cast("Any", MonthlyShardingRouter())  # pyright: ignore[reportPrivateUsage]
+        assert repo._resolve_shard("sys_operation_log", shard_key="202611") == "sys_operation_log_202611"  # pyright: ignore[reportPrivateUsage]
+        assert repo._resolve_shard_binding("sys_operation_log", shard_key="202611") == ShardBinding(  # pyright: ignore[reportPrivateUsage]
+            db_key=PLATFORM_DB_KEY, physical_table="sys_operation_log_202611"
+        )
+        with pytest.raises(ParamError):
+            repo._resolve_shard_binding("sys_operation_log", shard_key=None)  # pyright: ignore[reportPrivateUsage]
+
+    async def test_planned_and_custom_router_matrix(self) -> None:
+        """planned 表（ai_chat_log）任意键均拒绝；自定义 router 先过守卫再委托。"""
+        repo = _Repo()
+        for key in (None, "202611", datetime(2026, 11, 15)):
+            with pytest.raises(ParamError):
+                repo._resolve_shard_binding("ai_chat_log", shard_key=key)  # pyright: ignore[reportPrivateUsage]
+        repo._sharding_router = cast("Any", MonthlyShardingRouter())  # pyright: ignore[reportPrivateUsage]
+        with pytest.raises(ParamError):
+            repo._resolve_shard("ai_chat_log", shard_key="202611")  # pyright: ignore[reportPrivateUsage]
+
+        repo._sharding_router = cast("Any", _Router())  # pyright: ignore[reportPrivateUsage]
+        assert repo._resolve_shard("sys_operation_log", shard_key="202611") == "sys_operation_log_202611"  # pyright: ignore[reportPrivateUsage]
+        with pytest.raises(ParamError):
+            repo._resolve_shard("sys_operation_log", shard_key=None)  # pyright: ignore[reportPrivateUsage]
 
     async def test_version_guard_translates_conflict(self) -> None:
         """版本冲突转业务错（409 语义）；正常路径原样通过。"""

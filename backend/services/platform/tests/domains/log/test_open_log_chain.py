@@ -18,9 +18,9 @@ from bms_core.audit.sha256 import Sha256HashChain
 from bms_core.audit.shard_repository import LogShardRepository
 from bms_core.audit.shards import LOG_TYPE_OPEN, build_shard_table
 from bms_core.audit.verifier import AuditChainVerifier
-from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.models.platform.archive import SysArchiveChainTail
 from bms_core.models.platform.log import SHARD_STATUS_ARCHIVED, SysAuditShard
+from bms_core.sharding.query import ShardQuerySpec
 from bms_platform.domains.log.services.writer import AuditLogWriter
 from tests_support.init_channel import apply_temporary_schema, temporary_databases
 from tests_support.log import shard_rows
@@ -71,23 +71,18 @@ class TestCrossMonthChain(ServiceUnitCase):
                 assert june[0]["prev_hash"] == may[-1]["record_hash"]
 
                 repo = LogShardRepository(session)
-                months = ConcurrentStableList(("202604", "202605", "202606"))
-                rows, total = await repo.page_open(
-                    months,
-                    tenant_id=tenant,
+                spec = ShardQuerySpec(
+                    logical_table="sys_open_log",
                     occurred_from=datetime(2026, 4, 1),
                     occurred_to=datetime(2026, 6, 30, 23, 59, 59),
+                    tenant_id=tenant,
                     sort_by="occurred_at",
                     sort_order="asc",
-                    offset=0,
-                    limit=10,
+                    page=1,
+                    size=10,
                 )
-                aggregate = await repo.aggregate_open(
-                    months,
-                    tenant_id=tenant,
-                    occurred_from=datetime(2026, 4, 1),
-                    occurred_to=datetime(2026, 6, 30, 23, 59, 59),
-                )
+                rows, total = await repo.page_open(spec)
+                aggregate = await repo.aggregate_open(spec)
                 assert (total, len(rows)) == (4, 4)
                 assert (aggregate.total_calls, aggregate.failed_calls) == (4, 1)
 

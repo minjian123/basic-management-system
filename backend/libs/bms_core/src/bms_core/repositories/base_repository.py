@@ -26,6 +26,7 @@ from bms_core.schemas.pagination import BaseCursorQuery, BasePageQuery
 from bms_core.schemas.sorting import BaseSortQuery, SortSpec
 from bms_core.scope.base import DataScope
 from bms_core.sharding.base import ShardBinding, ShardingRouter
+from bms_core.sharding.query import require_shard_key
 
 
 class BaseRepository[ModelT](BaseObject, ABC):
@@ -205,26 +206,30 @@ class BaseRepository[ModelT](BaseObject, ABC):
         """
         self._data_scope = scope
 
-    def _resolve_shard_binding(self, logical_table: str, *, shard_key: str | datetime) -> ShardBinding:
-        """分片路由钩子：经 `ShardingRouter` 解析物理绑定（显式携带分片键，未注入原样返回）。
+    def _resolve_shard_binding(self, logical_table: str, *, shard_key: str | datetime | None = None) -> ShardBinding:
+        """分片路由钩子：先按分片注册表校验显式分片键，再经 `ShardingRouter` 解析物理绑定。
 
         Args:
             logical_table: 逻辑表名。
-            shard_key: 分片键（月份键 `yyyyMM` 或时间 `datetime`）。
+            shard_key: 分片键（月份键 `yyyyMM` 或时间 `datetime`；已登记启用表必填）。
 
         Returns:
             ShardBinding: 物理库 / 表绑定；未注入路由时 `default` + 逻辑表名。
+
+        Raises:
+            ParamError: 已登记表未启用、缺键或分片键 / 月份非法（10001）。
         """
+        require_shard_key(logical_table, shard_key)
         if self._sharding_router is None:
             return ShardBinding(db_key="default", physical_table=logical_table)
         return self._sharding_router.resolve(logical_table, shard_key=shard_key)
 
-    def _resolve_shard(self, logical_table: str, *, shard_key: str | datetime) -> str:
+    def _resolve_shard(self, logical_table: str, *, shard_key: str | datetime | None = None) -> str:
         """分片路由薄壳：返回物理表名（内部经 `_resolve_shard_binding`）。
 
         Args:
             logical_table: 逻辑表名。
-            shard_key: 分片键（月份键 `yyyyMM` 或时间 `datetime`）。
+            shard_key: 分片键（月份键 `yyyyMM` 或时间 `datetime`；已登记启用表必填）。
 
         Returns:
             str: 物理表名。

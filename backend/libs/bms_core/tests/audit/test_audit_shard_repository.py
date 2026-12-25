@@ -14,6 +14,7 @@ from bms_core.audit import shard_repository as repo_module
 from bms_core.audit.shard_repository import LogShardRepository
 from bms_core.audit.shards import LOG_TYPE_LOGIN, LOG_TYPE_OPERATION
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.sharding.query import ShardQuerySpec
 from bms_core.testing.case import UnitCase
 
 pytestmark = pytest.mark.kiwi_id(2691)
@@ -301,108 +302,132 @@ class TestQuery(UnitCase):
     """跨分片分页与按主键取单条。"""
 
     async def test_page_empty_months(self) -> None:
-        session = _Session()
+        session = _Session(_Result(rows=[]))
+        spec = ShardQuerySpec(
+            logical_table="sys_operation_log",
+            occurred_from=datetime(2026, 11, 1),
+            occurred_to=datetime(2026, 12, 1),
+            page=1,
+            size=10,
+        )
 
         rows, total = await _repo(session).page(
             LOG_TYPE_OPERATION,
-            ConcurrentStableList(),
+            spec,
             conditions=ConcurrentStableDict(),
             fuzzy=ConcurrentStableDict(),
-            occurred_from=datetime(2026, 11, 1),
-            occurred_to=datetime(2026, 12, 1),
-            offset=0,
-            limit=10,
         )
 
         assert (total, list(rows)) == (0, [])
-        assert session.statements == []
+        assert len(session.statements) == 1
+        assert "sys_audit_shard" in str(session.statements[0])
 
     async def test_page_merges_months_with_filters(self) -> None:
         session = _Session(
+            _Result(rows=[_ledger_row("active", "202610"), _ledger_row("active", "202611")]),
             _Result(scalar=2),
             _Result(mappings=[{"id": 2}, {"id": 1}]),
+        )
+        spec = ShardQuerySpec(
+            logical_table="sys_operation_log",
+            occurred_from=datetime(2026, 10, 1),
+            occurred_to=datetime(2026, 12, 1),
+            page=2,
+            size=5,
         )
 
         rows, total = await _repo(session).page(
             LOG_TYPE_OPERATION,
-            ConcurrentStableList(["202610", "202611"]),
+            spec,
             conditions=ConcurrentStableDict({"module": "msg", "status": None}),
             fuzzy=ConcurrentStableDict({"username": "bo", "action": ""}),
-            occurred_from=datetime(2026, 10, 1),
-            occurred_to=datetime(2026, 12, 1),
-            offset=1,
-            limit=5,
         )
 
-        union_sql = str(session.statements[0])
+        union_sql = str(session.statements[1])
         assert total == 2
         assert [row["id"] for row in rows] == [2, 1]
         assert "UNION ALL" in union_sql
         assert "module" in union_sql
         assert "LIKE" in union_sql
-        page_sql = str(session.statements[1])
+        page_sql = str(session.statements[2])
         assert "ORDER BY" in page_sql
         assert "LIMIT" in page_sql
+        assert "OFFSET" in page_sql
 
     async def test_page_single_month(self) -> None:
-        session = _Session(_Result(scalar=0), _Result(mappings=[]))
+        session = _Session(
+            _Result(rows=[_ledger_row("active", "202611")]),
+            _Result(scalar=0),
+            _Result(mappings=[]),
+        )
+        spec = ShardQuerySpec(
+            logical_table="sys_login_log",
+            occurred_from=datetime(2026, 11, 1),
+            occurred_to=datetime(2026, 12, 1),
+            page=1,
+            size=10,
+        )
 
         _, total = await _repo(session).page(
             LOG_TYPE_LOGIN,
-            ConcurrentStableList(["202611"]),
+            spec,
             conditions=ConcurrentStableDict(),
             fuzzy=ConcurrentStableDict(),
-            occurred_from=datetime(2026, 11, 1),
-            occurred_to=datetime(2026, 12, 1),
-            offset=0,
-            limit=10,
         )
 
         assert total == 0
-        assert "UNION" not in str(session.statements[0])
+        assert "UNION" not in str(session.statements[1])
 
     async def test_operation_and_login_wrappers(self) -> None:
         session = _Session(
+            _Result(rows=[_ledger_row("active", "202611")]),
             _Result(scalar=0),
             _Result(mappings=[]),
+            _Result(rows=[_ledger_row("active", "202611")]),
             _Result(scalar=0),
             _Result(mappings=[]),
         )
         repo = _repo(session)
+        operation_spec = ShardQuerySpec(
+            logical_table="sys_operation_log",
+            occurred_from=datetime(2026, 11, 1),
+            occurred_to=datetime(2026, 11, 30),
+            page=1,
+            size=10,
+        )
+        login_spec = ShardQuerySpec(
+            logical_table="sys_login_log",
+            occurred_from=datetime(2026, 11, 1),
+            occurred_to=datetime(2026, 11, 30),
+            page=1,
+            size=10,
+        )
 
         rows, total = await repo.page_operation(
-            ConcurrentStableList(["202611"]),
+            operation_spec,
             user_id=None,
             module="sys",
             action=None,
             status=None,
-            occurred_from=datetime(2026, 11, 1),
-            occurred_to=datetime(2026, 12, 1),
-            offset=0,
-            limit=10,
         )
         login_rows, login_total = await repo.page_login(
-            ConcurrentStableList(["202611"]),
+            login_spec,
             username="ali",
             status=None,
             ip=None,
-            occurred_from=datetime(2026, 11, 1),
-            occurred_to=datetime(2026, 12, 1),
-            offset=0,
-            limit=10,
         )
 
         assert (total, len(rows)) == (0, 0)
         assert (login_total, len(login_rows)) == (0, 0)
-        assert "sys_operation_log_202611" in str(session.statements[0])
-        assert "sys_login_log_202611" in str(session.statements[2])
+        assert "sys_operation_log_202611" in str(session.statements[1])
+        assert "sys_login_log_202611" in str(session.statements[4])
 
     async def test_get_and_table_for(self) -> None:
         session = _Session(_Result(mappings=[{"id": 1}]), _Result(mappings=[]))
         repo = _repo(session)
 
-        found = await repo.get(LOG_TYPE_OPERATION, "202611", 1)
-        missing = await repo.get(LOG_TYPE_OPERATION, "202611", 99)
+        found = await repo.get(LOG_TYPE_OPERATION, 1, month="202611")
+        missing = await repo.get(LOG_TYPE_OPERATION, 99, month="202611")
 
         assert found is not None
         assert found["id"] == 1

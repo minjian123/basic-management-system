@@ -26,6 +26,7 @@ from bms_core.core.exceptions import (
 )
 from bms_core.core.id import id_generator
 from bms_core.core.id_bits import EPOCH_MS, TIMESTAMP_SHIFT
+from bms_core.metrics.prometheus import PrometheusMetrics
 from bms_platform.domains.log.services.query import LoginLogQueryService, OperationLogQueryService
 from bms_platform.domains.log.services.writer import AuditLogWriter
 from tests_support.cases import PlatformDbCase
@@ -193,6 +194,30 @@ class TestOperationLogQuery(_QueryCase):
         """分片在但记录不在（90201）。"""
         with pytest.raises(OperationLogNotFoundError):
             await self.operation_service().detail(id_generator.next_id())
+
+    async def test_metrics_injection_keeps_query_semantics(self) -> None:
+        """注入指标器不改变查询结果与契约。"""
+        await self.seed_operation(suffix="q-metrics")
+        now = utc_now()
+        service = OperationLogQueryService(
+            self.session,
+            get_settings().audit_log,
+            metrics=PrometheusMetrics("platform-test"),
+        )
+
+        rows, total = await service.page(
+            user_id=self.tenant_id(),
+            module=self.slug("mod"),
+            action=None,
+            status=None,
+            occurred_from=now - _DAY,
+            occurred_to=now,
+            page=1,
+            size=50,
+        )
+
+        assert total == 1
+        assert rows[0]["event_id"] == self.slug("q-metrics")
 
 
 class TestLoginLogQuery(_QueryCase):

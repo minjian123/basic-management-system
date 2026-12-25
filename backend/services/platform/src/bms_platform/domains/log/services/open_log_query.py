@@ -14,12 +14,13 @@ from datetime import UTC, datetime
 
 from bms_core.audit.query_range import resolve_query_range
 from bms_core.audit.shard_repository import LogShardRepository
-from bms_core.audit.shards import LOG_TYPE_OPEN, month_key, month_shift
+from bms_core.audit.shards import LOG_TYPE_OPEN, LOGIC_TABLES
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import AuditLogSettings
 from bms_core.core.roots import BaseFrameworkObject
 from bms_core.db.session import DbSession
-from bms_core.models.platform.log import SHARD_STATUS_ACTIVE
+from bms_core.metrics.base import BaseMetrics
+from bms_core.sharding.query import ShardQuerySpec
 from bms_platform.domains.log.schemas.open_log import (
     OpenLogItem,
     OpenLogQueryRequest,
@@ -68,6 +69,7 @@ class OpenLogQueryService(BaseFrameworkObject):
         settings: AuditLogSettings,
         *,
         clock: Callable[[], datetime] = _utc_now,
+        metrics: BaseMetrics | None = None,
     ) -> None:
         """初始化。
 
@@ -75,8 +77,9 @@ class OpenLogQueryService(BaseFrameworkObject):
             session: 平台库只读会话。
             settings: 审计日志参数（`[audit_log]`）。
             clock: 当前时钟（测试可注入）。
+            metrics: 指标器（可选；None = 不记拒绝计数）。
         """
-        self._repo = LogShardRepository(session)
+        self._repo = LogShardRepository(session, metrics=metrics)
         self._settings = settings
         self._clock = clock
 
@@ -99,41 +102,31 @@ class OpenLogQueryService(BaseFrameworkObject):
             req.occurred_to,
             now=self._clock(),
         )
-        months = await self._active_months(start, end)
-        if not months:
-            return OpenLogQueryResult(
-                list=ConcurrentStableList[OpenLogItem](),
-                total=0,
-                page=req.page,
-                size=req.size,
-                stats=build_open_log_stats(total_calls=0, failed_calls=0, cost_time_sum=0, cost_time_count=0),
-            )
-        tenant_id = int(str(req.tenant_id))
-        rows, total = await self._repo.page_open(
-            months,
-            tenant_id=tenant_id,
-            client_id=req.client_id,
-            path=req.path,
-            method=req.method,
-            result=req.result,
-            status=req.status,
+        spec = ShardQuerySpec(
+            logical_table=LOGIC_TABLES[LOG_TYPE_OPEN],
             occurred_from=start,
             occurred_to=end,
+            tenant_id=int(str(req.tenant_id)),
             sort_by=req.sort_by,
             sort_order=req.sort_order,
-            offset=(req.page - 1) * req.size,
-            limit=req.size,
+            page=req.page,
+            size=req.size,
         )
-        aggregate = await self._repo.aggregate_open(
-            months,
-            tenant_id=tenant_id,
+        rows, total = await self._repo.page_open(
+            spec,
             client_id=req.client_id,
             path=req.path,
             method=req.method,
             result=req.result,
             status=req.status,
-            occurred_from=start,
-            occurred_to=end,
+        )
+        aggregate = await self._repo.aggregate_open(
+            spec,
+            client_id=req.client_id,
+            path=req.path,
+            method=req.method,
+            result=req.result,
+            status=req.status,
         )
         stats = build_open_log_stats(
             total_calls=aggregate.total_calls,
@@ -143,21 +136,3 @@ class OpenLogQueryService(BaseFrameworkObject):
         )
         items = ConcurrentStableList(OpenLogItem.model_validate(dict(row)) for row in rows)
         return OpenLogQueryResult(list=items, total=total, page=req.page, size=req.size, stats=stats)
-
-    async def _active_months(self, start: datetime, end: datetime) -> ConcurrentStableList[str]:
-        """取落在查询时间窗（前后各扩一月）内的活跃分片月份（跳过已归档）。
-
-        Args:
-            start: 起始时间（UTC naive）。
-            end: 结束时间（UTC naive）。
-
-        Returns:
-            ConcurrentStableList[str]: 活跃分片月份（升序）。
-        """
-        lower = month_shift(month_key(start), -1)
-        upper = month_shift(month_key(end), 1)
-        return ConcurrentStableList(
-            row.shard_month
-            for row in await self._repo.ledger(LOG_TYPE_OPEN)
-            if row.status == SHARD_STATUS_ACTIVE and lower <= row.shard_month <= upper
-        )

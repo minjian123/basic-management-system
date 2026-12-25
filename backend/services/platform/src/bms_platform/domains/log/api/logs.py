@@ -13,10 +13,11 @@ from typing import Annotated
 from fastapi import Depends, Path, Query
 
 from bms_core.api.base import BaseRouter, page_query, require_auth
-from bms_core.api.deps import get_platform_read_db
+from bms_core.api.deps import get_metrics, get_platform_read_db
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import get_settings
 from bms_core.db.session import DbSession
+from bms_core.metrics.base import BaseMetrics
 from bms_core.permission.base import require_permission
 from bms_core.schemas.common import ApiResponse
 from bms_core.schemas.pagination import BasePageQuery
@@ -37,6 +38,7 @@ router = BaseRouter(
 
 _READ = Depends(require_permission("log:query"))
 DbDep = Annotated[DbSession, Depends(get_platform_read_db)]
+MetricsDep = Annotated[BaseMetrics, Depends(get_metrics)]
 PageDep = Annotated[BasePageQuery, Depends(page_query)]
 UserIdQuery = Annotated[int | None, Query(description="操作人主键")]
 ModuleQuery = Annotated[str | None, Query(description="模块（精确）")]
@@ -62,6 +64,7 @@ IpQuery = Annotated[str | None, Query(description="客户端 IP（精确）")]
 async def list_operation_logs(
     session: DbDep,
     page: PageDep,
+    metrics: MetricsDep,
     user_id: UserIdQuery = None,
     module: ModuleQuery = None,
     action: ActionQuery = None,
@@ -74,6 +77,7 @@ async def list_operation_logs(
     Args:
         session: 平台库只读会话。
         page: 分页参数。
+        metrics: 指标器（拒绝计数）。
         user_id: 操作人主键。
         module: 模块。
         action: 动作 / 权限码。
@@ -84,7 +88,7 @@ async def list_operation_logs(
     Returns:
         ApiResponse: 统一响应，data 为分页结果。
     """
-    service = OperationLogQueryService(session, get_settings().audit_log)
+    service = OperationLogQueryService(session, get_settings().audit_log, metrics=metrics)
     rows, total = await service.page(
         user_id=user_id,
         module=module,
@@ -105,17 +109,20 @@ async def list_operation_logs(
 
 
 @router.get("/{record_id}", dependencies=[_READ])
-async def get_operation_log(session: DbDep, record_id: RecordIdPath) -> ApiResponse[OperationLogItem]:
+async def get_operation_log(
+    session: DbDep, metrics: MetricsDep, record_id: RecordIdPath
+) -> ApiResponse[OperationLogItem]:
     """操作日志详情（含哈希值）。
 
     Args:
         session: 平台库只读会话。
+        metrics: 指标器（拒绝计数）。
         record_id: 日志主键。
 
     Returns:
         ApiResponse: 统一响应，data 为日志详情。
     """
-    service = OperationLogQueryService(session, get_settings().audit_log)
+    service = OperationLogQueryService(session, get_settings().audit_log, metrics=metrics)
     row = await service.detail(record_id)
     return ApiResponse.ok(OperationLogItem.model_validate(dict(row)))
 
@@ -124,6 +131,7 @@ async def get_operation_log(session: DbDep, record_id: RecordIdPath) -> ApiRespo
 async def list_login_logs(
     session: DbDep,
     page: PageDep,
+    metrics: MetricsDep,
     username: UsernameQuery = None,
     status: LoginStatusQuery = None,
     ip: IpQuery = None,
@@ -135,6 +143,7 @@ async def list_login_logs(
     Args:
         session: 平台库只读会话。
         page: 分页参数。
+        metrics: 指标器（拒绝计数）。
         username: 登录名（模糊）。
         status: 结果。
         ip: 客户端 IP。
@@ -144,7 +153,7 @@ async def list_login_logs(
     Returns:
         ApiResponse: 统一响应，data 为分页结果。
     """
-    service = LoginLogQueryService(session, get_settings().audit_log)
+    service = LoginLogQueryService(session, get_settings().audit_log, metrics=metrics)
     rows, total = await service.page(
         username=username,
         status=status,
@@ -164,16 +173,17 @@ async def list_login_logs(
 
 
 @login_router.get("/{record_id}", dependencies=[_READ])
-async def get_login_log(session: DbDep, record_id: RecordIdPath) -> ApiResponse[LoginLogItem]:
+async def get_login_log(session: DbDep, metrics: MetricsDep, record_id: RecordIdPath) -> ApiResponse[LoginLogItem]:
     """登录日志详情（含失败原因与哈希值）。
 
     Args:
         session: 平台库只读会话。
+        metrics: 指标器（拒绝计数）。
         record_id: 日志主键。
 
     Returns:
         ApiResponse: 统一响应，data 为日志详情。
     """
-    service = LoginLogQueryService(session, get_settings().audit_log)
+    service = LoginLogQueryService(session, get_settings().audit_log, metrics=metrics)
     row = await service.detail(record_id)
     return ApiResponse.ok(LoginLogItem.model_validate(dict(row)))

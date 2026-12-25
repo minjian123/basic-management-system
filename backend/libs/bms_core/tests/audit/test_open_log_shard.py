@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 
 from bms_core.audit.hashchain import GENESIS_HASH
 from bms_core.audit.sha256 import Sha256HashChain
-from bms_core.audit.shard_repository import LogShardRepository
+from bms_core.audit.shard_repository import OPEN_LOG_SORT_FIELDS, OPEN_LOG_SORT_ORDERS, LogShardRepository
 from bms_core.audit.shards import (
     LOG_TYPE_OPEN,
     OPEN_RECORD_FIELDS,
@@ -27,6 +27,10 @@ from bms_core.audit.shards import (
 from bms_core.audit.verifier import LOG_TYPES, AuditChainVerifier
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.id import id_generator
+from bms_core.sharding.query import (
+    CROSS_SHARD_SORT_ORDERS,
+    require_cross_shard_query_record,
+)
 from bms_core.tasks.builtin import AUDIT_LOG_TYPES
 from bms_core.testing.case import UnitCase
 from tests_support.cases import PlatformDbCase
@@ -72,6 +76,13 @@ class TestOpenLogConstants(UnitCase):
         assert "open" in AUDIT_LOG_TYPES
         assert len(LOG_TYPES) == 4
         assert len(AUDIT_LOG_TYPES) == 4
+
+    def test_sort_whitelist_matches_cross_shard_declaration(self) -> None:
+        """开放日志排序白名单与跨分片声明一致（`cost_time` 可空列纳入 NULL 恒末位）。"""
+        declaration = require_cross_shard_query_record("sys_open_log")
+
+        assert list(OPEN_LOG_SORT_FIELDS) == list(declaration.sortable_fields)
+        assert list(OPEN_LOG_SORT_ORDERS) == list(CROSS_SHARD_SORT_ORDERS)
 
 
 class TestOpenLogTable(UnitCase):

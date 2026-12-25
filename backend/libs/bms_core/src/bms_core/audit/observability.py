@@ -17,8 +17,10 @@ __all__ = [
     "METRIC_CHAIN_BROKEN",
     "METRIC_CHAIN_VALID",
     "METRIC_SHARD_NEXT_MONTH_READY",
+    "METRIC_SHARD_QUERY_REJECTED",
     "record_audit_write",
     "record_chain_verify",
+    "record_shard_query_rejected",
     "record_shard_readiness",
 ]
 
@@ -36,6 +38,9 @@ METRIC_CHAIN_BROKEN = "bms_audit_chain_broken_total"
 
 METRIC_SHARD_NEXT_MONTH_READY = "bms_audit_shard_next_month_ready"
 """次月审计分片是否就绪（1 / 0；标签 `log_type`）。"""
+
+METRIC_SHARD_QUERY_REJECTED = "bms_audit_shard_query_rejected_total"
+"""审计分片查询拒绝次数（标签 `log_type` / `reason`；有界枚举）。"""
 
 GLOBAL_TENANT_LABEL = "global"
 """无租户事件的租户标签值（平台链 / 作业通道）。"""
@@ -88,3 +93,16 @@ async def record_shard_readiness(metrics: BaseMetrics | None, *, log_type: str, 
     if metrics is None:
         return
     await metrics.gauge(METRIC_SHARD_NEXT_MONTH_READY, value=1.0 if ready else 0.0, labels={"log_type": log_type})
+
+
+async def record_shard_query_rejected(metrics: BaseMetrics | None, *, log_type: str, reason: str) -> None:
+    """记录一次审计分片查询拒绝（指标器缺失为空操作）。
+
+    Args:
+        metrics: 指标器（None = 空操作）。
+        log_type: 日志类型。
+        reason: 拒绝原因（有界枚举，见 `bms_core.sharding.query` 拒绝原因常量）。
+    """
+    if metrics is None:
+        return
+    await metrics.counter(METRIC_SHARD_QUERY_REJECTED, labels={"log_type": log_type, "reason": reason})

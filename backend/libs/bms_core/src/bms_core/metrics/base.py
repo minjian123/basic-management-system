@@ -59,6 +59,7 @@ METRIC_NAMES: ConcurrentStableList[str] = ConcurrentStableList(
         "bms_audit_chain_valid",
         "bms_audit_chain_broken_total",
         "bms_audit_shard_next_month_ready",
+        "bms_audit_shard_query_rejected_total",
         "bms_task_dispatch_total",
         "bms_task_run_total",
         "bms_task_retry_total",
@@ -98,6 +99,7 @@ METRIC_NAMES: ConcurrentStableList[str] = ConcurrentStableList(
 发件箱投递与积压（积压按库键 `db_key` 出明细） /
 库数量（`kind` ∈ platform / tenant / archive，标签含 `service`；06_02）/
 审计链路容量（15_01）：消费时延直方图与按租户写入计数、链完整性（valid / broken）、次月分片就绪、
+分片查询拒绝计数（按日志类型与拒绝原因）、
 死信待处置数与最老未处置时长（按来源 + 库键）/
 阶段度量（`bms_release_total` / `bms_contract_breaking_total` 由 CI 推送 Pushgateway、应用侧不记录；08_02）/
 跨服务事务（05_07）：全局事务状态迁移、分支驱动结果、恢复驱动与悬挂、恢复器 leader 取得 /

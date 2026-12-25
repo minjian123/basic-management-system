@@ -20,12 +20,13 @@ from bms_core.core.exceptions import (
 )
 from bms_core.core.roots import BaseFrameworkObject
 from bms_core.db.session import DbSession
+from bms_core.metrics.base import BaseMetrics
+from bms_core.sharding.query import ShardQuerySpec
 from bms_platform.domains.log.repositories.shard import LogShardRepository
 from bms_platform.domains.log.schema import (
     LOG_TYPE_LOGIN,
     LOG_TYPE_OPERATION,
-    month_key,
-    month_shift,
+    LOGIC_TABLES,
     shard_of_id,
 )
 
@@ -72,6 +73,7 @@ class _BaseLogQueryService(BaseFrameworkObject):
         settings: AuditLogSettings,
         *,
         clock: Callable[[], datetime] = _utc_now,
+        metrics: BaseMetrics | None = None,
     ) -> None:
         """初始化。
 
@@ -79,18 +81,11 @@ class _BaseLogQueryService(BaseFrameworkObject):
             session: 平台库只读会话。
             settings: 审计日志参数。
             clock: 当前时钟（测试可注入）。
+            metrics: 指标器（可选；None = 不记拒绝计数）。
         """
-        self._repo = LogShardRepository(session)
+        self._repo = LogShardRepository(session, metrics=metrics)
         self._settings = settings
         self._clock = clock
-
-    async def _months(self, start: datetime, end: datetime) -> ConcurrentStableList[str]:
-        """取候选分片月份（前后各扩一月）。"""
-        return await self._repo.months_between(
-            self.log_type,
-            month_shift(month_key(start), -1),
-            month_shift(month_key(end), 1),
-        )
 
 
 class OperationLogQueryService(_BaseLogQueryService):
@@ -126,17 +121,19 @@ class OperationLogQueryService(_BaseLogQueryService):
             tuple[ConcurrentStableList[ConcurrentStableDict[str, object]], int]: （当前页, 总数）。
         """
         start, end = _range(self._settings, occurred_from, occurred_to, now=self._clock())
-        months = await self._months(start, end)
+        spec = ShardQuerySpec(
+            logical_table=LOGIC_TABLES[LOG_TYPE_OPERATION],
+            occurred_from=start,
+            occurred_to=end,
+            page=page,
+            size=size,
+        )
         return await self._repo.page_operation(
-            months,
+            spec,
             user_id=user_id,
             module=module,
             action=action,
             status=status,
-            occurred_from=start,
-            occurred_to=end,
-            offset=(page - 1) * size,
-            limit=size,
         )
 
     async def detail(self, record_id: int) -> ConcurrentStableDict[str, object]:
@@ -155,7 +152,7 @@ class OperationLogQueryService(_BaseLogQueryService):
         months = await self._repo.months_between(LOG_TYPE_OPERATION, month, month)
         if not months:
             raise OperationLogNotFoundError()
-        row = await self._repo.get(LOG_TYPE_OPERATION, month, record_id)
+        row = await self._repo.get(LOG_TYPE_OPERATION, record_id, month=month)
         if row is None:
             raise OperationLogNotFoundError()
         return row
@@ -192,16 +189,18 @@ class LoginLogQueryService(_BaseLogQueryService):
             tuple[ConcurrentStableList[ConcurrentStableDict[str, object]], int]: （当前页, 总数）。
         """
         start, end = _range(self._settings, occurred_from, occurred_to, now=self._clock())
-        months = await self._months(start, end)
+        spec = ShardQuerySpec(
+            logical_table=LOGIC_TABLES[LOG_TYPE_LOGIN],
+            occurred_from=start,
+            occurred_to=end,
+            page=page,
+            size=size,
+        )
         return await self._repo.page_login(
-            months,
+            spec,
             username=username,
             status=status,
             ip=ip,
-            occurred_from=start,
-            occurred_to=end,
-            offset=(page - 1) * size,
-            limit=size,
         )
 
     async def detail(self, record_id: int) -> ConcurrentStableDict[str, object]:
@@ -220,7 +219,7 @@ class LoginLogQueryService(_BaseLogQueryService):
         months = await self._repo.months_between(LOG_TYPE_LOGIN, month, month)
         if not months:
             raise LoginLogNotFoundError()
-        row = await self._repo.get(LOG_TYPE_LOGIN, month, record_id)
+        row = await self._repo.get(LOG_TYPE_LOGIN, record_id, month=month)
         if row is None:
             raise LoginLogNotFoundError()
         return row

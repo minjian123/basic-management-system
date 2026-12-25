@@ -64,6 +64,7 @@ METRIC_DOCS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "bms_audit_chain_valid": "审计链最近一次校验结果（1 完整 / 0 断裂；按日志类型）。",
         "bms_audit_chain_broken_total": "审计链累计检出断裂次数（按日志类型）。",
         "bms_audit_shard_next_month_ready": "次月审计分片是否就绪（1 / 0；按日志类型）。",
+        "bms_audit_shard_query_rejected_total": "审计分片查询拒绝次数（按日志类型与拒绝原因）。",
         "bms_release_total": "服务发布次数（按服务 / 结果；CI 推送 Pushgateway）。",
         "bms_contract_breaking_total": "契约破坏性变更数（按服务；CI 推送 Pushgateway）。",
         "bms_txn_global_total": "全局事务数（按服务 / 状态）。",

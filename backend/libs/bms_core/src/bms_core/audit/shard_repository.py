@@ -14,19 +14,20 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, NoReturn, cast
 
 from sqlalchemy import Table, case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from bms_core.audit.observability import record_shard_query_rejected
 from bms_core.audit.shards import (
     LOG_TYPE_LOGIN,
     LOG_TYPE_OPEN,
     LOG_TYPE_OPERATION,
+    LOGIC_TABLES,
     build_shard_table,
     shard_table_name,
 )
@@ -42,8 +43,22 @@ from bms_core.core.objects import BaseValueObject
 from bms_core.core.roots import BaseFrameworkObject
 from bms_core.db.session import DbSession
 from bms_core.db.sync import SyncSession
+from bms_core.metrics.base import BaseMetrics
 from bms_core.models.platform.archive import SysArchiveChainTail
 from bms_core.models.platform.log import SHARD_STATUS_ACTIVE, SHARD_STATUS_ARCHIVED, SysAuditShard
+from bms_core.sharding.months import month_key, month_shift
+from bms_core.sharding.query import (
+    CROSS_SHARD_LEDGER_ACTIVE,
+    SHARD_QUERY_REASON_INVALID_RESULT,
+    SHARD_QUERY_REASON_TABLE_NOT_ENABLED,
+    SHARD_QUERY_REASON_UNKNOWN_DECLARATION,
+    CrossShardQueryRecord,
+    ShardQuerySpec,
+    require_shard_key,
+    shard_key_rejection_reason,
+    shard_query_spec_rejection_reason,
+    validate_shard_query_spec,
+)
 
 __all__ = ["OPEN_LOG_SORT_FIELDS", "OPEN_LOG_SORT_ORDERS", "LogShardRepository", "OpenLogStatsRaw"]
 
@@ -78,13 +93,15 @@ class OpenLogStatsRaw(BaseValueObject):
 class LogShardRepository(BaseFrameworkObject):
     """审计日志分片仓储（平台库会话）。"""
 
-    def __init__(self, session: DbSession) -> None:
+    def __init__(self, session: DbSession, *, metrics: BaseMetrics | None = None) -> None:
         """初始化。
 
         Args:
             session: 平台库会话。
+            metrics: 指标器（可选；None = 不记拒绝计数）。
         """
         self._session = session
+        self._metrics = metrics
 
     # ---- 台账 ----
 
@@ -178,6 +195,29 @@ class LogShardRepository(BaseFrameworkObject):
             row.shard_month
             for row in rows
             if (start is None or row.shard_month >= start) and (end is None or row.shard_month <= end)
+        ]
+        return ConcurrentStableList(selected)
+
+    async def active_months_between(
+        self, log_type: str, start: str | None, end: str | None
+    ) -> ConcurrentStableList[str]:
+        """取落在 `[start, end]` 内的活跃分片月份（闭区间；跳过已归档 / 已删除）。
+
+        Args:
+            log_type: 日志类型。
+            start: 起始月份（None 不限）。
+            end: 结束月份（None 不限）。
+
+        Returns:
+            ConcurrentStableList[str]: 活跃月份键（升序）。
+        """
+        rows = await self.ledger(log_type)
+        selected = [
+            row.shard_month
+            for row in rows
+            if row.status == SHARD_STATUS_ACTIVE
+            and (start is None or row.shard_month >= start)
+            and (end is None or row.shard_month <= end)
         ]
         return ConcurrentStableList(selected)
 
@@ -353,18 +393,98 @@ class LogShardRepository(BaseFrameworkObject):
         """兼容内部简写（等同 `table_for`）。"""
         return cls.table_for(log_type, month)
 
+    async def _reject_query(
+        self,
+        *,
+        logical_table: str,
+        log_type: str,
+        reason: str,
+        message: str,
+    ) -> NoReturn:
+        """记录结构化拒绝日志与拒绝计数后抛出 `ParamError`。"""
+        _LOGGER.warning(
+            "audit_shard_query_rejected",
+            logical_table=logical_table,
+            log_type=log_type,
+            reason=reason,
+        )
+        await record_shard_query_rejected(self._metrics, log_type=log_type, reason=reason)
+        raise ParamError(message)
+
+    async def _reject_spec(self, log_type: str, spec: ShardQuerySpec, reason: str) -> NoReturn:
+        """按规格拒绝原因记录并抛 `ParamError`。"""
+        raw_logical: object = cast("object", spec.logical_table)
+        logical_table = raw_logical if isinstance(raw_logical, str) else ""
+        await self._reject_query(
+            logical_table=logical_table,
+            log_type=log_type,
+            reason=reason,
+            message=f"分片查询被拒绝（{reason}）：{logical_table}",
+        )
+
+    async def _validated_spec(self, log_type: str, spec: ShardQuerySpec) -> CrossShardQueryRecord:
+        """校验规格、声明与日志类型一致性（全部在台账 / 物理表前）。"""
+        reason = shard_query_spec_rejection_reason(spec)
+        if reason is not None:
+            await self._reject_spec(log_type, spec, reason)
+        declaration = validate_shard_query_spec(spec)
+        expected_logical = LOGIC_TABLES.get(log_type)
+        if expected_logical is None or spec.logical_table != expected_logical:
+            await self._reject_spec(log_type, spec, SHARD_QUERY_REASON_UNKNOWN_DECLARATION)
+        return declaration
+
+    async def _resolve_months(
+        self,
+        log_type: str,
+        spec: ShardQuerySpec,
+        declaration: CrossShardQueryRecord,
+    ) -> ConcurrentStableList[str]:
+        """按声明台账范围解析候选月份（前后各扩一月窗口）。"""
+        if spec.occurred_from is not None and spec.occurred_to is not None:
+            start_month = month_key(spec.occurred_from)
+            end_month = month_key(spec.occurred_to)
+        elif isinstance(spec.shard_key, datetime):
+            month = month_key(spec.shard_key)
+            start_month = month
+            end_month = month
+        else:
+            start_month = cast("str", spec.shard_key)
+            end_month = start_month
+        lower = month_shift(start_month, -1)
+        upper = month_shift(end_month, 1)
+        if declaration.ledger_scope == CROSS_SHARD_LEDGER_ACTIVE:
+            return await self.active_months_between(log_type, lower, upper)
+        return await self.months_between(log_type, lower, upper)
+
+    async def _merge_page(
+        self,
+        selects: ConcurrentStableList[Any],
+        *,
+        sort_by: str,
+        sort_order: str,
+        page: int,
+        size: int,
+    ) -> tuple[ConcurrentStableList[ConcurrentStableDict[str, object]], int]:
+        """跨分片合并计数与分页（UNION ALL + 派生表 + NULL 恒末位 + 固定 id DESC）。"""
+        union = selects[0].union_all(*selects[1:]) if len(selects) > 1 else selects[0]
+        ordered = union.subquery()
+        total = int((await self._session.execute(select(func.count()).select_from(ordered))).scalar_one())
+        sort_column = ordered.c[sort_by]
+        null_last = case((sort_column.is_(None), 1), else_=0).asc()
+        direction = sort_column.asc() if sort_order == "asc" else sort_column.desc()
+        offset = (page - 1) * size
+        statement = select(ordered).order_by(null_last, direction, ordered.c.id.desc()).offset(offset).limit(size)
+        result = await self._session.execute(statement)
+        return ConcurrentStableList(ConcurrentStableDict(dict(row)) for row in result.mappings().all()), total
+
     async def page_operation(
         self,
-        months: Iterable[str],
+        spec: ShardQuerySpec,
         *,
         user_id: int | None,
         module: str | None,
         action: str | None,
         status: int | None,
-        occurred_from: datetime,
-        occurred_to: datetime,
-        offset: int,
-        limit: int,
     ) -> tuple[ConcurrentStableList[ConcurrentStableDict[str, object]], int]:
         """操作日志分页查询。"""
         conditions: ConcurrentStableDict[str, object] = ConcurrentStableDict(
@@ -372,68 +492,55 @@ class LogShardRepository(BaseFrameworkObject):
         )
         return await self.page(
             LOG_TYPE_OPERATION,
-            months,
+            spec,
             conditions=conditions,
             fuzzy=ConcurrentStableDict[str, str](),
-            occurred_from=occurred_from,
-            occurred_to=occurred_to,
-            offset=offset,
-            limit=limit,
         )
 
     async def page_login(
         self,
-        months: Iterable[str],
+        spec: ShardQuerySpec,
         *,
         username: str | None,
         status: str | None,
         ip: str | None,
-        occurred_from: datetime,
-        occurred_to: datetime,
-        offset: int,
-        limit: int,
     ) -> tuple[ConcurrentStableList[ConcurrentStableDict[str, object]], int]:
         """登录日志分页查询（用户名模糊匹配）。"""
         conditions: ConcurrentStableDict[str, object] = ConcurrentStableDict({"status": status, "ip": ip})
         fuzzy: ConcurrentStableDict[str, str] = ConcurrentStableDict({"username": username or ""})
         return await self.page(
             LOG_TYPE_LOGIN,
-            months,
+            spec,
             conditions=conditions,
             fuzzy=fuzzy,
-            occurred_from=occurred_from,
-            occurred_to=occurred_to,
-            offset=offset,
-            limit=limit,
         )
 
     async def page(
         self,
         log_type: str,
-        months: Iterable[str],
+        spec: ShardQuerySpec,
         *,
         conditions: ConcurrentStableDict[str, object],
         fuzzy: ConcurrentStableDict[str, str],
-        occurred_from: datetime,
-        occurred_to: datetime,
-        offset: int,
-        limit: int,
     ) -> tuple[ConcurrentStableList[ConcurrentStableDict[str, object]], int]:
-        """跨分片分页查询（UNION ALL + 计数；按 `(occurred_at, id)` 倒序）。
+        """跨分片分页查询（UNION ALL + 计数；NULL 恒末位 + 固定 id DESC）。
 
         Args:
             log_type: 日志类型。
-            months: 候选分片月份。
+            spec: 分片查询规格（显式分片键 / 时间范围 + 排序 + 分页）。
             conditions: 精确筛选（列名 → 值；`None` 忽略）。
             fuzzy: 模糊筛选（列名 → 子串；空串忽略）。
-            occurred_from: 事件时间下界（UTC naive，闭）。
-            occurred_to: 事件时间上界（UTC naive，闭）。
-            offset: 偏移。
-            limit: 上限。
 
         Returns:
             tuple[ConcurrentStableList[ConcurrentStableDict[str, object]], int]: （行映射, 总数）。
+
+        Raises:
+            ParamError: 规格 / 声明 / 日志类型不一致或筛选参数非法（10001）。
         """
+        declaration = await self._validated_spec(log_type, spec)
+        months = await self._resolve_months(log_type, spec, declaration)
+        if not months:
+            return ConcurrentStableList(), 0
         selects: ConcurrentStableList[Any] = ConcurrentStableList()
         for month in months:
             table = self._table(log_type, month)
@@ -444,61 +551,65 @@ class LogShardRepository(BaseFrameworkObject):
             for name, value in fuzzy.items():
                 if value:
                     statement = statement.where(table.c[name].like(f"%{value}%"))
-            statement = statement.where(table.c.occurred_at >= occurred_from, table.c.occurred_at <= occurred_to)
-            selects.append(statement)
-        if not selects:
-            return ConcurrentStableList(), 0
-        union = selects[0].union_all(*selects[1:]) if len(selects) > 1 else selects[0]
-        ordered = union.subquery()
-        total = int((await self._session.execute(select(func.count()).select_from(ordered))).scalar_one())
-        page = select(ordered).order_by(ordered.c.occurred_at.desc(), ordered.c.id.desc()).offset(offset).limit(limit)
-        result = await self._session.execute(page)
-        return ConcurrentStableList(ConcurrentStableDict(dict(row)) for row in result.mappings().all()), total
+            if spec.occurred_from is not None and spec.occurred_to is not None:
+                statement = statement.where(
+                    table.c.occurred_at >= spec.occurred_from,
+                    table.c.occurred_at <= spec.occurred_to,
+                )
+            selects.add(statement)
+        sort_by = spec.sort_by or declaration.default_sort_by
+        return await self._merge_page(
+            selects,
+            sort_by=sort_by,
+            sort_order=spec.sort_order,
+            page=spec.page,
+            size=spec.size,
+        )
+
+    @staticmethod
+    def _open_result_reason(result: str | None) -> str | None:
+        """校验开放调用日志结果筛选值（仅 `success` / `failed`）。"""
+        raw_result: object = cast("object", result)
+        if raw_result is None:
+            return None
+        if isinstance(raw_result, str) and raw_result in ("success", "failed"):
+            return None
+        return SHARD_QUERY_REASON_INVALID_RESULT
 
     async def page_open(
         self,
-        months: Iterable[str],
+        spec: ShardQuerySpec,
         *,
-        tenant_id: int,
         client_id: str | None = None,
         path: str | None = None,
         method: str | None = None,
         result: str | None = None,
         status: int | None = None,
-        occurred_from: datetime,
-        occurred_to: datetime,
-        sort_by: str = "occurred_at",
-        sort_order: str = "desc",
-        offset: int,
-        limit: int,
     ) -> tuple[ConcurrentStableList[ConcurrentStableDict[str, object]], int]:
-        """开放调用日志跨分片分页查询（`UNION ALL` + 计数；排序白名单）。
+        """开放调用日志跨分片分页查询（`UNION ALL` + 计数；排序白名单 + NULL 恒末位）。
 
         Args:
-            months: 候选分片月份（调用方只传 active 月份）。
-            tenant_id: 租户主键（强制过滤）。
+            spec: 分片查询规格（必含 `tenant_id`、时间范围或分片键、排序与分页）。
             client_id: 调用方应用标识（精确）。
             path: 请求路径（精确）。
             method: HTTP 方法（精确）。
             result: 结果筛选（`success` / `failed`）。
             status: HTTP 状态码（精确）。
-            occurred_from: 事件时间下界（UTC naive，闭）。
-            occurred_to: 事件时间上界（UTC naive，闭）。
-            sort_by: 排序字段（白名单）。
-            sort_order: 排序方向（`asc` / `desc`）。
-            offset: 偏移。
-            limit: 上限。
 
         Returns:
             tuple[ConcurrentStableList[ConcurrentStableDict[str, object]], int]: （行映射, 总数）。
 
         Raises:
-            ParamError: 排序字段 / 方向 / 结果值非法（10001）。
+            ParamError: 规格 / 租户 / 排序 / 分页 / 结果值非法（10001）。
         """
-        if sort_by not in OPEN_LOG_SORT_FIELDS:
-            raise ParamError(f"开放调用日志排序字段非法：{sort_by}")
-        if sort_order not in OPEN_LOG_SORT_ORDERS:
-            raise ParamError(f"开放调用日志排序方向非法：{sort_order}")
+        declaration = await self._validated_spec(LOG_TYPE_OPEN, spec)
+        result_reason = self._open_result_reason(result)
+        if result_reason is not None:
+            await self._reject_spec(LOG_TYPE_OPEN, spec, result_reason)
+        months = await self._resolve_months(LOG_TYPE_OPEN, spec, declaration)
+        if not months:
+            return ConcurrentStableList(), 0
+        tenant_id = cast("int", spec.tenant_id)
         selects: ConcurrentStableList[Any] = ConcurrentStableList()
         for month in months:
             table = self._table(LOG_TYPE_OPEN, month)
@@ -511,54 +622,54 @@ class LogShardRepository(BaseFrameworkObject):
                 method=method,
                 result=result,
                 status=status,
-                occurred_from=occurred_from,
-                occurred_to=occurred_to,
+                occurred_from=spec.occurred_from,
+                occurred_to=spec.occurred_to,
             ):
                 statement = statement.where(condition)
             selects.add(statement)
-        if not selects:
-            return ConcurrentStableList(), 0
-        union = selects[0].union_all(*selects[1:]) if len(selects) > 1 else selects[0]
-        ordered = union.subquery()
-        total = int((await self._session.execute(select(func.count()).select_from(ordered))).scalar_one())
-        sort_column = ordered.c[sort_by]
-        order_expression = sort_column.asc() if sort_order == "asc" else sort_column.desc()
-        page = select(ordered).order_by(order_expression, ordered.c.id.desc()).offset(offset).limit(limit)
-        result_rows = await self._session.execute(page)
-        return ConcurrentStableList(ConcurrentStableDict(dict(row)) for row in result_rows.mappings().all()), total
+        sort_by = spec.sort_by or declaration.default_sort_by
+        return await self._merge_page(
+            selects,
+            sort_by=sort_by,
+            sort_order=spec.sort_order,
+            page=spec.page,
+            size=spec.size,
+        )
 
     async def aggregate_open(
         self,
-        months: Iterable[str],
+        spec: ShardQuerySpec,
         *,
-        tenant_id: int,
         client_id: str | None = None,
         path: str | None = None,
         method: str | None = None,
         result: str | None = None,
         status: int | None = None,
-        occurred_from: datetime,
-        occurred_to: datetime,
     ) -> OpenLogStatsRaw:
         """开放调用日志聚合合计（按筛选集合跨活跃分片累加）。
 
         Args:
-            months: 候选分片月份（调用方只传 active 月份）。
-            tenant_id: 租户主键（强制过滤）。
+            spec: 分片查询规格（必含 `tenant_id`、时间范围或分片键）。
             client_id: 调用方应用标识（精确）。
             path: 请求路径（精确）。
             method: HTTP 方法（精确）。
             result: 结果筛选（`success` / `failed`）。
             status: HTTP 状态码（精确）。
-            occurred_from: 事件时间下界（UTC naive，闭）。
-            occurred_to: 事件时间上界（UTC naive，闭）。
 
         Returns:
             OpenLogStatsRaw: 合计（调用总数 / 失败数 / 耗时和 / 耗时条数）。
 
         Raises:
-            ParamError: 结果值非法（10001）。
+            ParamError: 规格 / 租户 / 排序 / 分页 / 结果值非法（10001）。
         """
+        declaration = await self._validated_spec(LOG_TYPE_OPEN, spec)
+        result_reason = self._open_result_reason(result)
+        if result_reason is not None:
+            await self._reject_spec(LOG_TYPE_OPEN, spec, result_reason)
+        months = await self._resolve_months(LOG_TYPE_OPEN, spec, declaration)
+        if not months:
+            return OpenLogStatsRaw()
+        tenant_id = cast("int", spec.tenant_id)
         total_calls = 0
         failed_calls = 0
         cost_time_sum = 0
@@ -579,8 +690,8 @@ class LogShardRepository(BaseFrameworkObject):
                 method=method,
                 result=result,
                 status=status,
-                occurred_from=occurred_from,
-                occurred_to=occurred_to,
+                occurred_from=spec.occurred_from,
+                occurred_to=spec.occurred_to,
             ):
                 statement = statement.where(condition)
             row = (await self._session.execute(statement)).one()
@@ -605,10 +716,10 @@ class LogShardRepository(BaseFrameworkObject):
         method: str | None,
         result: str | None,
         status: int | None,
-        occurred_from: datetime,
-        occurred_to: datetime,
+        occurred_from: datetime | None,
+        occurred_to: datetime | None,
     ) -> ConcurrentStableList[Any]:
-        """构造开放调用日志筛选条件（精确匹配 + 结果 + 时间范围）。
+        """构造开放调用日志筛选条件（精确匹配 + 结果 + 租户强制 + 可选时间范围）。
 
         Args:
             table: 分片表定义。
@@ -616,16 +727,13 @@ class LogShardRepository(BaseFrameworkObject):
             client_id: 调用方应用标识。
             path: 请求路径。
             method: HTTP 方法。
-            result: 结果筛选（`success` / `failed`）。
+            result: 结果筛选（`success` / `failed`；已在前置守卫校验）。
             status: HTTP 状态码。
-            occurred_from: 事件时间下界。
-            occurred_to: 事件时间上界。
+            occurred_from: 事件时间下界（None = 不限定）。
+            occurred_to: 事件时间上界（None = 不限定）。
 
         Returns:
             ConcurrentStableList[Any]: SQLAlchemy 条件清单。
-
-        Raises:
-            ParamError: 结果值非法（10001）。
         """
         conditions: ConcurrentStableList[Any] = ConcurrentStableList()
         conditions.add(table.c.tenant_id == tenant_id)
@@ -637,29 +745,47 @@ class LogShardRepository(BaseFrameworkObject):
             conditions.add(table.c.method == method)
         if status is not None:
             conditions.add(table.c.status == status)
-        if result is not None:
-            if result == "success":
-                conditions.add(table.c.status < 400)
-            elif result == "failed":
-                conditions.add(table.c.status >= 400)
-            else:
-                raise ParamError(f"开放调用日志结果筛选非法：{result}")
-        conditions.add(table.c.occurred_at >= occurred_from)
-        conditions.add(table.c.occurred_at <= occurred_to)
+        if result == "success":
+            conditions.add(table.c.status < 400)
+        elif result == "failed":
+            conditions.add(table.c.status >= 400)
+        if occurred_from is not None and occurred_to is not None:
+            conditions.add(table.c.occurred_at >= occurred_from)
+            conditions.add(table.c.occurred_at <= occurred_to)
         return conditions
 
-    async def get(self, log_type: str, month: str, record_id: int) -> ConcurrentStableDict[str, object] | None:
-        """按主键取单条（定位单一分片）。
+    async def get(self, log_type: str, record_id: int, *, month: str) -> ConcurrentStableDict[str, object] | None:
+        """按主键取单条（定位单一分片；显式月份经注册表守卫校验）。
 
         Args:
             log_type: 日志类型。
-            month: 月份键。
             record_id: 主键。
+            month: 月份键（必填）。
 
         Returns:
             ConcurrentStableDict[str, object] | None: 行值映射；不存在 None。
+
+        Raises:
+            ParamError: 日志类型未登记 / 月份缺失或非法（10001）。
         """
-        table = self._table(log_type, month)
+        if log_type not in LOGIC_TABLES:
+            await self._reject_query(
+                logical_table=log_type,
+                log_type=log_type,
+                reason=SHARD_QUERY_REASON_TABLE_NOT_ENABLED,
+                message=f"分片查询被拒绝（{SHARD_QUERY_REASON_TABLE_NOT_ENABLED}）：{log_type}",
+            )
+        logical_table = cast("str", LOGIC_TABLES.get(log_type))
+        reason = shard_key_rejection_reason(logical_table, month)
+        if reason is not None:
+            await self._reject_query(
+                logical_table=logical_table,
+                log_type=log_type,
+                reason=reason,
+                message=f"分片查询被拒绝（{reason}）：{logical_table}",
+            )
+        normalized = require_shard_key(logical_table, month)
+        table = self._table(log_type, cast("str", normalized))
         result = await self._session.execute(select(table).where(table.c.id == record_id).limit(1))
         row = result.mappings().first()
         return None if row is None else ConcurrentStableDict(dict(row))

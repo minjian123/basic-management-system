@@ -22,11 +22,12 @@ from bms_core.core.config import AuditLogSettings
 from bms_core.core.exceptions import LogTimeRangeExceededError, ParamError
 from bms_core.events.base import EventEnvelope
 from bms_core.models.platform.log import SHARD_STATUS_ARCHIVED, SysAuditShard
+from bms_core.sharding.query import ShardQuerySpec
 from bms_platform.domains.log.schemas.open_log import OpenLogQueryRequest, OpenLogQueryResult
 from bms_platform.domains.log.services.open_log_query import OpenLogQueryService, build_open_log_stats
 from bms_platform.domains.log.services.writer import AuditLogWriter
 from tests_support.cases import PlatformDbCase
-from tests_support.log import current_month, utc_now
+from tests_support.log import utc_now
 
 pytestmark = pytest.mark.kiwi_id(3626)
 
@@ -262,76 +263,51 @@ class TestQuerySemantics(_OpenQueryCase):
 class TestRepositoryGuards(_OpenQueryCase):
     """仓储层非法参数与边界。"""
 
+    def _spec(
+        self,
+        *,
+        occurred_from: datetime | None = None,
+        occurred_to: datetime | None = None,
+        sort_by: str = "occurred_at",
+        sort_order: str = "desc",
+    ) -> ShardQuerySpec:
+        """构造开放日志查询规格（缺省当前时间窗 + 本用例租户）。"""
+        return ShardQuerySpec(
+            logical_table="sys_open_log",
+            occurred_from=occurred_from if occurred_from is not None else self.base - timedelta(hours=1),
+            occurred_to=occurred_to if occurred_to is not None else self.base + timedelta(hours=1),
+            tenant_id=self.tenant_id(),
+            sort_by=sort_by,
+            sort_order=sort_order,
+        )
+
     async def test_invalid_sort_or_order_rejected(self) -> None:
         """排序字段 / 方向非法抛 `ParamError`（10001）。"""
         repo = LogShardRepository(self.session)
-        months = ConcurrentStableList([current_month()])
-        start = self.base - timedelta(hours=1)
-        end = self.base + timedelta(hours=1)
         with pytest.raises(ParamError):
-            await repo.page_open(
-                months,
-                tenant_id=self.tenant_id(),
-                occurred_from=start,
-                occurred_to=end,
-                sort_by="bad",
-                sort_order="desc",
-                offset=0,
-                limit=10,
-            )
+            await repo.page_open(self._spec(sort_by="bad"))
         with pytest.raises(ParamError):
-            await repo.page_open(
-                months,
-                tenant_id=self.tenant_id(),
-                occurred_from=start,
-                occurred_to=end,
-                sort_by="occurred_at",
-                sort_order="up",
-                offset=0,
-                limit=10,
-            )
+            await repo.page_open(self._spec(sort_order="up"))
 
     async def test_invalid_result_rejected(self) -> None:
         """结果筛选值非法抛 `ParamError`（page_open 与 aggregate_open 同一套条件）。"""
         repo = LogShardRepository(self.session)
-        months = ConcurrentStableList([current_month()])
         with pytest.raises(ParamError):
-            await repo.page_open(
-                months,
-                tenant_id=self.tenant_id(),
-                result="maybe",
-                occurred_from=self.base - timedelta(hours=1),
-                occurred_to=self.base + timedelta(hours=1),
-                offset=0,
-                limit=10,
-            )
+            await repo.page_open(self._spec(), result="maybe")
         with pytest.raises(ParamError):
-            await repo.aggregate_open(
-                months,
-                tenant_id=self.tenant_id(),
-                result="maybe",
-                occurred_from=self.base - timedelta(hours=1),
-                occurred_to=self.base + timedelta(hours=1),
-            )
+            await repo.aggregate_open(self._spec(), result="maybe")
 
     async def test_page_and_aggregate_with_no_months(self) -> None:
-        """无候选分片：分页空集、聚合零值（不访问任何表）。"""
+        """无候选活跃分片：分页空集、聚合零值（不访问任何表）。"""
         repo = LogShardRepository(self.session)
-        empty_months: ConcurrentStableList[str] = ConcurrentStableList()
-        rows, total = await repo.page_open(
-            empty_months,
+        spec = ShardQuerySpec(
+            logical_table="sys_open_log",
+            occurred_from=datetime(1990, 1, 1),
+            occurred_to=datetime(1990, 1, 2),
             tenant_id=self.tenant_id(),
-            occurred_from=self.base - timedelta(hours=1),
-            occurred_to=self.base + timedelta(hours=1),
-            offset=0,
-            limit=10,
         )
-        aggregate = await repo.aggregate_open(
-            empty_months,
-            tenant_id=self.tenant_id(),
-            occurred_from=self.base - timedelta(hours=1),
-            occurred_to=self.base + timedelta(hours=1),
-        )
+        rows, total = await repo.page_open(spec)
+        aggregate = await repo.aggregate_open(spec)
 
         assert (list(rows), total) == ([], 0)
         assert (aggregate.total_calls, aggregate.failed_calls) == (0, 0)

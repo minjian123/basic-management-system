@@ -17,6 +17,7 @@ import pytest
 from bms_core.audit.sha256 import Sha256HashChain
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.events.base import EventEnvelope
+from bms_core.metrics.prometheus import PrometheusMetrics
 from bms_platform.domains.log.api.internal_open_logs import query_open_logs
 from bms_platform.domains.log.schemas.open_log import OpenLogQueryRequest
 from bms_platform.domains.log.services.writer import AuditLogWriter
@@ -129,7 +130,7 @@ class TestInternalOpenLogsCapability(PlatformSessionCase):
             occurred_to=utc_now() + timedelta(hours=1),
         )
 
-        response = await query_open_logs(self.session, request)
+        response = await query_open_logs(self.session, PrometheusMetrics("platform-test"), request)
 
         assert response.code == 0
         data = response.data

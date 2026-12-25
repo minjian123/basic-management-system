@@ -13,10 +13,11 @@ from typing import Annotated
 from fastapi import Depends, Path, Query
 
 from bms_core.api.base import BaseRouter, page_query, require_auth
-from bms_core.api.deps import get_platform_read_db
+from bms_core.api.deps import get_metrics, get_platform_read_db
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import get_settings
 from bms_core.db.session import DbSession
+from bms_core.metrics.base import BaseMetrics
 from bms_core.permission.base import require_permission
 from bms_core.schemas.common import ApiResponse
 from bms_core.schemas.pagination import BasePageQuery
@@ -32,6 +33,7 @@ router = BaseRouter(
 
 _READ = Depends(require_permission("log:query"))
 DbDep = Annotated[DbSession, Depends(get_platform_read_db)]
+MetricsDep = Annotated[BaseMetrics, Depends(get_metrics)]
 PageDep = Annotated[BasePageQuery, Depends(page_query)]
 TableQuery = Annotated[str | None, Query(description="被审计表名（精确）")]
 RecordIdQuery = Annotated[int | None, Query(description="被审计记录主键")]
@@ -47,6 +49,7 @@ RecordIdPath = Annotated[int, Path(description="审计主键（雪花 ID）")]
 async def list_data_changes(
     session: DbDep,
     page: PageDep,
+    metrics: MetricsDep,
     table_name: TableQuery = None,
     record_id: RecordIdQuery = None,
     operator_id: OperatorQuery = None,
@@ -60,6 +63,7 @@ async def list_data_changes(
     Args:
         session: 平台库只读会话。
         page: 分页参数。
+        metrics: 指标器（拒绝计数）。
         table_name: 被审计表名。
         record_id: 被审计记录主键。
         operator_id: 操作人主键。
@@ -71,7 +75,7 @@ async def list_data_changes(
     Returns:
         ApiResponse: 统一响应，data 为分页结果。
     """
-    service = DataChangeQueryService(session, get_settings().audit_log)
+    service = DataChangeQueryService(session, get_settings().audit_log, metrics=metrics)
     rows, total = await service.page(
         table_name=table_name,
         record_id=record_id,
@@ -93,11 +97,12 @@ async def list_data_changes(
 
 
 @router.get("/{record_id}", dependencies=[_READ])
-async def get_data_change(session: DbDep, record_id: RecordIdPath) -> ApiResponse[DataChangeItem]:
+async def get_data_change(session: DbDep, metrics: MetricsDep, record_id: RecordIdPath) -> ApiResponse[DataChangeItem]:
     """数据变更审计详情（含链字段 `prev_hash` / `record_hash`）。
 
     Args:
         session: 平台库只读会话。
+        metrics: 指标器（拒绝计数）。
         record_id: 审计主键。
 
     Returns:
@@ -106,6 +111,6 @@ async def get_data_change(session: DbDep, record_id: RecordIdPath) -> ApiRespons
     Raises:
         DataAuditLogNotFoundError: 记录不存在（90401 / 404）。
     """
-    service = DataChangeQueryService(session, get_settings().audit_log)
+    service = DataChangeQueryService(session, get_settings().audit_log, metrics=metrics)
     row = await service.detail(record_id)
     return ApiResponse.ok(DataChangeItem.model_validate(dict(row)))

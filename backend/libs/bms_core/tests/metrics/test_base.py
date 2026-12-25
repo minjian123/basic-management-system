@@ -69,6 +69,7 @@ class TestConstants(UnitCase):
         assert all(name.startswith("bms_") for name in METRIC_NAMES)
         assert "bms_request_total" in METRIC_NAMES
         assert "bms_audit_chain_valid" in METRIC_NAMES
+        assert "bms_audit_shard_query_rejected_total" in METRIC_NAMES
         assert "bms_txn_global_total" in METRIC_NAMES
 
     def test_dependencies_are_single_sourced_from_fallback(self) -> None:

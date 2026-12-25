@@ -15,13 +15,15 @@ from datetime import UTC, datetime
 from bms_core.audit.hashchain import BaseHashChain
 from bms_core.audit.query_range import resolve_query_range
 from bms_core.audit.shard_repository import LogShardRepository
-from bms_core.audit.shards import LOG_TYPE_DATA_AUDIT, month_key, month_shift, shard_of_id
+from bms_core.audit.shards import LOG_TYPE_DATA_AUDIT, LOGIC_TABLES, shard_of_id
 from bms_core.audit.verifier import AuditChainVerifier, ChainVerifyOutcome
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.core.config import AuditLogSettings
 from bms_core.core.exceptions import DataAuditLogNotFoundError
 from bms_core.core.roots import BaseFrameworkObject
 from bms_core.db.session import DbSession
+from bms_core.metrics.base import BaseMetrics
+from bms_core.sharding.query import ShardQuerySpec
 
 __all__ = ["DataChangeChainService", "DataChangeQueryService"]
 
@@ -46,6 +48,7 @@ class DataChangeQueryService(BaseFrameworkObject):
         settings: AuditLogSettings,
         *,
         clock: Callable[[], datetime] = _utc_now,
+        metrics: BaseMetrics | None = None,
     ) -> None:
         """初始化。
 
@@ -53,8 +56,9 @@ class DataChangeQueryService(BaseFrameworkObject):
             session: 平台库只读会话。
             settings: 审计日志参数（`[audit_log]`；范围口径与操作 / 登录日志共用）。
             clock: 当前时钟（测试可注入）。
+            metrics: 指标器（可选；None = 不记拒绝计数）。
         """
-        self._repo = LogShardRepository(session)
+        self._repo = LogShardRepository(session, metrics=metrics)
         self._settings = settings
         self._clock = clock
 
@@ -88,11 +92,6 @@ class DataChangeQueryService(BaseFrameworkObject):
             tuple[ConcurrentStableList[ConcurrentStableDict[str, object]], int]: （当前页, 总数）。
         """
         start, end = resolve_query_range(self._settings, occurred_from, occurred_to, now=self._clock())
-        months = await self._repo.months_between(
-            _LOG_TYPE,
-            month_shift(month_key(start), -1),
-            month_shift(month_key(end), 1),
-        )
         conditions: ConcurrentStableDict[str, object] = ConcurrentStableDict(
             {
                 "table_name": table_name,
@@ -102,15 +101,18 @@ class DataChangeQueryService(BaseFrameworkObject):
                 "field": field,
             }
         )
-        return await self._repo.page(
-            _LOG_TYPE,
-            months,
-            conditions=conditions,
-            fuzzy=ConcurrentStableDict[str, str](),
+        spec = ShardQuerySpec(
+            logical_table=LOGIC_TABLES[_LOG_TYPE],
             occurred_from=start,
             occurred_to=end,
-            offset=(page - 1) * size,
-            limit=size,
+            page=page,
+            size=size,
+        )
+        return await self._repo.page(
+            _LOG_TYPE,
+            spec,
+            conditions=conditions,
+            fuzzy=ConcurrentStableDict[str, str](),
         )
 
     async def detail(self, record_id: int) -> ConcurrentStableDict[str, object]:
@@ -129,7 +131,7 @@ class DataChangeQueryService(BaseFrameworkObject):
         months = await self._repo.months_between(_LOG_TYPE, month, month)
         if not months:
             raise DataAuditLogNotFoundError()
-        row = await self._repo.get(_LOG_TYPE, month, record_id)
+        row = await self._repo.get(_LOG_TYPE, record_id, month=month)
         if row is None:
             raise DataAuditLogNotFoundError()
         return row
