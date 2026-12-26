@@ -408,6 +408,17 @@ options = {}
 provider = "redis"
 options = {}
 
+[cache_guard]
+# 读穿三防公共辅助参数（01_01；CacheReadThrough 读取；缺省值与 [dict] 既有三防默认对齐）
+enabled = true                 # 三防总开关（false = 整体旁路：直接回源、不读写缓存、不取锁）
+empty_cache_enabled = true     # 空值（负缓存）开关
+lock_enabled = true            # 回源互斥锁开关
+jitter_enabled = true          # TTL 抖动开关
+empty_ttl_seconds = 30         # 空值负缓存 TTL（秒；>=1，防穿透）
+lock_ttl_seconds = 5           # 回源互斥锁 TTL（秒；>=1，防击穿）
+lock_wait_seconds = 0.05       # 未获锁等待后二次读的时长（秒；>=0）
+jitter_ratio = 0.1             # TTL 抖动比例（0~1；叠加范围 0 ~ int(base × ratio)，防雪崩）
+
 [data_source]
 # 字典 / 表单数据源取数出口（02_09 / 02_10 / 02_01）：
 # - routed = 统一出口（按登记路由到平台内建数据源 + L1/Redis 缓存；platform 服务态）

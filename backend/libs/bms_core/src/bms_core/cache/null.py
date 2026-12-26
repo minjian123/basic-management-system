@@ -56,3 +56,28 @@ class NullCacheRegion(CacheRegion, BaseNullObject):
             int: 0。
         """
         return 0
+
+    async def asetnx(self, key: str, token: str, ttl: int) -> bool:
+        """获取回源互斥锁（占位恒放行，不阻塞调用方）。
+
+        Args:
+            key: 锁键（占位忽略）。
+            token: 持有者令牌（占位忽略）。
+            ttl: 锁有效期（占位忽略）。
+
+        Returns:
+            bool: True。
+        """
+        return True
+
+    async def arelease_lock(self, key: str, token: str) -> bool:
+        """释放回源互斥锁（占位恒未持有）。
+
+        Args:
+            key: 锁键（占位忽略）。
+            token: 持有者令牌（占位忽略）。
+
+        Returns:
+            bool: False。
+        """
+        return False

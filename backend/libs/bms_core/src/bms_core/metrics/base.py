@@ -97,6 +97,8 @@ METRIC_NAMES: ConcurrentStableList[str] = ConcurrentStableList(
         "bms_backup_last_success_timestamp_seconds",
         "bms_backup_cleanup_total",
         "bms_cache_admin_total",
+        "bms_cache_readthrough_total",
+        "bms_cache_readthrough_load_seconds",
     )
 )
 """候选指标名清单（架构「指标采集」节六类 + 服务边界跨库访问计数 + 发件箱投递 + 库数量 + 阶段度量）：

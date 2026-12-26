@@ -329,6 +329,39 @@ class ConfigCacheSettings(BaseSettings):
     """进程内 L1 条目上限（LRU）。"""
 
 
+class CacheGuardSettings(BaseSettings):
+    """读穿三防公共辅助参数（段 `[cache_guard]`；01_01）。
+
+    统一供 `CacheReadThrough` 使用：空值负缓存（防穿透）、回源互斥锁（防击穿）、TTL 抖动（防雪崩）；
+    总开关关闭即整体旁路（直接回源、不读写缓存）。缺省值与 `[dict]` 既有三防默认对齐，既有缓存域
+    配置字段保持各自不变。
+    """
+
+    enabled: bool = True
+    """读穿三防总开关（false = 整体旁路：直接回源，不读不写缓存、不取锁）。"""
+
+    empty_cache_enabled: bool = True
+    """空值（负缓存）开关（false = 确认不存在时不写空值标记）。"""
+
+    lock_enabled: bool = True
+    """回源互斥锁开关（false = 不取锁直接回源）。"""
+
+    jitter_enabled: bool = True
+    """TTL 抖动开关（false = 使用精确基础 TTL）。"""
+
+    empty_ttl_seconds: int = Field(default=30, ge=1)
+    """空值负缓存 TTL（秒；防穿透，远短于正值缓存 TTL）。"""
+
+    lock_ttl_seconds: int = Field(default=5, ge=1)
+    """回源互斥锁 TTL（秒；防击穿）。"""
+
+    lock_wait_seconds: float = Field(default=0.05, ge=0)
+    """未获锁时等待后二次重读缓存的时长（秒）。"""
+
+    jitter_ratio: float = Field(default=0.1, ge=0, le=1)
+    """TTL 抖动比例（0~1；叠加范围 0 ~ int(基础 TTL × 比例)）。"""
+
+
 def _ensure_iana_timezone(value: str, *, field: str) -> None:
     """校验时区标识是合法 IANA 时区（`ZoneInfo` 试构造，不走 `available_timezones()`）。
 
@@ -2236,6 +2269,8 @@ class Settings(PydanticBaseSettings, BaseSettings):  # pyright: ignore[reportInc
     audit_capture: AuditCaptureSettings = Field(default_factory=AuditCaptureSettings)
     audit_search: PluginSelection = Field(default_factory=PluginSelection)
     cache: PluginSelection = Field(default_factory=PluginSelection)
+    cache_guard: CacheGuardSettings = Field(default_factory=CacheGuardSettings)
+    """读穿三防公共辅助参数（TOML 段 `[cache_guard]`；01_01）。"""
     captcha: PluginSelection = Field(default_factory=PluginSelection)
     chat_action_gate: PluginSelection = Field(default_factory=PluginSelection)
     chat_session_store: PluginSelection = Field(default_factory=PluginSelection)

@@ -1,0 +1,110 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "graphTooltip": 1,
+  "title": "BMS 缓存三防",
+  "uid": "bms-cache",
+  "tags": ["bms", "observability", "cache"],
+  "timezone": "browser",
+  "time": {"from": "now-1h", "to": "now"},
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "服务",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "query": {"query": "label_values(bms_request_total, service)", "refId": "BMS-Var-Service"},
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "读穿结果速率（按域 / 结果）",
+      "description": "bms_cache_readthrough_total 按 domain 与 result（hit / empty_hit / loaded / missing / lock_skip / error / bypass）的每秒速率。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (domain, result) (rate(bms_cache_readthrough_total{service=~\"$service\"}[5m]))",
+          "legendFormat": "{{domain}} / {{result}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "空值（负缓存）命中占比（按域）",
+      "description": "empty_hit / (hit + empty_hit)：空值命中占比反映防穿透覆盖面与数据缺失分布（非告警阈值）。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (domain) (rate(bms_cache_readthrough_total{result=\"empty_hit\",service=~\"$service\"}[5m])) / clamp_min(sum by (domain) (rate(bms_cache_readthrough_total{result=~\"hit|empty_hit\",service=~\"$service\"}[5m])), 1e-9)",
+          "legendFormat": "{{domain}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "互斥等待跳过速率（按域）",
+      "description": "bms_cache_readthrough_total{result=\"lock_skip\"} 速率：未获锁等待二次读仍未命中而跳过回源的请求量（回源偏慢或热点竞争信号）。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (domain) (rate(bms_cache_readthrough_total{result=\"lock_skip\",service=~\"$service\"}[5m]))",
+          "legendFormat": "{{domain}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "回源耗时 P95（秒；按域）",
+      "description": "bms_cache_readthrough_load_seconds 直方图 P95，用于定位回源慢与调整 [cache_guard].lock_wait_seconds。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "histogram_quantile(0.95, sum by (le, domain) (rate(bms_cache_readthrough_load_seconds_bucket{service=~\"$service\"}[5m])))",
+          "legendFormat": "{{domain}} p95"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "读穿异常增量（按域）",
+      "description": "bms_cache_readthrough_total{result=\"error\"} 10 分钟增量；与 BmsCacheReadThroughErrorWarning（10m>0 持续 5m）同口径。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (domain) (increase(bms_cache_readthrough_total{result=\"error\",service=~\"$service\"}[10m]))",
+          "legendFormat": "{{domain}}"
+        }
+      ]
+    }
+  ]
+}

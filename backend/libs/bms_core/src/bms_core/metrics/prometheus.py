@@ -81,6 +81,8 @@ METRIC_DOCS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "bms_backup_last_success_timestamp_seconds": "最近一次备份成功完成时刻（Unix 秒；按服务 / 目标）。",
         "bms_backup_cleanup_total": "备份记录清理 / 超时回收执行次数（按服务 / 结果）。",
         "bms_cache_admin_total": "缓存管理操作次数（按服务 / 操作 / 结果）。",
+        "bms_cache_readthrough_total": "缓存读穿次数（按域 / 结果；命中/空值/回源/跳过/异常/旁路）。",
+        "bms_cache_readthrough_load_seconds": "缓存读穿回源耗时（秒；按域）。",
     }
 )
 """候选指标名 → HELP 文档（未登记名回退通用文案）。"""

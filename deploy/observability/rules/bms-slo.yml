@@ -194,6 +194,15 @@ groups:
         annotations:
           summary: "缓存管理操作失败（{{ $labels.service }} / {{ $labels.operation }}）"
           description: "最近 10 分钟缓存统计 / 清理 / 刷新出现失败；检查 Redis 依赖状态与 monitor_cache_* 日志。"
+      - alert: BmsCacheReadThroughErrorWarning
+        expr: sum by (service, domain) (increase(bms_cache_readthrough_total{result="error"}[10m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: cache
+        annotations:
+          summary: "缓存读穿异常（{{ $labels.service }} / {{ $labels.domain }}）"
+          description: "最近 10 分钟读穿回源或保护层出现异常；缓存异常不阻断业务，检查对应域数据源与依赖状态。"
 
 # 业务链路 SLO 锚点（留位登记，规则实体待业务端点实现后落地；架构 31「可用性目标与 SLO」）：
 # - 登录成功率 ≥ 99.9%（阶段六 认证与会话）

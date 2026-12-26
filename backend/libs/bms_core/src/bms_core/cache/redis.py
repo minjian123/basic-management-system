@@ -269,6 +269,26 @@ class RedisCacheRegion(CacheRegion):
             self._degrade("adelete", key, exc)
             return False
 
+    async def aset_exact(self, key: str, value: object, ttl: int) -> None:
+        """写缓存（异步；按传入 TTL 原样写入，不叠加抖动；失败降级空操作）。
+
+        供统一读穿辅助在自行计算 TTL 抖动后写入，避免叠加 `aset` 既有固定抖动；
+        `ttl <= 0` 与既有语义一致表示不设过期。
+
+        Args:
+            key: 缓存 key。
+            value: 缓存值。
+            ttl: 有效期（秒；原样使用）。
+        """
+        try:
+            client = self.async_client
+            if ttl > 0:
+                await client.set(key, _dump(value), ex=ttl)  # pyright: ignore[reportUnknownMemberType]
+            else:
+                await client.set(key, _dump(value))  # pyright: ignore[reportUnknownMemberType]
+        except Exception as exc:
+            self._degrade("aset_exact", key, exc)
+
     async def aincrease(self, key: str) -> int:
         """原子自增（异步；版本键 `INCR` 语义；失败降级 0）。
 
