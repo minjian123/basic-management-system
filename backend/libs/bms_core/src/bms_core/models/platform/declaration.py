@@ -28,7 +28,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import CHAR, BigInteger, Boolean, DateTime, Integer, SmallInteger, String, Text, UniqueConstraint
+from sqlalchemy import CHAR, BigInteger, Boolean, DateTime, Index, Integer, SmallInteger, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from bms_core.models.base import BaseModel, SnowflakeId
@@ -69,7 +69,10 @@ class SysDataSource(BaseModel):
     """数据源声明（`sys_data_source`）：字典 / 参考数据的取数登记。"""
 
     __tablename__ = "sys_data_source"
-    __table_args__ = (UniqueConstraint("data_source_key", "deleted_at", name="uq_sys_data_source_key_deleted_at"),)
+    __table_args__ = (
+        UniqueConstraint("data_source_key", "deleted_at", name="uq_sys_data_source_key_deleted_at"),
+        Index("idx_sys_data_source_product_status", "product_key", "status"),
+    )
 
     data_source_key: Mapped[str] = mapped_column(String(64), comment="数据源键（前端与后端共用标识）")
     product_key: Mapped[str] = mapped_column(String(32), comment="声明方产品键")
@@ -100,7 +103,11 @@ class SysCollaboration(BaseModel):
     """能力声明（`sys_collaboration`）：第五类记录，能力视图与取址的唯一来源。"""
 
     __tablename__ = "sys_collaboration"
-    __table_args__ = (UniqueConstraint("name", "deleted_at", name="uq_sys_collaboration_name_deleted_at"),)
+    __table_args__ = (
+        UniqueConstraint("name", "deleted_at", name="uq_sys_collaboration_name_deleted_at"),
+        Index("idx_sys_collaboration_product_status", "product_key", "status"),
+        Index("idx_sys_collaboration_domain_status", "domain", "status"),
+    )
 
     name: Mapped[str] = mapped_column(String(128), comment="能力名（{产品}.{业务域}.{能力}，全局唯一）")
     product_key: Mapped[str] = mapped_column(String(32), comment="声明方产品键（提供方）")
@@ -156,6 +163,7 @@ class SysCollaborationUsage(BaseModel):
             "deleted_at",
             name="uq_sys_collaboration_usage_owner_name_deleted_at",
         ),
+        Index("idx_sys_collaboration_usage_capability", "capability_name", "status"),
     )
 
     product_key: Mapped[str] = mapped_column(String(32), comment="声明方（＝消费方）产品键")
@@ -170,7 +178,11 @@ class SysSeed(BaseModel):
     """数据种子声明（`sys_seed`）：第六类记录，执行归平台统一编排。"""
 
     __tablename__ = "sys_seed"
-    __table_args__ = (UniqueConstraint("name", "deleted_at", name="uq_sys_seed_name_deleted_at"),)
+    __table_args__ = (
+        UniqueConstraint("name", "deleted_at", name="uq_sys_seed_name_deleted_at"),
+        Index("idx_sys_seed_product_status", "product_key", "status"),
+        Index("idx_sys_seed_select", "owner_level", "db_kind", "status"),
+    )
 
     name: Mapped[str] = mapped_column(String(64), comment="种子名（与平台自身种子共用命名空间）")
     product_key: Mapped[str] = mapped_column(String(32), comment="声明方产品键")
@@ -199,7 +211,11 @@ class SysErrcode(BaseModel):
     """错误码声明（`sys_errcode`）：第七类记录，渲染与手册导出的来源。"""
 
     __tablename__ = "sys_errcode"
-    __table_args__ = (UniqueConstraint("code", "deleted_at", name="uq_sys_errcode_code_deleted_at"),)
+    __table_args__ = (
+        UniqueConstraint("code", "deleted_at", name="uq_sys_errcode_code_deleted_at"),
+        Index("idx_sys_errcode_product_status", "product_key", "status"),
+        Index("idx_sys_errcode_segment", "segment", "status"),
+    )
 
     code: Mapped[int] = mapped_column(Integer, comment="错误码（6 位 = 2 位段 + 4 位序号）")
     product_key: Mapped[str] = mapped_column(String(32), comment="声明方产品键")

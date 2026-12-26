@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 import pytest
 from sqlalchemy import Column, Integer, MetaData, String, Table, UniqueConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
 from bms_core.core.exceptions import ConfigError
@@ -39,6 +40,20 @@ _TABLE = Table(
     Column("name", String(32)),
     Column("score", Integer),
 )
+
+
+class _AliasBase(DeclarativeBase):
+    """测试专用声明基类（独立元数据，不并入全局 `Base`）。"""
+
+
+class _AliasModel(_AliasBase):
+    """属性名与 DB 列名不同的探针模型（`alias` → 列 `code`）。"""
+
+    __tablename__ = "probe_alias"
+    __table_args__ = (UniqueConstraint("code", name="uq_probe_alias_code"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    alias: Mapped[str] = mapped_column("code", String(8))
 
 
 def _resolve(field: str) -> object:
@@ -281,6 +296,10 @@ class TestIndexCheck(UnitCase):
         """缺索引字段即配置错（建索引或移出白名单）。"""
         with pytest.raises(ConfigError, match="可排序字段缺索引"):
             assert_sortable_fields_indexed(SysQueryScheme, ConcurrentStableSet({"name"}))
+
+    async def test_mapper_attribute_maps_to_column_name(self) -> None:
+        """ORM 属性名与 DB 列名不同时按 mapper 映射判定（`alias` → `code`）。"""
+        assert_sortable_fields_indexed(_AliasModel, ConcurrentStableSet({"alias"}))
 
     async def test_model_without_table_raises(self) -> None:
         """非 ORM 模型即配置错。"""

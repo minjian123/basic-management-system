@@ -21,6 +21,8 @@ class SysSession(BaseModel):
     __table_args__ = (
         UniqueConstraint("session_id", "deleted_at", name="uq_sys_session_session_id_deleted_at"),
         Index("idx_sys_session_user_id", "user_id"),
+        Index("idx_sys_session_login_at", "login_at"),
+        Index("idx_sys_session_expires_at", "expires_at"),
     )
 
     session_id: Mapped[str] = mapped_column(String(64), comment="会话 id（= JWT jti；与 id 同值）")

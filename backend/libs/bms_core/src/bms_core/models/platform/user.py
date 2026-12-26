@@ -50,6 +50,8 @@ class SysUser(BaseModel):
     __table_args__ = (
         UniqueConstraint("code", "deleted_at", name="uq_sys_user_code_deleted_at"),
         UniqueConstraint("form_key", "deleted_at", name="uq_sys_user_form_key_deleted_at"),
+        Index("idx_sys_user_phone", "phone"),
+        Index("idx_sys_user_status_last_login_at", "status", "last_login_at"),
     )
 
     form_key: Mapped[str] = mapped_column(

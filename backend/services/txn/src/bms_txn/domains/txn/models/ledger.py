@@ -23,6 +23,7 @@ class GlobalTxn(BaseModel):
     __table_args__ = (
         UniqueConstraint("global_txn_id", "deleted_at", name="uq_txn_global_txn_id_deleted_at"),
         Index("idx_txn_global_state", "state", "deadline_at"),
+        Index("idx_txn_global_created_at", "created_at"),
     )
 
     global_txn_id: Mapped[str] = mapped_column(String(64), comment="全局事务标识（同时作为 XA gtrid）")
@@ -42,6 +43,7 @@ class GlobalTxnBranch(BaseModel):
         UniqueConstraint("global_txn_id", "branch_id", "deleted_at", name="uq_txn_global_branch_txn_branch_deleted_at"),
         Index("idx_txn_global_branch_txn", "global_txn_id", "state"),
         Index("idx_txn_global_branch_state", "state", "updated_at"),
+        Index("idx_txn_global_branch_created_at", "created_at"),
     )
 
     global_txn_id: Mapped[str] = mapped_column(String(64), comment="所属全局事务标识")

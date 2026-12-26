@@ -13,7 +13,7 @@ from typing import Any, cast
 
 from sqlalchemy import ColumnElement, Table, UniqueConstraint, and_, false, or_
 
-from bms_core.core.concurrent import ConcurrentStableList, ConcurrentStableSet
+from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
 from bms_core.core.exceptions import ConfigError
 from bms_core.schemas.sorting import SortDirection, SortSpec
 
@@ -164,6 +164,8 @@ def assert_sortable_fields_indexed(model: type[Any], sortable_fields: Concurrent
     """校验「可排序字段须有索引或为主键」（模块声明白名单时调用）。
 
     索引口径：主键列 + 表级索引列 + 单列唯一约束列（复合唯一约束不视为单列可排序索引）。
+    ORM 模型的属性名与 DB 列名不同时（如 `SysUser.username` → DB 列 `code`）按 mapper 映射后判定；
+    仅带 `__table__` 的探针类无法映射，按字段原名判定。
 
     Args:
         model: ORM 模型类（含 `__table__`）。
@@ -175,6 +177,11 @@ def assert_sortable_fields_indexed(model: type[Any], sortable_fields: Concurrent
     table = getattr(model, "__table__", None)
     if table is None:
         raise ConfigError(f"{getattr(model, '__name__', model)} 无 __table__（仅 ORM 模型适用索引断言）")
+    attr_to_column: ConcurrentStableDict[str, str] = ConcurrentStableDict()
+    mapper: Any = getattr(model, "__mapper__", None)
+    if mapper is not None:
+        for attribute in mapper.column_attrs:
+            attr_to_column.set(str(attribute.key), str(attribute.columns[0].name))
     indexed: ConcurrentStableSet[str] = ConcurrentStableSet(
         column.name for column in cast("Table", table).primary_key.columns
     )
@@ -183,7 +190,7 @@ def assert_sortable_fields_indexed(model: type[Any], sortable_fields: Concurrent
     for constraint in cast("Table", table).constraints:
         if isinstance(constraint, UniqueConstraint) and len(constraint.columns) == 1:
             indexed.update(column.name for column in constraint.columns)
-    missing = sorted(field for field in sortable_fields if field not in indexed)
+    missing = sorted(field for field in sortable_fields if attr_to_column.get(field, field) not in indexed)
     if missing:
         raise ConfigError(f"{model.__name__} 可排序字段缺索引：{', '.join(missing)}（建索引或移出可排序白名单）")
 

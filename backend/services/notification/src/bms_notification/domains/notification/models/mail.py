@@ -27,6 +27,8 @@ class SysMailTemplate(BaseModel):
     __table_args__ = (
         UniqueConstraint("code", "deleted_at", name="uq_sys_mail_template_code_deleted_at"),
         Index("idx_sys_mail_template_status", "status"),
+        Index("idx_sys_mail_template_created_at", "created_at"),
+        Index("idx_sys_mail_template_updated_at", "updated_at"),
     )
 
     code: Mapped[str] = mapped_column(String(64), comment="模板 code（租户内唯一；创建后不可改）")

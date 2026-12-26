@@ -77,6 +77,7 @@ class SysTaskLog(BaseModel):
     __table_args__ = (
         Index("idx_sys_task_log_task_id_started_at", "task_id", "started_at"),
         Index("idx_sys_task_log_status", "status"),
+        Index("idx_sys_task_log_status_started_at", "status", "started_at"),
     )
 
     task_id: Mapped[int] = mapped_column(SnowflakeId, comment="任务定义 ID")

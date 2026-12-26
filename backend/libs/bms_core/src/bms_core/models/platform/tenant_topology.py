@@ -47,6 +47,8 @@ class SysTenantTopology(BaseModel):
             name="uq_sys_tenant_topology_mid_domain_deleted_at",
         ),
         Index("idx_sys_tenant_topology_mid_unit", "mid", "unit_key"),
+        Index("idx_sys_tenant_topology_topology_version", "topology_version"),
+        Index("idx_sys_tenant_topology_status", "status"),
     )
 
     mid: Mapped[int] = mapped_column(

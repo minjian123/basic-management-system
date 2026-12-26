@@ -54,6 +54,7 @@ class WfTaskReminder(BaseModel):
         ),
         Index("idx_wf_task_reminder_instance_id", "instance_id"),
         Index("idx_wf_task_reminder_status_created_at", "status", "created_at"),
+        Index("idx_wf_task_reminder_status_reminded_at", "status", "reminded_at"),
     )
 
     task_id: Mapped[int] = mapped_column(SnowflakeId, comment="关联审批任务 ID（逻辑外键 → wf_task.id，同库）")

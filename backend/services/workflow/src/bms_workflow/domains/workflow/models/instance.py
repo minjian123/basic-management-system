@@ -109,6 +109,7 @@ class WfEventWait(BaseModel):
             "correlation_key",
         ),
         Index("idx_wf_event_wait_instance_id", "instance_id"),
+        Index("idx_wf_event_wait_status_updated_at", "status", "updated_at"),
     )
 
     instance_id: Mapped[int] = mapped_column(SnowflakeId, comment="所属流程实例 ID（逻辑外键 → wf_instance.id）")

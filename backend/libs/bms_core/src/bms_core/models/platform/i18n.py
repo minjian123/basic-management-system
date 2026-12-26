@@ -52,6 +52,7 @@ class SysI18nMessage(BaseModel):
         UniqueConstraint("code", "locale", "deleted_at", name="uq_sys_i18n_message_code_locale_deleted_at"),
         UniqueConstraint("form_key", "deleted_at", name="uq_sys_i18n_message_form_key_deleted_at"),
         Index("idx_sys_i18n_message_locale", "locale"),
+        Index("idx_sys_i18n_message_updated_at", "updated_at"),
     )
 
     form_key: Mapped[str] = mapped_column(

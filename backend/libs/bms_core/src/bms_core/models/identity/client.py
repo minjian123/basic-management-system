@@ -5,7 +5,7 @@
 - 表结构以《数据库设计》数据表文件为唯一事实源（`sys_client`）。
 """
 
-from sqlalchemy import String, Text, UniqueConstraint
+from sqlalchemy import Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from bms_core.models.base import BaseModel, SnowflakeId
@@ -18,6 +18,8 @@ class SysClient(BaseModel):
     __table_args__ = (
         UniqueConstraint("code", "deleted_at", name="uq_sys_client_code_deleted_at"),
         UniqueConstraint("form_key", "deleted_at", name="uq_sys_client_form_key_deleted_at"),
+        Index("idx_sys_client_name", "name"),
+        Index("idx_sys_client_created_at", "created_at"),
     )
 
     form_key: Mapped[str] = mapped_column(

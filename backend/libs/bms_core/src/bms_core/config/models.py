@@ -5,7 +5,7 @@
 - 字段 / 索引口径见《数据库设计 · 数据表设计 · sys_config》表文件（字段唯一事实源）。
 """
 
-from sqlalchemy import Boolean, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from bms_core.models.base import BaseModel, SnowflakeId
@@ -20,6 +20,8 @@ class SysConfig(BaseModel):
     __table_args__ = (
         UniqueConstraint("code", "deleted_at", name="uq_sys_config_code_deleted_at"),
         UniqueConstraint("form_key", "deleted_at", name="uq_sys_config_form_key_deleted_at"),
+        Index("idx_sys_config_status", "status"),
+        Index("idx_sys_config_updated_at", "updated_at"),
     )
 
     form_key: Mapped[str] = mapped_column(

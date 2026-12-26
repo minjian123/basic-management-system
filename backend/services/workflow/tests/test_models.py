@@ -108,10 +108,12 @@ _BUSINESS_INDEXES = {
             "correlation_key",
         ),
         "idx_wf_event_wait_instance_id": ("instance_id",),
+        "idx_wf_event_wait_status_updated_at": ("status", "updated_at"),
     },
     "wf_task_reminder": {
         "idx_wf_task_reminder_instance_id": ("instance_id",),
         "idx_wf_task_reminder_status_created_at": ("status", "created_at"),
+        "idx_wf_task_reminder_status_reminded_at": ("status", "reminded_at"),
     },
 }
 

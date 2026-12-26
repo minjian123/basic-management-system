@@ -56,6 +56,7 @@ class SysHelpArticle(BaseModel):
         Index("idx_sys_help_article_category_status", "category_id", "status"),
         Index("idx_sys_help_article_status_top_publish", "status", "is_top", "publish_at"),
         Index("idx_sys_help_article_source_source_key", "source", "source_key"),
+        Index("idx_sys_help_article_package_id", "package_id"),
     )
 
     category_id: Mapped[int] = mapped_column(SnowflakeId, comment="所属分类 ID（逻辑外键 → sys_help_category.id）")

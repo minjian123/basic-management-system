@@ -43,6 +43,7 @@ class SysJobType(BaseModel):
     __table_args__ = (
         UniqueConstraint("job_type", name="uq_sys_job_type"),
         Index("idx_sys_job_type_service", "service_key", "status"),
+        Index("idx_sys_job_type_created_at", "created_at"),
     )
 
     job_type: Mapped[str] = mapped_column(String(128), comment="作业类型（全局唯一）")

@@ -54,6 +54,8 @@ class SysReleaseManifest(BaseModel):
             name="uq_sys_release_manifest_unit_scope_version_deleted_at",
         ),
         Index("idx_sys_release_manifest_unit_released_at", "unit_key", "released_at"),
+        Index("idx_sys_release_manifest_topology_version", "topology_version"),
+        Index("idx_sys_release_manifest_status", "status"),
     )
 
     unit_key: Mapped[str] = mapped_column(
@@ -100,6 +102,7 @@ class SysReleaseManifestDomain(BaseModel):
             name="uq_sys_release_manifest_domain_mid_domain_deleted_at",
         ),
         Index("idx_sys_release_manifest_domain_domain_created", "domain_key", "created_at"),
+        Index("idx_sys_release_manifest_domain_status", "status"),
     )
 
     mid: Mapped[int] = mapped_column(

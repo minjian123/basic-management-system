@@ -92,6 +92,7 @@ class SysRole(BaseModel):
         UniqueConstraint("code", "deleted_at", name="uq_sys_role_code_deleted_at"),
         UniqueConstraint("form_key", "deleted_at", name="uq_sys_role_form_key_deleted_at"),
         Index("idx_sys_role_status", "status"),
+        Index("idx_sys_role_name", "name"),
     )
 
     form_key: Mapped[str] = mapped_column(

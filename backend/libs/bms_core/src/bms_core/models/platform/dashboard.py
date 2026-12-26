@@ -11,7 +11,7 @@
 - 内置卡定义由平台种子登记、租户只可改 `status`，语义由服务层强制（表结构不区分）。
 """
 
-from sqlalchemy import Boolean, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from bms_core.core.concurrent import ConcurrentStableList
@@ -100,6 +100,7 @@ class SysDashboardCardI18n(BaseModel):
             "deleted_at",
             name="uq_sys_dashboard_card_i18n_mid_locale_deleted_at",
         ),
+        Index("idx_sys_dashboard_card_i18n_mid", "mid"),
     )
 
     mid: Mapped[int] = mapped_column(SnowflakeId, comment="主表 ID（明细归属，逻辑外键 → sys_dashboard_card.id，同库）")
@@ -118,6 +119,7 @@ class SysDashboardTemplate(BaseModel):
             "deleted_at",
             name="uq_sys_dashboard_template_scope_role_deleted_at",
         ),
+        Index("idx_sys_dashboard_template_scope_role", "scope", "role_id"),
     )
 
     scope: Mapped[str] = mapped_column(String(16), comment="层级（platform / role）")
