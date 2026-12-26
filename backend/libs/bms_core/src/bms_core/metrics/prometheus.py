@@ -83,6 +83,10 @@ METRIC_DOCS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "bms_cache_admin_total": "缓存管理操作次数（按服务 / 操作 / 结果）。",
         "bms_cache_readthrough_total": "缓存读穿次数（按域 / 结果；命中/空值/回源/跳过/异常/旁路）。",
         "bms_cache_readthrough_load_seconds": "缓存读穿回源耗时（秒；按域）。",
+        "bms_circuit_breaker_state": "熔断器当前状态（1 当前态 / 0 其他态；按依赖与状态 closed / open / half_open）。",
+        "bms_circuit_breaker_transition_total": "熔断器状态转换次数（按依赖与状态 from / to）。",
+        "bms_circuit_breaker_rejected_total": "熔断器拒绝调用次数（按依赖与状态 open / half_open）。",
+        "bms_fallback_action_total": "降级动作触发次数（按依赖与动作 raise / default / skip / degrade）。",
     }
 )
 """候选指标名 → HELP 文档（未登记名回退通用文案）。"""

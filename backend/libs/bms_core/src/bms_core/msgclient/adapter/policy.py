@@ -156,9 +156,9 @@ def release_circuit(token: Token[bool]) -> None:
 def default_circuit() -> BaseCircuitBreaker:
     """msg 通道缺省熔断器：三态实现 + 策略代理（同 `service:<key>` 依赖标识）。
 
-    取协议包自带的 `InProcessCircuitBreaker` 而不是 `[circuit_breaker]` 配置解析结果：基座缺省
-    解析出的是恒闭合的 `NullCircuitBreaker`，直接沿用等于「开关打开但永不熔断」。生产是否默认
-    启用三态由本函数的替换点决定（`[circuit_breaker]` 落地真实实现后改判定）。
+    不经应用装配的直接构造场景使用（复用 `bms_core.circuit.in_process` 统一核心实现）；
+    服务化装配由 `assembly.MsgServiceClientFactory` 解析 `[circuit_breaker]` 配置并以
+    `PolicyCircuitBreaker` 包装注入，配置 `provider = "null"` 时可回退占位熔断器。
 
     Returns:
         BaseCircuitBreaker: 策略代理包装的三态熔断器。

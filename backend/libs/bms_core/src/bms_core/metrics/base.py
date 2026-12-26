@@ -99,6 +99,10 @@ METRIC_NAMES: ConcurrentStableList[str] = ConcurrentStableList(
         "bms_cache_admin_total",
         "bms_cache_readthrough_total",
         "bms_cache_readthrough_load_seconds",
+        "bms_circuit_breaker_state",
+        "bms_circuit_breaker_transition_total",
+        "bms_circuit_breaker_rejected_total",
+        "bms_fallback_action_total",
     )
 )
 """候选指标名清单（架构「指标采集」节六类 + 服务边界跨库访问计数 + 发件箱投递 + 库数量 + 阶段度量）：
@@ -120,7 +124,9 @@ METRIC_NAMES: ConcurrentStableList[str] = ConcurrentStableList(
 积压待重试数（gauge）与连续失败自动停用计数 /
 备份执行（05_02）：执行计数（`target` / `result`）、耗时直方图（`target` / `result`）、
 最近成功完成时间（gauge，`target`）与清理结果计数（`result`，供备份成功 SLO 规则消费）/
-缓存管理（03_02）：操作计数（`operation` ∈ stats / clean / refresh、`result` ∈ success / failed）。"""
+缓存管理（03_02）：操作计数（`operation` ∈ stats / clean / refresh、`result` ∈ success / failed）/
+熔断与降级（14_02_01）：熔断状态 gauge（`dependency` / `state`）、状态转换计数（`dependency` / `from` / `to`）、
+拒绝调用计数（`dependency` / `state`）与降级动作计数（`dependency` / `action`）。"""
 
 MetricLabels = Mapping[str, str]
 """指标标签集（维度键值，如 `{"route": "/api/v1/users", "method": "GET"}`）。"""

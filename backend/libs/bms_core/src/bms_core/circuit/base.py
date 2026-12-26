@@ -1,4 +1,4 @@
-"""熔断能力域：依赖熔断三态契约（真实计数 / 阈值 / 半开探测随性能与安全 / 分布式与监控阶段回补）。
+"""熔断能力域：依赖熔断三态契约（真实进程内实现见 `circuit/in_process.py`，`provider = "in_process"`）。
 
 - `CircuitState`：熔断状态枚举（`closed` 闭合放行 / `open` 断开快速失败 / `half_open` 半开探测）。
 - `BaseCircuitBreaker`：能力域中间层契约（`key = "circuit_breaker"`）——`allow` 放行判定 +

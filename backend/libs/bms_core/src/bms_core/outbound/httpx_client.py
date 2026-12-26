@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from typing import cast
+from typing import NoReturn, cast
 
 import httpx
 
@@ -18,8 +18,11 @@ from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFroze
 from bms_core.core.config import Settings
 from bms_core.core.exceptions import ServiceUnavailableError
 from bms_core.core.factory import BasePluginFactory
+from bms_core.core.logging import get_logger
 from bms_core.core.plugin import resolve_plugin
 from bms_core.core.security import SIGNATURE_ALGORITHM, SignatureCodec
+from bms_core.fallback.base import BaseFallbackPolicy, FallbackAction
+from bms_core.fallback.null import NullFallbackPolicy
 from bms_core.outbound.http import DEFAULT_TIMEOUT, BaseHttpClient, HttpResponse
 from bms_core.outbound.safety import validate_outbound_url
 from bms_core.outbound.webhook import BaseWebhookSender, WebhookResult, serialize_webhook_body
@@ -50,6 +53,8 @@ WEBHOOK_DELIVERY_HEADER = "X-Webhook-Delivery"
 EXTERNAL_API_DEPENDENCY = "external_api"
 """熔断依赖标识（与降级矩阵依赖清单一致）。"""
 
+_LOGGER = get_logger("bms")
+
 _RESPONSE_SNIPPET_LIMIT = 200
 """非 2xx 响应体摘要截断长度（落库前仍由调用方统一脱敏截断）。"""
 
@@ -66,15 +71,18 @@ class HttpxHttpClient(BaseHttpClient):
         self,
         *,
         circuit_breaker: BaseCircuitBreaker,
+        fallback_policy: BaseFallbackPolicy | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         """初始化。
 
         Args:
             circuit_breaker: 熔断器（放行 / 记录；依赖标识 `external_api`）。
+            fallback_policy: 降级策略（可选；缺省 `NullFallbackPolicy` 恒不降级，保持向后兼容）。
             transport: httpx 传输（测试注入 `MockTransport`；缺省真实网络）。
         """
         self._circuit = circuit_breaker
+        self._fallback = fallback_policy if fallback_policy is not None else NullFallbackPolicy()
         self._transport = transport
         self._client: httpx.AsyncClient | None = None
 
@@ -109,7 +117,7 @@ class HttpxHttpClient(BaseHttpClient):
             ServiceUnavailableError: 熔断断开或传输层失败（10007 / 503）。
         """
         if not await self._circuit.allow(EXTERNAL_API_DEPENDENCY):
-            raise ServiceUnavailableError("出站请求熔断")
+            await self._raise_unavailable("出站请求熔断", reason="circuit_open")
         client = self._ensure_client()
         try:
             response = await client.request(
@@ -121,7 +129,7 @@ class HttpxHttpClient(BaseHttpClient):
             )
         except httpx.HTTPError as exc:
             await self._circuit.record_failure(EXTERNAL_API_DEPENDENCY)
-            raise ServiceUnavailableError("出站请求失败") from exc
+            await self._raise_unavailable("出站请求失败", reason="transport", exc=exc)
         if response.status_code >= 500:
             await self._circuit.record_failure(EXTERNAL_API_DEPENDENCY)
         else:
@@ -131,6 +139,53 @@ class HttpxHttpClient(BaseHttpClient):
             headers=ConcurrentStableFrozenDict(dict(response.headers)),
             content=response.content,
         )
+
+    async def _resolve_fallback(self, dependency: str, exc: BaseException | None = None) -> FallbackAction:
+        """解析降级动作（策略自身异常按不降级处理并脱敏告警）。
+
+        Args:
+            dependency: 依赖标识。
+            exc: 触发降级的异常（可选）。
+
+        Returns:
+            FallbackAction: 降级动作。
+        """
+        try:
+            return await self._fallback.resolve(dependency, exc=exc)
+        except Exception as error:
+            _LOGGER.warning(
+                "fallback_policy_error",
+                dependency=dependency,
+                error_type=type(error).__name__,
+            )
+            return FallbackAction.RAISE
+
+    async def _raise_unavailable(
+        self,
+        message: str,
+        *,
+        reason: str,
+        exc: BaseException | None = None,
+    ) -> NoReturn:
+        """解析降级动作并抛服务不可用（动作随 `data` 回传，不把失败伪装成成功）。
+
+        Args:
+            message: 异常消息（不含敏感信息）。
+            reason: 失败原因（`circuit_open` / `transport`）。
+            exc: 触发降级的异常（可选）。
+
+        Raises:
+            ServiceUnavailableError: 出站调用不可用（10007 / 503）。
+        """
+        action = await self._resolve_fallback(EXTERNAL_API_DEPENDENCY, exc)
+        raise ServiceUnavailableError(
+            message,
+            data={
+                "dependency": EXTERNAL_API_DEPENDENCY,
+                "reason": reason,
+                "fallback": action.value,
+            },
+        ) from exc
 
     def _ensure_client(self) -> httpx.AsyncClient:
         """惰性创建 httpx 客户端（不跟随重定向）。
@@ -295,7 +350,15 @@ class HttpxHttpClientFactory(BasePluginFactory[HttpxHttpClient]):
                 expected_version=BaseCircuitBreaker.contract_version,
             ),
         )
-        return HttpxHttpClient(circuit_breaker=circuit)
+        fallback = cast(
+            "BaseFallbackPolicy",
+            resolve_plugin(
+                "fallback",
+                self._settings.fallback.provider,
+                expected_version=BaseFallbackPolicy.contract_version,
+            ),
+        )
+        return HttpxHttpClient(circuit_breaker=circuit, fallback_policy=fallback)
 
 
 class HttpxWebhookSenderFactory(BasePluginFactory[HttpxWebhookSender]):

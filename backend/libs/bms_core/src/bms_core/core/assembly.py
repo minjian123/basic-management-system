@@ -38,6 +38,10 @@ from bms_core.captcha.default import (
 )
 from bms_core.chat.base import BaseChatActionGate, BaseChatSessionStore, BaseChatStream
 from bms_core.circuit.base import BaseCircuitBreaker
+from bms_core.circuit.in_process import (
+    IN_PROCESS_CIRCUIT_PLUGIN_NAME,
+    InProcessCircuitBreakerFactory,
+)
 from bms_core.codecheck.base import BaseCodeValidator
 from bms_core.config.base import BaseConfigSource, ConfigCacheRegion
 from bms_core.config.cache import MemoryConfigCacheRegion, RedisConfigCacheRegion
@@ -78,6 +82,7 @@ from bms_core.events.base import BaseEventConsumerGroup, EventPublisher
 from bms_core.events.msg_consumer import MsgEventConsumerGroup, PlatformOnlyTenantDirectory
 from bms_core.events.platform_events import register_platform_event_contracts
 from bms_core.fallback.base import BaseFallbackPolicy
+from bms_core.fallback.matrix import MATRIX_FALLBACK_PLUGIN_NAME, MatrixFallbackFactory
 from bms_core.fieldtype.base import BaseFieldTypeRegistry
 from bms_core.fieldtype.local import LocalFieldTypeRegistry
 from bms_core.globalsearch.base import BaseAuditSearch, BaseFileContentSearch, BaseGlobalSearch
@@ -118,7 +123,7 @@ from bms_core.msgclient.adapter.instances import (
     ServiceCatalogInstanceProvider,
     msg_instance_addresses,
 )
-from bms_core.msgclient.adapter.policy import default_circuit
+from bms_core.msgclient.adapter.policy import PolicyCircuitBreaker
 from bms_core.msgclient.adapter.service_client import MsgServiceClient
 from bms_core.msgclient.constants import MSG_PROVIDER_NAME
 from bms_core.msgclient.instances import (
@@ -489,6 +494,8 @@ def register_platform_plugins(settings: Settings, app: FastAPI, resources: Resou
     register_plugin("cache", "redis", RedisCacheRegionFactory(settings))
     register_plugin("rate_limiter", "memory", MemoryRateLimiterFactory())
     register_plugin("rate_limiter", "redis", RedisRateLimiterFactory(settings))
+    register_plugin("circuit_breaker", IN_PROCESS_CIRCUIT_PLUGIN_NAME, InProcessCircuitBreakerFactory(settings))
+    register_plugin("fallback", MATRIX_FALLBACK_PLUGIN_NAME, MatrixFallbackFactory(settings))
     register_plugin("distributed_lock", "memory", MemoryDistributedLockFactory())
     register_plugin("distributed_lock", "redis", RedisDistributedLockFactory(settings))
     register_plugin("session_store", "memory", MemorySessionStoreFactory())
@@ -1917,13 +1924,21 @@ class MsgServiceClientFactory(BasePluginFactory[MsgServiceClient]):
                 expected_version=BaseServiceTokenIssuer.contract_version,
             ),
         )
+        circuit = cast(
+            "BaseCircuitBreaker",
+            resolve_plugin(
+                "circuit_breaker",
+                self._settings.circuit_breaker.provider,
+                expected_version=BaseCircuitBreaker.contract_version,
+            ),
+        )
         attach_service_token = bool(
             self._settings.service_client.options.get(SERVICE_CLIENT_OPTION_ATTACH_TOKEN) or False
         )
         return MsgServiceClient(
             rpc_client=RpcClient(
                 selector,
-                circuit=default_circuit(),
+                circuit=PolicyCircuitBreaker(circuit),
             ),
             rate_limiter=rate_limiter,
             token_issuer=service_token,

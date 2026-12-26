@@ -891,6 +891,201 @@ class ShardingSettings(PluginSelection):
         return stripped
 
 
+FallbackActionName = Literal["raise", "default", "skip", "degrade"]
+"""降级动作配置取值（与 `FallbackAction` 枚举一致；配置层免反向导入）。"""
+
+
+class CircuitBreakerOverrideSettings(BaseSettings):
+    """熔断按依赖覆盖项（`[circuit_breaker.overrides.<依赖标识>]`；缺省字段回落全局）。"""
+
+    failure_threshold: int | None = Field(default=None, ge=1)
+    """窗口内连续失败阈值覆盖。"""
+
+    failure_window_seconds: int | None = Field(default=None, ge=1)
+    """连续失败统计窗口覆盖（秒）。"""
+
+    open_seconds: int | None = Field(default=None, ge=1)
+    """打开态持续时长覆盖（秒）。"""
+
+    half_open_max_calls: int | None = Field(default=None, ge=1)
+    """半开态最大在途探测数覆盖。"""
+
+    half_open_probe_timeout_seconds: int | None = Field(default=None, ge=1)
+    """半开探测租约超时覆盖（秒）。"""
+
+
+class CircuitBreakerSettings(PluginSelection):
+    """熔断器能力选择与策略（`[circuit_breaker]`；14_02_01）。
+
+    `provider` 默认 `in_process`（进程内三态真实实现），可显式置 `null` 回退占位；
+    空串 / 纯空白启动拒启，未知实现由插件装配拒启。阈值与窗口逐项启动校验，支持按依赖覆盖。
+    """
+
+    provider: str = "in_process"
+    """实现名（`in_process` 真实实现 / `null` 占位；不得留空）。"""
+
+    failure_threshold: int = Field(default=5, ge=1)
+    """窗口内连续失败达到该次数即打开。"""
+
+    failure_window_seconds: int = Field(default=30, ge=1)
+    """连续失败计数有效窗口（秒；距上次失败超窗重算）。"""
+
+    open_seconds: int = Field(default=30, ge=1)
+    """打开态持续时长（秒；到期进入半开探测）。"""
+
+    half_open_max_calls: int = Field(default=1, ge=1)
+    """半开态最大在途探测名额。"""
+
+    half_open_probe_timeout_seconds: int = Field(default=30, ge=1)
+    """半开探测租约超时（秒；超时未回报按失败重开）。"""
+
+    overrides: Annotated[ConcurrentStableDict[str, CircuitBreakerOverrideSettings], CONTRACT_COLLECTION] = Field(
+        default_factory=CONTRACT_STABLE_DICT
+    )
+    """按依赖标识的阈值覆盖（键为依赖标识，如 `service:msg`；省略字段回落全局）。"""
+
+    @field_validator("provider")
+    @classmethod
+    def _validate_provider(cls, value: str) -> str:
+        """校验 provider 非空（空白即拒启，不静默降级）。
+
+        Args:
+            value: 配置值。
+
+        Returns:
+            str: 去首尾空白后的实现名。
+
+        Raises:
+            ValueError: 空串或纯空白。
+        """
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("circuit_breaker.provider 不得为空（应显式配置 in_process 或 null）")
+        return stripped
+
+    @model_validator(mode="after")
+    def _validate_overrides(self) -> CircuitBreakerSettings:
+        """校验覆盖键非空。
+
+        Returns:
+            CircuitBreakerSettings: 自身。
+
+        Raises:
+            ValueError: 依赖标识为空或纯空白。
+        """
+        for dependency in self.overrides:
+            if not dependency.strip():
+                raise ValueError("circuit_breaker.overrides 依赖标识不得为空")
+        return self
+
+
+class FallbackRuleSettings(BaseSettings):
+    """单个依赖的降级规则（`[fallback.rules.<依赖标识>]`）。"""
+
+    action: FallbackActionName
+    """依赖默认动作（必填；四枚举之一）。"""
+
+    exceptions: Annotated[ConcurrentStableDict[str, FallbackActionName], CONTRACT_COLLECTION] = Field(
+        default_factory=CONTRACT_STABLE_DICT
+    )
+    """异常类名（沿 MRO 匹配）→ 降级动作覆盖。"""
+
+    @model_validator(mode="after")
+    def _validate_exception_names(self) -> FallbackRuleSettings:
+        """校验异常类名非空。
+
+        Returns:
+            FallbackRuleSettings: 自身。
+
+        Raises:
+            ValueError: 异常类名为空或纯空白。
+        """
+        for exception_name in self.exceptions:
+            if not exception_name.strip():
+                raise ValueError("fallback.rules 的 exceptions 异常类名不得为空")
+        return self
+
+
+class FallbackSettings(PluginSelection):
+    """降级能力选择与配置化矩阵（`[fallback]`；14_02_01）。
+
+    `provider` 默认 `matrix`（配置化矩阵真实实现），可显式置 `null` 回退占位；空串 / 纯空白启动拒启。
+    `default_action` 本阶段只允许 `raise`（未知 / 未配置依赖 fail-closed）；受保护依赖的非 `raise`
+    配置由矩阵选项构造期拒启。
+    """
+
+    provider: str = "matrix"
+    """实现名（`matrix` 真实实现 / `null` 占位；不得留空）。"""
+
+    default_action: FallbackActionName = "raise"
+    """未配置 / 未知依赖默认动作（只允许 `raise`）。"""
+
+    rules: Annotated[ConcurrentStableDict[str, FallbackRuleSettings], CONTRACT_COLLECTION] = Field(
+        default_factory=CONTRACT_STABLE_DICT
+    )
+    """依赖标识 → 规则；缺省内建 redis / msg / elasticsearch → degrade，其余回 raise。"""
+
+    extra_protected_dependencies: Annotated[ConcurrentStableList[str], CONTRACT_COLLECTION] = Field(
+        default_factory=CONTRACT_STABLE_LIST
+    )
+    """追加受保护依赖（内置 database / minio / mail_sms / external_api 不可移除）。"""
+
+    @field_validator("provider")
+    @classmethod
+    def _validate_provider(cls, value: str) -> str:
+        """校验 provider 非空（空白即拒启，不静默降级）。
+
+        Args:
+            value: 配置值。
+
+        Returns:
+            str: 去首尾空白后的实现名。
+
+        Raises:
+            ValueError: 空串或纯空白。
+        """
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("fallback.provider 不得为空（应显式配置 matrix 或 null）")
+        return stripped
+
+    @field_validator("default_action")
+    @classmethod
+    def _validate_default_action(cls, value: str) -> str:
+        """校验默认动作只允许 raise（未知依赖不得静默放行）。
+
+        Args:
+            value: 配置值。
+
+        Returns:
+            str: 原值。
+
+        Raises:
+            ValueError: 非 raise。
+        """
+        if value != "raise":
+            raise ValueError("fallback.default_action 只允许 raise（未知 / 未配置依赖必须 fail-closed）")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_dependency_names(self) -> FallbackSettings:
+        """校验规则依赖键与追加受保护依赖非空。
+
+        Returns:
+            FallbackSettings: 自身。
+
+        Raises:
+            ValueError: 依赖标识为空或纯空白。
+        """
+        for dependency in self.rules:
+            if not dependency.strip():
+                raise ValueError("fallback.rules 依赖标识不得为空")
+        for dependency in self.extra_protected_dependencies:
+            if not dependency.strip():
+                raise ValueError("fallback.extra_protected_dependencies 不得包含空串")
+        return self
+
+
 class HelpPackageSettings(BaseSettings):
     """帮助包装载配置（`[help_package]`；12_01）。
 
@@ -2275,7 +2470,7 @@ class Settings(PydanticBaseSettings, BaseSettings):  # pyright: ignore[reportInc
     chat_action_gate: PluginSelection = Field(default_factory=PluginSelection)
     chat_session_store: PluginSelection = Field(default_factory=PluginSelection)
     chat_stream: PluginSelection = Field(default_factory=PluginSelection)
-    circuit_breaker: PluginSelection = Field(default_factory=PluginSelection)
+    circuit_breaker: CircuitBreakerSettings = Field(default_factory=CircuitBreakerSettings)
     code_validator: PluginSelection = Field(default_factory=PluginSelection)
     config_cache_region: PluginSelection = Field(default_factory=PluginSelection)
     config_source: PluginSelection = Field(default_factory=PluginSelection)
@@ -2298,7 +2493,7 @@ class Settings(PydanticBaseSettings, BaseSettings):  # pyright: ignore[reportInc
     event: EventSettings = Field(default_factory=EventSettings)
     event_consumer: EventConsumerSettings = Field(default_factory=EventConsumerSettings)
     exporter: PluginSelection = Field(default_factory=PluginSelection)
-    fallback: PluginSelection = Field(default_factory=PluginSelection)
+    fallback: FallbackSettings = Field(default_factory=FallbackSettings)
     field_type_registry: PluginSelection = Field(default_factory=PluginSelection)
     file_content_search: PluginSelection = Field(default_factory=PluginSelection)
     form_validator: PluginSelection = Field(default_factory=PluginSelection)

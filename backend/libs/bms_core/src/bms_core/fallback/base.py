@@ -1,4 +1,4 @@
-"""降级能力域：依赖故障降级动作契约（真实降级矩阵随性能与安全 / 分布式与监控阶段回补）。
+"""降级能力域：依赖故障降级动作契约（真实配置化矩阵实现见 `fallback/matrix.py`，`provider = "matrix"`）。
 
 - `DEPENDENCIES`：依赖标识清单（对应《架构设计 · 性能与安全》「限流与降级」节降级矩阵行）；
   `app/circuit/base.py` **单向复用**本常量（circuit → fallback，不反向）。

@@ -28,6 +28,7 @@ from bms_core.boundary.table import TableOwnershipGuard
 from bms_core.cache.memory import MemoryCacheRegion
 from bms_core.cache.redis import RedisCacheRegion
 from bms_core.captcha.default import DefaultCaptcha
+from bms_core.circuit.in_process import InProcessCircuitBreakerFactory
 from bms_core.config.cache import MemoryConfigCacheRegion, RedisConfigCacheRegion
 from bms_core.config.http import HttpConfigSource
 from bms_core.config.sql import SqlConfigSource
@@ -120,6 +121,7 @@ from bms_core.dict.http import HttpDataSource, HttpDictTranslator
 from bms_core.dict.outlet import RoutedDataSource, RoutedDictTranslator
 from bms_core.edge.marker import MarkerEdgeTrust
 from bms_core.events.msg_consumer import MsgEventConsumerGroup
+from bms_core.fallback.matrix import MatrixFallbackFactory
 from bms_core.fieldtype.local import LocalFieldTypeRegistry
 from bms_core.health.registry import HealthCheckRegistry
 from bms_core.i18n.cache import MemoryI18nCacheRegion, RedisI18nCacheRegion
@@ -361,6 +363,8 @@ class TestPlatformRegistration(AssemblyCase):
                 ("cache", "redis"): RedisCacheRegionFactory,
                 ("rate_limiter", "memory"): MemoryRateLimiterFactory,
                 ("rate_limiter", "redis"): RedisRateLimiterFactory,
+                ("circuit_breaker", "in_process"): InProcessCircuitBreakerFactory,
+                ("fallback", "matrix"): MatrixFallbackFactory,
                 ("distributed_lock", "memory"): MemoryDistributedLockFactory,
                 ("distributed_lock", "redis"): RedisDistributedLockFactory,
                 ("session_store", "memory"): MemorySessionStoreFactory,

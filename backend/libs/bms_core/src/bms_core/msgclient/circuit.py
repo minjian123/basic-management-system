@@ -1,27 +1,23 @@
-"""进程内熔断器（04-4）：复用 bms `BaseCircuitBreaker` 契约的三态实现。
+"""消息平台 RPC 熔断适配（04-4）：复用 `bms_core.circuit.in_process` 三态核心实现。
 
-**为什么 msg 自己实现**：bms 侧只交付了契约 + `NullCircuitBreaker`（恒定闭合），真实三态计数
-明确归「性能与安全阶段」回补（见 `bms_core/circuit/base.py` 模块说明）。本任务继承同一契约、
-复用 `CircuitState` 与 `service_dependency()` 的 `service:<key>` 依赖标识，不改 bms、不另造语义；
-04-5 适配时可整体换成 bms 侧的真实实现。
+**统一实现来源**：三态状态机与阈值语义已上移 `bms_core/circuit/in_process.py`（14_02_01）；
+本模块只保留消息协议侧的 `service:<key>` 依赖标识与既有 `CircuitPolicy`（毫秒字段）/ `Clock`
+口径换算，避免两套算法漂移；既有导出名与行为保持不变。
 
-**手动实例化、不经插件注册表**：`BasePluggable` 带来的 `key` / `contract_version` 类属性只是
-契约标识，msg 是独立进程，装配由 `RpcClient` 构造注入完成，不需要 `resolve_plugin`。
+**手动实例化、不经插件注册表**：`RpcClient` 构造注入熔断器；服务化装配由
+`assembly.MsgServiceClientFactory` 解析 `[circuit_breaker]` 配置并以 `PolicyCircuitBreaker` 包装注入。
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-from bms_core.circuit.base import BaseCircuitBreaker, CircuitState
-from bms_core.core.logging import get_logger
-from bms_core.core.roots import BaseDataContract
+from bms_core.circuit.in_process import CircuitBreakerPolicy
+from bms_core.circuit.in_process import (
+    InProcessCircuitBreaker as _CoreInProcessCircuitBreaker,
+)
 from bms_core.msgclient.retry import CircuitPolicy, Clock
 from bms_core.servicecall.base import service_dependency
 
 __all__ = ["InProcessCircuitBreaker", "rpc_dependency"]
-
-_LOGGER = get_logger("bms_core.msgclient.circuit")
 
 
 def rpc_dependency(service: str) -> str:
@@ -36,135 +32,25 @@ def rpc_dependency(service: str) -> str:
     return service_dependency(service)
 
 
-@dataclass
-class _Entry(BaseDataContract):
-    """单个依赖的熔断状态（首期进程内，不跨实例）。"""
+class InProcessCircuitBreaker(_CoreInProcessCircuitBreaker):
+    """消息 RPC 进程内熔断器（毫秒口径 `CircuitPolicy` 换算到统一核心策略）。"""
 
-    state: CircuitState = CircuitState.CLOSED
-    failures: int = 0
-    last_failure_ms: int = 0
-    opened_at_ms: int = 0
-    probes: int = 0
-
-
-class InProcessCircuitBreaker(BaseCircuitBreaker):
-    """三态熔断器：连续失败阈值 + 窗口清零 + 打开计时 + 半开并发限流。
-
-    时钟经 `Clock` 注入，用例用 fake clock 精确驱动「打开 30s 后转半开」，不依赖真实等待。
-    """
+    plugin_name = ""
+    """协议内手动实例化，不作为 `[circuit_breaker]` 插件候选登记。"""
 
     def __init__(self, *, policy: CircuitPolicy | None = None, clock: Clock | None = None) -> None:
         """初始化。
 
         Args:
-            policy: 熔断参数（缺省取 `CircuitPolicy()` 的仓内常量默认值）。
-            clock: 时钟（缺省 `SystemClock()`）。
+            policy: 消息协议熔断参数（毫秒口径；缺省取 `CircuitPolicy()` 的仓内常量默认值）。
+            clock: 单调时钟（缺省核心系统时钟；接受 `msgclient.retry.Clock`）。
         """
-        from bms_core.msgclient.retry import SystemClock
-
-        self._policy = policy if policy is not None else CircuitPolicy()
-        self._clock = clock if clock is not None else SystemClock()
-        self._entries: dict[str, _Entry] = {}
-
-    def _entry(self, dependency: str) -> _Entry:
-        """取（或建）依赖的状态条目。
-
-        Args:
-            dependency: 依赖标识。
-
-        Returns:
-            _Entry: 状态条目。
-        """
-        if dependency not in self._entries:
-            self._entries[dependency] = _Entry()
-        return self._entries[dependency]
-
-    def _advance(self, dependency: str, entry: _Entry, now_ms: int) -> None:
-        """打开态到期即转半开（唯一的状态推进点，`allow` 与 `state` 共用）。
-
-        Args:
-            dependency: 依赖标识（日志用）。
-            entry: 状态条目。
-            now_ms: 当前单调毫秒。
-        """
-        if entry.state is CircuitState.OPEN and now_ms - entry.opened_at_ms >= self._policy.open_ms:
-            self._transition(dependency, entry, CircuitState.HALF_OPEN)
-            entry.probes = 0
-
-    def _transition(self, dependency: str, entry: _Entry, target: CircuitState) -> None:
-        """记录一次状态转换（观测事件唯一出口）。
-
-        Args:
-            dependency: 依赖标识。
-            entry: 状态条目。
-            target: 目标状态。
-        """
-        previous = entry.state
-        entry.state = target
-        _LOGGER.info("msg_rpc_circuit", dependency=dependency, **{"from": previous.value, "to": target.value})
-
-    async def allow(self, dependency: str) -> bool:
-        """是否放行本次调用（打开态快速失败；半开态限流探测）。
-
-        Args:
-            dependency: 依赖标识。
-
-        Returns:
-            bool: 放行 True。
-        """
-        entry = self._entry(dependency)
-        self._advance(dependency, entry, self._clock.now_ms())
-        if entry.state is CircuitState.OPEN:
-            return False
-        if entry.state is CircuitState.HALF_OPEN:
-            if entry.probes >= self._policy.half_open_max_calls:
-                return False
-            entry.probes += 1
-            return True
-        return True
-
-    async def record_success(self, dependency: str) -> None:
-        """记录成功：清零失败计数；半开探测成功则闭合。
-
-        Args:
-            dependency: 依赖标识。
-        """
-        entry = self._entry(dependency)
-        entry.failures = 0
-        entry.probes = max(0, entry.probes - 1)
-        if entry.state is CircuitState.HALF_OPEN:
-            self._transition(dependency, entry, CircuitState.CLOSED)
-
-    async def record_failure(self, dependency: str) -> None:
-        """记录失败：半开探测失败立即回到打开；闭合态按窗口累计连续失败。
-
-        Args:
-            dependency: 依赖标识。
-        """
-        entry = self._entry(dependency)
-        now_ms = self._clock.now_ms()
-        entry.probes = max(0, entry.probes - 1)
-        if entry.state is CircuitState.HALF_OPEN:
-            entry.opened_at_ms = now_ms
-            self._transition(dependency, entry, CircuitState.OPEN)
-            return
-        if now_ms - entry.last_failure_ms >= self._policy.window_ms:
-            entry.failures = 0
-        entry.last_failure_ms = now_ms
-        entry.failures += 1
-        if entry.failures >= self._policy.failure_threshold:
-            entry.opened_at_ms = now_ms
-            self._transition(dependency, entry, CircuitState.OPEN)
-
-    async def state(self, dependency: str) -> CircuitState:
-        """当前状态（供告警 / 可观测性读取；到期自动推进到半开）。
-
-        Args:
-            dependency: 依赖标识。
-
-        Returns:
-            CircuitState: 三态之一。
-        """
-        entry = self._entry(dependency)
-        self._advance(dependency, entry, self._clock.now_ms())
-        return entry.state
+        active = policy if policy is not None else CircuitPolicy()
+        core_policy = CircuitBreakerPolicy(
+            failure_threshold=active.failure_threshold,
+            failure_window_ms=active.window_ms,
+            open_ms=active.open_ms,
+            half_open_max_calls=active.half_open_max_calls,
+            half_open_probe_timeout_ms=CircuitBreakerPolicy().half_open_probe_timeout_ms,
+        )
+        super().__init__(policy=core_policy, clock=clock)

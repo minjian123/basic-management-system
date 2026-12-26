@@ -204,6 +204,38 @@ groups:
           summary: "缓存读穿异常（{{ $labels.service }} / {{ $labels.domain }}）"
           description: "最近 10 分钟读穿回源或保护层出现异常；缓存异常不阻断业务，检查对应域数据源与依赖状态。"
 
+  # 熔断与降级（14_02_01）：熔断打开 / 拒绝 / 非 raise 降级动作均警告级；
+  # 规则单测：rules/tests/bms-circuit.test.yml（promtool test rules；本机无 promtool 时归 CI / 部署复核）。
+  - name: bms-circuit
+    rules:
+      - alert: BmsCircuitBreakerOpenWarning
+        expr: bms_circuit_breaker_state{state="open"} == 1
+        for: 1m
+        labels:
+          severity: warning
+          component: circuit
+        annotations:
+          summary: "熔断器打开（{{ $labels.service }} / {{ $labels.dependency }}）"
+          description: "依赖调用连续失败达到阈值进入熔断打开态；后续调用快速失败，检查下游可用性、超时与重试配置。"
+      - alert: BmsCircuitBreakerRejectedWarning
+        expr: sum by (service, dependency, state) (increase(bms_circuit_breaker_rejected_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          component: circuit
+        annotations:
+          summary: "熔断器拒绝调用（{{ $labels.service }} / {{ $labels.dependency }} / {{ $labels.state }}）"
+          description: "最近 5 分钟熔断打开或半开探测名额已满导致拒绝调用；结合熔断状态与下游故障排查。"
+      - alert: BmsFallbackActionWarning
+        expr: sum by (service, dependency, action) (increase(bms_fallback_action_total{action!="raise"}[10m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: circuit
+        annotations:
+          summary: "非不降级动作触发（{{ $labels.service }} / {{ $labels.dependency }} / {{ $labels.action }}）"
+          description: "最近 10 分钟降级矩阵返回 default / skip / degrade 等非 raise 动作；确认降级路径与配置矩阵是否符合预期。"
+
 # 业务链路 SLO 锚点（留位登记，规则实体待业务端点实现后落地；架构 31「可用性目标与 SLO」）：
 # - 登录成功率 ≥ 99.9%（阶段六 认证与会话）
 # - 审批提交成功率 ≥ 99.95%（工作流阶段）

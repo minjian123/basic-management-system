@@ -25,6 +25,7 @@ from starlette.types import ASGIApp
 from bms_core.circuit.base import BaseCircuitBreaker
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenDict
 from bms_core.core.exceptions import ServiceUnavailableError
+from bms_core.core.logging import get_logger
 from bms_core.core.serialization import normalize_collections
 from bms_core.fallback.base import BaseFallbackPolicy, FallbackAction
 from bms_core.oauth.token import BaseServiceTokenIssuer, ServiceTokenSpec
@@ -44,6 +45,8 @@ from bms_core.servicecall.base import (
 from bms_core.services.module_registry import ModuleRecord
 
 __all__ = ["AUTHORIZATION_HEADER", "HttpServiceClient"]
+
+_LOGGER = get_logger("bms")
 
 LOCAL_BASE_URL = "http://local"
 """直调基址（ASGI 传输只取路径与查询串，主机名仅占位、不发包）。"""
@@ -323,7 +326,12 @@ class HttpServiceClient(BaseServiceClient):
         action = FallbackAction.RAISE
         try:
             action = await self._fallback.resolve(dependency, exc=exc)
-        except Exception:
+        except Exception as error:
+            _LOGGER.warning(
+                "fallback_policy_error",
+                dependency=dependency,
+                error_type=type(error).__name__,
+            )
             action = FallbackAction.RAISE
         raise ServiceUnavailableError(
             f"服务不可用：{request.service}（{reason}）",

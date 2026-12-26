@@ -1,0 +1,94 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "graphTooltip": 1,
+  "title": "BMS 熔断与降级",
+  "uid": "bms-circuit",
+  "tags": ["bms", "observability", "circuit"],
+  "timezone": "browser",
+  "time": {"from": "now-1h", "to": "now"},
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "服务",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "query": {"query": "label_values(bms_request_total, service)", "refId": "BMS-Var-Service"},
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "熔断状态时间线（按依赖 / 状态）",
+      "description": "bms_circuit_breaker_state 当前态为 1、其余态为 0；用于查看依赖处于 closed / open / half_open 的变化。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (dependency, state) (bms_circuit_breaker_state{service=~\"$service\"})",
+          "legendFormat": "{{dependency}} / {{state}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "状态转换速率（按依赖 / 向）",
+      "description": "bms_circuit_breaker_transition_total 按 dependency、from、to 的每秒速率，反映打开 / 半开 / 闭合转换频率。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (dependency, from, to) (rate(bms_circuit_breaker_transition_total{service=~\"$service\"}[5m]))",
+          "legendFormat": "{{dependency}} {{from}}→{{to}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "熔断拒绝调用速率（按依赖 / 状态）",
+      "description": "bms_circuit_breaker_rejected_total 速率：打开或半开探测名额已满时快速拒绝的调用量（未发起到下游）。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (dependency, state) (rate(bms_circuit_breaker_rejected_total{service=~\"$service\"}[5m]))",
+          "legendFormat": "{{dependency}} / {{state}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "降级动作触发速率（按依赖 / 动作）",
+      "description": "bms_fallback_action_total 按 dependency、action（raise / default / skip / degrade）的速率，非 raise 动作需核对降级矩阵与调用方处理。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (dependency, action) (rate(bms_fallback_action_total{service=~\"$service\"}[5m]))",
+          "legendFormat": "{{dependency}} / {{action}}"
+        }
+      ]
+    }
+  ]
+}

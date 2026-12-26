@@ -19,6 +19,7 @@ from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFroze
 from bms_core.core.config import Settings
 from bms_core.core.exceptions import ServiceUnavailableError
 from bms_core.core.security import SignatureCodec
+from bms_core.fallback.base import BaseFallbackPolicy
 from bms_core.outbound.http import BaseHttpClient, HttpResponse
 from bms_core.outbound.httpx_client import (
     WEBHOOK_DELIVERY_HEADER,
@@ -324,6 +325,7 @@ class TestFactories(UnitCase):
             "Settings",
             SimpleNamespace(
                 circuit_breaker=SimpleNamespace(provider="null"),
+                fallback=SimpleNamespace(provider="matrix"),
                 http_client=SimpleNamespace(provider="httpx"),
                 webhook_sender=SimpleNamespace(provider="httpx"),
                 open=SimpleNamespace(webhook_allow_private_hosts=allow_private, webhook_timeout_seconds=timeout),
@@ -331,7 +333,7 @@ class TestFactories(UnitCase):
         )
 
     def test_http_client_factory_resolves_circuit(self) -> None:
-        """HTTP 客户端工厂按 `[circuit_breaker].provider` 解析熔断器。"""
+        """HTTP 客户端工厂按 `[circuit_breaker].provider` / `[fallback].provider` 解析熔断与降级。"""
         settings = self._settings()
         recorded: ConcurrentStableList[tuple[str, str | None, str | None]] = ConcurrentStableList()
         circuit = _CircuitProbe()
@@ -348,7 +350,9 @@ class TestFactories(UnitCase):
         assert isinstance(client_again, HttpxHttpClient)
         assert list(recorded) == [
             ("circuit_breaker", "null", BaseCircuitBreaker.contract_version),
+            ("fallback", "matrix", BaseFallbackPolicy.contract_version),
             ("circuit_breaker", "null", BaseCircuitBreaker.contract_version),
+            ("fallback", "matrix", BaseFallbackPolicy.contract_version),
         ]
 
     def test_webhook_sender_factory_resolves_http_client(self) -> None:

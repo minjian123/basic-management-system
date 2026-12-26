@@ -898,6 +898,35 @@ provider = "redis"
 # 限流实现选择（插件化配置；redis = Redis 固定窗口（异常降级 memory）、memory = 进程内、空串 = null 占位恒定放行）
 provider = "redis"
 
+[circuit_breaker]
+# 熔断器实现选择（14_02_01；in_process = 进程内三态真实实现（缺省）、null = 占位恒定闭合；不得留空）
+provider = "in_process"
+# 连续失败阈值与统计窗口（窗口内连续失败达阈值打开；距上次失败超过窗口重算）
+failure_threshold = 5
+failure_window_seconds = 30
+# 打开态持续时长（到期进入半开探测）与半开并发探测名额
+open_seconds = 30
+half_open_max_calls = 1
+# 半开探测租约超时（秒；超时未回报按失败重开并释放名额）
+half_open_probe_timeout_seconds = 30
+# 按依赖覆盖（可选；键为依赖标识，可只写需覆盖字段）：
+# [circuit_breaker.overrides."service:msg"]
+# failure_threshold = 10
+
+[fallback]
+# 降级策略实现选择（14_02_01；matrix = 配置化降级矩阵（缺省）、null = 占位恒定不降级；不得留空）
+provider = "matrix"
+# 未配置 / 未知依赖默认动作（本阶段只允许 raise，fail-closed 不静默放行）
+default_action = "raise"
+# 内置默认：redis / msg / elasticsearch → degrade；database / minio / mail_sms / external_api /
+# service:<服务> / 未知依赖 → raise（受保护依赖不得配置非 raise 动作）
+# 追加受保护依赖（内置 database / minio / mail_sms / external_api 不可移除）：
+extra_protected_dependencies = []
+# 按依赖规则（可选；action 必填且为 raise / default / skip / degrade 之一，exceptions 按异常类名沿继承链匹配）：
+# [fallback.rules."service:msg"]
+# action = "raise"
+# exceptions = { "ConnectError" = "degrade" }
+
 [login]
 # 本地登录防爆破（5 次失败锁 15 分钟；连续失败强制验证码阈值取场景策略 captcha.scene.login.fail_threshold）
 max_failures = 5
