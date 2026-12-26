@@ -43,7 +43,7 @@
 | `quota_period` | VARCHAR(16) | 是 | — | 配额周期（`none` / `hour` / `day` / `month`） |
 | `quota_soft_limit` | DECIMAL(38,0) | 是 | — | 软限（告警线；空 = 未设） |
 | `quota_hard_limit` | DECIMAL(38,0) | 是 | — | 硬限（拒绝线；空 = 不限） |
-| `content_hash` | CHAR(64) | 否 | 索引 | 内容稳定哈希（未变不写） |
+| `content_hash` | CHAR(64) | 否 | — | 内容稳定哈希（未变不写） |
 | `created_at` / `created_by` | DATETIME / DECIMAL(38,0) | 否 / 是 | 审计 | 创建时间 / 创建人 |
 | `updated_at` / `updated_by` | DATETIME / DECIMAL(38,0) | 否 / 是 | 审计 | 更新时间 / 更新人 |
 | `deleted_at` | DATETIME | 是 | 软删除 | 软删除时间（NULL=未删） |
@@ -67,5 +67,6 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-11-07 | v2 | 新增配额投影五字段与 `kind=quota`（07D `02_03`：产品配额只读回显） | minjian |
+| 2026-12-26 | v3 | 索引覆盖走查（14_03_01）：表文件既有索引声明（`idx_sys_data_source_product_status`）补齐模型声明与建表落地（表结构口径不变）；字段约束列 `content_hash`「索引」修正为「—」（实际比对在应用侧，无 DB 索引；未改表结构） | minjian |
 
 > 本文档依《[文档生成规范](../../../规范/文档生成规范.md)》与《[数据库开发规范](../../../规范/数据库开发规范.md)》编写

@@ -42,7 +42,7 @@
 | `default_consumers` | TEXT | 是 | JSON 数组 | 默认分配消费方（服务键 / 产品键；前端应用不入列） |
 | `replacement` | VARCHAR(128) | 是 | — | 替代能力名（`deprecated` 态必填） |
 | `status` | VARCHAR(16) | 否 | 默认 `enabled` | 状态（`enabled` / `disabled` / `deprecated` / `retired`） |
-| `content_hash` | CHAR(64) | 否 | 索引 | 声明要素稳定哈希（内容未变不写；变更检测） |
+| `content_hash` | CHAR(64) | 否 | — | 声明要素稳定哈希（内容未变不写；变更检测） |
 | `created_at` / `created_by` | DATETIME / DECIMAL(38,0) | 否 / 是 | 审计 | 创建时间 / 创建人 |
 | `updated_at` / `updated_by` | DATETIME / DECIMAL(38,0) | 否 / 是 | 审计 | 更新时间 / 更新人 |
 | `deleted_at` | DATETIME | 是 | 软删除 | 软删除时间（NULL=未删） |
@@ -68,5 +68,11 @@
 - **归档**：不归档（退役行保留）。
 - **建表**：随 `platform:platform` 链幂等建表（表集经表归属登记派生），运维 / CI 经 `ops.init_schema`。
 - **数据来源**：产品启动注册（`PUT /api/v1/internal/declarations`）与平台自身清单注册；**不存在其它写入口**。
+
+## 5. 变更记录 <a id="revlog"></a>
+
+| 日期 | 版本 | 变更 | 作者 |
+| --- | --- | --- | --- |
+| 2026-12-26 | v1 | 索引覆盖走查（14_03_01）：表文件既有索引声明（`idx_sys_collaboration_product_status`、`idx_sys_collaboration_domain_status`）补齐模型声明与建表落地（表结构口径不变）；字段约束列 `content_hash`「索引」修正为「—」（实际比对在应用侧，无 DB 索引；未改表结构） | minjian |
 
 > 本文档依《[文档生成规范](../../../规范/文档生成规范.md)》与《[数据库开发规范](../../../规范/数据库开发规范.md)》编写

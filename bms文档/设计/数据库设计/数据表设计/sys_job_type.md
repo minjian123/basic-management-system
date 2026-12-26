@@ -45,6 +45,7 @@
 | --- | --- | --- | --- |
 | `uq_sys_job_type` | 唯一 | `(job_type)` | 作业类型全局唯一（不并入 `deleted_at`：目录是声明投影，退役用 `status` 表达） |
 | `idx_sys_job_type_service` | 普通 | `(service_key, status)` | 按服务取目录 / 启停筛选 |
+| `idx_sys_job_type_created_at` | 普通 | `(created_at)` | 创建时间排序（可排序字段） |
 
 - 无物理外键。
 
@@ -60,3 +61,4 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-11-01 | v1 | 新建表结构（异步作业中心 01_03；声明投影目录） | minjian |
+| 2026-12-26 | v3 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_sys_job_type_created_at`（created_at） | minjian |

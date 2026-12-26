@@ -43,10 +43,12 @@
 | --- | --- | --- | --- |
 | `uq_sys_config_code_deleted_at` | 唯一 | `(code, deleted_at)` | 参数键唯一（软删除后可复用；原 `uq_sys_config_config_key_deleted_at`） |
 | `uq_sys_config_form_key_deleted_at` | 唯一 | `(form_key, deleted_at)` | 表单标识唯一（多表联合判别列） |
+| `idx_sys_config_status` | 普通 | `(status)` | 状态筛选（可排序字段） |
+| `idx_sys_config_updated_at` | 普通 | `(updated_at)` | 更新时间排序（可排序字段） |
 
 - 无物理外键；`code`（DB 列名，ORM 属性 / 契约字段名 `config_key`）为平台统一命名空间键（消费方自定义前缀，如 `captcha.` / `password.` / `session.`）。
 - **约束实际效力（实测 2026-10-31）**：`(code, deleted_at)` / `(form_key, deleted_at)` 在 `deleted_at IS NULL`（未删除行）时**不产生唯一约束效果**——SQL 语义中 NULL 互不相等，同一 `code` 可重复插入（SQLite / MySQL / PostgreSQL 同）。故 `config_key` 唯一性由**应用层判重**（写前 `SELECT`）保证，不依赖 DB 约束；该问题为全平台「软删 + 复合唯一」类表的共性，已登记阶段收口评估。
-- 无独立业务索引（查询按 `code` 唯一键命中或 `IN` 子集）；公共软删除索引 `idx_sys_config_deleted_at` 由 `BaseModel` 元数据命名约定生成，不在本表重复列出。
+- 业务索引 2 个（`status`、`updated_at`）+ 唯一 2 个 + 公共 1 个 = 5 个（≤5）；查询按 `code` 唯一键命中或 `IN` 子集；公共软删除索引 `idx_sys_config_deleted_at` 由 `BaseModel` 元数据命名约定生成，不在本表重复列出。
 
 ## 4. 分片 / 归档 / 建表 <a id="storage"></a>
 
@@ -64,3 +66,4 @@
 | 2026-10-31 | v3 | 系统参数管理面（08 `02_02`）：增 `is_overridden`（覆盖标记，重置 / 删除保护 / 默认升级判据）；§3 补「`(code, deleted_at)` 在 NULL 下不生效、唯一性靠应用层」实测结论；§4 缓存改版本化载荷 + 缺失负缓存（结构随建表自动落地，本项目删库重建） | minjian |
 | 2026-11-01 | v4 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
 | 2026-11-29 | v5 | 备注字段长度按《数据库开发规范》统一为 `VARCHAR(4000)` | minjian |
+| 2026-12-26 | v6 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_sys_config_status`（status）、`idx_sys_config_updated_at`（updated_at） | minjian |

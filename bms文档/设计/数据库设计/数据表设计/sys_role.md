@@ -42,6 +42,7 @@
 | `uq_sys_role_code_deleted_at` | 唯一 | `(code, deleted_at)` | 角色码租户内唯一（软删除后可复用） |
 | `uq_sys_role_form_key_deleted_at` | 唯一 | `(form_key, deleted_at)` | 表单标识唯一（多表联合判别列） |
 | `idx_sys_role_status` | 普通 | `status` | 状态筛选 |
+| `idx_sys_role_name` | 普通 | `(name)` | 名称排序（可排序字段） |
 
 - 无物理外键；本表为角色域主表，其余角色域表以 `role_id` 逻辑引用。
 - **内置角色按 `role_type` 列判定**（2026-10-08 改定）：内置角色（系统 / 安全 / 审计管理员）由 `role_type`（`system` / `security` / `audit`，非 `custom` 即内置）判定，取代原配置常量 `role.protected_codes`（常量与系统参数**已退役**，迁移 `0009_role_type` 按缺省清单回填存量行）；内置角色**禁删、禁停用、禁改类型**，`role_type` 不提供修改入口。
@@ -62,4 +63,6 @@
 | 2026-10-11 | v3 | 系统字段对齐（02_11）：增 `form_key`（表单标识，多表联合判别列）+ `parent_id`；随 `platform:tenant` 链 `0015_system_fields_form_key` | minjian |
 | 2026-10-22 | v4 | ORM 模型落点迁基座共享 `bms_core/models/platform/role.py`（14_01 整包下沉；表名 / 字段 / 索引 / 归属不变） | minjian |
 | 2026-11-01 | v5 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-12-26 | v6 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_sys_role_name`（name） | minjian |
+
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套

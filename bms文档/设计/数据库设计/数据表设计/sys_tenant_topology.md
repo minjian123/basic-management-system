@@ -51,9 +51,10 @@
 | --- | --- | --- | --- |
 | `uq_sys_tenant_topology_mid_domain_deleted_at` | 唯一 | `(mid, domain_key, deleted_at)` | 一租户一域一条当前映射（禁止双活）；同时承担按租户整取 |
 | `idx_sys_tenant_topology_mid_unit` | 普通 | `(mid, unit_key)` | 反查：某单元承载哪些业务域（部署编排用） |
+| `idx_sys_tenant_topology_topology_version` | 普通 | `(topology_version)` | 拓扑版本排序（可排序字段） |
+| `idx_sys_tenant_topology_status` | 普通 | `(status)` | 状态排序/筛选（可排序字段） |
 
-- 不建 `(topology_version)` 索引：版本按租户整取后在内存比较。
-- `status` 不建单列索引（选择性低，随上表整取）。
+- 普通索引 3 个（`(topology_version)`、`(status)` 等）+ 唯一 1 个 + 公共 1 个 = 5 个（≤5）。
 
 ## 4. 分片 / 归档 / 建表 <a id="storage"></a>
 
@@ -62,6 +63,11 @@
 - **建表**：随 **`platform:platform` 清单**幂等建表落地（域化后归 `platform_registry:platform`）（表集经表归属登记派生）；启动期按服务表集自动建表、运维 / CI 经 `ops.init_schema`；开发 / 演示库一律删库重建。
 - **写入方式**：一次发布内**整批替换**某租户的行集合（旧行删除、新行写入、`topology_version` 递增），保证解析只看到完整版本。
 
-> 本文档依《[文档生成规范](../../../规范/文档生成规范.md)》与《[数据库开发规范](../../../规范/数据库开发规范.md)》编写
+## 5. 变更记录 <a id="revlog"></a>
 
+| 日期 | 版本 | 变更 | 作者 |
+| --- | --- | --- | --- |
 | 2026-11-30 | v1 | 明细归属列 `tenant_id` → `mid`（02_15 明细归属列 mid 收口；口径见《数据库开发规范》「系统字段」节） | minjian |
+| 2026-12-26 | v2 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_sys_tenant_topology_topology_version`（topology_version）、`idx_sys_tenant_topology_status`（status） | minjian |
+
+> 本文档依《[文档生成规范](../../../规范/文档生成规范.md)》与《[数据库开发规范](../../../规范/数据库开发规范.md)》编写

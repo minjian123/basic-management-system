@@ -42,8 +42,10 @@
 | --- | --- | --- | --- |
 | `uq_sys_mail_template_code_deleted_at` | 唯一 | `(code, deleted_at)` | 同一租户同一 code 一条活模板（软删后可重建） |
 | `idx_sys_mail_template_status` | 普通 | `(status)` | 状态筛选 |
+| `idx_sys_mail_template_created_at` | 普通 | `(created_at)` | 创建时间排序（可排序字段） |
+| `idx_sys_mail_template_updated_at` | 普通 | `(updated_at)` | 更新时间排序（可排序字段） |
 
-- 公共 `deleted_at` 索引由元数据命名约定生成；业务索引 1 个 + 唯一 1 个 + 公共 1 个 = 3 个（≤5）。
+- 公共 `deleted_at` 索引由元数据命名约定生成；业务索引 3 个 + 唯一 1 个 + 公共 1 个 = 5 个（≤5）。
 - 无物理外键；`created_by` / `updated_by` 为逻辑外键 → `sys_user.id`（跨服务，不建约束）。
 
 ## 4. 分片 / 归档 / 建表 <a id="storage"></a>
@@ -58,3 +60,4 @@
 | --- | --- | --- | --- |
 | 2026-11-16 | v1 | 新建（07_03 邮件与短信通知）：邮件模板主表，支撑 Jinja2 沙箱校验、多语言与异步发送 | minjian |
 | 2026-11-29 | v2 | 备注字段长度按《数据库开发规范》统一为 `VARCHAR(4000)` | minjian |
+| 2026-12-26 | v3 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_sys_mail_template_created_at`（created_at）、`idx_sys_mail_template_updated_at`（updated_at） | minjian |

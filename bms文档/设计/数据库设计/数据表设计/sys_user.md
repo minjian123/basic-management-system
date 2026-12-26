@@ -51,10 +51,12 @@
 | --- | --- | --- | --- |
 | `uq_sys_user_code_deleted_at` | 唯一 | `(code, deleted_at)` | 登录账号唯一（软删除后可复用；原 `uq_sys_user_username_deleted_at`，列 DB 名改 `code`） |
 | `uq_sys_user_form_key_deleted_at` | 唯一 | `(form_key, deleted_at)` | 表单标识唯一（多表联合判别列） |
+| `idx_sys_user_phone` | 普通 | `(phone)` | 找回密码按手机号精确查询 |
+| `idx_sys_user_status_last_login_at` | 普通 | `(status, last_login_at)` | 不活跃账号扫描 |
 
 - 无物理外键；`sys_session.user_id` / `sys_user_identity.user_id` 为**跨服务**逻辑外键指向本表 `id`（identity 服务只持值，不建物理外键、不直连本表）；`sys_user_role.user_id` / `sys_account_lock.user_id` / `sys_user_extension.user_id` / `sys_user_preference.user_id` 与本表**同库**（platform 服务租户库）逻辑引用。
 - 登录以 `username` 等值查询为主路径，复合唯一索引已覆盖，不另建普通索引。
-- `email` / `phone` 本轮只作找回密码通道（按标识定位）；**唯一约束与检索索引归用户管理阶段**（联系方式维护入口落地时一并评估），当前多命中取最早一条（`id` 升序）。
+- `email` / `phone` 为找回密码通道（按标识定位）；本轮补 `phone` 精确查询索引（`email` 查询经 `lower()` 无法使用普通 B-Tree 索引，登记观察），多命中取最早一条（`id` 升序）。
 
 ## 4. 分片 / 归档 / 建表 <a id="storage"></a>
 
@@ -75,4 +77,6 @@
 | 2026-10-22 | v6 | ORM 模型落点迁基座共享 `bms_core/models/platform/user.py`（14_01 整包下沉；表名 / 字段 / 索引 / 归属不变） | minjian |
 | 2026-11-01 | v7 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
 | 2026-11-03 | v8 | 偏好字段口径明确（05_02）：`locale` 统一 IETF 标准形态 `zh-CN`（原示例 `zh-cn` 更正）；`timezone` 为 IANA 标识、写入经白名单校验；两字段经 `/api/v1/profile/preferences` 读写（无结构变更） | minjian |
+| 2026-12-26 | v9 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_sys_user_phone`（phone）、`idx_sys_user_status_last_login_at`（status, last_login_at） | minjian |
+
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套

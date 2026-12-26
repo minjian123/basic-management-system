@@ -32,7 +32,7 @@
 | `degrade` | VARCHAR(16) | 否 | 默认 `none` | 降级模式（`none` / `empty` / `stale`；`stale` 当前拒收） |
 | `reason` | VARCHAR(255) | 是 | — | 降级理由（`degrade != none` 必填） |
 | `status` | VARCHAR(16) | 否 | 默认 `enabled` | 状态（`enabled` / `retired`） |
-| `content_hash` | CHAR(64) | 否 | 索引 | 内容稳定哈希（未变不写） |
+| `content_hash` | CHAR(64) | 否 | — | 内容稳定哈希（未变不写） |
 | `created_at` / `created_by` | DATETIME / DECIMAL(38,0) | 否 / 是 | 审计 | 创建时间 / 创建人 |
 | `updated_at` / `updated_by` | DATETIME / DECIMAL(38,0) | 否 / 是 | 审计 | 更新时间 / 更新人 |
 | `deleted_at` | DATETIME | 是 | 软删除 | 软删除时间（NULL=未删） |
@@ -50,5 +50,11 @@
 - **分片 / 归档**：均不（行数量级为「消费方数 × 被消费能力数」）。
 - **建表**：随 `platform:platform` 链幂等建表；运维 / CI 经 `ops.init_schema`。
 - **数据来源**：注册通道写入（产品上报 + 平台自身清单）；**校验**：被消费能力必须已在 [sys_collaboration](sys_collaboration.md) 注册，写 / 强一致能力不得声明降级。
+
+## 5. 变更记录 <a id="revlog"></a>
+
+| 日期 | 版本 | 变更 | 作者 |
+| --- | --- | --- | --- |
+| 2026-12-26 | v1 | 索引覆盖走查（14_03_01）：表文件既有索引声明（`idx_sys_collaboration_usage_capability`）补齐模型声明与建表落地（表结构口径不变）；字段约束列 `content_hash`「索引」修正为「—」（实际比对在应用侧，无 DB 索引；未改表结构） | minjian |
 
 > 本文档依《[文档生成规范](../../../规范/文档生成规范.md)》与《[数据库开发规范](../../../规范/数据库开发规范.md)》编写

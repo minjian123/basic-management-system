@@ -45,6 +45,7 @@
 | `uq_sys_i18n_message_code_locale_deleted_at` | 唯一 | `(code, locale, deleted_at)` | 同 key 同语言唯一（软删除后可复用） |
 | `uq_sys_i18n_message_form_key_deleted_at` | 唯一 | `(form_key, deleted_at)` | 表单标识唯一（多表联合判别列） |
 | `idx_sys_i18n_message_locale` | 普通 | `locale` | 语言包按语言全量加载（复合唯一以 `code` 打头，无法覆盖本查询） |
+| `idx_sys_i18n_message_updated_at` | 普通 | `(updated_at)` | 更新时间排序（可排序字段） |
 
 - 无物理外键（`locale` 为对 `sys_i18n_locale.code` 的软引用：语言停用后允许存量文案保留）。
 - **约束实际效力**：`(code, locale, deleted_at)` 在 `deleted_at IS NULL` 时**不产生唯一约束效果**（NULL 互不相等，三库同语义，02_02 已实测），唯一性由**应用层判重**（写前按 `(code, locale)` + `locale` 归一后 `SELECT`）保证；表清单一并登记该共性问题的收口评估。
@@ -64,3 +65,4 @@
 | --- | --- | --- | --- |
 | 2026-11-03 | v1 | 新建表结构（platform 服务租户库；08 `05_01` 落 `platform:tenant` 链）：`(code, locale, deleted_at)` 复合唯一 + `locale` 索引 + `remark` / `is_overridden`；DB 列名 `code`、ORM 属性 `msg_key` | minjian |
 | 2026-11-29 | v2 | 备注字段长度按《数据库开发规范》统一为 `VARCHAR(4000)` | minjian |
+| 2026-12-26 | v3 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_sys_i18n_message_updated_at`（updated_at） | minjian |

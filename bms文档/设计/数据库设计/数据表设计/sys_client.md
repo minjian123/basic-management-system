@@ -48,6 +48,8 @@
 | --- | --- | --- | --- |
 | `uq_sys_client_code_deleted_at` | 唯一 | `(code, deleted_at)` | 客户端标识租户内唯一（软删除后可复用；原 `uq_sys_client_client_id_deleted_at`） |
 | `uq_sys_client_form_key_deleted_at` | 唯一 | `(form_key, deleted_at)` | 表单标识唯一（多表联合判别列） |
+| `idx_sys_client_name` | 普通 | `(name)` | 按名称排序（可排序字段） |
+| `idx_sys_client_created_at` | 普通 | `(created_at)` | 按创建时间排序（可排序字段） |
 
 - 无物理外键；租户归属由所在租户库 `bms_identity_{code}` 隐含承载。
 
@@ -65,4 +67,6 @@
 | 2026-10-11 | v2 | 系统字段对齐（02_11）：增 `form_key`（表单标识，多表联合判别列）+ `parent_id`；既有标识列 `client_id` **DB 列名改 `code`**（ORM 属性 / 契约字段名保持 `client_id`），唯一约束改 `uq_sys_client_code_deleted_at`；随 `identity:tenant` 链 `0006_system_fields_form_key` | minjian |
 | 2026-10-22 | v3 | ORM 模型落点迁基座共享 `bms_core/models/identity/client.py`（14_01 整包下沉；表名 / 字段 / 索引 / 归属不变） | minjian |
 | 2026-11-01 | v4 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-12-26 | v5 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_sys_client_name`（name）、`idx_sys_client_created_at`（created_at） | minjian |
+
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套

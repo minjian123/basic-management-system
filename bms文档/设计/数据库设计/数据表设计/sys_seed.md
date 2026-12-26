@@ -47,7 +47,7 @@
 | `preserve` | TEXT | 是 | JSON 数组 | `correct` 时不覆盖的运行期列（如 `status`） |
 | `environments` | VARCHAR(128) | 否 | 默认空串（不限制） | 适用环境（逗号分隔；演示资产为 `dev`），与 `BMS_ENV` 比对选种 |
 | `status` | VARCHAR(16) | 否 | 默认 `enabled` | 状态（`enabled` / `retired`） |
-| `content_hash` | CHAR(64) | 否 | 索引 | 声明内容稳定哈希（未变不写） |
+| `content_hash` | CHAR(64) | 否 | — | 声明内容稳定哈希（未变不写） |
 | `created_at` / `created_by` | DATETIME / DECIMAL(38,0) | 否 / 是 | 审计 | 创建时间 / 创建人 |
 | `updated_at` / `updated_by` | DATETIME / DECIMAL(38,0) | 否 / 是 | 审计 | 更新时间 / 更新人 |
 | `deleted_at` | DATETIME | 是 | 软删除 | 软删除时间（NULL=未删） |
@@ -76,3 +76,4 @@
 | --- | --- | --- | --- |
 | 2026-10-28 | v1 | 新建表结构（第六类记录：种子声明；`(name, deleted_at)` 唯一 + `(product_key, status)` 索引） | minjian |
 | 2026-12-12 | v2 | 需求 16 扩展声明字段：`db_kind` / `owner_level` / `kind` / `data_file` / `code_reason` / `declared_version` / `policy` / `preserve` / `environments`；`module` / `entry` 改可空（`kind=data` 由装载器填通用执行器）；新增 `(owner_level, db_kind, status)` 索引；关联应用台账 [sys_seed_ledger](sys_seed_ledger.md) | minjian |
+| 2026-12-26 | v3 | 索引覆盖走查（14_03_01）：表文件既有索引声明（`idx_sys_seed_product_status`、`idx_sys_seed_select`）补齐模型声明与建表落地（表结构口径不变）；字段约束列 `content_hash`「索引」修正为「—」（实际比对在应用侧，无 DB 索引；未改表结构） | minjian |

@@ -33,7 +33,7 @@
 | `declared_form_key` | VARCHAR(64) | 否 | — | 声明的表单键（清单 `form_key` 落库；`form_key` 系统字段只落业务实体表） |
 | `component` | VARCHAR(255) | 是 | — | 表单视图组件标识（NULL = 只读投影无前端组件） |
 | `status` | VARCHAR(16) | 否 | 默认 `enabled` | 声明态（`enabled` / `disabled` / `retired`；退役由未声明表达） |
-| `content_hash` | CHAR(64) | 否 | 索引 | 声明要素稳定哈希（含字段明细；未变不写） |
+| `content_hash` | CHAR(64) | 否 | — | 声明要素稳定哈希（含字段明细；未变不写） |
 | `created_at` / `created_by` | DATETIME / DECIMAL(38,0) | 否 / 是 | 审计 | 创建时间 / 创建人 |
 | `updated_at` / `updated_by` | DATETIME / DECIMAL(38,0) | 否 / 是 | 审计 | 更新时间 / 更新人 |
 | `deleted_at` | DATETIME | 是 | 软删除 | 软删除时间（NULL=未删） |
@@ -51,5 +51,11 @@
 - **分片 / 归档**：均不（行数量级为「产品数 × 每产品表单数」，十位数以内）。
 - **建表**：随 `platform:platform` 链幂等建表；运维 / CI 经 `ops.init_schema`。
 - **数据来源**：注册通道写入（产品上报 + 平台自身清单第十一类 `[[product_forms]]`）；**校验**：业务码跨产品唯一、字段非空且键唯一、字段类型在字段类型注册表内（装载期 + 注册期双处）。
+
+## 5. 变更记录 <a id="revlog"></a>
+
+| 日期 | 版本 | 变更 | 作者 |
+| --- | --- | --- | --- |
+| 2026-12-26 | v1 | 字段约束列 `content_hash`「索引」修正为「—」（实际比对在应用侧，无 DB 索引；未改表结构） | minjian |
 
 > 本文档依《[文档生成规范](../../../规范/文档生成规范.md)》与《[数据库开发规范](../../../规范/数据库开发规范.md)》编写

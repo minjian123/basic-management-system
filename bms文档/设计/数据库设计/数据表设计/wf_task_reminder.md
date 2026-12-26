@@ -44,6 +44,7 @@
 | `uq_wf_task_reminder_task_id_reminder_key_deleted_at` | 唯一 | `(task_id, reminder_key, deleted_at)` | 同待办同提醒键唯一（防重） |
 | `idx_wf_task_reminder_instance_id` | 普通 | `(instance_id)` | 按实例查提醒记录 |
 | `idx_wf_task_reminder_status_created_at` | 普通 | `(status, created_at)` | 待发 / 失败重试用例扫描 |
+| `idx_wf_task_reminder_status_reminded_at` | 普通 | `(status, reminded_at)` | 已提醒记录清理扫描 |
 
 - 公共软删除索引 `idx_wf_task_reminder_deleted_at` 由元数据命名约定生成，不重复列出。
 - 无物理外键；只提醒不自动通过（04_02 实现扫描作业与提醒链路）。
@@ -59,3 +60,4 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-12-19 | v1 | 新建表结构（01_01）：待办超时提醒去重（`(task_id, reminder_key)`）与状态记录（实现归 04_02） | minjian |
+| 2026-12-26 | v2 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_wf_task_reminder_status_reminded_at`（status, reminded_at） | minjian |

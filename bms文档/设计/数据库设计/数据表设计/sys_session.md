@@ -44,6 +44,8 @@
 | --- | --- | --- | --- |
 | `uq_sys_session_session_id_deleted_at` | 唯一 | `(session_id, deleted_at)` | 会话 id 唯一（软删除后可复用） |
 | `idx_sys_session_user_id` | 普通 | `(user_id)` | 在线会话查询主路径（`user_id + revoked_at IS NULL`；01_04） |
+| `idx_sys_session_login_at` | 普通 | `(login_at)` | 登录时间排序（可排序字段） |
+| `idx_sys_session_expires_at` | 普通 | `(expires_at)` | 过期时间排序（可排序字段） |
 
 - 无物理外键；`user_id` 指向 platform 服务租户库 `sys_user.id`（跨服务逻辑外键，只持值）。
 - 运行时活跃标记另落 Redis `bms:{租户}:sess:{session_id}`（TTL 与 refresh 对齐）；本表为持久事实源。
@@ -62,4 +64,6 @@
 | 2026-10-03 | v2 | 增 `remember_me`（可空 BOOLEAN；登录保留时长选项，随 05_05 迁移 `0005_sys_session_remember_me`） | minjian |
 | 2026-10-22 | v3 | ORM 模型落点迁基座共享 `bms_core/models/identity/session.py`（14_01 整包下沉；表名 / 字段 / 索引 / 归属不变） | minjian |
 | 2026-11-01 | v4 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-12-26 | v5 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_sys_session_login_at`（login_at）、`idx_sys_session_expires_at`（expires_at） | minjian |
+
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套

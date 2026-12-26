@@ -51,6 +51,7 @@
 | --- | --- | --- | --- |
 | `uq_sys_release_manifest_domain_mid_domain_deleted_at` | 唯一 | `(mid, domain_key, deleted_at)` | 一次发布内一域一行 |
 | `idx_sys_release_manifest_domain_domain_created` | 普通 | `(domain_key, created_at)` | 查某域的发布历史（回滚目标定位） |
+| `idx_sys_release_manifest_domain_status` | 普通 | `(status)` | 状态排序/筛选（可排序字段） |
 
 ## 4. 分片 / 归档 / 建表 <a id="storage"></a>
 
@@ -59,6 +60,11 @@
 - **建表**：随 **`platform:platform` 清单**幂等建表落地（域化后归 `platform_registry:platform`）。
 - **写入方式**：与主表同事务写入；回滚时新增一行（`status=rolled_back`）而非修改原行，保留历史。
 
-> 本文档依《[文档生成规范](../../../规范/文档生成规范.md)》与《[数据库开发规范](../../../规范/数据库开发规范.md)》编写
+## 5. 变更记录 <a id="revlog"></a>
 
+| 日期 | 版本 | 变更 | 作者 |
+| --- | --- | --- | --- |
 | 2026-11-30 | v1 | 明细归属列 `manifest_id` → `mid`（02_15 明细归属列 mid 收口；口径见《数据库开发规范》「系统字段」节） | minjian |
+| 2026-12-26 | v2 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_sys_release_manifest_domain_status`（status） | minjian |
+
+> 本文档依《[文档生成规范](../../../规范/文档生成规范.md)》与《[数据库开发规范](../../../规范/数据库开发规范.md)》编写

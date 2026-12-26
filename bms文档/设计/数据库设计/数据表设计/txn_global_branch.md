@@ -43,6 +43,7 @@
 | `uq_txn_global_branch_txn_branch_deleted_at` | 唯一 | `(global_txn_id, branch_id, deleted_at)` | 同事务内分支唯一 |
 | `idx_txn_global_branch_txn` | 普通 | `(global_txn_id, state)` | 按事务取分支与核验票数 |
 | `idx_txn_global_branch_state` | 普通 | `(state, updated_at)` | 恢复器扫描未确认分支 |
+| `idx_txn_global_branch_created_at` | 普通 | `(created_at)` | 创建时间排序（可排序字段） |
 
 - 无物理外键（`global_txn_id` 为逻辑外键，同库）；公共软删除索引 `idx_txn_global_branch_deleted_at` 由元数据命名约定生成，不在此重复列出。
 
@@ -60,4 +61,6 @@
 | 2026-10-11 | v2 | 系统字段对齐（02_11）：增 `parent_id`（上级明细 ID）；随 `txn:platform` 链 `0003_system_fields_form_key` | minjian |
 | 2026-10-18 | v3 | 「归档」口径定稿：随所属全局事务一并**就地物理删除**（终态 + 超期才删、非终态不动；不迁归档表）——详设 05_07 §3.5 | minjian |
 | 2026-11-01 | v4 | 雪花 ID 列（主键 / 逻辑外键 / `tenant_id` / 审计人 / `parent_id`）类型 `BIGINT` → `DECIMAL(38,0)`（126 位；SQLite 测试库 38 位补零 `TEXT`） | minjian |
+| 2026-12-26 | v5 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_txn_global_branch_created_at`（created_at） | minjian |
+
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套

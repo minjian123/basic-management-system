@@ -33,7 +33,7 @@
 | `status` | VARCHAR(16) | 否 | 默认 `placement` | 布局状态（`placement` / `legacy` / `planned` / `retired`） |
 | `paths` | TEXT | 是 | — | 域代码路径（JSON 数组，相对仓库根，允许 glob） |
 | `public_api` | TEXT | 是 | — | 域内公共出口模块名（JSON 数组，≤1；D2 唯一跨域引用面） |
-| `content_hash` | CHAR(64) | 否 | 索引 | 内容稳定哈希（未变不写） |
+| `content_hash` | CHAR(64) | 否 | — | 内容稳定哈希（未变不写） |
 | `created_at` / `created_by` | DATETIME / DECIMAL(38,0) | 否 / 是 | 审计 | 创建时间 / 创建人 |
 | `updated_at` / `updated_by` | DATETIME / DECIMAL(38,0) | 否 / 是 | 审计 | 更新时间 / 更新人 |
 | `deleted_at` | DATETIME | 是 | 软删除 | 软删除时间（NULL=未删） |
@@ -51,5 +51,11 @@
 - **分片 / 归档**：均不（行数量级为「产品数 × 每产品域数」，个位数到十位数）。
 - **建表**：随 `platform:platform` 链幂等建表；运维 / CI 经 `ops.init_schema`。
 - **数据来源**：注册通道写入（产品上报 + 平台自身清单第九类 `[[domains]]`）；**校验**：承载服务须在本清单 `[[services]]` 声明、跨产品 `domain_key` 不得撞键（同键同服务放行并记警示）。
+
+## 5. 变更记录 <a id="revlog"></a>
+
+| 日期 | 版本 | 变更 | 作者 |
+| --- | --- | --- | --- |
+| 2026-12-26 | v1 | 字段约束列 `content_hash`「索引」修正为「—」（实际比对在应用侧，无 DB 索引；未改表结构） | minjian |
 
 > 本文档依《[文档生成规范](../../../规范/文档生成规范.md)》与《[数据库开发规范](../../../规范/数据库开发规范.md)》编写

@@ -58,8 +58,9 @@
 | `idx_sys_help_article_category_status` | 普通 | `(category_id, status)` | 分类下文章列表 / 前台可见过滤 |
 | `idx_sys_help_article_status_top_publish` | 普通 | `(status, is_top, publish_at)` | 已发布列表与置顶 / 发布时间排序 |
 | `idx_sys_help_article_source_source_key` | 普通 | `(source, source_key)` | 包来源文章按产品与稳定键定位 |
+| `idx_sys_help_article_package_id` | 普通 | `(package_id)` | 逻辑外键（来源包）查询 / join 覆盖 |
 
-- 公共 `deleted_at` 索引由元数据命名约定生成；业务索引 3 个 + 公共 1 个 = 4 个（≤5）。
+- 公共 `deleted_at` 索引由元数据命名约定生成；业务索引 4 个 + 公共 1 个 = 5 个（≤5）。
 - 无物理外键；`category_id` / `package_id` / `author_id` 均为逻辑外键（`category_id` 同库、`package_id` 同库、`author_id` 同服务租户库）。
 - **不加 `(source_key, deleted_at)` 唯一**：租户自建文章的 `source_key` 为 `NULL`，达梦把复合唯一中的 NULL 视同相等，会让多条自建文章互撞；唯一性由应用校验承担。
 
@@ -75,3 +76,4 @@
 | --- | --- | --- | --- |
 | 2026-11-17 | v1 | 新建（08_03 产品帮助包装载注册）：文章主体，三态 + 来源 / 包版本 / 本地覆盖 + 阅读反馈计数；多锚点拆附表 | minjian |
 | 2026-12-13 | v2 | 增 `metadata_locked`（16-5 业务侧表格导入通道）：导入维护元数据，包升级只补正文 | minjian |
+| 2026-12-26 | v3 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_sys_help_article_package_id`（package_id） | minjian |

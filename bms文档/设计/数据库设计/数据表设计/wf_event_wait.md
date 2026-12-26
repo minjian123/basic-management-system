@@ -48,6 +48,7 @@
 | `idx_wf_event_wait_status_due_at` | 普通 | `(status, due_at)` | 定时到期扫描 |
 | `idx_wf_event_wait_status_event_type_event_name_correlation_key` | 普通 | `(status, event_type, event_name, correlation_key)` | 消息 / 信号匹配 |
 | `idx_wf_event_wait_instance_id` | 普通 | `(instance_id)` | 按实例查等待记录 |
+| `idx_wf_event_wait_status_updated_at` | 普通 | `(status, updated_at)` | 终态事件等待清理扫描 |
 
 - 公共软删除索引 `idx_wf_event_wait_deleted_at` 由元数据命名约定生成，不重复列出。
 - 无物理外键；触发以状态条件更新防重复（`waiting → triggered / expired`）。
@@ -63,3 +64,4 @@
 | 日期 | 版本 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | 2026-12-19 | v1 | 新建表结构（01_01）：定时 / 消息 / 信号等待与触发记录（驱动实现归 03_05） | minjian |
+| 2026-12-26 | v2 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_wf_event_wait_status_updated_at`（status, updated_at） | minjian |

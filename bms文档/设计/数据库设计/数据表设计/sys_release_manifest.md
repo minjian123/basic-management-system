@@ -54,8 +54,10 @@
 | --- | --- | --- | --- |
 | `uq_sys_release_manifest_unit_scope_version_deleted_at` | 唯一 | `(unit_key, tenant_scope, manifest_version, deleted_at)` | 一单元一范围一版本一行；版本不许重复 |
 | `idx_sys_release_manifest_unit_released_at` | 普通 | `(unit_key, released_at)` | 查某单元最近发布（回滚目标定位） |
+| `idx_sys_release_manifest_topology_version` | 普通 | `(topology_version)` | 拓扑版本排序（可排序字段） |
+| `idx_sys_release_manifest_status` | 普通 | `(status)` | 状态排序/筛选（可排序字段） |
 
-- 不建 `(status)` 索引（选择性低，随上表整取）。
+- 普通索引 3 个（`(topology_version)`、`(status)` 等）+ 唯一 1 个 + 公共 1 个 = 5 个（≤5）。
 
 ## 4. 分片 / 归档 / 建表 <a id="storage"></a>
 
@@ -63,5 +65,11 @@
 - **归档**：不归档（发布历史是审计与回滚依据，长期保留）。
 - **建表**：随 **`platform:platform` 清单**幂等建表落地（域化后归 `platform_registry:platform`）（表集经表归属登记派生）；启动期按服务表集自动建表、运维 / CI 经 `ops.init_schema`。
 - **写入方式**：发布流程在结构与数据变更全部成功后写入主表 + 明细（同一事务）；失败则写 `status=failed` 的一行（便于排查），不写明细。
+
+## 5. 变更记录 <a id="revlog"></a>
+
+| 日期 | 版本 | 变更 | 作者 |
+| --- | --- | --- | --- |
+| 2026-12-26 | v1 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_sys_release_manifest_topology_version`（topology_version）、`idx_sys_release_manifest_status`（status） | minjian |
 
 > 本文档依《[文档生成规范](../../../规范/文档生成规范.md)》与《[数据库开发规范](../../../规范/数据库开发规范.md)》编写

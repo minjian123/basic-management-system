@@ -39,6 +39,7 @@
 | --- | --- | --- | --- |
 | `uq_txn_global_txn_id_deleted_at` | 唯一 | `(global_txn_id, deleted_at)` | 全局事务标识唯一 |
 | `idx_txn_global_state` | 普通 | `(state, deadline_at)` | 恢复器扫描非终态事务（按状态 + 截止时间） |
+| `idx_txn_global_created_at` | 普通 | `(created_at)` | 创建时间排序（可排序字段） |
 
 - 无物理外键；公共软删除索引 `idx_txn_global_deleted_at` 由元数据命名约定生成，不在此重复列出。
 
@@ -54,5 +55,6 @@
 | --- | --- | --- | --- |
 | 2026-10-09 | v1 | 新建表结构（跨服务事务管理器 TM 账本主记录；落 `bms_txn` 平台侧独立基础设施库，随 05_07 落地） | minjian |
 | 2026-10-18 | v2 | 「归档」口径定稿：保留期可配（缺省 30 天）+ 终态超期**就地物理删除**（主记录与分支同批；不迁归档表），非终态不动（详设 05_07 §3.5） | minjian |
+| 2026-12-26 | v4 | 索引覆盖走查（14_03_01）：新增普通索引 `idx_txn_global_created_at`（created_at） | minjian |
 
 > 数据表设计 · 与《数据库开发规范》「数据表文件规范」节配套
