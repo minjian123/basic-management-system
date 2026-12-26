@@ -219,6 +219,19 @@ class TestRoutedRead(UnitCase):
         assert [item.id for item in result.items or ()] == [1, 2]
         assert (result.has_more, result.total) == (True, 4)
 
+    async def test_limit_shares_full_type_cache(self) -> None:
+        """带 limit 的探针读共享整类型全量缓存：首次回源存全量，后续 limit / 全量读均命中缓存。"""
+        limited = await self.source.by_type(DictQuery(data_source_key="role", limit=2))
+        again = await self.source.by_type(DictQuery(data_source_key="role", limit=2))
+        full = await self.source.by_type(DictQuery(data_source_key="role"))
+
+        assert [item.id for item in limited.items or ()] == [1, 2]
+        assert (limited.has_more, limited.total) == (True, 4)
+        assert [item.id for item in again.items or ()] == [1, 2]
+        assert [item.id for item in full.items or ()] == [1, 2, 3, 4]
+        assert (full.has_more, full.total) == (False, 4)
+        assert len(self.provider.calls) == 1
+
     async def test_provider_failure_degrades_without_caching(self) -> None:
         """提供者抛错 → 空结果，且失败结果不写缓存。"""
         source = RoutedDataSource(
@@ -246,6 +259,15 @@ class TestRoutedRead(UnitCase):
         assert result.items is not None
         assert [item.id for item in result.items] == [1]
         assert list(self.provider.calls) == []
+
+    async def test_batch_probe_limit_shares_type_cache(self) -> None:
+        """批量合并的探针截断（limit=probe_limit）命中整类型缓存，不逐请求回源。"""
+        first = await self.source.batch(DictBatchQuery(types=ConcurrentStableList(("role",))))
+        second = await self.source.batch(DictBatchQuery(types=ConcurrentStableList(("role",))))
+
+        assert [item.id for item in first.items["role"].items or ()] == [1, 2, 3, 4]
+        assert [item.id for item in second.items["role"].items or ()] == [1, 2, 3, 4]
+        assert len(self.provider.calls) == 1
 
     async def test_batch_uses_request_locale_and_context(self) -> None:
         """批量取数：入参语言非缺省时以入参为准，缺省时沿用上下文语言。"""
@@ -373,6 +395,88 @@ class _NeverCachedRegion(MemoryDictCacheRegion):
         return None
 
 
+class _WaitedSubsetCacheRegion(MemoryDictCacheRegion):
+    """翻译子集缓存：首读未命中、等锁后重读命中（覆盖回源互斥等待分支）。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.subset_reads = 0
+
+    async def alock(
+        self,
+        tenant: str | None,
+        locale: str,
+        data_source_key: str,
+        token: str,
+        ttl: int = 5,
+    ) -> bool:
+        """恒不获锁（模拟他进程正在回源）。"""
+        del tenant, locale, data_source_key, token, ttl
+        return False
+
+    async def aid_subset(
+        self,
+        tenant: str | None,
+        locale: str,
+        data_source_key: str,
+        ids: ConcurrentStableList[int],
+    ) -> ConcurrentStableDict[int, str]:
+        """首次返回空，其后返回已回填的子集。"""
+        del tenant, locale, data_source_key, ids
+        self.subset_reads += 1
+        if self.subset_reads == 1:
+            return ConcurrentStableDict()
+        return ConcurrentStableDict({1: "甲"})
+
+
+class _NeverSubsetCacheRegion(MemoryDictCacheRegion):
+    """翻译子集缓存：恒不获锁且子集恒未命中（覆盖等待后仍回源分支）。"""
+
+    async def alock(
+        self,
+        tenant: str | None,
+        locale: str,
+        data_source_key: str,
+        token: str,
+        ttl: int = 5,
+    ) -> bool:
+        """恒不获锁。"""
+        del tenant, locale, data_source_key, token, ttl
+        return False
+
+    async def aid_subset(
+        self,
+        tenant: str | None,
+        locale: str,
+        data_source_key: str,
+        ids: ConcurrentStableList[int],
+    ) -> ConcurrentStableDict[int, str]:
+        """恒未命中。"""
+        del tenant, locale, data_source_key, ids
+        return ConcurrentStableDict()
+
+
+class _LateLockSubsetCacheRegion(_NeverSubsetCacheRegion):
+    """翻译子集缓存：首次未获锁、等待重试获锁（覆盖重试获锁分支）。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lock_calls = 0
+
+    async def alock(
+        self,
+        tenant: str | None,
+        locale: str,
+        data_source_key: str,
+        token: str,
+        ttl: int = 5,
+    ) -> bool:
+        """首次未获锁，其后获锁。"""
+        del tenant, locale, data_source_key, token, ttl
+        self.lock_calls += 1
+        return self.lock_calls > 1
+
+
 class TestRoutedTranslate(UnitCase):
     """出口翻译：按条目 id 子集回源、缓存复用与降级。"""
 
@@ -431,6 +535,50 @@ class TestRoutedTranslate(UnitCase):
         )
 
         assert dict(translated) == {}
+
+    async def test_lock_contention_rereads_subset_cache(self) -> None:
+        """未获翻译互斥锁等待后重读子集命中即返回（不回源）。"""
+        cache = _WaitedSubsetCacheRegion()
+        translator = RoutedDictTranslator(
+            _outlet(provider=self.provider), cache=cache, options=DictOptions(lock_wait_seconds=0.0)
+        )
+
+        translated = await translator.translate(
+            DictTranslateQuery(data_source_key="role", ids=ConcurrentStableList((1,)))
+        )
+
+        assert dict(translated) == {1: "甲"}
+        assert list(self.provider.calls) == []
+
+    async def test_lock_contention_with_subset_miss_reloads(self) -> None:
+        """未获翻译互斥锁且重读仍未命中时继续回源（不让请求空转）。"""
+        translator = RoutedDictTranslator(
+            _outlet(provider=self.provider),
+            cache=_NeverSubsetCacheRegion(),
+            options=DictOptions(lock_wait_seconds=0.0),
+        )
+
+        translated = await translator.translate(
+            DictTranslateQuery(data_source_key="role", ids=ConcurrentStableList((1, 2)))
+        )
+
+        assert dict(translated) == {1: "甲", 2: "乙"}
+        assert len(self.provider.calls) == 1
+
+    async def test_lock_contention_retry_acquires_lock(self) -> None:
+        """未获锁等待重读仍缺且重试获锁时按获锁路径回源并释放锁。"""
+        cache = _LateLockSubsetCacheRegion()
+        translator = RoutedDictTranslator(
+            _outlet(provider=self.provider), cache=cache, options=DictOptions(lock_wait_seconds=0.0)
+        )
+
+        translated = await translator.translate(
+            DictTranslateQuery(data_source_key="role", ids=ConcurrentStableList((1,)))
+        )
+
+        assert dict(translated) == {1: "甲"}
+        assert cache.lock_calls == 2
+        assert len(self.provider.calls) == 1
 
     async def test_provider_failure_returns_cached_only(self) -> None:
         """回源失败只回已缓存部分（不给调用方抛错）。"""

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from typing import cast
@@ -84,37 +85,45 @@ class CredentialService(BaseService[SysUser]):
             user = await self._repo().get_by_username(account)
             if user is None:
                 return CredentialVerifyResult(found=False, valid=False, locked=False, status="")
+            user_id = user.id
+            password_hash = user.password_hash
             locked = user.locked_until is not None and user.locked_until > _utc_now()
-            valid = self._hasher.verify(password, user.password_hash)
-            rehashed = False
-            if valid and self._hasher.needs_rehash(user.password_hash):
-                await self._repo().update(user.id, password_hash=self._hasher.hash(password))
-                rehashed = True
             pwd_reset_required = user.pwd_reset_required
-            if (
-                valid
-                and not pwd_reset_required
-                and user.pwd_changed_at is not None
-                and await self._policy.expired(user.pwd_changed_at)
-            ):
-                await self._repo().update(user.id, pwd_reset_required=True)
-                pwd_reset_required = True
-            return CredentialVerifyResult(
-                found=True,
-                valid=valid,
-                locked=locked,
-                status=user.status,
-                rehashed=rehashed,
-                pwd_reset_required=pwd_reset_required,
-                user=CredentialUserSummary(
-                    id=user.id,
-                    username=user.username,
-                    name=user.name,
-                    locale=user.locale,
-                    timezone=user.timezone,
-                    pwd_changed_at=user.pwd_changed_at,
-                ),
+            pwd_changed_at = user.pwd_changed_at
+            status = user.status
+            summary = CredentialUserSummary(
+                id=user.id,
+                username=user.username,
+                name=user.name,
+                locale=user.locale,
+                timezone=user.timezone,
+                pwd_changed_at=user.pwd_changed_at,
             )
+        # 先结束读事务释放连接，再做 CPU 密集哈希：PBKDF2 60 万轮阻塞事件循环且持有连接会拖垮连接池。
+        valid = await asyncio.to_thread(self._hasher.verify, password, password_hash)
+        rehashed = False
+        if valid and self._hasher.needs_rehash(password_hash):
+            async with self._uow.begin():
+                await self._repo().update(user_id, password_hash=self._hasher.hash(password))
+                rehashed = True
+        if (
+            valid
+            and not pwd_reset_required
+            and pwd_changed_at is not None
+            and await self._policy.expired(pwd_changed_at)
+        ):
+            async with self._uow.begin():
+                await self._repo().update(user_id, pwd_reset_required=True)
+                pwd_reset_required = True
+        return CredentialVerifyResult(
+            found=True,
+            valid=valid,
+            locked=locked,
+            status=status,
+            rehashed=rehashed,
+            pwd_reset_required=pwd_reset_required,
+            user=summary,
+        )
 
     async def update_password(
         self, account: str, new_password: str, *, keep_history: int | None = None

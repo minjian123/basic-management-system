@@ -265,7 +265,10 @@ def _cache_snapshot(payload: object, version: int) -> DictTypeResult | None:
 
 
 def _is_filtered(query: DictQuery) -> bool:
-    """是否带过滤条件（关键字 / 级联 / 按条目 id 子集 / 上限）。
+    """是否带过滤条件（关键字 / 级联 / 按条目 id 子集）。
+
+    条数上限（`limit`）只是对整类型全量结果的截断视图，不改变条目集合，不入此判定；
+    否则探针式 `limit=2001` / 批量合并读会被误判为过滤读而绕过整类型缓存。
 
     Args:
         query: 单类型取数参数。
@@ -273,7 +276,28 @@ def _is_filtered(query: DictQuery) -> bool:
     Returns:
         bool: 带过滤返回 True。
     """
-    return query.keyword is not None or query.parent_id is not None or query.ids is not None or query.limit is not None
+    return query.keyword is not None or query.parent_id is not None or query.ids is not None
+
+
+def _apply_limit(result: DictTypeResult, limit: int | None) -> DictTypeResult:
+    """按条数上限派生截断视图（不改写整类型全量结果；用于缓存命中与回源返回）。
+
+    Args:
+        result: 全量（或过滤后、未截断）取数结果。
+        limit: 条数上限；None 表示不截断。
+
+    Returns:
+        DictTypeResult: 截断后的结果（`total` 仍为全量命中数，`has_more` 标记是否截断）。
+    """
+    if limit is None:
+        return result
+    items = result.items or ConcurrentStableList()
+    return DictTypeResult(
+        version=result.version,
+        items=items[:limit],
+        has_more=result.total > limit,
+        total=result.total,
+    )
 
 
 class RoutedDataSource(BaseDataSource):
@@ -321,6 +345,8 @@ class RoutedDataSource(BaseDataSource):
     async def by_type(self, query: DictQuery) -> DictTypeResult:
         """按数据源标识取数（路由 + 缓存 + 过滤 + 截断）。
 
+        `limit` 为整类型结果的截断视图：缓存命中/回源都以全量结果为缓存载荷，响应按上限派生截断。
+
         Args:
             query: 单类型取数参数对象。
 
@@ -340,7 +366,7 @@ class RoutedDataSource(BaseDataSource):
         if cacheable_read:
             snapshot = _cache_snapshot(await self._cache.aget_type(tenant, locale, query.data_source_key), version)
             if snapshot is not None:
-                return snapshot
+                return _apply_limit(snapshot, query.limit)
         token = uuid4().hex
         locked = await self._cache.alock(tenant, locale, query.data_source_key, token, self._options.lock_ttl_seconds)
         if not locked:
@@ -348,24 +374,20 @@ class RoutedDataSource(BaseDataSource):
             if cacheable_read:
                 snapshot = _cache_snapshot(await self._cache.aget_type(tenant, locale, query.data_source_key), version)
                 if snapshot is not None:
-                    return snapshot
+                    return _apply_limit(snapshot, query.limit)
         try:
             loaded = await _load_rows(provider, query.data_source_key, locale)
             if loaded is None:
                 return _empty_result()
             items = _apply_filters(ConcurrentStableList(_to_dict_item(item) for item in loaded), query)
-            total = len(items)
-            has_more = query.limit is not None and total > query.limit
-            if query.limit is not None:
-                items = items[: query.limit]
         finally:
             if locked:
                 await self._cache.arelease_lock(tenant, locale, query.data_source_key, token)
-        result = DictTypeResult(version=version, items=items, has_more=has_more, total=total)
+        full_result = DictTypeResult(version=version, items=items, has_more=False, total=len(items))
         if cacheable_read:
             ttl = self._options.type_ttl_seconds if items else self._options.empty_ttl_seconds
-            await self._cache.aset_type(tenant, locale, query.data_source_key, _snapshot_payload(result), ttl)
-        return result
+            await self._cache.aset_type(tenant, locale, query.data_source_key, _snapshot_payload(full_result), ttl)
+        return _apply_limit(full_result, query.limit)
 
     async def batch(self, query: DictBatchQuery) -> DictBatchResult:
         """批量合并取数（逐标识路由合并；按入参 `locale` 生效）。
@@ -402,21 +424,29 @@ class RoutedDataSource(BaseDataSource):
 class RoutedDictTranslator(BaseDictTranslator):
     """统一出口·翻译：按数据源标识经 `DataSourceOutlet` 路由 + 与取数共用同一份 L1 缓存。"""
 
-    def __init__(self, outlet: DataSourceOutlet, cache: DictCacheRegion | None = None) -> None:
+    def __init__(
+        self,
+        outlet: DataSourceOutlet,
+        cache: DictCacheRegion | None = None,
+        options: DictOptions | None = None,
+    ) -> None:
         """初始化。
 
         Args:
             outlet: 数据源出口。
             cache: 字典缓存域（与取数共用同一实例；缺省进程内实现）。
+            options: 出口运行参数（回源互斥锁等待时长等；缺省取配置缺省值）。
         """
         self._outlet = outlet
         self._cache = cache or MemoryDictCacheRegion()
+        self._options = options or DictOptions()
 
     async def translate(self, query: DictTranslateQuery) -> ConcurrentStableDict[int, str]:
         """按条目 id 批量翻译为 label（当前 locale；未命中不占位）。
 
         与取数**共用同一份缓存域**：先读 id 子集缓存，只对缺失 id 回源，回源后按缺失集合回填——
-        表单列表页几十个 id 的展示不再整表拉取（原实现每次全量 `load`）。
+        表单列表页几十个 id 的展示不再整表拉取（原实现每次全量 `load`）。缺失回源经缓存域互斥锁
+        收敛（缓存 TTL 到期时不放大为并发整表回源；未获锁时短暂等待后重读子集，仍未命中才回源）。
 
         Args:
             query: 翻译参数对象。
@@ -436,16 +466,37 @@ class RoutedDictTranslator(BaseDictTranslator):
         missing = ConcurrentStableList(item_id for item_id in ids if item_id not in cached)
         if not missing:
             return cached
-        loaded = await _load_rows(provider, query.data_source_key, locale)
-        if loaded is None:
-            return cached
-        wanted = set(missing)
-        fetched: ConcurrentStableDict[int, str] = ConcurrentStableDict()
-        for item in loaded:
-            if item.id in wanted:
-                fetched.set(item.id, item.label)
-        if fetched:
-            await self._cache.aset_id_subset(tenant, locale, query.data_source_key, fetched)
+        token = uuid4().hex
+        locked = await self._cache.alock(tenant, locale, query.data_source_key, token, self._options.lock_ttl_seconds)
+        if not locked:
+            # 在途回源可能仍在加载（TTL 到期波）：按锁等待时长多轮重读子集并重试获锁，
+            # 避免一次等待未回填就所有请求一起回源形成击穿；仍拿不到锁时再走兜底回源。
+            for _ in range(10):
+                await asyncio.sleep(self._options.lock_wait_seconds)
+                cached = await self._cache.aid_subset(tenant, locale, query.data_source_key, ids)
+                missing = ConcurrentStableList(item_id for item_id in ids if item_id not in cached)
+                if not missing:
+                    return cached
+                acquired = await self._cache.alock(
+                    tenant, locale, query.data_source_key, token, self._options.lock_ttl_seconds
+                )
+                if acquired:
+                    locked = True
+                    break
+        try:
+            loaded = await _load_rows(provider, query.data_source_key, locale)
+            if loaded is None:
+                return cached
+            wanted = set(missing)
+            fetched: ConcurrentStableDict[int, str] = ConcurrentStableDict()
+            for item in loaded:
+                if item.id in wanted:
+                    fetched.set(item.id, item.label)
+            if fetched:
+                await self._cache.aset_id_subset(tenant, locale, query.data_source_key, fetched)
+        finally:
+            if locked:
+                await self._cache.arelease_lock(tenant, locale, query.data_source_key, token)
         merged: ConcurrentStableDict[int, str] = ConcurrentStableDict(cached)
         merged.update(fetched.items())
         return ConcurrentStableDict((item_id, merged[item_id]) for item_id in ids if item_id in merged)
