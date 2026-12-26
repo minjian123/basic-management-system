@@ -2567,7 +2567,7 @@ class MemoryRateLimiterFactory(BasePluginFactory[MemoryRateLimiter]):
 
 
 class RedisRateLimiterFactory(BasePluginFactory[RedisRateLimiter]):
-    """Redis 限流工厂（连接串取 `settings.redis.url`，不建连）。"""
+    """Redis 限流工厂（连接串取 `settings.redis.url`，解析 `[metrics].provider` 注入，不建连）。"""
 
     plugin_key: str = "rate_limiter"
     plugin_name: str = "redis"
@@ -2576,12 +2576,12 @@ class RedisRateLimiterFactory(BasePluginFactory[RedisRateLimiter]):
         """初始化。
 
         Args:
-            settings: 应用配置。
+            settings: 应用配置（取 `[redis].url` 与 `[metrics].provider`）。
         """
         self._settings = settings
 
     def create(self, options: None = None) -> RedisRateLimiter:
-        """构造 Redis 限流器（异常内置降级 memory）。
+        """构造 Redis 限流器（异常内置降级 memory；注入指标器）。
 
         Args:
             options: 未使用（零参口径）。
@@ -2589,7 +2589,16 @@ class RedisRateLimiterFactory(BasePluginFactory[RedisRateLimiter]):
         Returns:
             RedisRateLimiter: 限流器实例。
         """
-        return RedisRateLimiter(url=self._settings.redis.url)
+        _ = options
+        metrics = cast(
+            "BaseMetrics",
+            resolve_plugin(
+                "metrics",
+                self._settings.metrics.provider,
+                expected_version=BaseMetrics.contract_version,
+            ),
+        )
+        return RedisRateLimiter(url=self._settings.redis.url, metrics=metrics)
 
 
 class MemorySessionStoreFactory(BasePluginFactory[MemorySessionStore]):

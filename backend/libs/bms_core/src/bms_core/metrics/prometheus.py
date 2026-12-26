@@ -87,6 +87,9 @@ METRIC_DOCS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "bms_circuit_breaker_transition_total": "熔断器状态转换次数（按依赖与状态 from / to）。",
         "bms_circuit_breaker_rejected_total": "熔断器拒绝调用次数（按依赖与状态 open / half_open）。",
         "bms_fallback_action_total": "降级动作触发次数（按依赖与动作 raise / default / skip / degrade）。",
+        "bms_rate_limit_degraded": "限流降级状态（1 降级后回落进程内计数 / 0 Redis 正常；按依赖）。",
+        "bms_rate_limit_transition_total": "限流降级状态转换次数（按依赖与目标状态 degraded / recovered）。",
+        "bms_rate_limit_fallback_total": "限流降级回落进程内实现次数（按依赖与操作 check / reset / peek）。",
     }
 )
 """候选指标名 → HELP 文档（未登记名回退通用文案）。"""

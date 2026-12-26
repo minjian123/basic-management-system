@@ -1,0 +1,78 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "graphTooltip": 1,
+  "title": "BMS 限流与降级",
+  "uid": "bms-ratelimit",
+  "tags": ["bms", "observability", "ratelimit"],
+  "timezone": "browser",
+  "time": {"from": "now-1h", "to": "now"},
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "服务",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "query": {"query": "label_values(bms_request_total, service)", "refId": "BMS-Var-Service"},
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "限流降级状态时间线（按服务 / 依赖）",
+      "description": "bms_rate_limit_degraded 为 1 表示限流 Redis 不可用、已回落进程内固定窗口计数；0 表示 Redis 正常。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "max by (service, dependency) (bms_rate_limit_degraded{service=~\"$service\"})",
+          "legendFormat": "{{service}} / {{dependency}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "限流降级状态转换速率（按服务 / 依赖 / 目标状态）",
+      "description": "bms_rate_limit_transition_total 按 to（degraded / recovered）的每秒速率，反映限流 Redis 降级与恢复切换频率。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (service, dependency, to) (rate(bms_rate_limit_transition_total{service=~\"$service\"}[5m]))",
+          "legendFormat": "{{service}} {{dependency}} → {{to}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "限流回落进程内计数速率（按服务 / 依赖 / 操作）",
+      "description": "bms_rate_limit_fallback_total 按 operation（check / reset / peek）的速率，反映降级后实际回落到进程内实现的次数。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 8},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (service, dependency, operation) (rate(bms_rate_limit_fallback_total{service=~\"$service\"}[5m]))",
+          "legendFormat": "{{service}} {{dependency}} / {{operation}}"
+        }
+      ]
+    }
+  ]
+}

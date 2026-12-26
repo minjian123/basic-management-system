@@ -236,6 +236,29 @@ groups:
           summary: "非不降级动作触发（{{ $labels.service }} / {{ $labels.dependency }} / {{ $labels.action }}）"
           description: "最近 10 分钟降级矩阵返回 default / skip / degrade 等非 raise 动作；确认降级路径与配置矩阵是否符合预期。"
 
+  # 限流降级（14_02_02）：Redis 降级回落进程内计数 / 回落流量 warning；
+  # 规则单测：rules/tests/bms-ratelimit.test.yml（promtool test rules；本机无 promtool 时归 CI / 部署复核）。
+  - name: bms-ratelimit
+    rules:
+      - alert: BmsRateLimitDegradedWarning
+        expr: bms_rate_limit_degraded{dependency="redis"} == 1
+        for: 1m
+        labels:
+          severity: warning
+          component: ratelimit
+        annotations:
+          summary: "限流 Redis 降级（{{ $labels.service }} / {{ $labels.dependency }}）"
+          description: "限流 Redis 不可用已回落进程内固定窗口计数（单机仍有保护）；检查 Redis 依赖状态与限流日志，确认恢复后回落自动退出。"
+      - alert: BmsRateLimitFallbackWarning
+        expr: sum by (service, dependency, operation) (increase(bms_rate_limit_fallback_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          component: ratelimit
+        annotations:
+          summary: "限流回落进程内计数（{{ $labels.service }} / {{ $labels.dependency }} / {{ $labels.operation }}）"
+          description: "最近 5 分钟限流请求回落进程内实现；确认 Redis 连通性与降级状态，关注多副本计数一致性影响。"
+
 # 业务链路 SLO 锚点（留位登记，规则实体待业务端点实现后落地；架构 31「可用性目标与 SLO」）：
 # - 登录成功率 ≥ 99.9%（阶段六 认证与会话）
 # - 审批提交成功率 ≥ 99.95%（工作流阶段）

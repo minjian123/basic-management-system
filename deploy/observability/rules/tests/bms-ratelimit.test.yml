@@ -1,0 +1,73 @@
+# 限流降级告警规则单测（14_02_02）：限流 Redis 降级 / 回落进程内计数。
+# 执行：promtool test rules deploy/observability/rules/tests/bms-ratelimit.test.yml
+# 说明：本文件为声明式规则单测资产；开发期本机无 promtool / Docker 时不在本地执行，归 CI / 部署阶段复核。
+rule_files:
+  - ../bms-slo.yml
+
+evaluation_interval: 1m
+
+tests:
+  # ---- 限流降级：degraded gauge 为 1 持续 1 分钟触发警告 ----
+  - name: 限流 Redis 降级告警（持续1分钟）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_rate_limit_degraded{service="platform",dependency="redis"}'
+        values: "0x2 1x12"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BmsRateLimitDegradedWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: ratelimit
+              service: platform
+              dependency: redis
+            exp_annotations:
+              summary: "限流 Redis 降级（platform / redis）"
+              description: "限流 Redis 不可用已回落进程内固定窗口计数（单机仍有保护）；检查 Redis 依赖状态与限流日志，确认恢复后回落自动退出。"
+
+  # ---- 限流正常：degraded gauge 恒为 0 不触发 ----
+  - name: 限流正常（未降级不触发）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_rate_limit_degraded{service="platform",dependency="redis"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BmsRateLimitDegradedWarning
+        exp_alerts: []
+
+  # ---- 限流回落：5 分钟内回落增量 > 0 持续 2 分钟触发警告 ----
+  - name: 限流回落进程内计数告警（5分钟窗口内增量>0持续2分钟）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_rate_limit_fallback_total{service="platform",dependency="redis",operation="check"}'
+        values: "0x2 1x20"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: BmsRateLimitFallbackWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: ratelimit
+              service: platform
+              dependency: redis
+              operation: check
+            exp_annotations:
+              summary: "限流回落进程内计数（platform / redis / check）"
+              description: "最近 5 分钟限流请求回落进程内实现；确认 Redis 连通性与降级状态，关注多副本计数一致性影响。"
+
+  # ---- 无限流回落：计数恒为 0 不触发 ----
+  - name: 限流回落正常（无回落不触发）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_rate_limit_fallback_total{service="platform",dependency="redis",operation="reset"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: BmsRateLimitFallbackWarning
+        exp_alerts: []
