@@ -2,7 +2,7 @@
 
 > mjpc Windows 侧本地推理服务：Strata 0.2.29 + Qwen4-35B-A3B（UD-IQ4_XS，24G 显存 + 64G 内存）· 256K 日常 / 512K · 1M 长文
 
-[文档首页](../../../文档首页.md) › [资料](../../) › 开发机 › windows › Strata 本机部署使用说明　|　[另见：windows 侧总览 →](开发机部署使用说明总览.md)　[Linux 侧 mjw 部署 →](../../开发服务器/linux/Strata部署使用说明.md)
+[文档首页](../../../文档首页.md) › [资料](../../) › 开发机 › windows › Strata 本机部署使用说明　|　[另见：windows 侧总览 →](开发机部署使用说明总览.md)　[Seppia 本机部署使用说明 →](Seppia本机部署使用说明.md)　[Linux 侧 mjw 部署 →](../../开发服务器/linux/Strata部署使用说明.md)
 
 ## 1. 定位与适用范围 <a id="intro"></a>
 
@@ -18,6 +18,7 @@
 - 本文只覆盖单卡消费级显卡跑 35B-A3B MoE 这一档；多卡与其它模型见 Strata 官方 `docs/`。
 - 服务只监听 `127.0.0.1:8080`，不对外、不需要 API Key。
 - 模型与派生文件占 `D:\Strata` 约 **87 GB**（模型 85.7 GB）。
+- **与 Seppia 互斥**：同一张 4090 不同时跑 Strata 与 Seppia 两套 35B 模型；两边的本机启动脚本都会在启动前自动停掉对方（见《[Seppia 本机部署使用说明](Seppia本机部署使用说明.md)》）。
 
 ## 2. 版本矩阵 <a id="versions"></a>
 
@@ -197,15 +198,18 @@ bms/scripts/tools/strata/
 └── 本机启动.bat     # 薄包装：chcp 65001 → 转调 .py → pause 留住窗口
 ```
 
-脚本的「启动前清理」三步，对应本文记录过的三个坑：
+脚本的「启动前清理」四步（含与 Seppia 互斥），对应本文与 Seppia 实测踩过的坑：
 
 | 步骤 | 动作 | 防的是什么 |
 | --- | --- | --- |
+| 0 | 启动前停掉互斥的 Seppia：发现 `seppia.exe` 则 `taskkill /T /F` 并等待退出 | 同一张 4090 不同时跑 Strata 与 Seppia 两套 35B 模型，避免抢显存 / 内存 |
 | 1 | 停旧服务，轮询等引擎 / 读图 / 服务进程退出，超时 `taskkill /T /F` | 上一档没退干净就起新档，报 `helper program stopped by itself` |
 | 2 | 清理 `%LOCALAPPDATA%\Strata\procs\*.json` 里 pid 已消失的记录 | 残留记录让 `strata launch` 误报「Already serving these choices」，端口却不通 |
 | 3 | 等可用物理内存 ≥ 20 GiB（`--min-free-gb` 可调） | 上一档占着 58 GB，新引擎抢不到内存 |
 
 启动后会自动回读 `/v1/models` 的 `max_model_len` 与目标比对，不相等即判失败并提示「档位未生效」。
+
+> 互斥是**启动前单向检查**：`本机启动.py --stop`（或「Strata 停止」快捷方式）只停 Strata，不会顺手停 Seppia；要停 Seppia 用它的「Seppia 停止」快捷方式。反向在 Seppia 启动脚本里同样做了「先停 Strata」。
 
 手工调用：
 
@@ -333,6 +337,7 @@ strata presets undo <编号>       # 回退
 ## 11. 相关文档 <a id="related"></a>
 
 - 《[Strata 部署使用说明（Linux / mjw）](../../开发服务器/linux/Strata部署使用说明.md)》：8 GB 显存档的部署、128K～512K 切档脚本与预热/swap 口径
+- 《[Seppia 本机部署使用说明](Seppia本机部署使用说明.md)》：同机互斥的另一套本机推理服务（Seppia 0.8.5 + DFlash2，默认 1M）
 - 《[开发机部署使用说明总览](开发机部署使用说明总览.md)》：Windows 侧设施清单与路径速查
 - 《[opencode 部署使用说明](opencode部署使用说明.md)》：客户端安装与 MCP / 插件登记
 - 《本地资源》：本机 IP、账号与 API Key（已 gitignore，不入库）

@@ -10,8 +10,9 @@
     python 本机启动.py heretic-256k  # 去审查 Heretic-v3 UD-IQ4_XS GGUF 256K（MTP 开）
     python 本机启动.py --stop      # 只停止服务
 
-做的事（「启动前清理」三层，均为本次实测踩过的坑）:
+做的事（「启动前清理」三层 + 互斥停 Seppia，均为本次实测踩过的坑）:
 
+    0. 启动前停掉互斥的 Seppia 服务——同一张 4090 不同时跑两套 35B 模型；
     1. 停旧服务，并等引擎 / 读图 / 服务进程**真正退出**（超时则强杀）——1M 未退干净就起
        256K，会报 ``The helper program that runs this model stopped by itself``；
     2. 清理进程记录里已经死掉的行（``%LOCALAPPDATA%\\Strata\\procs\\*.json``）——残留记录会让
@@ -121,6 +122,8 @@ COMMON_SETTINGS: ConcurrentStableList[str] = ConcurrentStableList(
 )
 #: 需要一并等退出的进程目标（引擎 / 读图 / 服务宿主）
 WATCH_IMAGES: ConcurrentStableList[str] = ConcurrentStableList(("strata.exe", "strata-vision.exe"))
+#: 互斥的 Seppia 服务：启动前停掉它（同一张 4090 不同时跑两套 35B 模型）。
+SEPPIA_IMAGES: ConcurrentStableList[str] = ConcurrentStableList(("seppia.exe",))
 
 
 class _MemoryStatusEx(ctypes.Structure):
@@ -168,6 +171,56 @@ def _pid_alive(pid: int) -> bool:
         capture_output=True,
     )
     return str(pid).encode("ascii") in done.stdout
+
+
+def _find_pids(image: str) -> ConcurrentStableList[int]:
+    """按镜像名列出进程号（tasklist CSV 输出）。"""
+    out: ConcurrentStableList[int] = ConcurrentStableList()
+    done = subprocess.run(
+        ["tasklist", "/FI", f"IMAGENAME eq {image}", "/NH", "/FO", "CSV"],
+        check=False,
+        capture_output=True,
+    )
+    for line in done.stdout.decode("utf-8", "replace").splitlines():
+        if not line.startswith('"'):
+            continue
+        cells = line.split('","')
+        if len(cells) >= 2:
+            raw = cells[1].strip('"')
+            if raw.isdigit():
+                out.append(int(raw))
+    return out
+
+
+def stop_seppia() -> None:
+    """[0/5] 启动前停掉互斥的 Seppia 服务。"""
+    print("[0/5] 停止互斥的 Seppia 服务 ...")
+    pids: ConcurrentStableList[int] = ConcurrentStableList()
+    for image in SEPPIA_IMAGES:
+        pids.extend(_find_pids(image))
+    if not pids:
+        print("      没有运行中的 Seppia 服务，跳过。")
+        return
+    print(f"      发现 Seppia 进程 {list(pids)}，结束中 ...")
+    for pid in pids:
+        taskkill: ConcurrentStableList[str] = ConcurrentStableList(["taskkill", "/PID", str(pid), "/T", "/F"])
+        subprocess.run(list(taskkill), check=False, capture_output=True)
+    deadline = time.monotonic() + 30
+    left: ConcurrentStableList[int] = ConcurrentStableList()
+    while time.monotonic() < deadline:
+        left = ConcurrentStableList()
+        for image in SEPPIA_IMAGES:
+            left.extend(_find_pids(image))
+        if not left:
+            break
+        time.sleep(0.5)
+    if left:
+        print(f"      仍有残留 Seppia 进程 {list(left)}，再次强制结束 ...")
+        for pid in left:
+            taskkill = ConcurrentStableList(["taskkill", "/PID", str(pid), "/T", "/F"])
+            subprocess.run(list(taskkill), check=False, capture_output=True)
+        time.sleep(1.0)
+    print("      Seppia 进程已退出。")
 
 
 def _records() -> ConcurrentStableList[tuple[int, str]]:
@@ -365,11 +418,13 @@ def main() -> int:
         print(f"[失败] 找不到 strata 启动器：{_cli()}（可用 STRATA_CLI 指定）。")
         return 1
 
-    stop_service()
     if args.stop:
+        stop_service()
         print("[完成] 服务已停止。")
         return 0
 
+    stop_seppia()
+    stop_service()
     wait_memory(args.min_free_gb, args.memory_timeout)
     if not launch(args.tier, args.launch_timeout):
         print(
