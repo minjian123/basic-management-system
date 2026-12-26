@@ -6,11 +6,12 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from bms_core.api.deps import get_cache_region, get_preference_store, get_service_client, get_uow
+from bms_core.api.deps import get_cache_region, get_metrics, get_preference_store, get_service_client, get_uow
 from bms_core.cache.base import CacheRegion
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.context import get_current_user_id
 from bms_core.db.unit_of_work import UnitOfWork
+from bms_core.metrics.base import BaseMetrics
 from bms_core.preference.base import BasePreferenceStore
 from bms_core.servicecall.base import BaseServiceClient
 from bms_platform.domains.dashboard.services.dashboard import DashboardService
@@ -24,6 +25,7 @@ def dashboard_service(
     cache: Annotated[CacheRegion, Depends(get_cache_region)],
     preferences: Annotated[BasePreferenceStore, Depends(get_preference_store)],
     service_client: Annotated[BaseServiceClient, Depends(get_service_client)],
+    metrics: Annotated[BaseMetrics, Depends(get_metrics)],
 ) -> DashboardService:
     """构造请求级工作台服务（装配面统一构造，域内不 import 他域实现）。
 
@@ -32,6 +34,7 @@ def dashboard_service(
         cache: 缓存 Region。
         preferences: 用户偏好存储（个人布局）。
         service_client: 服务间调用客户端（未读角标）。
+        metrics: 指标器（读穿三防指标记录）。
 
     Returns:
         DashboardService: 工作台服务实例。
@@ -41,6 +44,7 @@ def dashboard_service(
         cache=cache,
         preferences=preferences,
         service_client=service_client,
+        metrics=metrics,
     )
 
 

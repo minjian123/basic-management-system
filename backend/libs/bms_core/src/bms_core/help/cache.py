@@ -1,14 +1,15 @@
-"""帮助内容缓存：解析结果的键、编解码与降级读写（12_01）。
+"""帮助内容缓存：解析结果的键、锁键与编解码（12_01；读穿接入归 14_01_02）。
 
-口径（详细设计 §5.9）：
+口径：
 
 - **版本键**：`bms:{tenant}:help:content_version`，租户级内容版本号（`aincrease`，不过期）。
   分类 / 文章 / 帮助包的写操作递增版本，解析缓存旧键自然失效；
 - **解析缓存键**：`bms:{tenant}:help:resolve:v{version}:{locale}:{digest}`，TTL 60 秒；
   `digest` 取候选链（级别 + 锚点）的 SHA-256 前 16 位——候选已由解析侧排好序，同一上下文得到同一键；
-- **降级**：缓存读写失败（`BizError` / `OSError`）一律按未命中处理并告警，不阻断页面；
-  缓存值只存结构与非文案字段（文案已按请求语言解析，随 locale 进键）；
-- **脏载荷**：解码失败返回 `None`，由调用方回源重建（与 08_02 锚点索引同口径）。
+- **互斥锁键**：`bms:{tenant}:help:lock:resolve:v{version}:{locale}:{digest}`（同域 `lock:*`，清理跳过）；
+- **读穿三防**：解析读写经统一读穿辅助 `CacheReadThrough`（未匹配按 `None` 写短 TTL 负缓存、
+  同键互斥锁、可配置抖动、指标与版本比对），缓存读写失败由辅助降级为未命中并告警，不阻断页面；
+- **脏载荷**：编解码失败按未命中由调用方删除键并回源重建（与 08_02 锚点索引同口径）。
 """
 
 from __future__ import annotations
@@ -40,9 +41,8 @@ __all__ = [
     "content_version_key",
     "decode_help_result",
     "encode_help_result",
-    "load_cached_result",
+    "help_resolve_lock_key",
     "resolve_cache_key",
-    "store_cached_result",
 ]
 
 _LOGGER = get_logger("bms.help")
@@ -130,6 +130,32 @@ def resolve_cache_key(
         tenant=tenant,
         domain=CACHE_DOMAIN,
         business_key=f"resolve:v{version}:{locale}:{digest}",
+    )
+
+
+def help_resolve_lock_key(
+    *,
+    tenant: str | None,
+    version: int,
+    locale: str,
+    candidates: ConcurrentStableList[HelpAnchorCandidate],
+) -> str:
+    """构造解析回源互斥锁键（与值键同摘要；同域 `lock:*`，缓存管理清理跳过）。
+
+    Args:
+        tenant: 租户编码。
+        version: 内容版本号。
+        locale: 请求语言。
+        candidates: 有序候选链。
+
+    Returns:
+        str: 互斥锁键（`bms:{租户|global}:help:lock:resolve:v{version}:{locale}:{digest}`）。
+    """
+    digest = _candidates_digest(candidates)
+    return build_cache_key(
+        tenant=tenant,
+        domain=CACHE_DOMAIN,
+        business_key=f"lock:resolve:v{version}:{locale}:{digest}",
     )
 
 
@@ -313,37 +339,3 @@ def _categories_of(value: object) -> ConcurrentStableFrozenList[HelpCategory] | 
             return None
         items.add(HelpCategory(category_id=category_id, name=name, path=path))
     return ConcurrentStableFrozenList(items)
-
-
-async def load_cached_result(cache: CacheRegion, key: str) -> HelpContentResult | None:
-    """读缓存解析结果（失败 / 脏载荷返回 None）。
-
-    Args:
-        cache: 缓存 Region。
-        key: 缓存键。
-
-    Returns:
-        HelpContentResult | None: 缓存的解析结果；未命中为 None。
-    """
-    try:
-        payload = await cache.aget(key)
-    except (BizError, OSError) as exc:
-        _LOGGER.warning("help_content_cache_get_failed", error=str(exc))
-        return None
-    if payload is None:
-        return None
-    return decode_help_result(payload)
-
-
-async def store_cached_result(cache: CacheRegion, key: str, result: HelpContentResult) -> None:
-    """写解析结果缓存（失败只告警）。
-
-    Args:
-        cache: 缓存 Region。
-        key: 缓存键。
-        result: 解析结果。
-    """
-    try:
-        await cache.aset(key, encode_help_result(result), RESOLVE_CACHE_TTL)
-    except (BizError, OSError) as exc:
-        _LOGGER.warning("help_content_cache_set_failed", error=str(exc))

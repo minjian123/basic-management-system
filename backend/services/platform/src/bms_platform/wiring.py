@@ -11,11 +11,14 @@ from typing import cast
 
 from bms_core.audit.base import AuditCapturer
 from bms_core.cache.base import CacheRegion
+from bms_core.cache.readthrough import CacheGuardOptions
 from bms_core.config.base import BaseConfigSource
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenList, ConcurrentStableList
 from bms_core.core.config import get_settings
 from bms_core.core.context import get_current_tenant, get_current_user_id
+from bms_core.core.exceptions import BizError
 from bms_core.core.objects import BaseFrameworkObject
+from bms_core.core.plugin import resolve_plugin
 from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import UnitOfWork
 from bms_core.help.content import BaseHelpContentResolver
@@ -160,6 +163,8 @@ def build_menu_service(
     cache: CacheRegion,
     tenant_session: DbSession | None = None,
     audit: AuditCapturer | None = None,
+    metrics: BaseMetrics | None = None,
+    options: CacheGuardOptions | None = None,
 ) -> MenuFormService:
     """构造菜单表单服务（本域仓储 + 权限元数据读取器 + 角色授权引用探测）。
 
@@ -169,6 +174,8 @@ def build_menu_service(
         cache: 缓存 Region（元数据快照与版本）。
         tenant_session: 租户库会话（角色授权引用探测；None 表示不探测）。
         audit: 字段级审计捕获器（锚点变更显式留痕；None 不留痕）。
+        metrics: 可选指标器（读穿三防指标记录；None 按插件解析降级）。
+        options: 读穿三防运行参数（None 按配置构造）。
 
     Returns:
         MenuFormService: 菜单表单服务实例。
@@ -188,6 +195,8 @@ def build_menu_service(
         cache=cache,
         references=MetadataReferenceRepository(tenant_session) if tenant_session is not None else None,
         audit=audit,
+        metrics=_resolve_readthrough_metrics(metrics),
+        options=options if options is not None else CacheGuardOptions.from_settings(get_settings()),
     )
 
 
@@ -196,6 +205,8 @@ def build_help_context_service(
     uow: UnitOfWork,
     cache: CacheRegion,
     resolver: BaseHelpContentResolver,
+    metrics: BaseMetrics | None = None,
+    options: CacheGuardOptions | None = None,
 ) -> HelpContextService:
     """构造帮助解析服务（锚点索引回源 + 缓存 + 内容侧端口）。
 
@@ -203,11 +214,19 @@ def build_help_context_service(
         uow: 请求级工作单元（平台库：五张元数据表）。
         cache: 缓存 Region（锚点索引与元数据版本）。
         resolver: 内容侧解析实现（`[help_content].provider` 装配）。
+        metrics: 可选指标器（读穿三防指标记录；None 按插件解析降级）。
+        options: 读穿三防运行参数（None 按配置构造）。
 
     Returns:
         HelpContextService: 页面内帮助解析服务实例。
     """
-    return HelpContextService(session=cast("DbSession", uow.session), cache=cache, resolver=resolver)
+    return HelpContextService(
+        session=cast("DbSession", uow.session),
+        cache=cache,
+        resolver=resolver,
+        metrics=_resolve_readthrough_metrics(metrics),
+        options=options if options is not None else CacheGuardOptions.from_settings(get_settings()),
+    )
 
 
 def build_help_coverage_service(*, uow: UnitOfWork, exemption_paths: ConcurrentStableList[str]) -> HelpCoverageService:
@@ -621,6 +640,8 @@ def build_dashboard_service(
     cache: CacheRegion,
     preferences: BasePreferenceStore,
     service_client: BaseServiceClient,
+    metrics: BaseMetrics | None = None,
+    options: CacheGuardOptions | None = None,
 ) -> DashboardService:
     """构造首页工作台服务（卡片 / 模板 / 布局 / 角标）。
 
@@ -632,6 +653,8 @@ def build_dashboard_service(
         cache: 缓存 Region（卡片清单与解析结构）。
         preferences: 用户偏好存储（个人布局）。
         service_client: 服务间调用客户端（通知服务内部未读端点 / 工作流内部待办计数端点）。
+        metrics: 可选指标器（读穿三防指标记录；None 按插件解析降级）。
+        options: 读穿三防运行参数（None 按配置构造）。
 
     Returns:
         DashboardService: 首页工作台服务实例。
@@ -650,4 +673,30 @@ def build_dashboard_service(
         datasets=NullDatasetProbe(),
         cache=cache,
         tenant=get_current_tenant(),
+        metrics=_resolve_readthrough_metrics(metrics),
+        options=options if options is not None else CacheGuardOptions.from_settings(get_settings()),
     )
+
+
+def _resolve_readthrough_metrics(metrics: BaseMetrics | None) -> BaseMetrics | None:
+    """解析读穿三防指标器（显式注入优先；未注入时按配置插件解析，失败降级 None）。
+
+    Args:
+        metrics: 显式注入的指标器（可为 None）。
+
+    Returns:
+        BaseMetrics | None: 指标器；插件未登记 / 解析失败为 None。
+    """
+    if metrics is not None:
+        return metrics
+    try:
+        return cast(
+            "BaseMetrics",
+            resolve_plugin(
+                "metrics",
+                get_settings().metrics.provider,
+                expected_version=BaseMetrics.contract_version,
+            ),
+        )
+    except BizError:
+        return None

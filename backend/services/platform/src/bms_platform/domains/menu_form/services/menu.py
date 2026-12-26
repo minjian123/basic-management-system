@@ -17,6 +17,7 @@ from pydantic import Field
 
 from bms_core.audit.base import AuditCapturer, FieldChange
 from bms_core.cache.base import CacheRegion
+from bms_core.cache.readthrough import CacheGuardOptions, CacheReadState, CacheReadThrough
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList, ConcurrentStableSet
 from bms_core.core.exceptions import (
     ConflictError,
@@ -34,7 +35,8 @@ from bms_core.db.unit_of_work import UnitOfWork
 from bms_core.events.base import EventEnvelope
 from bms_core.help.anchors import ANCHOR_TABLES, HelpAnchorKind, validate_help_key
 from bms_core.i18n.base import get_default_locale
-from bms_core.menu import menu_tree_key
+from bms_core.menu import menu_tree_key, menu_tree_lock_key
+from bms_core.metrics.base import BaseMetrics
 from bms_core.models.platform.menu_form import SysButton, SysField, SysForm, SysMenu
 from bms_core.outbox.base import BaseOutboxStore
 from bms_core.repositories.help_anchor import find_help_key_conflict
@@ -276,6 +278,8 @@ class MenuFormService(BaseFrameworkObject):
         cache: CacheRegion,
         references: RoleReferenceProbe | None = None,
         audit: AuditCapturer | None = None,
+        metrics: BaseMetrics | None = None,
+        options: CacheGuardOptions | None = None,
     ) -> None:
         """初始化。
 
@@ -293,6 +297,8 @@ class MenuFormService(BaseFrameworkObject):
             cache: 缓存 Region（应用级）。
             references: 角色授权引用探测（角色域只读面；租户库会话，写入校验用）。
             audit: 字段级审计捕获器（仅 `help_key` 变更显式留痕；`None` 不留痕）。
+            metrics: 可选指标器（读穿三防指标记录）。
+            options: 读穿三防运行参数（缺省取内置默认值）。
         """
         self._uow = uow
         self._businesses = businesses
@@ -307,6 +313,7 @@ class MenuFormService(BaseFrameworkObject):
         self._outbox = outbox
         self._cache = cache
         self._audit = audit
+        self._readthrough = CacheReadThrough(cache=cache, options=options, metrics=metrics, domain="menu")
 
     @property
     def _session(self) -> DbSession:
@@ -400,7 +407,7 @@ class MenuFormService(BaseFrameworkObject):
         await bump_metadata_version(self._cache)
 
     async def load_snapshot(self, *, locale: str, tenant_id: str | None, ttl: int) -> MenuSnapshot:
-        """装载未过滤的菜单与权限元数据（缓存优先、未命中回源 DB）。
+        """装载未过滤的菜单与权限元数据（统一读穿三防：缓存优先、同键互斥回源、抖动与指标）。
 
         Args:
             locale: 语言标识。
@@ -412,16 +419,42 @@ class MenuFormService(BaseFrameworkObject):
         """
         version = await self.version()
         key = menu_tree_key(tenant_id, locale, version)
-        cached = await self._cache.aget(key)
-        if isinstance(cached, dict):
-            try:
-                return MenuSnapshot.model_validate(cached)
-            except ValueError:  # pragma: no cover - 脏缓存按未命中处理
-                pass
-        snapshot = await self._build_snapshot(locale=locale, version=version)
-        payload = cast("dict[str, object]", normalize_collections(snapshot.model_dump()))
-        await self._cache.aset(key, payload, ttl)
-        return snapshot
+        lock_key = menu_tree_lock_key(tenant_id, locale, version)
+
+        async def _loader() -> object | None:
+            built = await self._build_snapshot(locale=locale, version=version)
+            return normalize_collections(built.model_dump())
+
+        result = await self._readthrough.fetch(
+            key=key,
+            lock_key=lock_key,
+            loader=_loader,
+            ttl=ttl,
+            version=version,
+        )
+        payload = await _loader() if result.state == CacheReadState.LOCK_SKIP else result.value
+        snapshot = self._snapshot_of(payload)
+        if snapshot is not None:
+            return snapshot
+        if payload is not None:
+            await self._cache.adelete(key)
+        return await self._build_snapshot(locale=locale, version=version)
+
+    def _snapshot_of(self, payload: object) -> MenuSnapshot | None:
+        """把缓存载荷解码为快照（结构非法 / 脏载荷返回 None）。
+
+        Args:
+            payload: 缓存载荷。
+
+        Returns:
+            MenuSnapshot | None: 快照；未命中 / 脏载荷为 None。
+        """
+        if not isinstance(payload, dict):
+            return None
+        try:
+            return MenuSnapshot.model_validate(payload)
+        except ValueError:
+            return None
 
     async def _build_snapshot(self, *, locale: str, version: int) -> MenuSnapshot:
         """由库构建元数据快照（仅启用态；本地化名称就地解析）。

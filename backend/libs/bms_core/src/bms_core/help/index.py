@@ -20,6 +20,7 @@ from typing import Annotated
 from pydantic import ConfigDict, Field
 
 from bms_core.cache.base import CacheRegion, build_cache_key
+from bms_core.cache.readthrough import CacheGuardOptions, CacheReadState, CacheReadThrough
 from bms_core.core.concurrent import (
     ConcurrentStableFrozenDict,
     ConcurrentStableFrozenList,
@@ -27,6 +28,7 @@ from bms_core.core.concurrent import (
 )
 from bms_core.core.objects import BaseValueObject
 from bms_core.core.serialization import normalize_collections
+from bms_core.metrics.base import BaseMetrics
 from bms_core.schemas.base import CONTRACT_COLLECTION, BaseSchema
 
 __all__ = [
@@ -36,6 +38,7 @@ __all__ = [
     "decode_help_anchor_index",
     "encode_help_anchor_index",
     "help_anchor_index_key",
+    "help_anchor_index_lock_key",
     "load_cached_help_anchor_index",
 ]
 
@@ -53,6 +56,18 @@ def help_anchor_index_key(version: int) -> str:
         str: `bms:global:help:anchors:{version}`。
     """
     return build_cache_key(tenant=None, domain=HELP_CACHE_DOMAIN, business_key=f"anchors:{version}")
+
+
+def help_anchor_index_lock_key(version: int) -> str:
+    """锚点索引回源互斥锁键（同域 `lock:*`，缓存管理清理跳过）。
+
+    Args:
+        version: 元数据版本号。
+
+    Returns:
+        str: `bms:global:help:lock:anchors:{version}`。
+    """
+    return build_cache_key(tenant=None, domain=HELP_CACHE_DOMAIN, business_key=f"lock:anchors:{version}")
 
 
 @dataclass(frozen=True)
@@ -208,24 +223,40 @@ async def load_cached_help_anchor_index(
     version: int,
     ttl: int,
     build: Callable[[], Awaitable[HelpAnchorIndex]],
+    metrics: BaseMetrics | None = None,
+    options: CacheGuardOptions | None = None,
 ) -> HelpAnchorIndex:
-    """装载锚点索引（缓存优先，未命中 / 脏载荷回源重建）。
+    """装载锚点索引（缓存优先；统一读穿三防：互斥回源 / 抖动 / 版本比对 / 指标）。
 
     Args:
         cache: 缓存 Region。
         version: 元数据版本号（缓存键组成部分）。
         ttl: 缓存有效期（秒）。
         build: 回源构造器（DB 归集；仅缓存未命中时调用）。
+        metrics: 可选指标器。
+        options: 读穿三防运行参数（缺省取内置默认值）。
 
     Returns:
         HelpAnchorIndex: 锚点索引。
     """
     key = help_anchor_index_key(version)
-    cached = await cache.aget(key)
-    if cached is not None:
-        index = decode_help_anchor_index(cached)
-        if index is not None:
-            return index
-    index = await build()
-    await cache.aset(key, encode_help_anchor_index(index), ttl)
-    return index
+    lock_key = help_anchor_index_lock_key(version)
+    readthrough = CacheReadThrough(cache=cache, options=options, metrics=metrics, domain="help")
+
+    async def _loader() -> object | None:
+        return encode_help_anchor_index(await build())
+
+    result = await readthrough.fetch(
+        key=key,
+        lock_key=lock_key,
+        loader=_loader,
+        ttl=ttl,
+        version=version,
+    )
+    payload = await _loader() if result.state == CacheReadState.LOCK_SKIP else result.value
+    index = decode_help_anchor_index(payload)
+    if index is not None:
+        return index
+    if payload is not None:
+        await cache.adelete(key)
+    return await build()

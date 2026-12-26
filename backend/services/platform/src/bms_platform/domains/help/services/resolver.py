@@ -16,6 +16,8 @@ from fastapi import Request
 from sqlalchemy.exc import SQLAlchemyError
 
 from bms_core.cache.base import CacheRegion
+from bms_core.cache.readthrough import CacheGuardOptions, CacheReadState, CacheReadThrough
+from bms_core.core.concurrent import ConcurrentStableDict
 from bms_core.core.config import get_settings
 from bms_core.core.context import get_current_tenant
 from bms_core.core.exceptions import BizError
@@ -25,16 +27,19 @@ from bms_core.db.engine import EngineFactory
 from bms_core.db.registry import EngineRegistry
 from bms_core.db.session import DbSession, session_scope
 from bms_core.help.cache import (
+    RESOLVE_CACHE_TTL,
     content_version,
-    load_cached_result,
+    decode_help_result,
+    encode_help_result,
+    help_resolve_lock_key,
     resolve_cache_key,
-    store_cached_result,
 )
 from bms_core.help.content import (
     BaseHelpContentResolver,
     HelpContentQuery,
     HelpContentResult,
 )
+from bms_core.metrics.base import BaseMetrics
 from bms_platform.domains.help.repositories.content import HelpContentRepository
 
 __all__ = ["DB_HELP_CONTENT_PROVIDER", "DatabaseHelpContentResolver"]
@@ -59,6 +64,8 @@ class DatabaseHelpContentResolver(BaseHelpContentResolver):
         engines: EngineRegistry | None = None,
         session_opener: SessionOpener | None = None,
         cache: CacheRegion | None = None,
+        metrics: BaseMetrics | None = None,
+        options: CacheGuardOptions | None = None,
     ) -> None:
         """初始化。
 
@@ -66,10 +73,14 @@ class DatabaseHelpContentResolver(BaseHelpContentResolver):
             engines: 引擎注册表（None 首次使用时按配置懒建）。
             session_opener: 会话开合口（None 按当前租户上下文开只读会话）。
             cache: 缓存 Region（None 首次使用时按配置懒解析；内容缓存与失效归本层）。
+            metrics: 可选指标器（读穿三防指标记录；None 首次使用时按配置懒解析）。
+            options: 读穿三防运行参数（None 首次使用时按配置懒解析）。
         """
         self._engines = engines
         self._session_opener = session_opener
         self._cache = cache
+        self._metrics = metrics
+        self._options = options
 
     async def resolve(self, query: HelpContentQuery, *, request: Request | None = None) -> HelpContentResult:
         """按候选顺序解析帮助内容。
@@ -96,15 +107,47 @@ class DatabaseHelpContentResolver(BaseHelpContentResolver):
                 locale=query.locale,
                 candidates=query.candidates,
             )
-            cached = await load_cached_result(cache, cache_key)
-            if cached is not None:
-                return cached
-            async with self._opener() as session:
-                result = await HelpContentRepository(session).resolve(query)
-            if result.matched:
-                # 只缓存命中结果：未命中不缓存——内容写入（含运维直写 / 种子）后不返回旧的「暂无帮助」
-                await store_cached_result(cache, cache_key, result)
-            return result
+            lock_key = help_resolve_lock_key(
+                tenant=tenant,
+                version=version,
+                locale=query.locale,
+                candidates=query.candidates,
+            )
+            unmatched: ConcurrentStableDict[str, HelpContentResult] = ConcurrentStableDict()
+
+            async def _loader() -> object | None:
+                async with self._opener() as session:
+                    loaded = await HelpContentRepository(session).resolve(query)
+                if loaded.matched:
+                    return encode_help_result(loaded)
+                unmatched.set("result", loaded)
+                return None
+
+            readthrough = CacheReadThrough(
+                cache=cache,
+                options=self._guard_options(),
+                metrics=self._metrics_plugin(),
+                domain="help",
+            )
+            result = await readthrough.fetch(
+                key=cache_key,
+                lock_key=lock_key,
+                loader=_loader,
+                ttl=RESOLVE_CACHE_TTL,
+                version=version,
+            )
+            payload = await _loader() if result.state == CacheReadState.LOCK_SKIP else result.value
+            decoded = decode_help_result(payload) if payload is not None else None
+            if decoded is not None:
+                return decoded
+            if payload is not None:
+                await cache.adelete(cache_key)
+                refetched = await _loader()
+                decoded = decode_help_result(refetched) if refetched is not None else None
+                if decoded is not None:
+                    return decoded
+            captured = unmatched.get("result")
+            return captured if captured is not None else HelpContentResult()
         except (SQLAlchemyError, BizError) as exc:
             _LOGGER.warning("help_content_resolve_unavailable", error=str(exc))
             return HelpContentResult()
@@ -156,3 +199,34 @@ class DatabaseHelpContentResolver(BaseHelpContentResolver):
             _LOGGER.warning("help_content_cache_unavailable", error=str(exc))
             return None
         return self._cache
+
+    def _guard_options(self) -> CacheGuardOptions:
+        """取读穿三防参数（未注入时按配置懒解析）。
+
+        Returns:
+            CacheGuardOptions: 三防运行参数。
+        """
+        if self._options is None:
+            self._options = CacheGuardOptions.from_settings(get_settings())
+        return self._options
+
+    def _metrics_plugin(self) -> BaseMetrics | None:
+        """取指标器（未注入时按配置懒解析；不可解析返回 None 不阻断）。
+
+        Returns:
+            BaseMetrics | None: 指标器；解析失败为 None。
+        """
+        if self._metrics is not None:
+            return self._metrics
+        try:
+            self._metrics = cast(
+                "BaseMetrics",
+                resolve_plugin(
+                    "metrics",
+                    get_settings().metrics.provider,
+                    expected_version=BaseMetrics.contract_version,
+                ),
+            )
+        except BizError:
+            return None
+        return self._metrics

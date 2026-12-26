@@ -942,6 +942,7 @@ class BaseServiceApplicationFactory(BaseApplicationFactory):
                 resolve_plugin("cache", settings.cache.provider, expected_version=CacheRegion.contract_version),
             ),
             session_factory=session_factory,
+            metrics=metrics,
         )
         register_remote_tenant_membership_store()  # 登记 `remote` 关系数据源实现（配置可切 `local`）
         # 服务间调用客户端在装配期解析**一次**并登记到 `app.state`：启动期引导（声明上报 / 授权视图

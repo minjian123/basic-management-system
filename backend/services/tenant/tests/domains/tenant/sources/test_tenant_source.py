@@ -12,10 +12,10 @@ from typing import Any, cast
 import pytest
 
 from bms_core.cache.memory import MemoryCacheRegion
-from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
+from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import get_settings
 from bms_core.core.exceptions import MultipleActiveTenantsError, TenantNotFoundError, TenantSuspendedError
-from bms_core.db.tenant_registry import snapshot_cache_key
+from bms_core.db.tenant_registry import snapshot_cache_key, tenant_version_key
 from bms_core.db.tenant_source import build_tenant_lookup
 from bms_core.models.tenant.tenant import TENANT_STATUS_ACTIVE, TENANT_STATUS_SUSPENDED
 from bms_tenant.domains.tenant.repositories.tenant_registry import TenantRegistryRepository
@@ -153,7 +153,7 @@ class TestCache(_SourceCase):
         row.name = "版本后改名"  # type: ignore[attr-defined]
         await self.session.commit()
 
-        self.source.bump_version()
+        await self.source.bump_version()
 
         assert (await self.source.by_code(self.ns.code("bump"))).name == "版本后改名"
 
@@ -175,7 +175,7 @@ class TestCache(_SourceCase):
         await self.seed_active("bare")
 
         assert (await bare.by_code(self.ns.code("bare"))).code == self.ns.code("bare")
-        bare.bump_version()
+        await bare.bump_version()
 
 
 class TestSingleActive(_SourceCase):
@@ -226,99 +226,22 @@ class TestSingleActive(_SourceCase):
             await self.source.single_active()
 
 
-class _PlainCache:
-    """无 `bump_version` 的缓存域桩（Redis 形态：版本号存域内键）。"""
-
-    def __init__(self) -> None:
-        """初始化（数据表为空、版本从 1 起）。"""
-        self.data: ConcurrentStableDict[str, object] = ConcurrentStableDict()
-        self.version = 1
-
-    def get(self, key: str) -> object | None:
-        """读缓存值。
-
-        Args:
-            key: 缓存键。
-
-        Returns:
-            object | None: 缓存值。
-        """
-        return self.data.get(key)
-
-    def set(self, key: str, value: object, ttl: int | None = None) -> None:
-        """写缓存值。
-
-        Args:
-            key: 缓存键。
-            value: 值。
-            ttl: 过期秒数（桩忽略）。
-        """
-        del ttl
-        self.data.set(key, value)
-
-    def delete(self, key: str) -> bool:
-        """删缓存值。
-
-        Args:
-            key: 缓存键。
-
-        Returns:
-            bool: 恒 True。
-        """
-        self.data.delete(key)
-        return True
-
-    def build_key(self, business_key: str, *, tenant: str | None = None) -> str:
-        """构造带域的缓存键。
-
-        Args:
-            business_key: 业务键。
-            tenant: 租户段。
-
-        Returns:
-            str: 缓存键。
-        """
-        return f"{business_key}:{tenant}" if tenant else business_key
-
-    def get_global_version(self) -> int:
-        """取全局版本号。
-
-        Returns:
-            int: 版本号。
-        """
-        return self.version
-
-    def is_stale(self, key: str, version: int) -> bool:
-        """版本是否陈旧。
-
-        Args:
-            key: 版本键。
-            version: 条目版本。
-
-        Returns:
-            bool: 与当前版本不同即陈旧。
-        """
-        del key
-        return version != self.version
-
-
 class TestCacheVariants(_SourceCase):
-    """缓存实现的两种形态（内存域带 `bump_version`、Redis 形态只写版本键）与坏负载。"""
+    """明文可重建缓存形态与坏负载。"""
 
-    async def test_bump_version_writes_version_key_without_native_bump(self) -> None:
-        """缓存域没有 `bump_version` 时改写域内版本键（写回「当前版本 + 1」）。"""
-        plain = _PlainCache()
-        source = LocalTenantSource(self.engines, cache=cast("Any", plain))
-
-        source.bump_version()
-
-        assert plain.get(plain.build_key("version")) == 2
+    async def test_bump_version_increments_tenant_version_key(self) -> None:
+        """递增全局版本键（原子 `aincrease` 租户域版本键）。"""
+        source = LocalTenantSource(self.engines, cache=self.cache)
+        assert await source.bump_version() == 1
+        assert await self.cache.aget(tenant_version_key()) == 1
+        assert await source.bump_version() == 2
 
     async def test_corrupt_cache_payload_falls_back_to_database(self) -> None:
-        """缓存条目缺字段视为未命中，回源取到正确快照（不把坏负载当数据返回）。"""
+        """旧载荷 / 脏内层视为未命中，回源取到正确快照（不把坏负载当数据返回）。"""
         tenant_id = await self.seed_active("corrupt")
         key = snapshot_cache_key("code", self.ns.code("corrupt"))
         self.cache.set(key, {"version": self.cache.get_global_version()}, 60)
+        self.cache.set(key, {"v": 0, "missing": False, "value": {"name": "无编码"}}, 60)
 
         context = await self.source.by_code(self.ns.code("corrupt"))
 

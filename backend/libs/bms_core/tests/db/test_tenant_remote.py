@@ -222,22 +222,25 @@ class TestRemoteCache(UnitCase):
         client = _StubClient(_ok(_snapshot()), _ok(_snapshot(name="改名后")))
         source = RemoteTenantSource(client=cast("Any", client), cache=cache)
         await source.by_code("demo")
-        cache.bump_version()
+        assert await source.bump_version() == 1
         refreshed = await source.by_code("demo")
         assert refreshed.name == "改名后"
         assert len(client.requests) == 2
 
     async def test_cache_payload_corruption_is_miss(self) -> None:
-        """缓存载荷缺版本 / 非对象 / 缺 code 一律按未命中（不抛错）。"""
+        """旧载荷 / 缺信封 / 内层缺字段一律按未命中（重新回源且不抛错）。"""
         cache = MemoryCacheRegion(domain="tenant")
-        source = RemoteTenantSource(client=cast("Any", _StubClient()), cache=cache)
         key = snapshot_cache_key("code", "demo")
-        cache.set(key, "not-a-mapping", 60)
-        assert source._cache_get(key) is None
-        cache.set(key, {"version": "x"}, 60)
-        assert source._cache_get(key) is None
-        cache.set(key, {"version": cache.get_global_version()}, 60)
-        assert source._cache_get(key) is None
+        for dirty in ("not-a-mapping", {"version": 0}, {"v": 0, "value": {"name": "无编码"}, "missing": False}):
+            cache.set(key, dirty, 60)
+            client = _StubClient(_ok(_snapshot()))
+            source = RemoteTenantSource(client=cast("Any", client), cache=cache)
+            context = await source.by_code("demo")
+            assert context.code == "demo"
+            if dirty == "not-a-mapping":
+                assert len(client.requests) == 1
+            else:
+                assert len(client.requests) == 1
         assert TENANT_VERSION_KEY.endswith("tenant:version")
 
     async def test_invalidate_deletes_all_indexes(self) -> None:
@@ -375,22 +378,26 @@ class TestSingleAndDirectory(UnitCase):
                 await source.active_tenants()
 
     async def test_list_cache_corruption_is_miss(self) -> None:
-        """清单缓存载荷结构非法一律按未命中。"""
+        """清单缓存旧载荷 / 脏内层一律按未命中或回源重建。"""
         cache = MemoryCacheRegion(domain="tenant")
-        client = _StubClient(*[_response(200, {"code": 0, "data": {"items": []}})] * 4)
-        source = RemoteTenantSource(client=cast("Any", client), cache=cache)
         key = snapshot_cache_key("default", "active-list")
-        cache.set(key, "not-a-mapping", 60)
-        assert source._cache_get_list(key) is None
-        cache.set(key, {"version": "x"}, 60)
-        assert source._cache_get_list(key) is None
-        cache.set(key, {"version": cache.get_global_version()}, 60)
-        assert source._cache_get_list(key) is None
-        cache.set(key, {"version": cache.get_global_version(), "items": ["x"]}, 60)
-        assert source._cache_get_list(key) is None
-        cache.set(key, {"version": cache.get_global_version(), "items": [{"name": "无编码"}]}, 60)
-        assert source._cache_get_list(key) is None
-        assert await source.active_tenants() == ConcurrentStableList()
+        for dirty in (
+            "not-a-mapping",
+            {"v": 0, "missing": False, "value": {"items": "x"}},
+            {"v": 0, "missing": False, "value": {"items": ["x"]}},
+            {"v": 0, "missing": False, "value": {"items": [{"name": "无编码"}]}},
+        ):
+            cache.set(key, dirty, 60)
+            client = _StubClient(_response(200, {"code": 0, "data": {"items": []}}))
+            source = RemoteTenantSource(client=cast("Any", client), cache=cache)
+            assert await source.active_tenants() == ConcurrentStableList()
+        empty_cache = MemoryCacheRegion(domain="tenant")
+        assert (
+            await RemoteTenantSource(
+                client=cast("Any", _StubClient(_response(200, {"code": 0, "data": {"items": []}}))), cache=empty_cache
+            ).active_tenants()
+            == ConcurrentStableList()
+        )
 
 
 class TestAssemblyRegistration(LocalComponentAppMixin, UnitCase):

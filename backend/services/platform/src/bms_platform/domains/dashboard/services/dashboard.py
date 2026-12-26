@@ -16,7 +16,8 @@ from __future__ import annotations
 import json
 from typing import cast
 
-from bms_core.cache.base import CacheRegion
+from bms_core.cache.base import CacheRegion, build_cache_key
+from bms_core.cache.readthrough import CacheGuardOptions, CacheReadState, CacheReadThrough
 from bms_core.core.concurrent import (
     ConcurrentStableDict,
     ConcurrentStableFrozenDict,
@@ -51,6 +52,7 @@ from bms_core.dashboard.layout import (
 from bms_core.db.session import DbSession
 from bms_core.db.unit_of_work import UnitOfWork
 from bms_core.i18n.base import get_default_locale
+from bms_core.metrics.base import BaseMetrics
 from bms_core.models.platform.dashboard import (
     CARD_TYPE_BUILTIN,
     CARD_TYPE_DATASET,
@@ -132,6 +134,8 @@ class DashboardService(BaseFrameworkObject):
         datasets: DatasetProbePort,
         cache: CacheRegion,
         tenant: str | None,
+        metrics: BaseMetrics | None = None,
+        options: CacheGuardOptions | None = None,
     ) -> None:
         """初始化。
 
@@ -148,6 +152,8 @@ class DashboardService(BaseFrameworkObject):
             datasets: 数据集可用性探测。
             cache: 缓存 Region。
             tenant: 租户标识（缓存 key 用）。
+            metrics: 可选指标器（读穿三防指标记录）。
+            options: 读穿三防运行参数（缺省取内置默认值）。
         """
         self._session = session
         self._uow = uow
@@ -162,6 +168,7 @@ class DashboardService(BaseFrameworkObject):
         self._cache = cache
         self._tenant = tenant
         self._resolver = LayoutResolver(cards=cards, templates=templates, preferences=preferences)
+        self._readthrough = CacheReadThrough(cache=cache, options=options, metrics=metrics, domain=CACHE_DOMAIN)
 
     # ------------------------------------------------------------------ 缓存
 
@@ -171,7 +178,57 @@ class DashboardService(BaseFrameworkObject):
         Returns:
             str: `bms:{tenant}:dashboard:version`。
         """
-        return self._cache.build_key("version", tenant=self._tenant)
+        return build_cache_key(tenant=self._tenant, domain=CACHE_DOMAIN, business_key="version")
+
+    def _layout_key(self, version: int, user_id: int) -> str:
+        """解析结构缓存键（显式 `dashboard` 域）。
+
+        Args:
+            version: 租户级版本号。
+            user_id: 用户主键。
+
+        Returns:
+            str: `bms:{tenant}:dashboard:layout:v{version}:{user_id}`。
+        """
+        return build_cache_key(tenant=self._tenant, domain=CACHE_DOMAIN, business_key=f"layout:v{version}:{user_id}")
+
+    def _layout_lock_key(self, version: int, user_id: int) -> str:
+        """解析结构回源互斥锁键（同域 `lock:*`，清理跳过）。
+
+        Args:
+            version: 租户级版本号。
+            user_id: 用户主键。
+
+        Returns:
+            str: `bms:{tenant}:dashboard:lock:layout:v{version}:{user_id}`。
+        """
+        return build_cache_key(
+            tenant=self._tenant, domain=CACHE_DOMAIN, business_key=f"lock:layout:v{version}:{user_id}"
+        )
+
+    def _cards_key(self, version: int, locale: str) -> str:
+        """可选卡片清单缓存键（显式 `dashboard` 域）。
+
+        Args:
+            version: 租户级版本号。
+            locale: 请求语言。
+
+        Returns:
+            str: `bms:{tenant}:dashboard:cards:v{version}:{locale}`。
+        """
+        return build_cache_key(tenant=self._tenant, domain=CACHE_DOMAIN, business_key=f"cards:v{version}:{locale}")
+
+    def _cards_lock_key(self, version: int, locale: str) -> str:
+        """可选卡片清单回源互斥锁键（同域 `lock:*`，清理跳过）。
+
+        Args:
+            version: 租户级版本号。
+            locale: 请求语言。
+
+        Returns:
+            str: `bms:{tenant}:dashboard:lock:cards:v{version}:{locale}`。
+        """
+        return build_cache_key(tenant=self._tenant, domain=CACHE_DOMAIN, business_key=f"lock:cards:v{version}:{locale}")
 
     async def version(self) -> int:
         """取租户级版本号（缓存不可用 / 未初始化按 0）。
@@ -193,13 +250,13 @@ class DashboardService(BaseFrameworkObject):
             user_id: 用户主键。
         """
         version = await self.version()
-        key = self._cache.build_key(f"layout:v{version}:{user_id}", tenant=self._tenant)
+        key = self._layout_key(version, user_id)
         await self._cache.adelete(key)
 
     # ------------------------------------------------------------------ 布局
 
     async def _catalog(self, locale: str) -> ConcurrentStableList[DashboardCardMeta]:
-        """取可选卡片清单（启用卡，本地化名称；按 `sort` 升序）。
+        """取可选卡片清单（启用卡，本地化名称；按 `sort` 升序；统一读穿三防）。
 
         Args:
             locale: 请求语言。
@@ -208,14 +265,37 @@ class DashboardService(BaseFrameworkObject):
             ConcurrentStableList[DashboardCardMeta]: 卡片元数据清单。
         """
         version = await self.version()
-        key = self._cache.build_key(f"cards:v{version}:{locale}", tenant=self._tenant)
-        cached = await self._cache.aget(key)
-        if isinstance(cached, list):
-            cached_items: ConcurrentStableList[DashboardCardMeta] = ConcurrentStableList()
-            for entry in cast("list[object]", cached):
-                if isinstance(entry, dict):
-                    cached_items.add(DashboardCardMeta.model_validate(cast("dict[str, object]", entry)))
-            return cached_items
+        key = self._cards_key(version, locale)
+        lock_key = self._cards_lock_key(version, locale)
+
+        async def _loader() -> object | None:
+            built = await self._load_catalog(locale)
+            return [item.model_dump(mode="json") for item in built]
+
+        result = await self._readthrough.fetch(
+            key=key,
+            lock_key=lock_key,
+            loader=_loader,
+            ttl=CACHE_TTL_CARDS,
+            version=version,
+        )
+        payload = await _loader() if result.state == CacheReadState.LOCK_SKIP else result.value
+        catalog = self._catalog_of(payload)
+        if catalog is not None:
+            return catalog
+        if payload is not None:
+            await self._cache.adelete(key)
+        return await self._load_catalog(locale)
+
+    async def _load_catalog(self, locale: str) -> ConcurrentStableList[DashboardCardMeta]:
+        """直接查库构建可选卡片清单（缓存未命中 / 脏缓存回源）。
+
+        Args:
+            locale: 请求语言。
+
+        Returns:
+            ConcurrentStableList[DashboardCardMeta]: 卡片元数据清单。
+        """
         rows = await self._cards.list_cards(enabled_only=True)
         names = await self._card_i18n.load_names(
             ConcurrentStableList(int(row.id) for row in rows), locales=self._locale_chain(locale)
@@ -223,8 +303,28 @@ class DashboardService(BaseFrameworkObject):
         catalog: ConcurrentStableList[DashboardCardMeta] = ConcurrentStableList()
         for row in rows:
             catalog.add(self._card_meta(row, names.get(int(row.id)) or row.name))
-        await self._cache.aset(key, [item.model_dump(mode="json") for item in catalog], CACHE_TTL_CARDS)
         return catalog
+
+    def _catalog_of(self, payload: object) -> ConcurrentStableList[DashboardCardMeta] | None:
+        """把缓存载荷解码为卡片清单（非列表 / 条目非法按未命中）。
+
+        Args:
+            payload: 缓存载荷。
+
+        Returns:
+            ConcurrentStableList[DashboardCardMeta] | None: 卡片清单；脏载荷为 None。
+        """
+        if not isinstance(payload, list):
+            return None
+        cached_items: ConcurrentStableList[DashboardCardMeta] = ConcurrentStableList()
+        for entry in cast("list[object]", payload):
+            if not isinstance(entry, dict):
+                continue
+            try:
+                cached_items.add(DashboardCardMeta.model_validate(cast("dict[str, object]", entry)))
+            except ValueError:
+                return None
+        return cached_items
 
     def _locale_chain(self, locale: str) -> ConcurrentStableList[str]:
         """语言优先级链（请求语言 → 系统默认语言，去空去重）。
@@ -305,14 +405,26 @@ class DashboardService(BaseFrameworkObject):
             DashboardLayoutResolve: 布局解析响应。
         """
         version = await self.version()
-        key = self._cache.build_key(f"layout:v{version}:{user_id}", tenant=self._tenant)
-        cached = await self._cache.aget(key)
-        structure: DashboardLayoutStructure | None = None
-        if isinstance(cached, dict):
-            structure = DashboardLayoutStructure.model_validate(cached)
+        key = self._layout_key(version, user_id)
+        lock_key = self._layout_lock_key(version, user_id)
+
+        async def _loader() -> object | None:
+            resolved = await self._resolver.resolve(role_types=role_types)
+            return resolved.model_dump(mode="json")
+
+        result = await self._readthrough.fetch(
+            key=key,
+            lock_key=lock_key,
+            loader=_loader,
+            ttl=CACHE_TTL_LAYOUT,
+            version=version,
+        )
+        payload = await _loader() if result.state == CacheReadState.LOCK_SKIP else result.value
+        structure = self._structure_of(payload)
         if structure is None:
+            if payload is not None:
+                await self._cache.adelete(key)
             structure = await self._resolver.resolve(role_types=role_types)
-            await self._cache.aset(key, structure.model_dump(mode="json"), CACHE_TTL_LAYOUT)
         catalog = await self._catalog(locale)
         return DashboardLayoutResolve(
             layout=structure.layout,
@@ -323,6 +435,22 @@ class DashboardService(BaseFrameworkObject):
             warnings=structure.warnings,
             available_cards=catalog,
         )
+
+    def _structure_of(self, payload: object) -> DashboardLayoutStructure | None:
+        """把缓存载荷解码为解析结构（非对象 / 校验失败按未命中）。
+
+        Args:
+            payload: 缓存载荷。
+
+        Returns:
+            DashboardLayoutStructure | None: 解析结构；脏载荷为 None。
+        """
+        if not isinstance(payload, dict):
+            return None
+        try:
+            return DashboardLayoutStructure.model_validate(payload)
+        except ValueError:
+            return None
 
     async def save_layout(self, *, user_id: int, layout_config: object) -> DashboardLayoutSaveResult:
         """保存个人布局（整份覆盖；严格校验）。

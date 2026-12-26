@@ -347,7 +347,11 @@ class TestDashboardService(PlatformTenantDbCase):
             mobile_supported=True,
             sort=1,
         )
-        await cache.aset(key, [1, cached.model_dump(mode="json")], 60)
+        await cache.aset(
+            key,
+            {"v": 0, "missing": False, "value": [1, cached.model_dump(mode="json")]},
+            60,
+        )
 
         resolved = await service.resolve_layout(user_id=self.user_id(), role_types=_NO_ROLES, locale="zh-CN")
 

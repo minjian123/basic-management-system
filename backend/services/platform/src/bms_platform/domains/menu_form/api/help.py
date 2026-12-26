@@ -13,7 +13,7 @@ from typing import Annotated
 from fastapi import Depends, Query, Request
 
 from bms_core.api.base import BaseRouter, require_auth
-from bms_core.api.deps import get_cache_region, get_config_source, get_platform_uow
+from bms_core.api.deps import get_cache_region, get_config_source, get_metrics, get_platform_uow
 from bms_core.cache.base import CacheRegion
 from bms_core.config.base import BaseConfigSource
 from bms_core.core.concurrent import ConcurrentStableFrozenList
@@ -22,6 +22,7 @@ from bms_core.db.unit_of_work import UnitOfWork
 from bms_core.help.content import BaseHelpContentResolver, get_help_content_resolver
 from bms_core.help.context import HelpContextInput
 from bms_core.help.coverage import HelpCoverageScope
+from bms_core.metrics.base import BaseMetrics
 from bms_core.permission.base import require_permission
 from bms_core.schemas.common import ApiResponse
 from bms_platform.api.locale import accept_locale, locale_scope
@@ -42,6 +43,7 @@ CacheDep = Annotated[CacheRegion, Depends(get_cache_region)]
 ConfigDep = Annotated[BaseConfigSource, Depends(get_config_source)]
 ResolverDep = Annotated[BaseHelpContentResolver, Depends(get_help_content_resolver)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
+MetricsDep = Annotated[BaseMetrics, Depends(get_metrics)]
 
 _REQUIRE_HELP_MANAGE = Depends(require_permission("help:manage"))
 """覆盖率台账读权限（概要 17 §5；12_01 内容维护共用同一权限码）。"""
@@ -54,6 +56,7 @@ async def help_context(
     cache: CacheDep,
     config: ConfigDep,
     resolver: ResolverDep,
+    metrics: MetricsDep,
     module_key: Annotated[
         str | None, Query(min_length=1, max_length=64, description="模块键（菜单锚点第 2 段）")
     ] = None,
@@ -89,6 +92,7 @@ async def help_context(
         uow=uow,
         cache=cache,
         resolver=resolver,
+        metrics=metrics,
     )
     context = HelpContextInput.of(
         product_key=product_key,

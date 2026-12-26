@@ -16,6 +16,7 @@ from bms_core.core.exceptions import ConfigError
 from bms_core.db.registry import EngineRegistry
 from bms_core.db.session import SessionFactory
 from bms_core.db.tenant import TenantLookup
+from bms_core.metrics.base import BaseMetrics
 
 __all__ = [
     "DEFAULT_TENANT_SOURCE",
@@ -43,6 +44,7 @@ class TenantLookupFactory(Protocol):
         registry: EngineRegistry,
         cache: CacheRegion | None,
         session_factory: SessionFactory | None,
+        metrics: BaseMetrics | None = None,
     ) -> TenantLookup:
         """构造租户源实现。
 
@@ -51,6 +53,7 @@ class TenantLookupFactory(Protocol):
             registry: 引擎注册表（本地源用；远程源忽略）。
             cache: 缓存 Region（None 表示不缓存）。
             session_factory: 会话工厂（本地源用）。
+            metrics: 可选指标器（读穿三防指标记录）。
 
         Returns:
             TenantLookup: 租户源实现。
@@ -92,6 +95,7 @@ def build_tenant_lookup(
     registry: EngineRegistry,
     cache: CacheRegion | None,
     session_factory: SessionFactory | None,
+    metrics: BaseMetrics | None = None,
 ) -> TenantLookup:
     """按名构造租户源实现（空名 → 自动选源）。
 
@@ -101,6 +105,7 @@ def build_tenant_lookup(
         registry: 引擎注册表。
         cache: 缓存 Region（None 表示不缓存）。
         session_factory: 会话工厂。
+        metrics: 可选指标器（读穿三防指标记录）。
 
     Returns:
         TenantLookup: 租户源实现。
@@ -113,4 +118,12 @@ def build_tenant_lookup(
     if factory is None:
         known = " / ".join(registered_tenant_sources()) or "（无）"
         raise ConfigError(f"租户源实现未登记：{resolved}（已登记 {known}）")
-    return factory(settings=settings, registry=registry, cache=cache, session_factory=session_factory)
+    if metrics is None:
+        return factory(settings=settings, registry=registry, cache=cache, session_factory=session_factory)
+    return factory(
+        settings=settings,
+        registry=registry,
+        cache=cache,
+        session_factory=session_factory,
+        metrics=metrics,
+    )

@@ -45,3 +45,17 @@ def menu_tree_key(tenant: str | None, locale: str, version: int) -> str:
         str: `bms:{租户|global}:menu:{locale}:{version}`。
     """
     return build_cache_key(tenant=tenant, domain=MENU_CACHE_DOMAIN, business_key=f"{locale}:{version}")
+
+
+def menu_tree_lock_key(tenant: str | None, locale: str, version: int) -> str:
+    """菜单快照回源互斥锁键（同域 `lock:*`，缓存管理清理跳过）。
+
+    Args:
+        tenant: 租户标识；None 表示全局。
+        locale: 语言标识。
+        version: 元数据版本号。
+
+    Returns:
+        str: `bms:{租户|global}:menu:lock:{locale}:{version}`。
+    """
+    return build_cache_key(tenant=tenant, domain=MENU_CACHE_DOMAIN, business_key=f"lock:{locale}:{version}")

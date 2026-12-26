@@ -212,6 +212,7 @@ class CacheReadThrough(BaseFrameworkObject):
         cache: CacheRegion,
         options: CacheGuardOptions | None = None,
         metrics: BaseMetrics | None = None,
+        domain: str | None = None,
     ) -> None:
         """初始化。
 
@@ -219,10 +220,12 @@ class CacheReadThrough(BaseFrameworkObject):
             cache: 缓存 Region（读写与互斥锁原语来源）。
             options: 三防运行参数；缺省取内置默认值（与 `[cache_guard]` 缺省一致）。
             metrics: 可选指标器；None 时跳过指标记录。
+            domain: 指标与日志域名覆盖；缺省取 `cache.domain`（接入域注入各自域简称）。
         """
         self._cache = cache
         self._options = options if options is not None else CacheGuardOptions()
         self._metrics = metrics
+        self._domain = domain if domain is not None else cache.domain
 
     @property
     def cache(self) -> CacheRegion:
@@ -232,6 +235,15 @@ class CacheReadThrough(BaseFrameworkObject):
             CacheRegion: 缓存 Region 实例。
         """
         return self._cache
+
+    @property
+    def domain(self) -> str:
+        """指标与日志域名（缺省为 `cache.domain`，可由构造参数覆盖）。
+
+        Returns:
+            str: 业务域简称。
+        """
+        return self._domain
 
     @property
     def options(self) -> CacheGuardOptions:
@@ -484,7 +496,7 @@ class CacheReadThrough(BaseFrameworkObject):
         try:
             await metrics.counter(
                 CACHE_READTHROUGH_COUNTER,
-                labels={"domain": self._cache.domain, "result": result},
+                labels={"domain": self._domain, "result": result},
             )
         except Exception as exc:
             self._log_metrics_failure(exc)
@@ -502,7 +514,7 @@ class CacheReadThrough(BaseFrameworkObject):
             await metrics.histogram(
                 CACHE_READTHROUGH_LOAD_DURATION,
                 value=seconds,
-                labels={"domain": self._cache.domain},
+                labels={"domain": self._domain},
             )
         except Exception as exc:
             self._log_metrics_failure(exc)
@@ -516,7 +528,7 @@ class CacheReadThrough(BaseFrameworkObject):
         """
         _LOGGER.warning(
             "cache_readthrough_error",
-            domain=self._cache.domain,
+            domain=self._domain,
             phase=phase,
             error_type=type(exc).__name__,
         )
@@ -529,6 +541,6 @@ class CacheReadThrough(BaseFrameworkObject):
         """
         _LOGGER.warning(
             "cache_readthrough_metrics_failed",
-            domain=self._cache.domain,
+            domain=self._domain,
             error_type=type(exc).__name__,
         )

@@ -62,7 +62,7 @@ class TestResolver(PlatformTenantDbCase):
         return DatabaseHelpContentResolver(session_opener=self._opener, cache=cache)
 
     async def test_miss_then_hit_is_cached(self) -> None:
-        """未命中不缓存：内容补齐后同键再解析即命中，且命中结果落进缓存。"""
+        """未匹配写入短 TTL 负缓存，内容写路径递增版本后重新命中并缓存。"""
         category = await self.create_help_category(suffix="cat")
         key = f"platform::::{self.ns.prefix}res"
         cache = MemoryCacheRegion()
@@ -72,6 +72,7 @@ class TestResolver(PlatformTenantDbCase):
         article = await self.create_help_article(
             category_id=int(category.id), targets=ConcurrentStableFrozenList(((TARGET_TYPE_ACTION, key),))
         )
+        await bump_content_version(cache, tenant=None)
         hit = await resolver.resolve(self.query(key))
 
         assert not miss.matched
@@ -80,7 +81,7 @@ class TestResolver(PlatformTenantDbCase):
         assert hit.article is not None
         assert hit.article.article_id == int(article.id)
         cached_key = resolve_cache_key(
-            tenant=None, version=0, locale="zh-CN", candidates=ConcurrentStableList(self.query(key).candidates)
+            tenant=None, version=1, locale="zh-CN", candidates=ConcurrentStableList(self.query(key).candidates)
         )
         assert cache.get(cached_key) is not None
 

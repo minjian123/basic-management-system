@@ -10,12 +10,14 @@
 from fastapi import Request
 
 from bms_core.cache.base import CacheRegion
+from bms_core.cache.readthrough import CacheGuardOptions
 from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.objects import BaseFrameworkObject
 from bms_core.db.session import DbSession
 from bms_core.help.content import BaseHelpContentResolver, HelpContentResult
 from bms_core.help.context import HelpContextInput, build_help_candidates, has_anchor, resolve_help_context
 from bms_core.help.index import load_cached_help_anchor_index
+from bms_core.metrics.base import BaseMetrics
 from bms_core.repositories.help_anchor import load_help_anchor_index
 from bms_platform.domains.menu_form.schemas.help import (
     HelpArticleItem,
@@ -31,17 +33,29 @@ __all__ = ["HelpContextService"]
 class HelpContextService(BaseFrameworkObject):
     """页面内帮助解析服务（索引缓存 + 候选链 + 内容侧）。"""
 
-    def __init__(self, *, session: DbSession, cache: CacheRegion, resolver: BaseHelpContentResolver) -> None:
+    def __init__(
+        self,
+        *,
+        session: DbSession,
+        cache: CacheRegion,
+        resolver: BaseHelpContentResolver,
+        metrics: BaseMetrics | None = None,
+        options: CacheGuardOptions | None = None,
+    ) -> None:
         """初始化。
 
         Args:
             session: 平台库会话（锚点索引回源）。
             cache: 缓存 Region（锚点索引与元数据版本）。
             resolver: 内容侧解析实现（应用按 `[help_content].provider` 装配）。
+            metrics: 可选指标器（锚点索引读穿指标记录）。
+            options: 读穿三防运行参数（缺省取内置默认值）。
         """
         self._session = session
         self._cache = cache
         self._resolver = resolver
+        self._metrics = metrics
+        self._options = options
 
     async def resolve(
         self,
@@ -68,6 +82,8 @@ class HelpContextService(BaseFrameworkObject):
             version=version,
             ttl=ttl,
             build=lambda: load_help_anchor_index(self._session),
+            metrics=self._metrics,
+            options=self._options,
         )
         candidates = build_help_candidates(index, context)
         result = await resolve_help_context(

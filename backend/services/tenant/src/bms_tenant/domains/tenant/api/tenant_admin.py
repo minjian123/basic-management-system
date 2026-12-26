@@ -12,6 +12,7 @@
 """
 
 from collections.abc import Awaitable
+from inspect import isawaitable
 from typing import Annotated, cast
 
 from fastapi import Depends, Header, Path, Query, Request
@@ -606,4 +607,6 @@ async def _invalidate(source: TenantLookup, code: str | None, domain: str | None
         await cast("Awaitable[None]", invalidate(code, domain=domain))
     bump = getattr(source, "bump_version", None)
     if callable(bump):
-        bump()
+        result: object = bump()
+        if isawaitable(result):
+            await cast("Awaitable[object]", result)

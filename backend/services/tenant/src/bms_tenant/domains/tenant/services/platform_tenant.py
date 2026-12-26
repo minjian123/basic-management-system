@@ -8,6 +8,7 @@
 """
 
 from collections.abc import Awaitable
+from inspect import isawaitable
 from typing import cast
 
 from fastapi import FastAPI
@@ -81,7 +82,9 @@ async def ensure_platform_tenant(app: FastAPI) -> None:
                 await cast("Awaitable[None]", invalidate(settings.platform_tenant.code))
             bump = getattr(app.state.tenant_source, "bump_version", None)
             if callable(bump):
-                bump()
+                result: object = bump()
+                if isawaitable(result):
+                    await cast("Awaitable[object]", result)
 
 
 async def ensure_platform_tenant_row(

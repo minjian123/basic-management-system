@@ -25,9 +25,8 @@ from bms_core.help.cache import (
     content_version_key,
     decode_help_result,
     encode_help_result,
-    load_cached_result,
+    help_resolve_lock_key,
     resolve_cache_key,
-    store_cached_result,
 )
 from bms_core.help.content import (
     HelpAnchorCandidate,
@@ -313,38 +312,15 @@ class TestCodec(UnitCase):
 
 
 class TestCachedReadWrite(UnitCase):
-    """缓存读写：失败降级、命中回放。"""
+    """解析缓存锁键与键规范（读写经统一读穿辅助，见 01_02 测试）。"""
 
-    async def test_store_then_load(self) -> None:
-        """写入后读到同一结果。"""
-        cache = MemoryCacheRegion(domain="help")
-        key = resolve_cache_key(tenant=None, version=1, locale="zh-CN", candidates=_CANDIDATES)
+    def test_lock_key_shape_and_digest(self) -> None:
+        """锁键与值键同摘要、带 `lock:` 业务前缀。"""
+        value_key = resolve_cache_key(tenant=None, version=1, locale="zh-CN", candidates=_CANDIDATES)
+        lock_key = help_resolve_lock_key(tenant=None, version=1, locale="zh-CN", candidates=_CANDIDATES)
 
-        await store_cached_result(cache, key, _result())
-        loaded = await load_cached_result(cache, key)
-
-        assert loaded is not None
-        assert loaded.article is not None
-        assert loaded.article.title == "字段帮助"
-
-    async def test_load_miss_is_none(self) -> None:
-        """未命中返回 None。"""
-        cache = MemoryCacheRegion(domain="help")
-
-        assert await load_cached_result(cache, "bms:global:help:resolve:v1:zh-CN:absent") is None
-
-    async def test_load_dirty_payload_is_none(self) -> None:
-        """脏载荷返回 None（由调用方回源重建）。"""
-        cache = MemoryCacheRegion(domain="help")
-        key = "bms:global:help:resolve:v1:zh-CN:dirty"
-        await cache.aset(key, {"level": "unknown"})
-
-        assert await load_cached_result(cache, key) is None
-
-    async def test_failures_are_swallowed(self) -> None:
-        """读写失败只告警（页面不因缓存抖动报错）。"""
-        broken = _FailingCacheRegion()
-
-        await store_cached_result(broken, "any", _result())
-
-        assert await load_cached_result(broken, "any") is None
+        assert value_key.startswith("bms:global:help:resolve:v1:zh-CN:")
+        assert lock_key.startswith("bms:global:help:lock:resolve:v1:zh-CN:")
+        assert lock_key.split("lock:resolve:", 1)[1] == value_key.split("resolve:", 1)[1]
+        tenant_lock = help_resolve_lock_key(tenant="7", version=2, locale="en-US", candidates=_CANDIDATES)
+        assert tenant_lock.startswith("bms:7:help:lock:resolve:v2:en-US:")

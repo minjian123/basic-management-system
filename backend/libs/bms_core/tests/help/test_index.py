@@ -191,10 +191,10 @@ class TestLoadCached(_LoadCase):
         assert self.build_calls == 2
 
     async def test_plain_dict_payload_accepted(self) -> None:
-        """缓存里是普通 dict（Redis 往返后形态）也能解出索引。"""
+        """读穿信封内的普通 dict 载荷（Redis 往返后形态）也能解出索引。"""
         index = _index()
         payload = encode_help_anchor_index(index)
-        await self.cache.aset(help_anchor_index_key(0), payload, 60)
+        await self.cache.aset(help_anchor_index_key(0), {"v": 0, "value": payload, "missing": False}, 60)
 
         loaded = await load_cached_help_anchor_index(self.cache, version=0, ttl=60, build=self.build)
 

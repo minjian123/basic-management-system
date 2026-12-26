@@ -127,13 +127,26 @@ def snapshot_cache_key(kind: str, value: str) -> str:
     """取租户注册缓存 key（平台数据：租户位取 `global`）。
 
     Args:
-    kind: `code` / `domain` / `id`。
-    value: 查询值。
+        kind: `code` / `domain` / `id`。
+        value: 查询值。
 
     Returns:
         str: 缓存 key（`bms:global:tenant:{kind}:{value}`）。
     """
     return build_cache_key(tenant=None, domain=TENANT_CACHE_DOMAIN, business_key=f"{kind}:{value}")
+
+
+def tenant_lock_key(kind: str, value: str) -> str:
+    """取租户解析回源互斥锁键（同域 `lock:{业务键}`，缓存管理清理时跳过）。
+
+    Args:
+        kind: `code` / `domain` / `id` / `default`。
+        value: 查询值（如编码、域名、主键或 `active` / `active-list`）。
+
+    Returns:
+        str: 锁键（`bms:global:tenant:lock:{kind}:{value}`）。
+    """
+    return build_cache_key(tenant=None, domain=TENANT_CACHE_DOMAIN, business_key=f"lock:{kind}:{value}")
 
 
 def to_tenant_context(snapshot: TenantSnapshot) -> TenantContext:

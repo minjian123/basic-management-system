@@ -12,6 +12,7 @@ from bms_core.menu.base import (
     MENU_STATUSES,
     MENU_TREE_CACHE_TTL_KEY,
     menu_tree_key,
+    menu_tree_lock_key,
     menu_version_key,
 )
 
@@ -22,5 +23,6 @@ __all__ = [
     "MENU_STATUSES",
     "MENU_TREE_CACHE_TTL_KEY",
     "menu_tree_key",
+    "menu_tree_lock_key",
     "menu_version_key",
 ]
