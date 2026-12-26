@@ -18,7 +18,7 @@
 - 本文只覆盖单卡消费级显卡跑 35B-A3B MoE 这一档；多卡与其它模型见 Strata 官方 `docs/`。
 - 服务只监听 `127.0.0.1:8080`，不对外、不需要 API Key。
 - 模型与派生文件占 `D:\Strata` 约 **87 GB**（模型 85.7 GB）。
-- **与 Seppia 互斥**：同一张 4090 不同时跑 Strata 与 Seppia 两套 35B 模型；两边的本机启动脚本都会在启动前自动停掉对方（见《[Seppia 本机部署使用说明](Seppia本机部署使用说明.md)》）。
+- **与 Seppia 互斥**：同一张 4090 不同时跑 Strata 与 Seppia 两套 35B 模型；两边的本机启动脚本都会在启动前自动停掉对方（见《[Seppia 本机部署使用说明](Seppia本机部署使用说明.md)》）。Seppia 侧硬链接复用本文的模型目录，并已扩展去审查 `Heretic-v3` 两档（默认 `heretic-512k`，另有 `heretic-1m`）与基础模型三档。
 
 ## 2. 版本矩阵 <a id="versions"></a>
 
@@ -160,6 +160,8 @@ strata install --family qwen4-35b-a3b --model UD-IQ4_XS --data-dir 'D:\Strata\Mo
 | `本机-heretic-256k` | 262144 | 去审查 Heretic-v3 UD-IQ4_XS（GGUF，MTP 开，与文档同套 KV 参数） | 175 tok/s |
 | `本机-ud-512k` | 524288 | 一次读几十万字文档 | 156 tok/s |
 | `本机-ud-1m` | 1048576 | 整库审查、超长任务 | 57 tok/s |
+
+> 去审查 Heretic-v3 的 GGUF 与 `mmproj-BF16.gguf` 同时被 Seppia 以硬链接复用（Seppia 侧另跑 `heretic-512k` / `heretic-1m`，默认 `heretic-512k`，实测与基础模型同构，细节见《[Seppia 本机部署使用说明](Seppia本机部署使用说明.md)》）。两套服务仍然互斥，不能同时启动。
 
 ```powershell
 # 日常（默认）
@@ -337,7 +339,7 @@ strata presets undo <编号>       # 回退
 ## 11. 相关文档 <a id="related"></a>
 
 - 《[Strata 部署使用说明（Linux / mjw）](../../开发服务器/linux/Strata部署使用说明.md)》：8 GB 显存档的部署、128K～512K 切档脚本与预热/swap 口径
-- 《[Seppia 本机部署使用说明](Seppia本机部署使用说明.md)》：同机互斥的另一套本机推理服务（Seppia 0.8.5 + DFlash2，默认 1M）
+- 《[Seppia 本机部署使用说明](Seppia本机部署使用说明.md)》：同机互斥的另一套本机推理服务（Seppia 0.8.5 + DFlash2，含基础模型三档与去审查 Heretic-v3 两档，默认 `heretic-512k`）
 - 《[开发机部署使用说明总览](开发机部署使用说明总览.md)》：Windows 侧设施清单与路径速查
 - 《[opencode 部署使用说明](opencode部署使用说明.md)》：客户端安装与 MCP / 插件登记
 - 《本地资源》：本机 IP、账号与 API Key（已 gitignore，不入库）
