@@ -1,0 +1,40 @@
+# 慢 SQL 观测告警规则单测（14_03_02）：5 分钟窗口存在超过阈值的慢 SQL。
+# 执行：promtool test rules deploy/observability/rules/tests/bms-slow-sql.test.yml
+# 说明：本文件为声明式规则单测资产；开发期本机无 promtool / Docker 时不在本地执行，归 CI / 部署阶段复核。
+rule_files:
+  - ../bms-slo.yml
+
+evaluation_interval: 1m
+
+tests:
+  # ---- 慢 SQL 命中：5 分钟窗口内慢 SQL 增量 > 0 持续 2 分钟触发警告 ----
+  - name: 慢 SQL 持续命中告警（5分钟窗口内增量>0持续2分钟）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_slow_sql_total{service="platform",db_kind="platform",dialect="postgresql",operation="read"}'
+        values: "0x2 1x20"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: BmsSlowSqlWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: database
+              service: platform
+              db_kind: platform
+            exp_annotations:
+              summary: "慢 SQL 持续命中（platform / platform）"
+              description: "最近 5 分钟存在超过阈值的 SQL（慢 SQL 观测基座）；检查慢 SQL 日志（event=slow_sql）与查询计划 / 索引覆盖，必要时在压测报告登记样本。"
+
+  # ---- 慢 SQL 正常：计数恒为 0 不触发 ----
+  - name: 慢 SQL 正常（无慢 SQL 不触发）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_slow_sql_total{service="platform",db_kind="platform",dialect="postgresql",operation="read"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: BmsSlowSqlWarning
+        exp_alerts: []

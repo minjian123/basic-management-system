@@ -285,6 +285,9 @@ base-integrity:
     # 工时与排期字样护栏：过程文档一律不得出现（《计划文档规范》「进度唯一落点与边界」）
     - python scripts/tools/base_check/check_docs_scope.py
     - python scripts/tools/base_check/check_docs_scope.py --self-test
+    # 查询治理护栏：表文件↔模型索引 / 可排序字段最左列 / 逻辑外键 / 慢 SQL 配置埋点一致性（14_03_02；基线只减不增）
+    - python scripts/tools/base_check/check_query_governance.py --baseline-ref origin/main
+    - python scripts/tools/base_check/check_query_governance.py --self-test
     # 界面交付原型对照护栏：本次改动含界面源码（frontend 视图 / 组件 / ui-ep / *.vue）时，变更集内必须有
     # 「原型对照结论」（原型依据 + 逐页表 + 结论 + 截图；《原型审查规范》§4.9）。基准不可解析时脚本自行跳过。
     - python scripts/tools/base_check/check_prototype_review.py . --changed "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-${CI_COMMIT_BEFORE_SHA:-origin/main}}"

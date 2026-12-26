@@ -437,6 +437,17 @@ cmd = ["{python}", "scripts/tools/base_check/check_mid_columns.py", "{root}"]
 
 
 [[preflight.steps]]
+label = "查询治理：check_query_governance（表文件↔模型索引 / 可排序字段最左列 / 逻辑外键 / 慢 SQL 配置埋点；基线只减不增）"
+cmd = [
+  "{python}",
+  "scripts/tools/base_check/check_query_governance.py",
+  "{root}",
+  "--baseline-ref",
+  "origin/main",
+]
+
+
+[[preflight.steps]]
 label = "产品字面量：check_product_literals（平台禁入面禁产品标识；基线只减不增）"
 cmd = [
   "{python}",
@@ -556,6 +567,11 @@ deps = ["scripts/tools/base_check/check_bare_collections.py", "backend/libs/bms_
 label = "基座：check_snowflake_ids --self-test"
 cmd = ["{python}", "scripts/tools/base_check/check_snowflake_ids.py", "--self-test"]
 deps = ["scripts/tools/base_check/check_snowflake_ids.py", "backend/libs/bms_core/"]
+
+[[preflight.self_tests]]
+label = "查询治理：check_query_governance --self-test（合规 / 违规 / 基线 / 环境异常夹具）"
+cmd = ["{python}", "scripts/tools/base_check/check_query_governance.py", "--self-test"]
+deps = ["scripts/tools/base_check/check_query_governance.py", "backend/libs/bms_core/src/bms_core/core/concurrent.py"]
 
 [[preflight.self_tests]]
 label = "产品字面量：check_product_literals --self-test"

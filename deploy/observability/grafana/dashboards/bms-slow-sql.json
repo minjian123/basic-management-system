@@ -1,0 +1,78 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "graphTooltip": 1,
+  "title": "BMS 慢查询观测",
+  "uid": "bms-slow-sql",
+  "tags": ["bms", "observability", "slow-sql"],
+  "timezone": "browser",
+  "time": {"from": "now-1h", "to": "now"},
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "服务",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "query": {"query": "label_values(bms_request_total, service)", "refId": "BMS-Var-Service"},
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "慢 SQL 命中速率（按服务 / 库类别 / 操作类型）",
+      "description": "bms_slow_sql_total 按库类别（platform / tenant / archive）与操作类型（read / write / ddl / unknown）的每秒命中速率。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (service, db_kind, operation) (rate(bms_slow_sql_total{service=~\"$service\"}[5m]))",
+          "legendFormat": "{{service}} {{db_kind}} / {{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "慢 SQL 耗时 P95（按服务 / 方言）",
+      "description": "bms_slow_sql_duration_seconds 慢 SQL 样本的 P95 耗时（秒），仅统计命中最慢阈值的语句。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "histogram_quantile(0.95, sum by (le, service, dialect) (rate(bms_slow_sql_duration_seconds_bucket{service=~\"$service\"}[5m])))",
+          "legendFormat": "{{service}} {{dialect}} P95"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "慢 SQL 平均耗时（按服务 / 库类别 / 方言）",
+      "description": "bms_slow_sql_duration_seconds 慢 SQL 样本的平均耗时（秒）。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 8},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (service, db_kind, dialect) (rate(bms_slow_sql_duration_seconds_sum{service=~\"$service\"}[5m])) / sum by (service, db_kind, dialect) (rate(bms_slow_sql_duration_seconds_count{service=~\"$service\"}[5m]))",
+          "legendFormat": "{{service}} {{db_kind}} / {{dialect}} 平均耗时"
+        }
+      ]
+    }
+  ]
+}

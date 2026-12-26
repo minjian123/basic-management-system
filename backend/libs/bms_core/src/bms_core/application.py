@@ -919,6 +919,7 @@ class BaseServiceApplicationFactory(BaseApplicationFactory):
             "BaseMetrics",
             resolve_plugin("metrics", settings.metrics.provider, expected_version=BaseMetrics.contract_version),
         )
+        engine_factory.set_slow_sql_metrics(metrics)
         engine_registry = EngineRegistry(
             engine_factory,
             max_active=settings.tenant.engine_max_active,

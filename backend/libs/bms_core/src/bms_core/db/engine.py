@@ -40,8 +40,10 @@ from bms_core.db.keys import (
     database_name,
     resolve_db_key,
 )
+from bms_core.db.observability import SlowSqlObserver
 from bms_core.db.sqlite import create_async_engine as create_sqlite_engine
 from bms_core.db.sync import SYNC_ONLY_DIALECTS, dm_connect_args, to_sync_driver_url
+from bms_core.metrics.base import BaseMetrics
 
 _SQLITE = "sqlite"
 _CONNECT_TIMEOUT_DIALECTS = frozenset({"mysql", "postgresql"})
@@ -132,6 +134,27 @@ class EngineFactory(BaseDbFactory[str | None, AsyncEngine]):
         self._engines: ConcurrentStableDict[tuple[str, str], AsyncEngine] = ConcurrentStableDict()
         self._sync_engines: ConcurrentStableDict[tuple[str, str], Engine] = ConcurrentStableDict()
         self._round_robin: ConcurrentStableDict[str, int] = ConcurrentStableDict()
+        self._slow_sql = SlowSqlObserver(
+            enabled=self._settings.log.slow_sql_enabled,
+            threshold_ms=self._settings.log.slow_sql_ms,
+        )
+
+    @property
+    def slow_sql_observer(self) -> SlowSqlObserver:
+        """慢 SQL 观察者（供装配注入指标器与测试核对）。
+
+        Returns:
+            SlowSqlObserver: 慢 SQL 观察者实例。
+        """
+        return self._slow_sql
+
+    def set_slow_sql_metrics(self, metrics: BaseMetrics | None) -> None:
+        """注入慢 SQL 指标器（应用装配在 metrics 解析后调用）。
+
+        Args:
+            metrics: 指标器；None 表示关闭慢 SQL 指标上报。
+        """
+        self._slow_sql.set_metrics(metrics)
 
     def validate_key(self, db_key: str | None = None) -> DbKey:
         """解析并校验数据源键归属（取键入口统一前置；注册表复用同一判定）。
@@ -177,6 +200,7 @@ class EngineFactory(BaseDbFactory[str | None, AsyncEngine]):
             )
         engine = create_sqlite_engine(url, **self._engine_kwargs(target, dialect))
         self._engines.set((key.raw, role), engine)
+        self._slow_sql.install(engine, db_kind=key.kind, dialect=dialect)
         return engine
 
     def create_sync(self, options: str | None = None, *, read_only: bool = False) -> Engine:
@@ -206,6 +230,7 @@ class EngineFactory(BaseDbFactory[str | None, AsyncEngine]):
             to_sync_driver_url(url), pool_pre_ping=True, connect_args=dm_connect_args(url)
         )
         self._sync_engines.set((key.raw, role), engine)
+        self._slow_sql.install(engine, db_kind=key.kind, dialect=dialect)
         return engine
 
     def replicas(self, db_key: str) -> ConcurrentStableList[str]:
@@ -353,21 +378,25 @@ class EngineFactory(BaseDbFactory[str | None, AsyncEngine]):
         for role in roles:
             engine = self._engines.get_and_remove((db_key, role))
             if engine is not None:
+                self._slow_sql.uninstall(engine)
                 await engine.dispose()
         sync_roles = [role for (key, role) in self._sync_engines if key == db_key]
         for sync_role in sync_roles:
             sync_engine = self._sync_engines.get_and_remove((db_key, sync_role))
             if sync_engine is not None:
+                self._slow_sql.uninstall(sync_engine)
                 sync_engine.dispose()
         self._round_robin.get_and_remove(db_key)
 
     async def aclose(self) -> None:
         """释放全部缓存引擎（幂等）。"""
         for engine in self._engines.values():
+            self._slow_sql.uninstall(engine)
             await engine.dispose()
         for key in list(self._engines):
             self._engines.get_and_remove(key)
         for sync_engine in self._sync_engines.values():
+            self._slow_sql.uninstall(sync_engine)
             sync_engine.dispose()
         for key in list(self._sync_engines):
             self._sync_engines.get_and_remove(key)

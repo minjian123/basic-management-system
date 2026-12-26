@@ -259,6 +259,20 @@ groups:
           summary: "限流回落进程内计数（{{ $labels.service }} / {{ $labels.dependency }} / {{ $labels.operation }}）"
           description: "最近 5 分钟限流请求回落进程内实现；确认 Redis 连通性与降级状态，关注多副本计数一致性影响。"
 
+  # 慢 SQL 观测（14_03_02）：5 分钟窗口内出现超过阈值的慢 SQL；
+  # 规则单测：rules/tests/bms-slow-sql.test.yml（promtool test rules；本机无 promtool 时归 CI / 部署复核）。
+  - name: bms-slow-sql
+    rules:
+      - alert: BmsSlowSqlWarning
+        expr: sum by (service, db_kind) (increase(bms_slow_sql_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: "慢 SQL 持续命中（{{ $labels.service }} / {{ $labels.db_kind }}）"
+          description: "最近 5 分钟存在超过阈值的 SQL（慢 SQL 观测基座）；检查慢 SQL 日志（event=slow_sql）与查询计划 / 索引覆盖，必要时在压测报告登记样本。"
+
 # 业务链路 SLO 锚点（留位登记，规则实体待业务端点实现后落地；架构 31「可用性目标与 SLO」）：
 # - 登录成功率 ≥ 99.9%（阶段六 认证与会话）
 # - 审批提交成功率 ≥ 99.95%（工作流阶段）

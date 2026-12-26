@@ -106,6 +106,8 @@ METRIC_NAMES: ConcurrentStableList[str] = ConcurrentStableList(
         "bms_rate_limit_degraded",
         "bms_rate_limit_transition_total",
         "bms_rate_limit_fallback_total",
+        "bms_slow_sql_total",
+        "bms_slow_sql_duration_seconds",
     )
 )
 """候选指标名清单（架构「指标采集」节六类 + 服务边界跨库访问计数 + 发件箱投递 + 库数量 + 阶段度量）：
@@ -131,7 +133,9 @@ METRIC_NAMES: ConcurrentStableList[str] = ConcurrentStableList(
 熔断与降级（14_02_01）：熔断状态 gauge（`dependency` / `state`）、状态转换计数（`dependency` / `from` / `to`）、
 拒绝调用计数（`dependency` / `state`）与降级动作计数（`dependency` / `action`）/
 限流降级（14_02_02）：降级状态 gauge（`dependency`）、状态转换计数（`dependency` / `to`）与
-回落计数（`dependency` / `operation`）。"""
+回落计数（`dependency` / `operation`）/
+慢 SQL 观测（14_03_02）：慢 SQL 命中计数（`db_kind` / `dialect` / `operation`）与耗时直方图
+（仅命中慢阈值样本，同标签）。"""
 
 MetricLabels = Mapping[str, str]
 """指标标签集（维度键值，如 `{"route": "/api/v1/users", "method": "GET"}`）。"""

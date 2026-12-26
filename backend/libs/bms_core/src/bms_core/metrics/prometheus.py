@@ -90,6 +90,8 @@ METRIC_DOCS: ConcurrentStableDict[str, str] = ConcurrentStableDict(
         "bms_rate_limit_degraded": "限流降级状态（1 降级后回落进程内计数 / 0 Redis 正常；按依赖）。",
         "bms_rate_limit_transition_total": "限流降级状态转换次数（按依赖与目标状态 degraded / recovered）。",
         "bms_rate_limit_fallback_total": "限流降级回落进程内实现次数（按依赖与操作 check / reset / peek）。",
+        "bms_slow_sql_total": "慢 SQL 命中次数（按库类别 / 方言 / 操作类型 read / write / ddl / unknown）。",
+        "bms_slow_sql_duration_seconds": "慢 SQL 执行耗时（秒；仅命中慢阈值的语句，按库类别 / 方言 / 操作类型）。",
     }
 )
 """候选指标名 → HELP 文档（未登记名回退通用文案）。"""

@@ -124,6 +124,7 @@ RUNNABLE_STEPS: ConcurrentStableFrozenSet[str] = ConcurrentStableFrozenSet(
         "check_test_structure.py",
         "check_bare_collections.py",
         "check_mid_columns.py",
+        "check_query_governance.py",
         "check_snowflake_ids.py",
         "check_pragma_reason.py",
         "check_product_literals.py",
@@ -279,6 +280,25 @@ STEP_SCOPES: ConcurrentStableFrozenDict[str, ConcurrentStableFrozenList[str]] = 
                 "backend/services/",
                 "bms文档/设计/数据库设计/数据表设计/",
                 "scripts/tools/base_check/check_mid_columns.py",
+            )
+        ),
+        "check_query_governance.py": ConcurrentStableFrozenList(
+            (
+                "backend/libs/bms_core/src/bms_core/models/",
+                "backend/libs/bms_core/src/bms_core/repositories/",
+                "backend/libs/bms_core/src/bms_core/core/config.py",
+                "backend/libs/bms_core/src/bms_core/db/",
+                "backend/libs/bms_core/src/bms_core/metrics/",
+                "backend/libs/bms_core/src/bms_core/application.py",
+                "backend/services/",
+                "backend/config.toml",
+                "backend/config.dev.toml",
+                "backend/config.test.toml",
+                "backend/config.prod.toml",
+                "scripts/tools/base_check/check_query_governance.py",
+                "deploy/boundaries/query_governance_baseline.json",
+                "deploy/observability/",
+                "bms文档/设计/数据库设计/数据表设计/",
             )
         ),
         # —— 后端源码相关 ——

@@ -47,6 +47,10 @@ level = "INFO"
 format = "json"
 # 慢请求阈值（毫秒）
 slow_request_ms = 1000
+# 慢 SQL 观测开关（false = 关闭慢 SQL 日志与指标采集）
+slow_sql_enabled = true
+# 慢 SQL 阈值（毫秒；>=1，耗时达到阈值输出 WARNING slow_sql 并计指标）
+slow_sql_ms = 1000
 # 追加的敏感日志键名（内置名单恒生效，配置只可追加不可移除）
 redact_keys = ["engine_snapshot", "variables", "client_secret_hash", "connection_string", "dsn", "backup_path", "file_path", "alert_webhook_url"]
 # 追加的敏感日志键名后缀（同上，只可追加）

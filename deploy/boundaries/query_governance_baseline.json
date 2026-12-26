@@ -1,0 +1,1014 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-26",
+  "entries": [
+    {
+      "rule": "index_budget_over",
+      "object": "sys_job",
+      "detail": "索引 / 唯一约束总数 7 超过上限 5",
+      "reason": "03_01 走查既有超限表；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_budget_over",
+      "object": "wf_instance",
+      "detail": "索引 / 唯一约束总数 6 超过上限 5",
+      "reason": "03_01 走查既有超限表；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_budget_over",
+      "object": "wf_record",
+      "detail": "索引 / 唯一约束总数 6 超过上限 5",
+      "reason": "03_01 走查既有超限表；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_archive_chain_tail.idx_sys_archive_chain_tail_lookup",
+      "detail": "索引列 log_type,shard_month 是 uq_sys_archive_chain_tail_month 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_button.idx_sys_button_mid",
+      "detail": "索引列 mid 是 uq_sys_button_mid_permission_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_dashboard_card.idx_sys_dashboard_card_code",
+      "detail": "索引列 code 是 uq_sys_dashboard_card_code_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_dashboard_card_i18n.idx_sys_dashboard_card_i18n_mid",
+      "detail": "索引列 mid 是 uq_sys_dashboard_card_i18n_mid_locale_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_dashboard_template.idx_sys_dashboard_template_scope_role",
+      "detail": "索引列 scope,role_id 是 uq_sys_dashboard_template_scope_role_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_data_scope.idx_sys_data_scope_mid",
+      "detail": "索引列 mid 是 uq_sys_data_scope_mid_data_source_policy_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_field.idx_sys_field_mid",
+      "detail": "索引列 mid 是 uq_sys_field_mid_key_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_field_ext.idx_sys_field_ext_form_code",
+      "detail": "索引列 form_code 是 uq_sys_field_ext_form_key_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_file_part.idx_sys_file_part_mid",
+      "detail": "索引列 mid 是 uq_sys_file_part_mid_part_no 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_form_field_attr.idx_sys_form_field_attr_form_code",
+      "detail": "索引列 form_code 是 uq_sys_form_field_attr_form_scope_role_field_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_form_layout.idx_sys_form_layout_form_code",
+      "detail": "索引列 form_code 是 uq_sys_form_layout_form_scope_role_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_menu_form.idx_sys_menu_form_menu_id",
+      "detail": "索引列 menu_id 是 uq_sys_menu_form_menu_form_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_permission.idx_sys_permission_business_id",
+      "detail": "索引列 business_id 是 uq_sys_permission_business_action_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_role_field.idx_sys_role_field_role_form",
+      "detail": "索引列 role_id,form_id 是 uq_sys_role_field_role_form_field_source_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_role_permission.idx_sys_role_permission_role_type",
+      "detail": "索引列 role_id,perm_type 是 uq_sys_role_permission_role_type_target_source_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_task_log.idx_sys_task_log_status",
+      "detail": "索引列 status 是 idx_sys_task_log_status_started_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_user_extension.idx_sys_user_extension_mid",
+      "detail": "索引列 mid 是 uq_sys_user_extension_mid_label_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_user_preference.idx_sys_user_preference_mid",
+      "detail": "索引列 mid 是 uq_sys_user_preference_mid_key_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "index_redundant_prefix",
+      "object": "sys_user_role.idx_sys_user_role_role_id",
+      "detail": "索引列 role_id 是 uq_sys_user_role_role_user_deleted_at 的最左前缀",
+      "reason": "03_01 走查既有冗余前缀观察（含本轮按表文件声明补齐的 2 处）；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_account_lock.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_action.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_action_i18n.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_archive_chain_tail.archive_log_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_archive_log.operator_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_archive_log.tenant_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_archive_record.batch_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_archive_record.source_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_business.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_business_i18n.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_button.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_client.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_collaboration.branch_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_dashboard_card.dataset_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_dashboard_template.role_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_data_scope.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_errcode.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_event_consumed.event_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_event_dead_letter.event_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_event_dead_letter.tenant_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_field.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_field_ext_i18n.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_field_i18n.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_form.business_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_form_field_attr.role_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_form_layout.role_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_help_article.author_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_help_article_target.article_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_help_feedback.user_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_i18n_locale.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_i18n_message.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_icon.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_icon_i18n.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_identity_provider.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_mail_log.job_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_menu_i18n.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_module.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_module_i18n.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_notice_read.notice_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_notification.biz_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_outbox.tenant_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_outbox.trace_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_product.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_role.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_role_field.field_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_role_field.form_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_role_field.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_role_field.source_menu_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_role_permission.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_role_permission.source_menu_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_session.session_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_sms_log.job_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_sms_template.provider_template_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_task.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_task_log.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_task_log.run_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_tenant.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_tenant_database.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_tenant_quota.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_user.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_user_extension.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_user_identity.external_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_user_identity.tenant_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_user_preference.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_user_tenant.target_tenant_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_user_tenant.tenant_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_user_tenant.user_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "sys_webhook_log.event_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "txn_global.global_txn_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "txn_global_branch.branch_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "txn_global_branch.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "txn_global_recovery.branch_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "txn_global_recovery.parent_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_event_wait.node_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_event_wait.node_instance_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_instance.business_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_instance.current_node_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_instance.process_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_instance_node.node_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_instance_node.rejected_target_node_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_record.node_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_record.node_instance_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_record.target_node_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_record.target_task_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_record.transfer_to_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_task.node_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "logical_fk_unindexed",
+      "object": "wf_task_reminder.task_id",
+      "detail": "非主键 *_id 逻辑外键列未以最左列索引覆盖",
+      "reason": "03_01 走查存量：无层级查询 / 租户物理隔离 / 未查询逻辑外键等观察；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_account_lock.locked_at",
+      "detail": "backend/services/platform/src/bms_platform/domains/user/repositories/account_lock.py:AccountLockRepository.locked_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_capability_grant.granted_at",
+      "detail": "backend/services/platform/src/bms_platform/domains/platform_registry/repositories/capability_grant.py:CapabilityGrantRepository.granted_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_capability_grant.source",
+      "detail": "backend/services/platform/src/bms_platform/domains/platform_registry/repositories/capability_grant.py:CapabilityGrantRepository.source 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_capability_grant.status",
+      "detail": "backend/services/platform/src/bms_platform/domains/platform_registry/repositories/capability_grant.py:CapabilityGrantRepository.status 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_client.code",
+      "detail": "backend/services/identity/src/bms_identity/domains/identity_federation/repositories/client.py:SysClientRepository.client_id 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_file.completed_at",
+      "detail": "backend/services/file/src/bms_file/domains/file/repositories/file.py:FileRepository.completed_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_file.created_at",
+      "detail": "backend/services/file/src/bms_file/domains/file/repositories/file.py:FileRepository.created_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_file.name",
+      "detail": "backend/services/file/src/bms_file/domains/file/repositories/file.py:FileRepository.name 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_file.size",
+      "detail": "backend/services/file/src/bms_file/domains/file/repositories/file.py:FileRepository.size 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_file_part.part_no",
+      "detail": "backend/services/file/src/bms_file/domains/file/repositories/file.py:FilePartRepository.part_no 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_i18n_locale.code",
+      "detail": "backend/services/platform/src/bms_platform/domains/i18n/repositories/locale.py:LocaleRepository.code 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_i18n_locale.status",
+      "detail": "backend/services/platform/src/bms_platform/domains/i18n/repositories/locale.py:LocaleRepository.status 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_i18n_locale.updated_at",
+      "detail": "backend/services/platform/src/bms_platform/domains/i18n/repositories/locale.py:LocaleRepository.updated_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_i18n_message.code",
+      "detail": "backend/services/platform/src/bms_platform/domains/i18n/repositories/message.py:MessageRepository.msg_key 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_identity_provider.created_at",
+      "detail": "backend/services/identity/src/bms_identity/domains/identity_federation/repositories/identity_provider.py:IdentityProviderRepository.created_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_identity_provider.name",
+      "detail": "backend/services/identity/src/bms_identity/domains/identity_federation/repositories/identity_provider.py:IdentityProviderRepository.name 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_identity_provider.sort",
+      "detail": "backend/services/identity/src/bms_identity/domains/identity_federation/repositories/identity_provider.py:IdentityProviderRepository.sort 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_identity_provider.type",
+      "detail": "backend/services/identity/src/bms_identity/domains/identity_federation/repositories/identity_provider.py:IdentityProviderRepository.type 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_job_monitor.last_event_at",
+      "detail": "backend/services/platform/src/bms_platform/domains/job/repositories/job.py:JobMonitorRepository.last_event_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_job_type.status",
+      "detail": "backend/services/platform/src/bms_platform/domains/job/repositories/job.py:JobTypeRepository.status 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_mail_template.code",
+      "detail": "backend/services/notification/src/bms_notification/domains/notification/repositories/mail.py:MailRepository.code 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_notice.created_at",
+      "detail": "backend/services/notification/src/bms_notification/domains/notification/repositories/notice.py:NoticeRepository.created_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_notice.is_top",
+      "detail": "backend/services/notification/src/bms_notification/domains/notification/repositories/notice.py:NoticeRepository.is_top 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_notice.publish_at",
+      "detail": "backend/services/notification/src/bms_notification/domains/notification/repositories/notice.py:NoticeRepository.publish_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_notice.updated_at",
+      "detail": "backend/services/notification/src/bms_notification/domains/notification/repositories/notice.py:NoticeRepository.updated_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_notification.created_at",
+      "detail": "backend/services/notification/src/bms_notification/domains/notification/repositories/notification.py:NotificationRepository.created_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_release_manifest.manifest_version",
+      "detail": "backend/services/platform/src/bms_platform/domains/platform_registry/repositories/release_manifest.py:ReleaseManifestRepository.manifest_version 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_release_manifest.released_at",
+      "detail": "backend/services/platform/src/bms_platform/domains/platform_registry/repositories/release_manifest.py:ReleaseManifestRepository.released_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_release_manifest.tenant_scope",
+      "detail": "backend/services/platform/src/bms_platform/domains/platform_registry/repositories/release_manifest.py:ReleaseManifestRepository.tenant_scope 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_release_manifest_domain.created_at",
+      "detail": "backend/services/platform/src/bms_platform/domains/platform_registry/repositories/release_manifest.py:ReleaseManifestDomainRepository.created_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_release_manifest_domain.mid",
+      "detail": "backend/services/platform/src/bms_platform/domains/platform_registry/repositories/release_manifest.py:ReleaseManifestDomainRepository.mid 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_role.code",
+      "detail": "backend/services/platform/src/bms_platform/domains/role/repositories/role.py:RoleRepository.code 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_sms_template.code",
+      "detail": "backend/services/notification/src/bms_notification/domains/notification/repositories/sms.py:SmsRepository.code 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_sms_template.created_at",
+      "detail": "backend/services/notification/src/bms_notification/domains/notification/repositories/sms.py:SmsRepository.created_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_sms_template.updated_at",
+      "detail": "backend/services/notification/src/bms_notification/domains/notification/repositories/sms.py:SmsRepository.updated_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_task.code",
+      "detail": "backend/services/platform/src/bms_platform/domains/task/repositories/task.py:TaskRepository.code 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_task.name",
+      "detail": "backend/services/platform/src/bms_platform/domains/task/repositories/task.py:TaskRepository.name 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_task.next_run_at",
+      "detail": "backend/services/platform/src/bms_platform/domains/task/repositories/task.py:TaskRepository.next_run_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_task_log.started_at",
+      "detail": "backend/services/platform/src/bms_platform/domains/task/repositories/task.py:TaskLogRepository.started_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_tenant_topology.domain_key",
+      "detail": "backend/services/platform/src/bms_platform/domains/platform_registry/repositories/tenant_topology.py:TenantTopologyRepository.domain_key 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_tenant_topology.unit_key",
+      "detail": "backend/services/platform/src/bms_platform/domains/platform_registry/repositories/tenant_topology.py:TenantTopologyRepository.unit_key 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_user.code",
+      "detail": "backend/services/platform/src/bms_platform/domains/user/repositories/user.py:UserRepository.username 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_webhook.created_at",
+      "detail": "backend/services/open/src/bms_open/domains/open/repositories/webhook.py:SysWebhookRepository.created_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_webhook.fail_count",
+      "detail": "backend/services/open/src/bms_open/domains/open/repositories/webhook.py:SysWebhookRepository.fail_count 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_webhook.name",
+      "detail": "backend/services/open/src/bms_open/domains/open/repositories/webhook.py:SysWebhookRepository.name 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_webhook.updated_at",
+      "detail": "backend/services/open/src/bms_open/domains/open/repositories/webhook.py:SysWebhookRepository.updated_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_webhook_log.created_at",
+      "detail": "backend/services/open/src/bms_open/domains/open/repositories/webhook.py:SysWebhookLogRepository.created_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_webhook_log.occurred_at",
+      "detail": "backend/services/open/src/bms_open/domains/open/repositories/webhook.py:SysWebhookLogRepository.occurred_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "sys_webhook_log.retry_count",
+      "detail": "backend/services/open/src/bms_open/domains/open/repositories/webhook.py:SysWebhookLogRepository.retry_count 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "txn_global.deadline_at",
+      "detail": "backend/services/txn/src/bms_txn/domains/txn/repositories/ledger.py:GlobalTxnRepository.deadline_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "wf_process.definition_version",
+      "detail": "backend/services/workflow/src/bms_workflow/domains/workflow/repositories/process.py:WfProcessRepository.definition_version 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "wf_process.updated_at",
+      "detail": "backend/services/workflow/src/bms_workflow/domains/workflow/repositories/process.py:WfProcessRepository.updated_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "wf_process_template.created_at",
+      "detail": "backend/services/workflow/src/bms_workflow/domains/workflow/repositories/template.py:WfProcessTemplateRepository.created_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "wf_process_template.imported_at",
+      "detail": "backend/services/workflow/src/bms_workflow/domains/workflow/repositories/template.py:WfProcessTemplateRepository.imported_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "wf_process_template.template_key",
+      "detail": "backend/services/workflow/src/bms_workflow/domains/workflow/repositories/template.py:WfProcessTemplateRepository.template_key 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "wf_process_template.template_version",
+      "detail": "backend/services/workflow/src/bms_workflow/domains/workflow/repositories/template.py:WfProcessTemplateRepository.template_version 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "wf_process_template.updated_at",
+      "detail": "backend/services/workflow/src/bms_workflow/domains/workflow/repositories/template.py:WfProcessTemplateRepository.updated_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "wf_record.action",
+      "detail": "backend/services/workflow/src/bms_workflow/domains/workflow/repositories/record.py:WfRecordRepository.action 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    },
+    {
+      "rule": "sortable_not_leftmost",
+      "object": "wf_record.created_at",
+      "detail": "backend/services/workflow/src/bms_workflow/domains/workflow/repositories/record.py:WfRecordRepository.created_at 未由最左列索引 / 主键 / 单列唯一覆盖",
+      "reason": "03_01 走查存量：超预算 / 既有缺索引排序字段；03_02 基线只减不增（计划 §7 第 13 项）"
+    }
+  ]
+}

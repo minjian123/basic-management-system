@@ -9,6 +9,8 @@ level = "WARNING"
 format = "json"
 # 慢请求阈值（prod 松：避免偶发抖动刷 WARNING）
 slow_request_ms = 2000
+# 慢 SQL 阈值（prod 松：与慢请求同档，避免偶发抖动刷 WARNING）
+slow_sql_ms = 2000
 
 [cors]
 allow_origins = []
