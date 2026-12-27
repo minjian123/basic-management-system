@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import re
 from typing import Any
 
@@ -35,7 +36,9 @@ _WORD = re.compile(r"[a-z_][a-z0-9_]*")
 _DOC_ONLY_TABLES = ConcurrentStableSet(
     {"sys_data_audit_log", "sys_login_log", "sys_open_log", "sys_operation_log", "sys_product_contract"}
 )
-_MODEL_ONLY_TABLES = ConcurrentStableSet({"ai_chat_log"})
+# 仅模型、无表文件的表：`ai_chat_log` 为暂缓表；`demo` 为示例模型（登记在表归属无域表，
+# 模块在平台模型清单内，被同进程任一测试导入后即进入 `Base.metadata`，故意无表文件）。
+_MODEL_ONLY_TABLES = ConcurrentStableSet({"ai_chat_log", "demo"})
 
 # 本轮确认补齐的 24 表 34 个普通索引（表 → [(索引名, 列清单)]）
 _NEW_INDEXES: ConcurrentStableDict[str, ConcurrentStableList[tuple[str, str]]] = ConcurrentStableDict(
@@ -159,7 +162,10 @@ class TestIndexDocumentAlignment(UnitCase):
     """表文件 ↔ 模型索引声明一致性（覆盖全量 109 张有表文件模型）。"""
 
     async def test_table_inventory_matches_table_files(self) -> None:
-        """表文件 ↔ 模型表：4 分片 + 暂缓契约表仅文档，ai_chat_log 仅模型。"""
+        """表文件 ↔ 模型表：4 分片 + 暂缓契约表仅文档，ai_chat_log / demo 仅模型。"""
+        # 显式导入示例模型模块，使断言与测试执行顺序无关（`imported_model_tables` 只统计已导入的
+        # declared 模块；全量批次中同进程其它测试可能先导入 `demo`，单文件运行则没有）。
+        importlib.import_module("bms_core.models.platform.demo")
         modeled = imported_model_tables()
         docs = ConcurrentStableSet(path.stem for path in _DOC_ROOT.glob("*.md"))
         assert docs - modeled == _DOC_ONLY_TABLES
