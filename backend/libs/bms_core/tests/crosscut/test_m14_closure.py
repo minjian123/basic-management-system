@@ -166,7 +166,7 @@ class TestM14Closure(UnitCase):
     """阶段十四收口断言。"""
 
     def test_plan_gate_table_has_ten_rows_and_conclusions(self) -> None:
-        """计划 §5 门禁表恰 10 行；6 达标 + 4 限定达标 + 0 未达标；限定行写明归口且编号存在 §7。"""
+        """计划 §5 门禁表恰 10 行；7 达标 + 3 限定达标 + 0 未达标；限定行写明归口且编号存在 §7。"""
         text = _PLAN.read_text(encoding="utf-8")
         gate = _section(text, "## 5.")
         assert gate, "计划缺 §5 验收门禁"
@@ -186,12 +186,12 @@ class TestM14Closure(UnitCase):
                 numbers = _ledger_numbers(row[-1])
                 assert numbers, f"门禁行缺 §7 归口编号：{row[0]}"
                 assert all(number in ledger_ids for number in numbers), (row[0], numbers)
-        assert statuses.count("达标") == 6 and statuses.count("限定达标") == 4 and statuses.count("未达标") == 0
-        done_rows = (True, True, True, False, False, True, True, False, True, False)
+        assert statuses.count("达标") == 7 and statuses.count("限定达标") == 3 and statuses.count("未达标") == 0
+        done_rows = (True, True, True, False, False, True, True, False, True, True)
         for index, (row, is_done) in enumerate(zip(rows, done_rows, strict=True), start=1):
             expected = "达标" if is_done else "限定达标"
             assert _gate_status(row[-1]) == expected, (index, row[-1])
-        assert "第 4、5、8、10 行" in gate, "门禁对照缺限定行号列举"
+        assert "第 4、5、8 行" in gate, "门禁对照缺限定行号列举"
         assert "第 1、3~10 行" not in gate, "门禁对照限定行号列举错误"
         assert "2026-12-27" in gate, "计划 §5 缺收口日期"
         assert "**门禁对照**" in gate
@@ -225,9 +225,10 @@ class TestM14Closure(UnitCase):
     def test_report_sections_and_structure(self) -> None:
         """报告归档且八节 + 三附录齐备；头部含 10 条需求 / 6 域 / 10 项；§6 与 C.1 写不适用。"""
         text = _REPORT.read_text(encoding="utf-8")
-        for needle in ("10 条需求", "6 域", "10 项", "第 4、5、8、10 行"):
+        for needle in ("10 条需求", "6 域", "10 项", "第 4、5、8 行"):
             assert needle in text, f"报告头部缺：{needle}"
         assert "第 1、3~10 行" not in text, "报告含错误限定行号列举"
+        assert "第 4、5、8、10 行" not in text, "报告仍含旧的限定行号列举（第 10 行已转达标）"
         headings = (
             "## 1. 结论",
             "## 2. 用例执行统计",
@@ -347,7 +348,8 @@ class TestM14Closure(UnitCase):
         assert "已完成" in rows[2][3], rows[2]
         assert "已完成" in rows[13][3], rows[13]
         assert "04_02 已完成" in rows[12][3] and "慢 SQL" in rows[12][3], rows[12]
-        assert ("推送" in rows[19][1] or "CI" in rows[19][1]) and "CI" in rows[19][3], rows[19]
+        assert ("推送" in rows[19][1] or "CI" in rows[19][1]) and "已完成" in rows[19][3], rows[19]
+        assert "#2282" in rows[19][3], rows[19]
         assert "Redis" in rows[20][1] and "500" in rows[20][1], rows[20]
         report = _REPORT.read_text(encoding="utf-8")
         report_risk = _section(report, "## 7.")
@@ -424,14 +426,14 @@ class TestM14Closure(UnitCase):
             assert re.search(r"7\s*条?达标\s*\+\s*3\s*条?限定达标\s*\+\s*0\s*条?未达标", content), (
                 f"{name} 缺需求三态 7 / 3 / 0 口径"
             )
-            assert re.search(r"6\s*行?达标", content) and re.search(r"4\s*行?限定达标", content), (
-                f"{name} 缺门禁 6 / 4 口径"
+            assert re.search(r"7\s*行?达标", content) and re.search(r"3\s*行?限定达标", content), (
+                f"{name} 缺门禁 7 / 3 口径"
             )
             assert re.search(r"0\s*行?未达标", content), f"{name} 缺 0 未达标口径"
             assert "21 行" in content, f"{name} 缺 §7 台账 21 行口径"
         report = _REPORT.read_text(encoding="utf-8")
         assert "7 条达标 + 3 条限定达标 + 0 条未达标" in report
-        assert "6 行达标（第 1、2、3、6、7、9 行）+ 4 行限定达标（第 4、5、8、10 行）+ 0 行未达标" in report
+        assert "7 行达标（第 1、2、3、6、7、9、10 行）+ 3 行限定达标（第 4、5、8 行）+ 0 行未达标" in report
         assert "已完成 10 项，剩余 0 项" in _PLAN.read_text(encoding="utf-8")
         assert _DESIGN.is_file() and _IMPL_RECORD.is_file() and _TEST_RECORD.is_file()
 
@@ -452,7 +454,7 @@ class TestM14Closure(UnitCase):
             assert resolved.exists(), f"报告链接目标不存在：{target}"
 
     def test_report_boundaries_and_limitations(self) -> None:
-        """报告边界回显完整；未执行项如实登记为未执行 / 未推送 / 未触发，不写成已通过。"""
+        """报告边界回显完整；真实未执行项（promtool / EXPLAIN / 真机）如实登记，不写成已通过；推送与全量 CI 已闭环。"""
         report = _REPORT.read_text(encoding="utf-8")
         for needle in (
             "M13",
@@ -463,18 +465,18 @@ class TestM14Closure(UnitCase):
             "§7 第 20 项",
             "§7 第 21 项",
             "未执行",
-            "未推送",
-            "未触发",
-            "未跑",
             "阶段十三已归档结论",
+            "全量 CI",
+            "#2282",
+            "7 行达标",
+            "3 行限定达标",
         ):
             assert needle in report, f"报告缺边界 / 限制回显：{needle}"
-        for item in ("promtool", "EXPLAIN", "真机", "全量测试", "推送", "全量 CI"):
+        for item in ("promtool", "EXPLAIN", "真机"):
             assert item in report, f"报告缺未执行项登记：{item}"
+        for done in ("全量测试", "推送", "全量 CI", "#2282", "success"):
+            assert done in report, f"报告缺推送 / 全量 CI 已闭环回显：{done}"
         for forbidden in (
-            "全量 CI 已通过",
-            "全量测试已通过",
-            "推送预检通过",
             "promtool 已验证",
             "真实 EXPLAIN 已通过",
             "三库真机压测已通过",
