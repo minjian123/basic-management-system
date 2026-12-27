@@ -189,8 +189,8 @@ class TestDashboardCacheWalkthrough(PlatformTenantDbCase):
             tenant=_TENANT, domain=CACHE_DOMAIN, business_key=f"lock:layout:v{version}:{user_id}"
         )
         cards_lock = build_cache_key(tenant=_TENANT, domain=CACHE_DOMAIN, business_key=f"lock:cards:v{version}:zh-CN")
-        assert await cache.asetnx(layout_lock, "holder", 60) is True
-        assert await cache.asetnx(cards_lock, "holder", 60) is True
+        assert await cache.aacquire_refill_lock(layout_lock, "holder", 60) is True
+        assert await cache.aacquire_refill_lock(cards_lock, "holder", 60) is True
         resolved = await service.resolve_layout(user_id=user_id, role_types=_NO_ROLES, locale="zh-CN")
         assert resolved.source == "empty"
         assert any(item.code == self.slug("lock") for item in resolved.available_cards)

@@ -181,7 +181,7 @@ class TestLocalSingleActiveAndDirectory(_SourceCacheCase):
 
         lock_key = tenant_lock_key("default", "active")
         await self.cache.adelete(key)
-        assert await self.cache.asetnx(lock_key, "holder", 60) is True
+        assert await self.cache.aacquire_refill_lock(lock_key, "holder", 60) is True
         skip_source = LocalTenantSource(
             self.engines, cache=self.cache, options=CacheGuardOptions(lock_wait_seconds=0.0)
         )
@@ -294,7 +294,7 @@ class TestLocalSingleActiveAndDirectory(_SourceCacheCase):
         """清单互斥等待跳过时兜底 loader 不写缓存。"""
         await self.seed_active("dir-lock")
         lock_key = tenant_lock_key("default", "active-list")
-        assert await self.cache.asetnx(lock_key, "holder", 60) is True
+        assert await self.cache.aacquire_refill_lock(lock_key, "holder", 60) is True
         source = LocalTenantSource(self.engines, cache=self.cache, options=CacheGuardOptions(lock_wait_seconds=0.0))
         contexts = await source.active_tenants()
         assert len(contexts) >= 1

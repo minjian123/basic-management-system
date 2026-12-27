@@ -79,7 +79,7 @@ class TestMenuCacheWalkthrough(_MenuCacheCase):
         version = await service.version()
         key = menu_tree_key(None, "zh-CN", version)
         lock_key = menu_tree_lock_key(None, "zh-CN", version)
-        assert await self.cache.asetnx(lock_key, "holder", 60) is True
+        assert await self.cache.aacquire_refill_lock(lock_key, "holder", 60) is True
         snapshot = await service.load_snapshot(locale="zh-CN", tenant_id=None, ttl=60)
         assert isinstance(snapshot, MenuSnapshot)
         assert self.cache.get(key) is None

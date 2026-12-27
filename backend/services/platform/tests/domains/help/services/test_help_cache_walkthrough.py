@@ -111,7 +111,7 @@ class TestHelpAnchorReadthrough(PlatformDualSessionCase):
 
         await cache.adelete(key)
         lock_key = help_anchor_index_lock_key(0)
-        assert await cache.asetnx(lock_key, "holder", 60) is True
+        assert await cache.aacquire_refill_lock(lock_key, "holder", 60) is True
         metrics = PrometheusMetrics("platform")
         skipped = await load_cached_help_anchor_index(
             cache,
@@ -243,7 +243,7 @@ class TestHelpResolverWalkthrough(_ResolverCase):
             locale=query.locale,
             candidates=query.candidates,
         )
-        assert await cache.asetnx(lock_key, "holder", 60) is True
+        assert await cache.aacquire_refill_lock(lock_key, "holder", 60) is True
         matched = await resolver.resolve(query)
         assert matched.matched
         assert cache.get(await self.cached_key(cache, key)) is None
@@ -256,7 +256,7 @@ class TestHelpResolverWalkthrough(_ResolverCase):
             locale=absent_query.locale,
             candidates=absent_query.candidates,
         )
-        assert await cache.asetnx(absent_lock, "holder", 60) is True
+        assert await cache.aacquire_refill_lock(absent_lock, "holder", 60) is True
         unmatched = await resolver.resolve(absent_query)
         assert not unmatched.matched
         assert unmatched.categories
