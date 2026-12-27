@@ -68,6 +68,7 @@ def _fake_settings(
     settings = SimpleNamespace(
         app=SimpleNamespace(service="platform"),
         database=database,
+        log=SimpleNamespace(slow_sql_enabled=False, slow_sql_ms=1000),
         tenant=SimpleNamespace(
             dev_tenants=ConcurrentStableList(dev_tenants if dev_tenants is not None else ("demo", "acme"))
         ),
