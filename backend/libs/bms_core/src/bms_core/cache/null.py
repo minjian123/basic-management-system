@@ -57,7 +57,7 @@ class NullCacheRegion(CacheRegion, BaseNullObject):
         """
         return 0
 
-    async def asetnx(self, key: str, token: str, ttl: int) -> bool:
+    async def aacquire_refill_lock(self, key: str, token: str, ttl: int) -> bool:
         """获取回源互斥锁（占位恒放行，不阻塞调用方）。
 
         Args:
@@ -70,7 +70,7 @@ class NullCacheRegion(CacheRegion, BaseNullObject):
         """
         return True
 
-    async def arelease_lock(self, key: str, token: str) -> bool:
+    async def arelease_refill_lock(self, key: str, token: str) -> bool:
         """释放回源互斥锁（占位恒未持有）。
 
         Args:

@@ -142,11 +142,11 @@ class CacheRegion(BasePluggable, ABC):
         self.set(key, value, 0)
         return value
 
-    async def asetnx(self, key: str, token: str, ttl: int) -> bool:
+    async def aacquire_refill_lock(self, key: str, token: str, ttl: int) -> bool:
         """获取回源互斥锁（默认进程内实现：令牌表 + TTL 惰性过期）。
 
         仅用于缓存击穿防护的同进程降级（非跨实例正确性锁）；Redis 场景由
-        `RedisCacheRegion` 覆写为统一客户端 `SET NX EX`。
+        `RedisCacheRegion` 覆写委托统一客户端 `SET NX EX`（`asetnx`）。
 
         Args:
             key: 锁键。
@@ -166,7 +166,7 @@ class CacheRegion(BasePluggable, ABC):
             table.set(key, (token, now + seconds))
             return True
 
-    async def arelease_lock(self, key: str, token: str) -> bool:
+    async def arelease_refill_lock(self, key: str, token: str) -> bool:
         """释放回源互斥锁（默认进程内实现：按令牌比对释放）。
 
         Args:

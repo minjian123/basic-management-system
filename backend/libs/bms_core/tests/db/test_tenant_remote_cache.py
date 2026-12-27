@@ -263,9 +263,9 @@ class TestRemoteLockSkipAndMetrics(UnitCase):
         cache = MemoryCacheRegion(domain="tenant")
         options = CacheGuardOptions(lock_wait_seconds=0.0)
         item = dict(_snapshot().to_payload())
-        await cache.asetnx(tenant_lock_key("code", "demo"), "holder", 60)
-        await cache.asetnx(tenant_lock_key("default", "active"), "holder", 60)
-        await cache.asetnx(tenant_lock_key("default", "active-list"), "holder", 60)
+        await cache.aacquire_refill_lock(tenant_lock_key("code", "demo"), "holder", 60)
+        await cache.aacquire_refill_lock(tenant_lock_key("default", "active"), "holder", 60)
+        await cache.aacquire_refill_lock(tenant_lock_key("default", "active-list"), "holder", 60)
         source = RemoteTenantSource(
             client=cast("Any", _StubClient(_ok(), _ok(), _active(ConcurrentStableList([item])))),
             cache=cache,

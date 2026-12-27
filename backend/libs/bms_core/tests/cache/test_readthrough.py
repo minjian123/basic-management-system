@@ -177,9 +177,9 @@ class _SignalCache(MemoryCacheRegion):
         super().__init__(domain="dict")
         self.missed = missed
 
-    async def asetnx(self, key: str, token: str, ttl: int) -> bool:
+    async def aacquire_refill_lock(self, key: str, token: str, ttl: int) -> bool:
         """登记锁获取结果；未获锁时置位等待方可继续断言。"""
-        acquired = await super().asetnx(key, token, ttl)
+        acquired = await super().aacquire_refill_lock(key, token, ttl)
         if not acquired:
             self.missed.set()
         return acquired
@@ -204,17 +204,17 @@ class _FlakyCache(MemoryCacheRegion):
             raise RuntimeError("secret-value-18800001234")
         await super().aset_exact(key, value, ttl)
 
-    async def asetnx(self, key: str, token: str, ttl: int) -> bool:
+    async def aacquire_refill_lock(self, key: str, token: str, ttl: int) -> bool:
         """取锁阶段抛错。"""
         if self.fail == "lock":
             raise RuntimeError("secret-lock-detail")
-        return await super().asetnx(key, token, ttl)
+        return await super().aacquire_refill_lock(key, token, ttl)
 
-    async def arelease_lock(self, key: str, token: str) -> bool:
+    async def arelease_refill_lock(self, key: str, token: str) -> bool:
         """释放锁阶段抛错。"""
         if self.fail == "release":
             raise RuntimeError("secret-release-detail")
-        return await super().arelease_lock(key, token)
+        return await super().arelease_refill_lock(key, token)
 
 
 class _BrokenAsyncRedis:
@@ -466,8 +466,8 @@ class TestLockingAndJitter(UnitCase):
     async def test_lock_wait_timeout_returns_lock_skip(self) -> None:
         """未获锁等待后仍未命中返回 lock_skip，不调用 loader。"""
         cache = MemoryCacheRegion(domain="dict")
-        assert await cache.asetnx("lk-timed", "holder", 5) is True
-        assert await cache.asetnx("lk-nodelay", "holder", 5) is True
+        assert await cache.aacquire_refill_lock("lk-timed", "holder", 5) is True
+        assert await cache.aacquire_refill_lock("lk-nodelay", "holder", 5) is True
         calls: ConcurrentStableList[int] = ConcurrentStableList()
         loader = _loader_returning("never", calls)
         timed = CacheReadThrough(cache=cache, options=CacheGuardOptions(lock_wait_seconds=0.01))
@@ -496,7 +496,7 @@ class TestLockingAndJitter(UnitCase):
         assert result == CacheReadResult(state=CacheReadState.HIT, value="preloaded")
         assert len(calls) == 0
         assert cache.reads == 2
-        assert await cache.asetnx("lk", "probe", 1) is True
+        assert await cache.aacquire_refill_lock("lk", "probe", 1) is True
 
     async def test_lock_disabled_rechecks_cache_and_loads_on_miss(self) -> None:
         """关闭互斥锁时先二次读缓存，仍未命中则直接回源写入。"""
@@ -586,7 +586,7 @@ class TestFailuresAndMetrics(UnitCase):
             await helper.fetch(key="sensitive-key-123", lock_key="lock-sensitive-key", loader=_failing_load, ttl=60)
         assert exc_info.value is error
         assert cache.get("sensitive-key-123") is None
-        assert await cache.asetnx("lock-sensitive-key", "probe", 1) is True
+        assert await cache.aacquire_refill_lock("lock-sensitive-key", "probe", 1) is True
         assert metrics.results() == ConcurrentStableList(("error",))
         events = logger.matching("cache_readthrough_error")
         assert len(events) == 1
@@ -749,19 +749,19 @@ class TestRegionLockAndExactWrite(UnitCase):
         self.monkeypatch.setattr(base_module, "monotonic", clock)
         region = MemoryCacheRegion(domain="dict")
 
-        assert await region.asetnx("lk", "token-a", 5) is True
-        assert await region.asetnx("lk", "token-b", 5) is False
-        assert await region.arelease_lock("lk", "token-b") is False
-        assert await region.arelease_lock("lk", "token-a") is True
-        assert await region.arelease_lock("lk", "token-a") is False
-        assert await region.asetnx("lk", "token-c", 0) is True
+        assert await region.aacquire_refill_lock("lk", "token-a", 5) is True
+        assert await region.aacquire_refill_lock("lk", "token-b", 5) is False
+        assert await region.arelease_refill_lock("lk", "token-b") is False
+        assert await region.arelease_refill_lock("lk", "token-a") is True
+        assert await region.arelease_refill_lock("lk", "token-a") is False
+        assert await region.aacquire_refill_lock("lk", "token-c", 0) is True
 
         clock.now = 106.0
-        assert await region.asetnx("lk", "token-d", 5) is True
-        assert await region.arelease_lock("lk", "token-c") is False
+        assert await region.aacquire_refill_lock("lk", "token-d", 5) is True
+        assert await region.arelease_refill_lock("lk", "token-c") is False
 
         other = MemoryCacheRegion(domain="dict")
-        assert await other.asetnx("lk", "token-other", 5) is True
+        assert await other.aacquire_refill_lock("lk", "token-other", 5) is True
         await region.aset_exact("plain", "value", 5)
         assert region.get("plain") == "value"
 
@@ -770,14 +770,14 @@ class TestRegionLockAndExactWrite(UnitCase):
         region = MemoryCacheRegion(domain="dict")
         self.monkeypatch.setattr(base_module, "_PROCESS_LOCK_GUARD", _InitializingGuard(region))
 
-        assert await region.asetnx("pre", "other-token", 5) is False
+        assert await region.aacquire_refill_lock("pre", "other-token", 5) is False
 
     async def test_null_region_lock_and_exact_write_noop(self) -> None:
         """占位 Region 锁恒放行 / 恒 False，精确写入空操作。"""
         null = NullCacheRegion()
 
-        assert await null.asetnx("lk", "token", 5) is True
-        assert await null.arelease_lock("lk", "token") is False
+        assert await null.aacquire_refill_lock("lk", "token", 5) is True
+        assert await null.arelease_refill_lock("lk", "token") is False
         await null.aset_exact("k", "v", 10)
         assert null.get("k") is None
 

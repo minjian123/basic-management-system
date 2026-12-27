@@ -342,6 +342,31 @@ class RedisCacheRegion(CacheRegion):
             self._degrade("arelease_lock", key, exc)
             return False
 
+    async def aacquire_refill_lock(self, key: str, token: str, ttl: int) -> bool:
+        """获取回源互斥锁（读穿三防协议；委托既有 `asetnx` 的 SETNX + 异常降级放行）。
+
+        Args:
+            key: 锁键。
+            token: 持有者令牌（释放时比对）。
+            ttl: 锁有效期（秒）。
+
+        Returns:
+            bool: 获锁为 True（降级放行）。
+        """
+        return await self.asetnx(key, token, ttl)
+
+    async def arelease_refill_lock(self, key: str, token: str) -> bool:
+        """释放回源互斥锁（读穿三防协议；委托既有 `arelease_lock` 的 Lua 按令牌释放）。
+
+        Args:
+            key: 锁键。
+            token: 持有者令牌。
+
+        Returns:
+            bool: 释放到为 True。
+        """
+        return await self.arelease_lock(key, token)
+
     def clear(self) -> None:
         """清空当前库（测试 / 调试用；生产慎用）。"""
         try:

@@ -4,8 +4,9 @@
   （`loaded`）；互斥等待超时返回 `lock_skip`，总开关关闭时返回 `bypass`。
 - 载荷信封：内置 dict `{"v": version, "value": value, "missing": bool}`（与 `[config]` 同构，JSON 可往返）；
   `missing=True` 表达确认不存在，`value=""` 与缺失严格区分；`version=0` 不校验版本。
-- 互斥锁：复用 `CacheRegion.asetnx` / `arelease_lock`（Redis Region 为统一客户端 SETNX + Lua 安全释放，
-  内存 / 无 Redis 由 Region 默认进程内令牌表兜底）；获锁后二次检查缓存，同键并发回源仅一次。
+- 互斥锁：复用 `CacheRegion.aacquire_refill_lock` / `arelease_refill_lock`（Redis Region 委托既有
+  `asetnx` / `arelease_lock` 的统一客户端 SETNX + Lua 安全释放；内存 / 无 Redis 由 Region 默认进程内
+  令牌表兜底）；获锁后二次检查缓存，同键并发回源仅一次。
 - TTL 抖动：辅助按 `[cache_guard].jitter_ratio` 对正 / 负写入统一叠加，经 `CacheRegion.aset_exact`
   原样写入（避免 Redis Region 既有 `set/aset` 固定抖动再叠加一次）。
 - 降级：loader 异常不写缓存、释放锁、记 `error` 指标与脱敏 warning 后原样上抛；缓存 / 锁层异常
@@ -449,7 +450,7 @@ class CacheReadThrough(BaseFrameworkObject):
             bool: 获锁为 True；异常降级也返回 True（放行回源）。
         """
         try:
-            return await self._cache.asetnx(lock_key, token, self._options.lock_ttl_seconds)
+            return await self._cache.aacquire_refill_lock(lock_key, token, self._options.lock_ttl_seconds)
         except Exception as exc:
             self._log_error(phase="lock_acquire", exc=exc)
             await self._record_counter(RESULT_ERROR)
@@ -463,7 +464,7 @@ class CacheReadThrough(BaseFrameworkObject):
             token: 持有者令牌。
         """
         try:
-            await self._cache.arelease_lock(lock_key, token)
+            await self._cache.arelease_refill_lock(lock_key, token)
         except Exception as exc:
             self._log_error(phase="lock_release", exc=exc)
             await self._record_counter(RESULT_ERROR)
