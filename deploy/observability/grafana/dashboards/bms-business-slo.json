@@ -1,0 +1,78 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "graphTooltip": 1,
+  "title": "BMS 业务链路 SLO",
+  "uid": "bms-business-slo",
+  "tags": ["bms", "observability", "slo", "business-slo"],
+  "timezone": "browser",
+  "time": {"from": "now-6h", "to": "now"},
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "服务",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "query": {"query": "label_values(bms_request_total, service)", "refId": "BMS-Var-Service"},
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "登录成功率（5 分钟；SLO ≥ 99.9%）",
+      "description": "登录（identity POST /auth/login）HTTP 2xx 占比；目标 ≥ 99.9%，warning 低于 99.9%、critical 低于 99.0%。04_02 三库有限环境实测均未达（PG 73.95% / MySQL 70.67% / DM8 0%），目标不放宽，真机复测后校准。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "(sum by (service) (rate(bms_request_total{service=~\"$service\",method=\"POST\",route=~\"(/api/v1)?/auth/login\",status=~\"2..\"}[5m])) or 0 * sum by (service) (rate(bms_request_total{service=~\"$service\",method=\"POST\",route=~\"(/api/v1)?/auth/login\"}[5m]))) / sum by (service) (rate(bms_request_total{service=~\"$service\",method=\"POST\",route=~\"(/api/v1)?/auth/login\"}[5m]))",
+          "legendFormat": "{{service}} 登录成功率"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "列表查询 P99（5 分钟；SLO ≤ 1s）",
+      "description": "列表查询（platform GET /users）P99 延迟（秒）；目标 ≤ 1s，warning 高于 1s、critical 高于 2s。04_02 三库有限环境实测均未达（PG 10.9s / MySQL 13.9s / DM8 690.6s），目标不放宽，真机复测后校准。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "histogram_quantile(0.99, sum by (le, service) (rate(bms_request_duration_seconds_bucket{service=~\"$service\",method=\"GET\",route=~\"(/api/v1)?/users\"}[5m])))",
+          "legendFormat": "{{service}} P99"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "审批提交成功率（5 分钟；SLO ≥ 99.95%）",
+      "description": "审批提交（workflow POST /wf/instances）HTTP 2xx 占比；目标 ≥ 99.95%，warning 低于 99.95%、critical 低于 99.5%。04_02 三库有限环境实测均未达（PG 55.42% / MySQL 52.97% / DM8 5.26%），目标不放宽，真机复测后校准。",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "(sum by (service) (rate(bms_request_total{service=~\"$service\",method=\"POST\",route=~\"(/api/v1)?/wf/instances\",status=~\"2..\"}[5m])) or 0 * sum by (service) (rate(bms_request_total{service=~\"$service\",method=\"POST\",route=~\"(/api/v1)?/wf/instances\"}[5m]))) / sum by (service) (rate(bms_request_total{service=~\"$service\",method=\"POST\",route=~\"(/api/v1)?/wf/instances\"}[5m]))",
+          "legendFormat": "{{service}} 审批提交成功率"
+        }
+      ]
+    }
+  ]
+}

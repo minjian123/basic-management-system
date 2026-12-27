@@ -1,0 +1,226 @@
+# 业务链路 SLO 告警规则单测（14_05_01）：登录成功率 / 列表查询 P99 / 审批提交成功率。
+# 执行：promtool test rules deploy/observability/rules/tests/bms-business-slo.test.yml
+# 说明：本文件为声明式规则单测资产；开发期本机无 promtool / Docker 时不在本地执行，归 CI / 部署阶段复核。
+rule_files:
+  - ../bms-slo.yml
+
+evaluation_interval: 1m
+
+tests:
+  # ---- 登录成功率：未成功占比 0.2% > 0.1% 持续 5 分钟触发警告 ----
+  - name: 登录成功率告警（未成功占比超0.1%持续5分钟）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_request_total{service="identity",method="POST",route="/auth/login",status="200"}'
+        values: "0+998x20"
+      - series: 'bms_request_total{service="identity",method="POST",route="/auth/login",status="500"}'
+        values: "0+2x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BmsLoginSuccessRateWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: business-slo
+              service: identity
+            exp_annotations:
+              summary: "登录成功率低于 SLO（identity）"
+              description: "最近 5 分钟登录请求 HTTP 2xx 占比低于 99.9%（未成功占比高于 0.1%）且持续 5 分钟；4xx 与 5xx 均计入未成功，检查 identity 登录链路与依赖连接池。"
+
+  # ---- 登录成功率正常：仅 2xx，无未成功序列不触发 ----
+  - name: 登录成功率正常（未成功未超阈值不触发）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_request_total{service="identity",method="POST",route="/auth/login",status="200"}'
+        values: "0+1000x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BmsLoginSuccessRateWarning
+        exp_alerts: []
+
+  # ---- 登录成功率严重：未成功占比 2% > 1% 持续 2 分钟触发严重 ----
+  - name: 登录成功率严重告警（未成功占比超1%持续2分钟）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_request_total{service="identity",method="POST",route="/auth/login",status="200"}'
+        values: "0+980x20"
+      - series: 'bms_request_total{service="identity",method="POST",route="/auth/login",status="500"}'
+        values: "0+20x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BmsLoginSuccessRateCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: business-slo
+              service: identity
+            exp_annotations:
+              summary: "登录成功率显著低于 SLO（identity）"
+              description: "最近 5 分钟登录请求 HTTP 2xx 占比低于 99.0%（未成功占比高于 1.0%）且持续 2 分钟；明显恶化，立即排查 identity 服务容量、依赖熔断与登录限流。"
+
+  # ---- 登录成功率未显著恶化：未成功占比 0.2% < 1% 不触发严重 ----
+  - name: 登录成功率未显著恶化（未成功占比低于1%不触发严重）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_request_total{service="identity",method="POST",route="/auth/login",status="200"}'
+        values: "0+998x20"
+      - series: 'bms_request_total{service="identity",method="POST",route="/auth/login",status="500"}'
+        values: "0+2x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BmsLoginSuccessRateCritical
+        exp_alerts: []
+
+  # ---- 列表查询延迟：1.0~2.5 桶插值 P99≈1.75s > 1s 持续 5 分钟触发警告 ----
+  - name: 列表查询延迟告警（P99超1秒持续5分钟）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="1.0"}'
+        values: "0+98x20"
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="2.5"}'
+        values: "0+100x20"
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="+Inf"}'
+        values: "0+100x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BmsListQueryLatencyWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: business-slo
+              service: platform
+            exp_annotations:
+              summary: "列表查询 P99 延迟超过 SLO（platform）"
+              description: "最近 5 分钟列表查询（GET /users）P99 延迟超过 1 秒且持续 5 分钟；检查 platform 事件循环、响应序列化、连接池与查询索引。"
+
+  # ---- 列表查询延迟正常：全部落在 0.5 桶内不触发 ----
+  - name: 列表查询延迟正常（P99未超1秒不触发）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="0.5"}'
+        values: "0+100x20"
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="1.0"}'
+        values: "0+100x20"
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="2.5"}'
+        values: "0+100x20"
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="+Inf"}'
+        values: "0+100x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BmsListQueryLatencyWarning
+        exp_alerts: []
+
+  # ---- 列表查询延迟严重：2.5~5.0 桶插值 P99≈4.98s > 2s 持续 2 分钟触发严重 ----
+  - name: 列表查询延迟严重告警（P99超2秒持续2分钟）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="1.0"}'
+        values: "0x20"
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="2.5"}'
+        values: "0x20"
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="5.0"}'
+        values: "0+100x20"
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="+Inf"}'
+        values: "0+100x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BmsListQueryLatencyCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: business-slo
+              service: platform
+            exp_annotations:
+              summary: "列表查询 P99 延迟显著超过 SLO（platform）"
+              description: "最近 5 分钟列表查询（GET /users）P99 延迟超过 2 秒且持续 2 分钟；明显恶化，立即排查 platform 容量与依赖状态。"
+
+  # ---- 列表查询未显著恶化：P99≈1.75s < 2s 不触发严重 ----
+  - name: 列表查询延迟未显著恶化（P99低于2秒不触发严重）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="1.0"}'
+        values: "0+98x20"
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="2.5"}'
+        values: "0+100x20"
+      - series: 'bms_request_duration_seconds_bucket{service="platform",method="GET",route="/users",le="+Inf"}'
+        values: "0+100x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BmsListQueryLatencyCritical
+        exp_alerts: []
+
+  # ---- 审批提交成功率：未成功占比 0.1% > 0.05% 持续 5 分钟触发警告 ----
+  - name: 审批提交成功率告警（未成功占比超0.05%持续5分钟）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_request_total{service="workflow",method="POST",route="/wf/instances",status="200"}'
+        values: "0+999x20"
+      - series: 'bms_request_total{service="workflow",method="POST",route="/wf/instances",status="500"}'
+        values: "0+1x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BmsApprovalSubmitSuccessRateWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: business-slo
+              service: workflow
+            exp_annotations:
+              summary: "审批提交成功率低于 SLO（workflow）"
+              description: "最近 5 分钟审批提交请求 HTTP 2xx 占比低于 99.95%（未成功占比高于 0.05%）且持续 5 分钟；4xx 与 5xx 均计入未成功，检查 workflow 审批写入事务、发件箱与连接池。"
+
+  # ---- 审批提交成功率正常：仅 2xx 不触发 ----
+  - name: 审批提交成功率正常（未成功未超阈值不触发）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_request_total{service="workflow",method="POST",route="/wf/instances",status="200"}'
+        values: "0+1000x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BmsApprovalSubmitSuccessRateWarning
+        exp_alerts: []
+
+  # ---- 审批提交成功率严重：未成功占比 1% > 0.5% 持续 2 分钟触发严重 ----
+  - name: 审批提交成功率严重告警（未成功占比超0.5%持续2分钟）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_request_total{service="workflow",method="POST",route="/wf/instances",status="200"}'
+        values: "0+990x20"
+      - series: 'bms_request_total{service="workflow",method="POST",route="/wf/instances",status="500"}'
+        values: "0+10x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BmsApprovalSubmitSuccessRateCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: business-slo
+              service: workflow
+            exp_annotations:
+              summary: "审批提交成功率显著低于 SLO（workflow）"
+              description: "最近 5 分钟审批提交请求 HTTP 2xx 占比低于 99.5%（未成功占比高于 0.5%）且持续 2 分钟；明显恶化，立即排查 workflow 连接池、幂等重放与依赖状态。"
+
+  # ---- 审批提交未显著恶化：未成功占比 0.1% < 0.5% 不触发严重 ----
+  - name: 审批提交成功率未显著恶化（未成功占比低于0.5%不触发严重）
+    start_timestamp: "2026-12-01T00:00:00Z"
+    interval: 1m
+    input_series:
+      - series: 'bms_request_total{service="workflow",method="POST",route="/wf/instances",status="200"}'
+        values: "0+999x20"
+      - series: 'bms_request_total{service="workflow",method="POST",route="/wf/instances",status="500"}'
+        values: "0+1x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BmsApprovalSubmitSuccessRateCritical
+        exp_alerts: []

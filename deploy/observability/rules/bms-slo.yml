@@ -78,7 +78,7 @@ groups:
           component: http
         annotations:
           summary: "服务 P99 延迟超 800ms（{{ $labels.service }}）"
-          description: "SLO 逼近阈值（架构 31 举例：P99 连续 5 分钟超 800ms）；列表查询分档目标随阶段十四压测复核。"
+          description: "SLO 逼近阈值（架构 31 举例：P99 连续 5 分钟超 800ms）；业务链路专项目标见 bms-business-slo 组（14_05_01）。"
 
   - name: bms-outbox
     rules:
@@ -273,9 +273,78 @@ groups:
           summary: "慢 SQL 持续命中（{{ $labels.service }} / {{ $labels.db_kind }}）"
           description: "最近 5 分钟存在超过阈值的 SQL（慢 SQL 观测基座）；检查慢 SQL 日志（event=slow_sql）与查询计划 / 索引覆盖，必要时在压测报告登记样本。"
 
-# 业务链路 SLO 锚点（留位登记，规则实体待业务端点实现后落地；架构 31「可用性目标与 SLO」）：
-# - 登录成功率 ≥ 99.9%（阶段六 认证与会话）
-# - 审批提交成功率 ≥ 99.95%（工作流阶段）
-# - Socket.IO 待办推送延迟 P95 ≤ 2s（实时推送阶段）
+  # 业务链路 SLO（14_05_01）：登录成功率 / 列表查询延迟 / 审批提交成功率各 warning + critical；
+  # 成功率为 HTTP 2xx 占比（未成功占比超过错误预算等价表达）；route 兼容当前相对模板与 /api/v1 前缀；
+  # 阈值按架构 31 目标锚点与 04_02 有限压测复核（目标不放宽，真机复测后校准）。
+  # 规则单测：rules/tests/bms-business-slo.test.yml（promtool test rules；本机无 promtool 时归 CI / 部署复核）。
+  - name: bms-business-slo
+    rules:
+      - alert: BmsLoginSuccessRateWarning
+        expr: |
+          sum by (service) (rate(bms_request_total{service="identity",method="POST",route=~"(/api/v1)?/auth/login",status!~"2.."}[5m]))
+            / sum by (service) (rate(bms_request_total{service="identity",method="POST",route=~"(/api/v1)?/auth/login"}[5m])) > 0.001
+        for: 5m
+        labels:
+          severity: warning
+          component: business-slo
+        annotations:
+          summary: "登录成功率低于 SLO（{{ $labels.service }}）"
+          description: "最近 5 分钟登录请求 HTTP 2xx 占比低于 99.9%（未成功占比高于 0.1%）且持续 5 分钟；4xx 与 5xx 均计入未成功，检查 identity 登录链路与依赖连接池。"
+      - alert: BmsLoginSuccessRateCritical
+        expr: |
+          sum by (service) (rate(bms_request_total{service="identity",method="POST",route=~"(/api/v1)?/auth/login",status!~"2.."}[5m]))
+            / sum by (service) (rate(bms_request_total{service="identity",method="POST",route=~"(/api/v1)?/auth/login"}[5m])) > 0.01
+        for: 2m
+        labels:
+          severity: critical
+          component: business-slo
+        annotations:
+          summary: "登录成功率显著低于 SLO（{{ $labels.service }}）"
+          description: "最近 5 分钟登录请求 HTTP 2xx 占比低于 99.0%（未成功占比高于 1.0%）且持续 2 分钟；明显恶化，立即排查 identity 服务容量、依赖熔断与登录限流。"
+      - alert: BmsListQueryLatencyWarning
+        expr: histogram_quantile(0.99, sum by (le, service) (rate(bms_request_duration_seconds_bucket{service="platform",method="GET",route=~"(/api/v1)?/users"}[5m]))) > 1
+        for: 5m
+        labels:
+          severity: warning
+          component: business-slo
+        annotations:
+          summary: "列表查询 P99 延迟超过 SLO（{{ $labels.service }}）"
+          description: "最近 5 分钟列表查询（GET /users）P99 延迟超过 1 秒且持续 5 分钟；检查 platform 事件循环、响应序列化、连接池与查询索引。"
+      - alert: BmsListQueryLatencyCritical
+        expr: histogram_quantile(0.99, sum by (le, service) (rate(bms_request_duration_seconds_bucket{service="platform",method="GET",route=~"(/api/v1)?/users"}[5m]))) > 2
+        for: 2m
+        labels:
+          severity: critical
+          component: business-slo
+        annotations:
+          summary: "列表查询 P99 延迟显著超过 SLO（{{ $labels.service }}）"
+          description: "最近 5 分钟列表查询（GET /users）P99 延迟超过 2 秒且持续 2 分钟；明显恶化，立即排查 platform 容量与依赖状态。"
+      - alert: BmsApprovalSubmitSuccessRateWarning
+        expr: |
+          sum by (service) (rate(bms_request_total{service="workflow",method="POST",route=~"(/api/v1)?/wf/instances",status!~"2.."}[5m]))
+            / sum by (service) (rate(bms_request_total{service="workflow",method="POST",route=~"(/api/v1)?/wf/instances"}[5m])) > 0.0005
+        for: 5m
+        labels:
+          severity: warning
+          component: business-slo
+        annotations:
+          summary: "审批提交成功率低于 SLO（{{ $labels.service }}）"
+          description: "最近 5 分钟审批提交请求 HTTP 2xx 占比低于 99.95%（未成功占比高于 0.05%）且持续 5 分钟；4xx 与 5xx 均计入未成功，检查 workflow 审批写入事务、发件箱与连接池。"
+      - alert: BmsApprovalSubmitSuccessRateCritical
+        expr: |
+          sum by (service) (rate(bms_request_total{service="workflow",method="POST",route=~"(/api/v1)?/wf/instances",status!~"2.."}[5m]))
+            / sum by (service) (rate(bms_request_total{service="workflow",method="POST",route=~"(/api/v1)?/wf/instances"}[5m])) > 0.005
+        for: 2m
+        labels:
+          severity: critical
+          component: business-slo
+        annotations:
+          summary: "审批提交成功率显著低于 SLO（{{ $labels.service }}）"
+          description: "最近 5 分钟审批提交请求 HTTP 2xx 占比低于 99.5%（未成功占比高于 0.5%）且持续 2 分钟；明显恶化，立即排查 workflow 连接池、幂等重放与依赖状态。"
+
+# 业务链路 SLO 锚点（14_05_01）：
+# - 登录成功率 ≥ 99.9%、列表查询 P99 ≤ 1s、审批提交成功率 ≥ 99.95% 已实体化于 bms-business-slo 组
+#   （规则单测 rules/tests/bms-business-slo.test.yml，看板 bms-business-slo.json）。
+# - Socket.IO 待办推送延迟 P95 ≤ 2s 仅保留锚点：真实推送未实现、无可用指标，不造空规则；
+#   归真实推送能力落地阶段（计划 §7 第 4 项）。
 # - 备份任务每日成功已由 03_02 bms-backup 组实体化（警告 26h / 严重 48h；失败尝试 1h / 6h）。
-# 落地时按对应服务请求指标（route 模板）补规则，阈值随阶段十四压测复核。
