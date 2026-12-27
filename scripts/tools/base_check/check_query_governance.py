@@ -12,9 +12,11 @@
 6. `logical_fk_unindexed`：非主键 `*_id` 列须以最左列索引 / 主键 / 单列唯一覆盖；
 7. `slow_sql_config_drift`：`[log]` 慢 SQL 配置键 / 三环境覆盖 / 观察者模块 / 指标登记与事件一致性；
 8. 存量违规落 `deploy/boundaries/query_governance_baseline.json`，新增违规失败、已修复未删条目失败、
-   提供 `--baseline-ref` 时基线新增条目失败（只减不增）。
+   提供 `--baseline-ref` 时基线新增条目失败（只减不增）；基准引用不可解析 / git 不可用 / 基准基线非法
+   报运行环境异常（退出码 2）；基准提交中无基线文件（首次发布前）跳过只减不增条目比对。
 
-纯标准库实现（不导入 SQLAlchemy / 后端依赖）；脚本只读，不写任何文件。
+标准库实现 + 经 `sys.path` 引入无第三方依赖的 `bms_core.core.concurrent` 并发集合（不导入 SQLAlchemy /
+pytest，不依赖后端 venv）；脚本只读，不写任何文件。
 
 用法::
 
@@ -651,28 +653,43 @@ def _load_baseline(root: Path) -> ConcurrentStableDict[tuple[str, str], str]:
     return _load_baseline_entries(raw)
 
 
-def _load_ref_baseline(root: Path, ref: str) -> ConcurrentStableDict[tuple[str, str], str] | None:
-    """从 git 基准引用读取基线（不可用 / 不存在时返回 None 跳过只减不增比对）。"""
+def _run_git(root: Path, args: ConcurrentStableList[str]) -> subprocess.CompletedProcess[str]:
+    """运行只读 git 命令（git 不可用时抛运行环境异常）。"""
     try:
-        completed = subprocess.run(
-            ["git", "-C", str(root), "show", f"{ref}:{_BASELINE_REL}"],
+        return subprocess.run(
+            ["git", "-C", str(root), *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
             check=False,
         )
-    except OSError:
+    except OSError as exc:
+        raise _EnvError(f"无法执行 git：{exc}") from exc
+
+
+def _load_ref_baseline(root: Path, ref: str) -> ConcurrentStableDict[tuple[str, str], str] | None:
+    """从 git 基准引用读取基线。
+
+    - 基准引用不可解析 / git 不可用 / 基准文件存在但 JSON 或结构非法 → 抛 `_EnvError`（退出码 2）；
+    - 基准引用有效但基准提交中无基线文件（首次发布前）→ 返回 None 跳过只减不增条目比对；
+    - 基准引用有效且基线文件合法 → 返回基准基线条目。
+    """
+    verify = _run_git(root, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])
+    if verify.returncode != 0:
+        raise _EnvError(f"基线基准引用不可解析：{ref}")
+    listing = _run_git(root, ["ls-tree", "-r", "--name-only", ref, "--", _BASELINE_REL])
+    if listing.returncode != 0:
+        raise _EnvError(f"读取基准基线目录树失败：{ref}（{listing.stderr.strip()}）")
+    if not listing.stdout.strip():
         return None
+    completed = _run_git(root, ["show", f"{ref}:{_BASELINE_REL}"])
     if completed.returncode != 0:
-        return None
+        raise _EnvError(f"读取基准基线失败：{ref}:{_BASELINE_REL}（{completed.stderr.strip()}）")
     try:
         raw = cast("object", json.loads(completed.stdout))
-    except json.JSONDecodeError:
-        return None
-    try:
-        return _load_baseline_entries(raw)
-    except _EnvError:
-        return None
+    except json.JSONDecodeError as exc:
+        raise _EnvError(f"基准基线 JSON 非法：{ref}:{_BASELINE_REL}（{exc}）") from exc
+    return _load_baseline_entries(raw)
 
 
 def _scan_all(root: Path) -> ConcurrentStableDict[tuple[str, str], str]:
@@ -890,9 +907,16 @@ def _self_test() -> int:
         else:
             print("[query-governance] 自测失败：缺失目录应报环境异常")
             return 1
+        try:
+            _evaluate(base / "compliant", "origin/main")
+        except _EnvError:
+            checks += 1
+        else:
+            print("[query-governance] 自测失败：基准引用不可解析应报环境异常")
+            return 1
     print(
         f"[query-governance] 自测通过：合规 1 组 + 违规 {len(scenarios) - 1} 组 + "
-        f"基线覆盖 / 陈旧 / 环境异常，共 {checks} 组"
+        f"基线覆盖 / 陈旧 / 环境异常（含基准引用不可解析），共 {checks} 组"
     )
     return 0
 

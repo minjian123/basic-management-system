@@ -30,6 +30,7 @@ from bms_core.boundary.sql import operation_of
 from bms_core.core.concurrent import (
     ConcurrentStableDict,
     ConcurrentStableFrozenList,
+    ConcurrentStableList,
     ConcurrentStableSet,
 )
 from bms_core.core.logging import BaseLogger, get_logger
@@ -79,17 +80,11 @@ SLOW_SQL_DIALECTS: ConcurrentStableFrozenList[str] = ConcurrentStableFrozenList(
 _START_ATTR = "_bms_slow_sql_started"
 """内部计时标记属性名（挂在 SQLAlchemy 执行上下文对象上，随语句执行隔离）。"""
 
-_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
-_LINE_COMMENT_RE = re.compile(r"--[^\n]*")
-_DOLLAR_QUOTED_RE = re.compile(
-    r"\$\$.*?\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$.*?\$[A-Za-z_][A-Za-z0-9_]*\$",
-    re.DOTALL,
-)
-_SINGLE_QUOTED_RE = re.compile(r"'(?:''|[^'])*'")
-_DOUBLE_QUOTED_RE = re.compile(r'"(?:""|[^"])*"')
+_DOLLAR_TAG_RE = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_HEX_LITERAL_RE = re.compile(r"\b0x[0-9A-Fa-f]+\b")
-_NUMBER_LITERAL_RE = re.compile(r"(?<![A-Za-z0-9_])\d+(?:\.\d+)?(?![A-Za-z0-9_])")
+_IDENTIFIER_CHAR_RE = re.compile(r"[A-Za-z0-9_]")
+_HEX_LITERAL_RE = re.compile(r"0[xX][0-9A-Fa-f]+")
+_NUMBER_LITERAL_RE = re.compile(r"\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
@@ -110,20 +105,34 @@ def normalize_dialect(value: str) -> str:
     return "other"
 
 
-def _mask_double_quoted(match: re.Match[str], dialect: str) -> str:
-    """双引号片段脱敏：MySQL 视作字符串整体掩码，其余方言保留合法标识符形态。
+def _find_closing_quote(text: str, start: int, quote: str) -> int:
+    """从 `start` 处引号向后找同种引号的闭合位置。
+
+    支持重复引号（`''` / `""`）与反斜杠转义（`\\'` / `\\"`）；未闭合返回 `-1`
+    （调用方掩码至结尾，不泄漏字符串前缀）。
 
     Args:
-        match: 双引号正则命中。
-        dialect: 归一后的方言标签。
+        text: 原始 SQL 语句。
+        start: 起始引号下标。
+        quote: 引号字符（`'` 或 `"`）。
 
     Returns:
-        str: 保留的引号标识符或 `?`。
+        int: 闭合引号下标；未闭合为 `-1`。
     """
-    text = match.group(0)
-    if dialect == "mysql" or not _IDENTIFIER_RE.match(text[1:-1]):
-        return "?"
-    return text
+    index = start + 1
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == quote:
+            if index + 1 < length and text[index + 1] == quote:
+                index += 2
+                continue
+            return index
+        index += 1
+    return -1
 
 
 def sanitize_statement(
@@ -134,8 +143,10 @@ def sanitize_statement(
 ) -> tuple[str, bool]:
     """生成脱敏截断的 SQL 语句形态（不读取绑定参数，不输出业务字面量）。
 
-    处理顺序：去块 / 行注释 → 美元引号与单引号字符串、MySQL 双引号替换为 `?` → 十六进制与数字
-    字面量替换为 `?` → 折叠空白 → 按 `max_chars` 截断（截断尾部为 `…`）。
+    单遍字符级扫描：字符串（单引号 / 美元引号 / 双引号）优先于注释识别——引号内含 `--` 或 `/*`
+    不会被当作注释截断，未闭合字符串掩码至结尾；字符串外的块 / 行注释剥离为空格；单引号与
+    MySQL 双引号整体替换为 `?`，其余方言双引号仅当内容为合法标识符时保留；字符串外的十六进制
+    与数字（含科学计数法）字面量替换为 `?`；折叠空白后按 `max_chars` 截断（截断尾部为 `…`）。
 
     Args:
         statement: 原始 SQL 语句（不含绑定参数值）。
@@ -145,15 +156,55 @@ def sanitize_statement(
     Returns:
         tuple[str, bool]: `(脱敏截断后的语句形态, 是否被截断)`。
     """
-    text = _BLOCK_COMMENT_RE.sub(" ", statement)
-    text = _LINE_COMMENT_RE.sub(" ", text)
-    text = _DOLLAR_QUOTED_RE.sub("?", text)
-    text = _SINGLE_QUOTED_RE.sub("?", text)
-    normalized = normalize_dialect(dialect)
-    text = _DOUBLE_QUOTED_RE.sub(lambda match: _mask_double_quoted(match, normalized), text)
-    text = _HEX_LITERAL_RE.sub("?", text)
-    text = _NUMBER_LITERAL_RE.sub("?", text)
-    text = _WHITESPACE_RE.sub(" ", text).strip()
+    normalized_dialect = normalize_dialect(dialect)
+    parts: ConcurrentStableList[str] = ConcurrentStableList()
+    index = 0
+    length = len(statement)
+    while index < length:
+        char = statement[index]
+        next_char = statement[index + 1] if index + 1 < length else ""
+        if char == "/" and next_char == "*":
+            end = statement.find("*/", index + 2)
+            parts.add(" ")
+            index = length if end < 0 else end + 2
+            continue
+        if char == "-" and next_char == "-":
+            end = statement.find("\n", index + 2)
+            parts.add(" ")
+            index = length if end < 0 else end
+            continue
+        if char == "'":
+            end = _find_closing_quote(statement, index, "'")
+            parts.add("?")
+            index = length if end < 0 else end + 1
+            continue
+        if char == "$":
+            tag_match = _DOLLAR_TAG_RE.match(statement, index)
+            if tag_match is not None:
+                tag = tag_match.group(0)
+                end = statement.find(tag, tag_match.end())
+                parts.add("?")
+                index = length if end < 0 else end + len(tag)
+                continue
+        if char == '"':
+            end = _find_closing_quote(statement, index, '"')
+            if end >= 0 and normalized_dialect != "mysql" and _IDENTIFIER_RE.match(statement[index + 1 : end]):
+                parts.add(statement[index : end + 1])
+            else:
+                parts.add("?")
+            index = length if end < 0 else end + 1
+            continue
+        if not (index > 0 and _IDENTIFIER_CHAR_RE.match(statement[index - 1])):
+            literal = _HEX_LITERAL_RE.match(statement, index) or _NUMBER_LITERAL_RE.match(statement, index)
+            if literal is not None and (
+                literal.end() >= length or not _IDENTIFIER_CHAR_RE.match(statement[literal.end()])
+            ):
+                parts.add("?")
+                index = literal.end()
+                continue
+        parts.add(char)
+        index += 1
+    text = _WHITESPACE_RE.sub(" ", "".join(parts)).strip()
     if len(text) <= max_chars:
         return text, False
     keep = max(0, max_chars - len(SLOW_SQL_TRUNCATE_SUFFIX))

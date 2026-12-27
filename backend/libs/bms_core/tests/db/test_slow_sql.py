@@ -205,6 +205,45 @@ class TestSanitizeStatement(UnitCase):
         assert sanitize_statement("abcdefgh", max_chars=1) == ("…", True)
         assert sanitize_statement("") == ("", False)
 
+    async def test_sanitize_statement_masks_quoted_comment_markers_and_escapes(self) -> None:
+        """引号内注释符 / 反斜杠转义 / 未闭合不泄漏；字符串外注释剥离；科学计数法与标识符数字口径。"""
+        dashed = sanitize_statement("SELECT * FROM sys_user WHERE token = 'abcdef--ghij'", dialect="postgresql")
+        assert dashed == ("SELECT * FROM sys_user WHERE token = ?", False)
+        assert "abcdef" not in dashed[0]
+
+        dollar_dashed = sanitize_statement(
+            "SELECT * FROM sys_user WHERE body = $tag$secret--value$tag$", dialect="postgresql"
+        )
+        assert dollar_dashed == ("SELECT * FROM sys_user WHERE body = ?", False)
+        assert "secret" not in dollar_dashed[0]
+
+        block_inside = sanitize_statement("SELECT * FROM sys_user WHERE token = 'abc/*def*/ghi'", dialect="sqlite")
+        assert block_inside == ("SELECT * FROM sys_user WHERE token = ?", False)
+
+        escaped = sanitize_statement(r"SELECT * FROM sys_user WHERE pwd = 'abc\'def'", dialect="mysql")
+        assert escaped == ("SELECT * FROM sys_user WHERE pwd = ?", False)
+        assert "def" not in escaped[0]
+
+        assert sanitize_statement("SELECT 'abcdef", dialect="postgresql") == ("SELECT ?", False)
+        assert sanitize_statement("SELECT $$secret", dialect="postgresql") == ("SELECT ?", False)
+        assert sanitize_statement("SELECT 'x' -- tail", dialect="sqlite") == ("SELECT ?", False)
+        assert sanitize_statement("SELECT 1 -- c\nFROM t", dialect="sqlite") == ("SELECT ? FROM t", False)
+        assert sanitize_statement("SELECT /* c */ 1 -- tail", dialect="sqlite") == ("SELECT ?", False)
+        assert sanitize_statement("SELECT a / b", dialect="sqlite") == ("SELECT a / b", False)
+        assert sanitize_statement("SELECT $ 1", dialect="postgresql") == ("SELECT $ ?", False)
+
+        assert sanitize_statement('SELECT "col1", "ok_ident", "open', dialect="sqlite") == (
+            'SELECT "col1", "ok_ident", ?',
+            False,
+        )
+        assert sanitize_statement('SELECT "sys""user"', dialect="sqlite") == ("SELECT ?", False)
+        assert sanitize_statement('SELECT "x\\"y"', dialect="sqlite") == ("SELECT ?", False)
+
+        assert sanitize_statement("SELECT 1e5, 1.5E-3, 9.9e+2, 0x1F, 123abc, col1", dialect="sqlite") == (
+            "SELECT ?, ?, ?, ?, 123abc, col1",
+            False,
+        )
+
 
 class TestSlowSqlObserverBehavior(UnitCase):
     """观察者阈值判定、日志字段、指标投递、同步 / 异步路径与异常不阻断。"""

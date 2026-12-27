@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -71,6 +72,25 @@ def _write_baseline(root: Path, entries: Any) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     payload = {"version": 1, "entries": [dict(entry) for entry in entries]}
     target.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def _git(root: Path, *args: str) -> None:
+    """在临时目录执行 git 命令（失败即断言失败）。"""
+    completed = subprocess.run(
+        ["git", "-C", str(root), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+
+
+def _init_git_repo(root: Path) -> None:
+    """初始化临时 git 仓库并提交当前全部文件。"""
+    _git(root, "init", "-q")
+    _git(root, "add", "-A")
+    _git(root, "-c", "user.name=tester", "-c", "user.email=tester@example.com", "commit", "-q", "-m", "fixture")
 
 
 class TestSlowSqlMetrics(UnitCase):
@@ -337,6 +357,116 @@ class TestQueryGovernanceScript(UnitCase):
         assert check_query_governance.main([str(root), "--baseline-ref", "origin/main"]) == 1
         output = self.capsys.readouterr().out
         assert "基线新增条目（只减不增）" in output
+
+    async def test_baseline_ref_strict_git_checks(self) -> None:
+        """真实 git 基准：合法基线严格只减不增；缺文件跳过；引用无效 / 基准非法 / git 异常退 2。"""
+        root = cast("Path", self.tmp_path) / "repo"
+        check_query_governance._write_fixture(root, mutation="sortable")
+        base_entries = ConcurrentStableList(
+            [{"rule": "sortable_not_leftmost", "object": "sys_demo.created_at", "reason": "夹具"}]
+        )
+        _write_baseline(root, base_entries)
+        _init_git_repo(root)
+        self.capsys.readouterr()
+        assert check_query_governance.main([str(root), "--baseline-ref", "HEAD"]) == 0
+        self.capsys.readouterr()
+
+        grown = ConcurrentStableList(
+            [
+                {"rule": "sortable_not_leftmost", "object": "sys_demo.created_at", "reason": "夹具"},
+                {"rule": "logical_fk_unindexed", "object": "sys_demo.user_id", "reason": "新增"},
+            ]
+        )
+        _write_baseline(root, grown)
+        assert check_query_governance.main([str(root), "--baseline-ref", "HEAD"]) == 1
+        growth_output = self.capsys.readouterr().out
+        assert "基线新增条目（只减不增）" in growth_output
+        _write_baseline(root, base_entries)
+
+        assert check_query_governance.main([str(root), "--baseline-ref", "no-such-ref"]) == 2
+        invalid_ref_output = self.capsys.readouterr().out
+        assert "基线基准引用不可解析" in invalid_ref_output
+
+        no_baseline_root = cast("Path", self.tmp_path) / "no_baseline"
+        check_query_governance._write_fixture(no_baseline_root)
+        (no_baseline_root / "deploy" / "boundaries" / "query_governance_baseline.json").unlink()
+        _init_git_repo(no_baseline_root)
+        _write_baseline(no_baseline_root, ConcurrentStableList())
+        self.capsys.readouterr()
+        assert check_query_governance.main([str(no_baseline_root), "--baseline-ref", "HEAD"]) == 0
+        self.capsys.readouterr()
+
+        bad_json_root = cast("Path", self.tmp_path) / "bad_json"
+        check_query_governance._write_fixture(bad_json_root)
+        bad_baseline = bad_json_root / "deploy" / "boundaries" / "query_governance_baseline.json"
+        bad_baseline.write_text("{bad json", encoding="utf-8")
+        _init_git_repo(bad_json_root)
+        bad_baseline.write_text('{"version": 1, "entries": []}', encoding="utf-8")
+        assert check_query_governance.main([str(bad_json_root), "--baseline-ref", "HEAD"]) == 2
+        bad_json_output = self.capsys.readouterr().out
+        assert "基准基线 JSON 非法" in bad_json_output
+
+        bad_structure_root = cast("Path", self.tmp_path) / "bad_structure"
+        check_query_governance._write_fixture(bad_structure_root)
+        structure_baseline = bad_structure_root / "deploy" / "boundaries" / "query_governance_baseline.json"
+        structure_baseline.write_text('{"version": 2, "entries": []}', encoding="utf-8")
+        _init_git_repo(bad_structure_root)
+        structure_baseline.write_text('{"version": 1, "entries": []}', encoding="utf-8")
+        assert check_query_governance.main([str(bad_structure_root), "--baseline-ref", "HEAD"]) == 2
+        self.capsys.readouterr()
+
+    async def test_baseline_ref_git_failures_raise_env_errors(self) -> None:
+        """`_run_git` 捕获 git 不可用；基准目录树 / 显示命令失败与基准结构非法均抛环境异常。"""
+        root = cast("Path", self.tmp_path)
+
+        def _raise_os_error(*_args: object, **_kwargs: object) -> object:
+            raise OSError("git missing")
+
+        self.monkeypatch.setattr(check_query_governance.subprocess, "run", _raise_os_error)
+        with pytest.raises(check_query_governance._EnvError, match="无法执行 git"):
+            check_query_governance._run_git(root, ConcurrentStableList(["status"]))
+        self.monkeypatch.undo()
+
+        def _completed(returncode: int, stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(args=["git"], returncode=returncode, stdout=stdout, stderr=stderr)
+
+        responses = iter(
+            ConcurrentStableList(
+                [
+                    _completed(0, stdout="HEAD\n"),
+                    _completed(128, stderr="ls-tree boom"),
+                ]
+            )
+        )
+        self.monkeypatch.setattr(check_query_governance, "_run_git", lambda _root, _args: next(responses))
+        with pytest.raises(check_query_governance._EnvError, match="读取基准基线目录树失败"):
+            check_query_governance._load_ref_baseline(root, "HEAD")
+
+        list_responses = iter(
+            ConcurrentStableList(
+                [
+                    _completed(0),
+                    _completed(0, stdout="deploy/boundaries/query_governance_baseline.json\n"),
+                    _completed(128, stderr="show boom"),
+                ]
+            )
+        )
+        self.monkeypatch.setattr(check_query_governance, "_run_git", lambda _root, _args: next(list_responses))
+        with pytest.raises(check_query_governance._EnvError, match="读取基准基线失败"):
+            check_query_governance._load_ref_baseline(root, "HEAD")
+
+        bad_structure = iter(
+            ConcurrentStableList(
+                [
+                    _completed(0),
+                    _completed(0, stdout="deploy/boundaries/query_governance_baseline.json\n"),
+                    _completed(0, stdout='{"version": 2, "entries": []}'),
+                ]
+            )
+        )
+        self.monkeypatch.setattr(check_query_governance, "_run_git", lambda _root, _args: next(bad_structure))
+        with pytest.raises(check_query_governance._EnvError, match="基线 version 须为 1"):
+            check_query_governance._load_ref_baseline(root, "HEAD")
 
     async def test_script_self_test_helpers_and_invalid_baseline(self) -> None:
         """基线校验非法结构报环境异常；文件缺失 / 语法错误路径可判。"""
