@@ -31,6 +31,7 @@ def ensure_job_plugins(settings: Settings | None = None) -> None:
         "bms_core.oauth.null",
     ):
         import_module(module)
+    from bms_core.circuit.in_process import IN_PROCESS_CIRCUIT_PLUGIN_NAME, InProcessCircuitBreakerFactory
     from bms_core.core.assembly import (
         Dm8BackupExecutorFactory,
         HttpServiceClientFactory,
@@ -47,6 +48,7 @@ def ensure_job_plugins(settings: Settings | None = None) -> None:
         RedisDistributedLockFactory,
         RedisRateLimiterFactory,
     )
+    from bms_core.fallback.matrix import MATRIX_FALLBACK_PLUGIN_NAME, MatrixFallbackFactory
     from bms_core.oauth.jwt import JwtServiceTokenIssuerFactory
     from bms_core.security.aesgcm import AesGcmSecretCipherFactory
 
@@ -61,6 +63,8 @@ def ensure_job_plugins(settings: Settings | None = None) -> None:
         ("multipart_upload", "local", LocalMultipartUploadFactory(resolved)),
         ("multipart_upload", "minio", MinioMultipartUploadFactory(resolved)),
         ("rate_limiter", "redis", RedisRateLimiterFactory(resolved)),
+        ("circuit_breaker", IN_PROCESS_CIRCUIT_PLUGIN_NAME, InProcessCircuitBreakerFactory(resolved)),
+        ("fallback", MATRIX_FALLBACK_PLUGIN_NAME, MatrixFallbackFactory(resolved)),
         ("service_token", "jwt", JwtServiceTokenIssuerFactory(resolved)),
         ("service_client", "http", HttpServiceClientFactory(resolved)),
         ("http_client", "httpx", HttpxHttpClientFactory(resolved)),

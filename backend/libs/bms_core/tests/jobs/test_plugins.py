@@ -70,6 +70,8 @@ class TestRegistration(UnitCase):
             ("multipart_upload", "local"),
             ("multipart_upload", "minio"),
             ("rate_limiter", "redis"),
+            ("circuit_breaker", "in_process"),
+            ("fallback", "matrix"),
             ("service_token", "jwt"),
             ("service_client", "http"),
             ("http_client", "httpx"),
